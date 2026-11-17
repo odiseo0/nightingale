@@ -34,7 +34,7 @@
       "type": "object"
     }
   },
-  "$id": "urn:nightingale:sse:1.1",
+  "$id": "urn:nightingale:sse:1.3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "data": {
@@ -82,7 +82,7 @@
   "x-generated": {
     "contractVersion": 1,
     "generator": "scripts/export_contracts.py",
-    "modelRevision": "api-v1.1",
+    "modelRevision": "api-v1.3",
     "origin": "src.application:app and src/api/*/domain",
     "packages": {
       "asyncpg": "0.32.0",
@@ -91,7 +91,7 @@
       "pydantic": "2.14.1",
       "sqlalchemy": "2.1.6"
     },
-    "sourceHead": "f572f9c9b3aa4cbd52284853a91e9a66435a1dff",
-    "sourceSha256": "047b3c38cc5dff2ecc1defb940925c8a8a9740031a19c3b085760e1db0f39048"
+    "sourceHead": "de3bbcbcca3f3d26a6ac27e071d8f226630f7eb3",
+    "sourceSha256": "a575a52c4f692a24cdf526ecdbd3310fc05c4b9f6b99c416c2294d0e7968fddd"
   }
 }

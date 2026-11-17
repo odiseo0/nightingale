@@ -8,18 +8,20 @@ Nightingale helps doctors and specialists manage appointments, contact patients,
 
 The [Master Plan](./docs/master-plan.md) is the project source of truth.
 
+The [Patient Hub Master Plan](./patient-hub-docs/Master-Plan.md) is the source for the Hub scope agreed on 2026-11-14. Its [documentation index](./patient-hub-docs/README.md) replaces the initial Hub specification. The Hub includes public sites for independent doctors and clinics in its first version; this does not add full clinic management to the desktop.
+
 The [Design and Interface Master Plan](./docs/design-master-plan.md) is the approved source of truth for UI/UX, including surfaces, flows, components, interface states, accessibility, frontend rules, and derived design plans. Its approval does not authorize design or implementation work by itself.
 
-The [Nightingale API contract copy](./docs/contracts/api-v1/nightingale-api.md) is the current state of Nightingale API (contract v1, model revision `api-v1.1`, cut 2026-10-29). Its JSON artifacts (`openapi.json`, schemas, `capabilities.json`, `manifest.json`) are generated and fixed: do not edit them by hand. A contract update arrives as a complete new export copied from the `nightingale-api` repository, never as a local edit. Any change that interacts with Nightingale API must read this contract first.
+The [Nightingale API contract copy](./docs/contracts/api-v1/nightingale-api.md) is the current state of Nightingale API (contract v1, model revision `api-v1.3`, cut 2026-11-16). Its JSON artifacts (`openapi.json`, schemas, `capabilities.json`, `manifest.json`) are generated and fixed: do not edit them by hand. A contract update arrives as a complete new export copied from the `nightingale-api` repository, never as a local edit. Any change that interacts with Nightingale API must read this contract first.
 
 - Read the relevant parts before plans, design choices, or product code changes.
 - Run desktop use cases in Rust and save local data in SQLite. Local work must not need HTTP. Rust sends complete operations to Nightingale API over HTTPS and receives approved changes. Do not give the desktop SQL access or PostgreSQL credentials. Do not share database files between devices.
 - Keep domain rules free of framework and storage code. React calls specific Rust commands through Tauri; React does not run SQL or hold cloud secrets.
 - Keep appointment status separate from sync status. A local booking stays pending until Nightingale API confirms its PostgreSQL transaction. The API must check access, versions and shared rules even if Rust has checked them. Save the effect, prior-operation result, audit record and change record in one transaction.
-- The Patient Hub manages existing appointments only. It owns patient access, policy and requests. Its backend calls Nightingale API to read or change shared appointments; it has no direct access to the operational database. Desktop Rust uses the Hub API and keeps a local view of its results. A request to change a time does not reserve a new time.
+- Patient Hub has a public site and lets patients view and act on an existing appointment. It has a web interface in its own repository; Nightingale API owns all server functions, public reads, appointment access, policy and requests. Public reads need no patient account and return only data meant for publication. Patients cannot book appointments or mark a no-show. They can confirm, cancel under the policy and request a new time without reserving it. Rust consumes Nightingale API and keeps its local view; no separate Hub API or database exists in the target design.
 - Keep the last valid local permissions while offline. Permission changes need an authorized online operation. Check permission versions and revocations on reconnect; a client timestamp alone cannot prove that a change was allowed.
-- Keep three projects in separate repositories: Nightingale (desktop), Nightingale Patient Hub (web and its API), and Nightingale API (Python/FastAPI, sync and shared transactions). Nightingale API also owns reminder, n8n integration and data-processing modules and workers. Run external work after commit; do not wait for it in a sync transaction. n8n is an external tool. Do not add cloud servers or web apps to this repository.
-- Keep clinical records, diagnoses, and medical results outside the first version.
+- Keep three projects in separate repositories: Nightingale (desktop), Nightingale Patient Hub (web interface), and Nightingale API (Python/FastAPI, all Hub server functions, sync and shared transactions). Nightingale API also owns reminder, n8n integration and data-processing modules and workers. Run external work after commit; do not wait for it in a sync transaction. n8n is an external tool. Do not add cloud servers or web apps to this repository. The patient-hub-docs folder holds documents only until an explicit move to the Hub repository.
+- Include the API v1.3 clinical record stages 1 and 2 in the desktop target, under per-section permissions and local-first rules. Keep automated diagnoses, medical decision support, prescriptions, laboratory results, attachments, and clinical analytics outside this scope. Do not expose clinical content through the Hub, messaging, public search, or analytics.
 - The current foundation covers desktop development on Windows, macOS, and Linux. Web services need later plans; their absence does not block this foundation.
 - A direct user request can change the spec. If a request conflicts with it and does not clearly replace it, state the conflict before implementation.
 - Do not edit the spec as a side effect of code work. Change it only when the user asks or approves a spec change.
@@ -43,6 +45,7 @@ Available project skills:
 - `$docs-first-framework-code`: Verify framework and library code against version-matched official documentation and cite each non-trivial pattern.
 - `$minimal-code`: Find the smallest correct change, fix root causes, avoid unneeded code, and keep comments and spacing useful.
 - `$code-review`: Review code
+- `$laws-of-ux`: Some additional Design Rules for UX
 
 ## Documentation
 
@@ -53,7 +56,8 @@ Project:
 - [Nightingale API contract copy](./docs/contracts/api-v1/nightingale-api.md)
 - [Three projects and sync API](docs/decisions/transactional-sync-three-projects.md)
 - [Nightingale API specification](docs/specifications/nightingale-api.md)
-- [Nightingale Patient Hub specification](docs/specifications/nightingale-patient-hub.md)
+- [Patient Hub documentation](patient-hub-docs/README.md)
+- [Patient Hub technical specification](patient-hub-docs/especificacion-tecnica.md)
 - [Plan and task naming rules](tasks/README.md)
 
 Core tools:

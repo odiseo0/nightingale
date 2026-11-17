@@ -1,16 +1,21 @@
 # Referencia: Nightingale API
 
 **Estado:** referencia de consulta; no es una especificación editable independiente.
-**Actualización documental:** 2026-10-23.
+**Actualización documental:** 2026-11-16.
 **Decisión:** [Tres proyectos y API transaccional](../decisions/transactional-sync-three-projects.md).
 
-La fuente vigente es `docs/nightingale-api.md`, versión 0.2 del 2026-10-23, en el repositorio de **Nightingale API**. Allí también se mantienen `docs/decisions.md`, `docs/contracts.md` y `docs/access-design.md`. Esas rutas identifican documentos del repositorio de API; no son rutas relativas del escritorio ni requieren que ambos repositorios estén juntos.
+La especificación operativa y la guía de uso vigentes para el escritorio son la [referencia portable Nightingale API `api-v1.3`](../contracts/api-v1/nightingale-api.md). Ese documento explica acceso, contratos, endpoints, operaciones, datos clínicos, sincronización, errores y recuperación. Sus artefactos OpenAPI/JSON Schema, capacidades, manifiesto y ejemplos se conservan en la misma copia fija de `docs/contracts/`.
 
-Esta ruta contenía la especificación inicial 0.1 del 2026-10-21, trasladada por el usuario al repositorio de API ese día. Se conserva el archivo y su ubicación para los enlaces del escritorio, sin mantener otro cuerpo del contrato ni inventar un enlace entre repositorios. La versión indicada identifica la fuente consultada, no congela sus revisiones futuras.
+La fuente propietaria sigue en el repositorio **Nightingale API**: `docs/nightingale-api.md` para el alcance general, `docs/patient-clinical-record.md` para el alcance clínico, `docs/api-v1.md` para el comportamiento HTTP y los modelos de `src/api/*/domain` para los esquemas generados. Esas rutas identifican documentos del repositorio de API; no son rutas relativas del escritorio.
 
-D06 confirma OIDC externo y permisos vigentes al aceptar. P05/P06, aprobados por el usuario el 2026-10-23, separan solicitud y estado de cita, y respuesta a oferta y reserva autorizada por personal. El usuario podrá revisar estos dos criterios antes o durante la implementación. El ADR de tres proyectos del escritorio recoge los criterios y los pendientes; esta referencia no acredita implementación.
+El contrato `api-v1.3` conserva `contractVersion=1` e incluye las etapas clínicas 1 y 2 del servidor. Su disponibilidad no acredita los modelos, proyectores o recorridos correspondientes en Rust/SQLite. El contrato del Patient Hub sigue pendiente y no forma parte de esta copia.
+
+La [especificación del escritorio para API v1.3](desktop-api-v1.3.md) define el alcance objetivo del consumidor y de la vertical clínica solicitada para revisión. No sustituye el contrato remoto ni acredita su implementación.
+
+Esta ruta contenía la especificación inicial 0.1 del 2026-10-21, trasladada al repositorio de API. Se conserva como punto de enlace del escritorio, sin mantener una segunda especificación editable ni duplicar el contrato.
 
 ## Referencias
 
-- [Master Plan](../master-plan.md), [arquitectura](../technical-architecture.md) y [especificación del Hub](nightingale-patient-hub.md).
-- [OWASP REST Security](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html), [PostgreSQL 18: transacciones](https://www.postgresql.org/docs/18/tutorial-transactions.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html) y [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html).
+- [Guía y contrato API v1.3](../contracts/api-v1/nightingale-api.md).
+- [Master Plan](../master-plan.md), [arquitectura](../technical-architecture.md) y [documentación del Hub](../../patient-hub-docs/README.md).
+- [OWASP REST Security](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html) y [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html).

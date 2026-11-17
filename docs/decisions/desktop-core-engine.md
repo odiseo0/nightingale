@@ -3,7 +3,7 @@
 **Estado:** Aprobado por el usuario en C01 el 2026-10-29.
 **Fecha:** 2026-10-29  
 **Plan:** [P-20261029-03-core-engine](../../tasks/P-20261029-03-core-engine/plan.md)  
-**Contrato remoto:** Nightingale API v1, revisión fija `api-v1.1`.
+**Contrato remoto:** Nightingale API v1, revisión fija `api-v1.3`.
 
 ## Contexto
 

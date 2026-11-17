@@ -1,5 +1,9 @@
 # Plan Maestro de Diseño e Interfaz de Nightingale
 
+> **Patient Hub, actualización del 2026-11-14:** el [plan maestro del Hub](../patient-hub-docs/Master-Plan.md) y sus [flujos](../patient-hub-docs/flujos-y-experiencia.md) añaden las plantillas públicas de médico y centro. S14 conserva sus reglas compatibles para una cita existente; su alcance anterior no definía el micrositio. La atribución de API propia al Hub queda sustituida por servidor completo en Nightingale API. El diseño detallado del nuevo micrositio está pendiente y pertenece al repositorio del Hub. Esta nota no modifica los valores de DESIGN.md ni aprueba implementación.
+
+> **Registro clínico, alcance del 2026-11-16:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las etapas clínicas 1 y 2 a la experiencia objetivo. Las superficies clínicas se diseñarán en sus tareas aprobadas con permisos, estados de cobertura y privacidad por sección; esta alineación no las declara diseñadas o implementadas ni modifica `design-prototype/`.
+
 **Versión:** 0.1\
 **Fecha:** 2026-11-08\
 **Estado:** Aprobado\
@@ -114,6 +118,7 @@ La interfaz cubre:
 - Agenda y disponibilidad.
 - Creación y gestión de citas.
 - Datos administrativos de pacientes y contactos.
+- Registro clínico de las etapas 1 y 2, limitado por permisos de sección.
 - Solicitudes de cambio.
 - Lista de espera y ofertas.
 - Comunicaciones y respuestas.
@@ -127,7 +132,7 @@ La interfaz cubre:
 
 No se diseñarán como parte de esta versión:
 
-- Historia clínica, diagnósticos, resultados médicos o imágenes clínicas.
+- Diagnósticos o recomendaciones automatizadas, imágenes clínicas, laboratorio y adjuntos.
 - Recomendaciones médicas automatizadas o predicción de ausencias.
 - Check-in, filas presenciales, pagos, seguros o autorizaciones.
 - Chat libre o compositor general de WhatsApp.
@@ -1118,7 +1123,7 @@ Las acciones sobre permisos, dispositivos, cuenta, cancelaciones y cambios con i
 
 La interfaz utilizará español claro, directo y administrativo. Una acción tendrá un único nombre en todo el producto. No se alternarán Eliminar/Borrar, Guardar/Crear o Reprogramar/Cambiar para el mismo resultado.
 
-Los textos explicarán resultado y siguiente paso, evitando jerga técnica, alarmismo y lenguaje clínico fuera de alcance. Los ejemplos deberán ser ficticios y representativos.
+Los textos explicarán resultado y siguiente paso, evitando jerga técnica, alarmismo y lenguaje clínico fuera del alcance contratado. Los ejemplos deberán ser ficticios y representativos.
 
 ### 26.2 Vocabulario de estados
 
@@ -1530,7 +1535,7 @@ Cada cierre deberá actualizar este documento, un ADR o el plan propietario corr
 
 ## 34. Resumen normativo
 
-Nightingale es una interfaz administrativa HealthTech para médicos, especialistas y asistentes. Su experiencia prioriza Agenda, claridad, continuidad, lectura densa y acciones explícitas. No incorpora historia clínica ni funciones fuera del alcance.
+Nightingale es una interfaz HealthTech para médicos, especialistas y asistentes. Su experiencia prioriza Agenda, claridad, continuidad, lectura densa y acciones explícitas. Incorpora el registro clínico contratado con permisos por sección y mantiene fuera toda función no aprobada.
 
 El lenguaje visual procede de DS: superficies claras, azul controlado, Montserrat para títulos, Mulish para texto general/técnico y Phosphor Icons. Attio, Linear y Twenty inspiran precisión administrativa, no identidad ni funcionalidad.
 

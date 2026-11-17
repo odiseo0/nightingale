@@ -1,50 +1,68 @@
 {
   "deviceRegistration": {
-    "deviceName": "Equipo de prueba",
-    "clientVersion": "0.1.0",
+    "deviceName": "Equipo ficticio",
+    "clientVersion": "0.0.0-fixture",
     "localSchemaVersion": 1
   },
   "registerAccountDevice": {
-    "operationId": "019f0000-0000-7000-8000-000000000001",
+    "operationId": "019a1234-0000-7000-8000-000000000010",
     "contractVersion": 1,
     "action": "RegisterAccountDevice",
-    "entityKey": "{{deviceId}}",
+    "entityKey": "019a1234-0000-7000-8000-000000000011",
     "expectedVersion": 0,
     "payload": {}
   },
   "registerPatient": {
-    "operationId": "019f0000-0000-7000-8000-000000000002",
+    "operationId": "019a1234-0000-7000-8000-000000000012",
     "contractVersion": 1,
     "action": "RegisterPatient",
-    "entityKey": "019f0000-0000-7000-8000-000000000101",
+    "entityKey": "019a1234-0000-7000-8000-000000000013",
     "expectedVersion": 0,
-    "payload": {"fullName": "Paciente de prueba"}
+    "payload": {
+      "fullName": "Paciente ficticio",
+      "birthDate": "2000-02-29"
+    }
   },
   "updatePatient": {
-    "operationId": "019f0000-0000-7000-8000-000000000003",
+    "operationId": "019a1234-0000-7000-8000-000000000014",
     "contractVersion": 1,
     "action": "UpdatePatientProfile",
-    "entityKey": "019f0000-0000-7000-8000-000000000101",
+    "entityKey": "019a1234-0000-7000-8000-000000000013",
     "expectedVersion": 1,
-    "payload": {"phoneCode": "+58", "phone": "4125550101"}
+    "payload": {
+      "fullName": "Paciente ficticio corregido"
+    }
   },
   "staleUpdatePatient": {
-    "operationId": "019f0000-0000-7000-8000-000000000004",
+    "operationId": "019a1234-0000-7000-8000-000000000015",
     "contractVersion": 1,
     "action": "UpdatePatientProfile",
-    "entityKey": "019f0000-0000-7000-8000-000000000101",
+    "entityKey": "019a1234-0000-7000-8000-000000000013",
     "expectedVersion": 1,
-    "payload": {"fullName": "Nombre de prueba cambiado"}
+    "payload": {
+      "fullName": "Paciente con versión antigua"
+    }
   },
   "invalidPayload": {
-    "operationId": "019f0000-0000-7000-8000-000000000005",
+    "operationId": "019a1234-0000-7000-8000-000000000016",
     "contractVersion": 1,
     "action": "UpdatePatientProfile",
-    "entityKey": "019f0000-0000-7000-8000-000000000101",
+    "entityKey": "019a1234-0000-7000-8000-000000000013",
     "expectedVersion": 2,
-    "payload": {"unknownField": "dato ficticio"}
+    "payload": {
+      "birthDate": "2023-02-29"
+    }
   },
-  "snapshotRequest": {"appointmentsFrom": "2026-11-02", "appointmentsUntil": "2026-11-03"},
-  "heartbeat": {"event": "heartbeat", "data": {"serverTime": "2026-10-28T12:00:00Z"}},
-  "accessRevoked": {"event": "access_revoked"}
+  "snapshotRequest": {
+    "includeClinical": true
+  },
+  "heartbeat": {
+    "event": "heartbeat",
+    "data": {
+      "serverTime": "2026-11-16T12:00:00Z"
+    }
+  },
+  "accessRevoked": {
+    "event": "access_revoked"
+  }
 }

@@ -1,5 +1,7 @@
 # ADR: Tres proyectos y sincronización transaccional por API
 
+> **Actualización parcial del 2026-11-14:** se conservan los tres repositorios y la autoridad transaccional de Nightingale API. El reparto que daba servidor y datos propios al Hub queda sustituido por la [especificación técnica del Hub](../../patient-hub-docs/especificacion-tecnica.md): el Hub es interfaz web y todo su servidor vive en API. El [plan maestro del Hub](../../patient-hub-docs/Master-Plan.md) incluye micrositios públicos de médico y clínica. El cuerpo y el diagrama siguientes conservan el acuerdo histórico en esas partes; no restauran una API separada del Hub ni autorizan desarrollo.
+
 **Estado:** Aceptada por el usuario el 2026-10-21; actualización documental, sin implementación de servicios.
 **Fecha:** 2026-10-21
 **Sustituye:** el acceso directo del escritorio a PostgreSQL y el reparto cloud del [ADR anterior](native-desktop-cloud-boundaries.md). Conserva operación local, herramientas, plataformas, permisos offline y alcance del producto.

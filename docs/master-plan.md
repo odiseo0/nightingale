@@ -1,5 +1,9 @@
 # Plan Maestro de Desarrollo de Nightingale
 
+> **Actualización de alcance del Patient Hub, 2026-11-14:** su fuente específica es el [plan maestro del Hub](../patient-hub-docs/Master-Plan.md). Incluye micrositios públicos de médico independiente y clínica desde su primera versión, y conserva consulta, confirmación, cancelación y solicitud de reprogramación de citas existentes. Todo su servidor pertenece a Nightingale API; el Hub es solo interfaz en repositorio propio. Las menciones de este documento a API o almacenamiento propios del Hub y al límite exclusivo de vista de cita describen el acuerdo anterior y quedan sustituidas para ese proyecto. La ampliación pública de clínicas no cambia por sí sola la gestión del escritorio. No se autoriza implementación con esta nota.
+
+> **Registro clínico, alcance del 2026-11-16:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las etapas clínicas 1 y 2 al objetivo del escritorio. El componente `clinical_records` poseerá su dominio, vistas e intenciones; `identity` conservará los permisos por sección y `sync` su transporte. Las exclusiones clínicas generales anteriores quedan delimitadas por esa especificación; pacientes y citas siguen siendo administrativos. Esta alineación no acredita implementación ni activación clínica.
+
 **Versión:** 0.3\
 **Fecha:** 21/10/2026\
 **Estado:** Fuente de verdad técnica\
@@ -55,7 +59,7 @@ La [decisión de tres proyectos y sincronización transaccional por API](decisio
 
 La [referencia de Nightingale API](specifications/nightingale-api.md) identifica su fuente en el repositorio de API; la [especificación inicial del Patient Hub](specifications/nightingale-patient-hub.md) sigue como referencia hasta su traslado explícito. Cada proyecto posee sus contratos; las rutas del escritorio se conservan.
 
-Nightingale API está implementada en su repositorio y exporta su contrato ejecutable (OpenAPI, esquemas JSON, capacidades y manifiesto). Este repositorio conserva una copia fija de consulta en [`docs/contracts/`](contracts/api-v1/nightingale-api.md), revisión `api-v1.1` con corte del 2026-10-29; es el estado vigente del API para cualquier trabajo del escritorio que interactúe con él. La implementación del API no acredita el consumo: la integración del cliente Rust y su recuperación de extremo a extremo siguen pendientes en este repositorio.
+Nightingale API está implementada en su repositorio y exporta su contrato ejecutable (OpenAPI, esquemas JSON, capacidades y manifiesto). Este repositorio conserva una copia fija de consulta en [`docs/contracts/`](contracts/api-v1/nightingale-api.md), revisión `api-v1.3` con corte del 2026-11-16; es el estado vigente del API para cualquier trabajo del escritorio que interactúe con él. La implementación del API no acredita el consumo: la integración del cliente Rust y su recuperación de extremo a extremo siguen pendientes en este repositorio.
 
 Reglas de precedencia:
 
@@ -1547,8 +1551,8 @@ Las pruebas de aislamiento serán obligatorias para repositorios, conexiones Pos
 
 Se aplicará minimización:
 
-- Solo datos necesarios para citas y comunicación.
-- Sin historia clínica en el alcance inicial.
+- Solo datos necesarios para citas, comunicación y el registro clínico autorizado.
+- Datos clínicos limitados a las secciones y permisos de la especificación API v1.3.
 - Sin diagnósticos en mensajes.
 - Sin datos personales completos en colas cuando baste un identificador.
 - Sin cuerpos sensibles en logs generales.
@@ -1966,7 +1970,7 @@ No se aceptarán excepciones implícitas basadas únicamente en urgencia o conve
 
 Este plan conserva abiertos los puntos que requieren evaluación específica:
 
-1. Contrato HTTP transaccional de sincronización, orden confirmado del Change Log y compatibilidad; la propiedad de migraciones operativas corresponde a Nightingale API. **Cerrado en el repositorio de API:** el contrato v1 (revisión `api-v1.1`) define esas formas y este repositorio conserva su copia fija en `docs/contracts/`; falta el consumo del escritorio, no la definición del contrato.
+1. Contrato HTTP transaccional de sincronización, orden confirmado del Change Log y compatibilidad; la propiedad de migraciones operativas corresponde a Nightingale API. **Cerrado en el repositorio de API:** el contrato v1 (revisión `api-v1.3`) define esas formas y este repositorio conserva su copia fija en `docs/contracts/`; falta el consumo del escritorio, no la definición del contrato.
 2. Contratos HTTP de los servicios de apoyo, propietario de su fuente y frontera exacta Citas/Patient Hub.
 3. Proveedor cloud.
 4. Versiones y arquitecturas de distribución soportadas; Windows, macOS y Linux ya están confirmados para la base de desarrollo.

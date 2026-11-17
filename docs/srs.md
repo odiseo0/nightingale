@@ -1,5 +1,9 @@
 # Especificación de Requisitos de Software (SRS): Nightingale
 
+> **Patient Hub, alcance del 2026-11-14:** la especificación del proyecto se reúne en [patient-hub-docs/](../patient-hub-docs/README.md). Su [plan maestro](../patient-hub-docs/Master-Plan.md) añade las presentaciones públicas de médicos y centros desde la primera versión, conserva consulta, confirmación, cancelación y solicitud de reprogramación y asigna todo su servidor a Nightingale API. Las restricciones anteriores de este documento sobre esa presentación pública y el servidor propio del Hub quedan sustituidas para el Hub; no se amplía por ello la gestión interna del escritorio ni se permite al paciente reservar o marcar ausencia.
+
+> **Registro clínico, alcance del 2026-11-16:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las etapas clínicas 1 y 2 con permisos por sección y operación local. Sustituye las exclusiones generales de historia clínica de este documento, pero mantiene fuera diagnósticos automatizados, decisiones clínicas, prescripción, laboratorio, adjuntos y analítica clínica. Esta alineación no declara la vertical implementada.
+
 > Documento centrado en la visión, el alcance y las funciones esperadas del producto. Las decisiones técnicas y de implementación quedan fuera de esta versión.
 
 ## 1. Identificación del producto
@@ -45,7 +49,7 @@ Las clínicas y los especialistas tendrán mayor seguridad sobre la disponibilid
 4. Recuperar horarios cancelados mediante una lista de espera.
 5. Mostrar indicadores básicos sobre citas, confirmaciones, cancelaciones, asistencia y ausencias.
 
-El seguimiento clínico, las analíticas avanzadas y la gestión de récipes podrán evaluarse en versiones posteriores, pero no constituyen el foco inicial.
+El registro clínico de las etapas 1 y 2 forma parte del objetivo aprobado; las analíticas avanzadas y la gestión de récipes podrán evaluarse en versiones posteriores.
 
 ## 5. Usuarios y participantes
 
@@ -63,6 +67,7 @@ Las listas de este documento definen el alcance esperado; no indican funciones i
 ### 6.1 Funciones incluidas en la primera versión
 
 - Registro y administración de los datos básicos de pacientes.
+- Registro clínico de las etapas 1 y 2 con permisos independientes por sección.
 - Consulta del profesional, su especialidad, servicios y horarios previamente configurados.
 - Creación, consulta, confirmación, cancelación y reprogramación de citas.
 - Control de disponibilidad y prevención de conflictos de horario.
@@ -76,7 +81,6 @@ Las listas de este documento definen el alcance esperado; no indican funciones i
 
 - Administración avanzada de múltiples clínicas, sedes o redes hospitalarias.
 - Autogestión completa de médicos y de la estructura organizativa de la clínica.
-- Historia clínica electrónica.
 - Diagnósticos o recomendaciones médicas automatizadas.
 - Check-In y gestión de filas presenciales.
 - Pagos, seguros y autorizaciones.
@@ -167,7 +171,7 @@ P05 y P06, aprobados por el usuario el 2026-10-23, separan la solicitud del esta
 - Comunicaciones enviadas y respuestas recibidas.
 - Usuarios internos, funciones y permisos.
 
-**Información que no deberá almacenarse en la primera versión:** historia clínica, diagnósticos, resultados médicos, imágenes clínicas, información financiera completa o cualquier dato que no sea necesario para administrar la cita.
+**Información que no deberá almacenarse:** resultados de laboratorio, imágenes clínicas, adjuntos, información financiera completa o contenido fuera del registro clínico contratado y de la administración de citas.
 
 ## 11. Expectativas de calidad
 
@@ -202,7 +206,7 @@ WhatsApp será la única integración externa considerada indispensable en la pr
 
 **Restricciones conocidas:**
 
-- El producto inicial se concentrará en la gestión de citas y no sustituirá una historia clínica ni un sistema hospitalario completo.
+- El producto inicial combinará gestión de citas y el registro clínico contratado, sin sustituir un sistema hospitalario completo.
 - Deberá ser utilizable desde teléfonos y equipos con conectividad irregular.
 - Los pacientes no deberán instalar una aplicación.
 - Los mensajes deberán evitar información clínica sensible.
@@ -256,7 +260,6 @@ Los valores iniciales y las metas numéricas deberán establecerse con datos rea
 
 ### No forma parte del producto inicial
 
-- Historia clínica electrónica.
 - Diagnósticos o recomendaciones médicas automatizadas.
 - Inteligencia artificial para predecir ausencias.
 - Check-In y filas presenciales.
@@ -280,4 +283,4 @@ Las preguntas sobre el segmento inicial, la creación de citas por el paciente y
 
 ## 17. Resumen ejecutivo
 
-> **Nightingale** será una solución dirigida inicialmente a médicos y especialistas independientes y sus asistentes. Permitirá centralizar las citas, automatizar recordatorios y facilitar que los pacientes gestionen citas existentes mediante un Patient Hub sencillo. Su primera versión incluirá el registro básico de pacientes, el motor de agenda, las confirmaciones, cancelaciones y reprogramaciones, las notificaciones por WhatsApp, la lista de espera y los indicadores operativos. Excluirá la historia clínica, los diagnósticos automatizados, los pagos, las autorizaciones y las integraciones con sistemas clínicos existentes. El producto será considerado exitoso cuando reduzca las ausencias y el trabajo administrativo, aumente las confirmaciones y permita recuperar de forma medible los horarios cancelados.
+> **Nightingale** será una solución dirigida inicialmente a médicos y especialistas independientes y sus asistentes. Permitirá centralizar las citas, automatizar recordatorios y facilitar que los pacientes gestionen citas existentes mediante un Patient Hub sencillo. Su primera versión incluirá el registro básico y clínico autorizado de pacientes, el motor de agenda, las confirmaciones, cancelaciones y reprogramaciones, las notificaciones por WhatsApp, la lista de espera y los indicadores operativos. Excluirá los diagnósticos automatizados, la prescripción, los pagos, las autorizaciones y las integraciones con sistemas clínicos existentes. El producto será considerado exitoso cuando reduzca las ausencias y el trabajo administrativo, aumente las confirmaciones y permita recuperar de forma medible los horarios cancelados.

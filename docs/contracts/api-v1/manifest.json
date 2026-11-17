@@ -1,14 +1,16 @@
 {
   "files": {
-    "accepted-operations.schema.json": "1a80185cffe10c5177d37be5be396427fedc38a893d3637179fa418dd2a31493",
-    "capabilities.json": "e7466d9ee7977626bd1705a163ee3a58d229ce7d9516ce3dd3abf501f053b5d5",
-    "openapi.json": "a35f7e2fd1dfc7848cc504e81c5eb6fa98fd0998d83805f5e9e3877f29cdaaeb",
-    "public-models.schema.json": "1fb0bf65989f68c50a5bbd54910d68aad99aa770b5a2b48b9e18a8daff9e4eeb",
-    "sse.schema.json": "3e3ca8276a9f76045b549fe0fe0a9a1a1cc8ce2fe902031488c40cc9c017e2d4"
+    "accepted-operations.schema.json": "e3a7f479c8072f9ee0ff8adc7498aac7c17b1662e6c5bc53f3ff068d5fcb0350",
+    "capabilities.json": "577a9cfe11a3f1a85b85a38bd25456fcf9424bb60ac365e2012a21128c318a22",
+    "openapi.json": "880b74b88d9e11f2a5f66a834446031c34281dcd2704ebc85bf87fb9eacfde38",
+    "public-models.schema.json": "88383b1e5ecda5ff9101fc10e936116123a57e823660c5bfaf4eb0318864383c",
+    "sse.schema.json": "46faf79cebc016547c88ca24a1eee6cb09b6241a0d830f8ea7ce606213eee414"
   },
   "generated": true,
-  "modelRevision": "api-v1.1",
+  "modelRevision": "api-v1.3",
   "origin": "scripts/export_contracts.py",
-  "paths": 46,
-  "schemas": 70
+  "paths": 78,
+  "schemas": 127,
+  "sourceHead": "de3bbcbcca3f3d26a6ac27e071d8f226630f7eb3",
+  "sourceSha256": "a575a52c4f692a24cdf526ecdbd3310fc05c4b9f6b99c416c2294d0e7968fddd"
 }

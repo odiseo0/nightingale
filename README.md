@@ -1,6 +1,6 @@
 # Nightingale
 
-Aplicación de escritorio para gestionar citas y reducir ausencias en consultas médicas. Esta base prepara el trabajo del equipo: React llama a Rust mediante Tauri y Rust abre una base SQLite local con una migración de metadatos.
+Aplicación de escritorio para gestionar citas, reducir ausencias y mantener el registro clínico autorizado en consultas médicas. React llama a Rust mediante Tauri y Rust conserva el trabajo local en SQLite.
 
 Todavía no hay gestión de pacientes o citas, sesión, sincronización ni servicios web. No introduzcas datos reales: falta definir el cifrado y las claves.
 
@@ -13,10 +13,14 @@ El sistema tendrá tres proyectos con repositorios propios:
 | Proyecto | Responsabilidad |
 |---|---|
 | **Nightingale** | Este escritorio: Tauri, React, Rust, SQLite y sincronización local. |
-| **Nightingale Patient Hub** | Web y API propia; enlaces y acciones del paciente sobre citas existentes. Su backend llama a Nightingale API para consultar y modificar citas. |
+| **Nightingale Patient Hub** | Interfaz web en repositorio propio: micrositio público de médico o centro y gestión limitada de citas existentes. Todo su servidor pertenece a Nightingale API. |
 | **Nightingale API** | Python/FastAPI, aceptación transaccional, sincronización y PostgreSQL privado; módulos y workers de recordatorios, integración con n8n y analítica. |
 
-Rust consumirá la API del Hub para sus capacidades y conservará una vista local versionada. Los workers ejecutarán trabajo externo después del commit, sin bloquear transacciones de sincronización. n8n seguirá siendo una herramienta externa.
+Rust consumirá Nightingale API para los resultados del Hub y conservará una vista local versionada. Los workers ejecutarán trabajo externo después del commit, sin bloquear transacciones de sincronización. n8n seguirá siendo una herramienta externa.
+
+La [documentación del Patient Hub](patient-hub-docs/README.md), recopilada el 2026-11-14, contiene su [plan maestro](patient-hub-docs/Master-Plan.md) y [especificación técnica](patient-hub-docs/especificacion-tecnica.md). Incluye desde su primera versión las presentaciones públicas de médicos independientes y centros; no añade gestión interna completa de clínicas al escritorio ni acredita implementación del Hub.
+
+La [especificación de escritorio para API v1.3](docs/specifications/desktop-api-v1.3.md) fija la actualización administrativa y la vertical clínica objetivo. Durante su implementación incremental, las capturas de producción mantienen `includeClinical=false` hasta la activación expresamente planeada.
 
 Sin conexión se usarán los últimos permisos válidos; cambiarlos requiere conexión. El [ADR vigente y su diagrama](docs/decisions/transactional-sync-three-projects.md) y las especificaciones breves de [Nightingale API](docs/specifications/nightingale-api.md) y [Patient Hub](docs/specifications/nightingale-patient-hub.md) recogen el diseño. Los otros dos repositorios se crearán aparte. Son objetivos del producto; la base disponible sigue limitada al diagnóstico y los metadatos SQLite descritos arriba.
 

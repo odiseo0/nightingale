@@ -425,6 +425,7 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             role: response.role,
             status: response.status,
             allowed_actions: response.allowed_actions,
+            clinical_permissions: Some(response.clinical_permissions),
             checked_at_millis,
         };
 
@@ -482,11 +483,13 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             let tx = connection
                 .transaction()
                 .map_err(|_| NightingaleError::internal("transacción de salida fallida"))?;
+
             if SqliteAccessStore.context(&tx)?.is_some_and(|context| {
                 context.issuer == identity.0 && context.subject == identity.1
             }) {
                 SqliteAccessStore.clear_context(&tx)?;
             }
+
             tx.commit()
                 .map_err(|_| NightingaleError::internal("transacción de salida fallida"))
         })

@@ -7,7 +7,7 @@ use crate::components::sync::{
 use crate::platform::http::APITransport;
 use crate::shared_kernel::{NightingaleError, id::OperationContext};
 use crate::tests::components::sync::download_tests::{
-    Database, access, credential, cursor, group, scope,
+    Database, access, credential, cursor, group, scope, window,
 };
 use crate::{
     components::sync::{
@@ -26,8 +26,8 @@ use std::cell::Cell;
 
 fn snapshot(total: i64) -> Snapshot {
     serde_json::from_value(json!({
-        "snapshotId":"019a1234-0000-7000-8000-000000000300","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.1",
-        "window":cursor("base").window,"baseCursor":"snapshot-base","expiresAt":"2026-10-30T23:00:00Z","itemCount":total
+        "snapshotId":"019a1234-0000-7000-8000-000000000300","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.3",
+        "window":window(),"baseCursor":"snapshot-base","expiresAt":"2026-10-30T23:00:00Z","itemCount":total,"clinicalSections":[]
     })).unwrap()
 }
 
@@ -49,7 +49,7 @@ fn items(count: usize) -> Vec<SnapshotItem> {
 }
 
 fn save(c: &mut Connection, snapshot: &Snapshot) {
-    c.execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),scope().permission_epoch,snapshot.snapshot_id.as_str(),snapshot.base_cursor,encode(&snapshot.window).unwrap(),snapshot.expires_at,snapshot.item_count]).unwrap();
+    c.execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),scope().permission_epoch,snapshot.snapshot_id.as_str(),snapshot.base_cursor,encode(&SnapshotScope { window: snapshot.window.clone(), include_clinical: false, clinical_sections: snapshot.clinical_sections.clone() }).unwrap(),snapshot.expires_at,snapshot.item_count]).unwrap();
 }
 
 fn count(c: &Connection, table: &str) -> i64 {
@@ -93,7 +93,9 @@ fn empty_profile_downloads_multiple_snapshot_pages_installs_and_continues_increm
             if request.contains("/access ") {
                 (200, access(1, "active"))
             } else if request.starts_with("POST ") {
-                assert!(request.ends_with("{}"));
+                let body: Value =
+                    serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+                assert_eq!(body, json!({"includeClinical": false}));
                 (200, json!(snapshot(101)))
             } else if request.contains("/items?") {
                 let all = items(101);
@@ -606,6 +608,211 @@ fn expired_scope_changed_and_missing_snapshot_discard_only_staging_for_explicit_
             api.finish();
         }
     });
+}
+
+#[test]
+fn response_without_clinical_sections_means_empty_scope_and_non_empty_sections_are_rejected() {
+    let body = json!({
+        "snapshotId":"019a1234-0000-7000-8000-000000000300","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.3",
+        "window":window(),"baseCursor":"snapshot-base","expiresAt":"2026-10-30T23:00:00Z","itemCount":0
+    });
+    let parsed: Snapshot = serde_json::from_value(body.clone()).unwrap();
+    assert!(parsed.clinical_sections.is_empty());
+
+    tauri::async_runtime::block_on(async {
+        let db = Database::new();
+        let api = TestApi::new(4, move |request| {
+            if request.contains("/access ") {
+                (200, access(1, "active"))
+            } else if request.starts_with("DELETE ") {
+                (204, Value::Null)
+            } else {
+                (200, body.clone())
+            }
+        });
+        let config = APIConfig::parse(&api.url).unwrap();
+        let http = APITransport::new(APIConfig::parse(&api.url).unwrap()).unwrap();
+        assert!(matches!(
+            SnapshotRecovery {
+                http: &http,
+                database: &db.data
+            }
+            .rebuild(
+                &credential(&config),
+                &scope(),
+                &SystemClock,
+                SnapshotMode::Resume,
+                &()
+            )
+            .await
+            .unwrap(),
+            SnapshotOutcome::Installed {
+                cleanup_pending: false
+            }
+        ));
+        api.finish();
+
+        let db = Database::new();
+        let mut with_sections = json!(snapshot(0));
+        with_sections["clinicalSections"] = json!(["profile"]);
+        let api = TestApi::new(2, move |request| {
+            if request.contains("/access ") {
+                (200, access(1, "active"))
+            } else {
+                (200, with_sections.clone())
+            }
+        });
+        let config = APIConfig::parse(&api.url).unwrap();
+        let http = APITransport::new(APIConfig::parse(&api.url).unwrap()).unwrap();
+        assert!(
+            SnapshotRecovery {
+                http: &http,
+                database: &db.data
+            }
+            .rebuild(
+                &credential(&config),
+                &scope(),
+                &SystemClock,
+                SnapshotMode::Resume,
+                &()
+            )
+            .await
+            .is_err()
+        );
+        api.finish();
+    });
+}
+
+#[test]
+fn legacy_window_metadata_requires_recovery_and_restart_keeps_outbox_and_intentions() {
+    tauri::async_runtime::block_on(async {
+        let db = Database::new();
+        let before = {
+            let mut c = db.data.lock().unwrap();
+            let tx = c.transaction().unwrap();
+            record_operation(
+                &tx,
+                &SqliteOperationStore,
+                &UuidV7Generator,
+                &SystemClock,
+                NewOperation {
+                    context: scope(),
+                    depends_on: vec![],
+                    action: "RegisterPatient".into(),
+                    entity_type: "patient_profile".into(),
+                    entity_key: json!("019a1234-0000-7000-8000-000000000011"),
+                    expected_version: 0,
+                    payload: json!({"fullName":"Offline intention"}),
+                    occurred_at_local: None,
+                },
+            )
+            .unwrap();
+            tx.commit().unwrap();
+            // Metadata written by the format before clinical scopes: a bare SyncWindow.
+            c.execute(
+                "INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",
+                params![
+                    scope().account_id.as_str(),
+                    scope().user_id.as_str(),
+                    scope().device_id.as_str(),
+                    scope().permission_epoch,
+                    "019a1234-0000-7000-8000-000000000300",
+                    "snapshot-base",
+                    encode(&window()).unwrap(),
+                    "2026-10-30T23:00:00Z",
+                    0
+                ],
+            )
+            .unwrap();
+            (
+                count(&c, "sync_outbox"),
+                count(&c, "sync_snapshot_recovery"),
+            )
+        };
+        let api = TestApi::new(1, |_| (200, access(1, "active")));
+        let config = APIConfig::parse(&api.url).unwrap();
+        let http = APITransport::new(APIConfig::parse(&api.url).unwrap()).unwrap();
+        assert!(matches!(
+            SnapshotRecovery {
+                http: &http,
+                database: &db.data
+            }
+            .rebuild(
+                &credential(&config),
+                &scope(),
+                &SystemClock,
+                SnapshotMode::Resume,
+                &()
+            )
+            .await
+            .unwrap(),
+            SnapshotOutcome::RecoveryRequired
+        ));
+        api.finish();
+
+        let api = TestApi::new(4, |request| {
+            if request.contains("/access ") {
+                (200, access(1, "active"))
+            } else if request.starts_with("DELETE ") {
+                (204, Value::Null)
+            } else {
+                (200, json!(snapshot(0)))
+            }
+        });
+        let config = APIConfig::parse(&api.url).unwrap();
+        let http = APITransport::new(APIConfig::parse(&api.url).unwrap()).unwrap();
+        assert!(matches!(
+            SnapshotRecovery {
+                http: &http,
+                database: &db.data
+            }
+            .rebuild(
+                &credential(&config),
+                &scope(),
+                &SystemClock,
+                SnapshotMode::Restart,
+                &()
+            )
+            .await
+            .unwrap(),
+            SnapshotOutcome::Installed {
+                cleanup_pending: false
+            }
+        ));
+        api.finish();
+
+        let c = db.data.lock().unwrap();
+        assert_eq!(count(&c, "sync_outbox"), before.0);
+        assert_eq!(count(&c, "sync_snapshot_recovery"), 0);
+        assert_eq!(count(&c, "sync_snapshot_items"), 0);
+        let pending = SqliteOperationStore.list_pending(&c, 10).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].payload, json!({"fullName":"Offline intention"}));
+    });
+}
+
+#[test]
+fn corrupt_window_metadata_is_rejected_not_recovered() {
+    let db = Database::new();
+    db.data
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",
+            params![
+                scope().account_id.as_str(),
+                scope().user_id.as_str(),
+                scope().device_id.as_str(),
+                scope().permission_epoch,
+                "019a1234-0000-7000-8000-000000000300",
+                "snapshot-base",
+                "{\"not\":\"a window\"}",
+                "2026-10-30T23:00:00Z",
+                0
+            ],
+        )
+        .unwrap();
+    assert!(load(&db.data.lock().unwrap(), &scope()).is_err());
 }
 
 #[test]

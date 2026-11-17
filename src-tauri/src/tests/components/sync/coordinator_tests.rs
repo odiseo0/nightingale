@@ -519,7 +519,7 @@ fn new_epoch_rebuilds_before_incremental_and_never_relabels_old_intentions() {
                 assert!(!request.contains("/sync/operations"));
                 (
                     200,
-                    json!({"snapshotId":"019a1234-0000-7000-8000-000000000500","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.1","window":cursor("base").window,"baseCursor":"new-epoch-base","expiresAt":"2026-10-30T23:00:00Z","itemCount":0}),
+                    json!({"snapshotId":"019a1234-0000-7000-8000-000000000500","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.3","window":cursor("base").window["window"],"baseCursor":"new-epoch-base","expiresAt":"2026-10-30T23:00:00Z","itemCount":0,"clinicalSections":[]}),
                 )
             }
         });
@@ -734,7 +734,7 @@ fn expired_cursor_after_pending_release_starts_one_fresh_capture_in_same_cycle()
                 }
                 (
                     200,
-                    json!({"snapshotId":"019a1234-0000-7000-8000-000000000501","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.1","window":cursor("base").window,"baseCursor":"fresh-base","expiresAt":"2026-10-30T23:00:00Z","itemCount":0}),
+                    json!({"snapshotId":"019a1234-0000-7000-8000-000000000501","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.3","window":cursor("base").window["window"],"baseCursor":"fresh-base","expiresAt":"2026-10-30T23:00:00Z","itemCount":0,"clinicalSections":[]}),
                 )
             }
         });

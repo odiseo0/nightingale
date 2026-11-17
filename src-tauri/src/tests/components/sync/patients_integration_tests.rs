@@ -185,7 +185,7 @@ fn offline_register_responsible_cycle_conflict_remove_and_snapshot_over_http() {
             if request.contains("/access ") {
                 return (
                     200,
-                    json!({"accountId":scope().account_id,"userId":scope().user_id,"deviceId":scope().device_id,"permissionEpoch":1,"role":"assistant","status":"active","allowedActions":allowed}),
+                    json!({"accountId":scope().account_id,"userId":scope().user_id,"deviceId":scope().device_id,"permissionEpoch":1,"role":"assistant","status":"active","allowedActions":allowed,"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}}),
                 );
             }
             if request.contains("/sync/operations ") {
@@ -243,7 +243,7 @@ fn offline_register_responsible_cycle_conflict_remove_and_snapshot_over_http() {
             assert!(request.contains("/sync/snapshots"));
             (
                 200,
-                json!({"snapshotId":"019a1234-0000-7000-8000-000000000300","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.1","window":cursor("base").window,"baseCursor":"fresh-base","expiresAt":"2099-11-05T23:00:00Z","itemCount":5}),
+                json!({"snapshotId":"019a1234-0000-7000-8000-000000000300","accountId":scope().account_id,"contractVersion":1,"modelRevision":"api-v1.3","window":cursor("base").window["window"],"baseCursor":"fresh-base","expiresAt":"2099-11-05T23:00:00Z","itemCount":5,"clinicalSections":[]}),
             )
         });
         let config = APIConfig::parse(&api.url).unwrap();

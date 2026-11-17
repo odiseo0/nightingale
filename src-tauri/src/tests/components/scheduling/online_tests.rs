@@ -32,7 +32,7 @@ fn access_response() -> Value {
         "permissionEpoch":1,
         "role":"assistant",
         "status":"active",
-        "allowedActions":["CreateScheduleRule"]
+        "allowedActions":["CreateScheduleRule"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}
     })
 }
 

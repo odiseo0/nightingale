@@ -1,6 +1,6 @@
 mod appointments_integration_tests;
 mod catalog_integration_tests;
-mod contract_tests;
+pub(crate) mod contract_tests;
 mod coordinator_tests;
 mod development_tests;
 mod dispatch_tests;

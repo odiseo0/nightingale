@@ -64,6 +64,16 @@ const MIGRATIONS: &[Migration] = &[
         name: "0010_appointments",
         sql: include_str!("../../../migrations/0010_appointments.sql"),
     },
+    Migration {
+        version: 11,
+        name: "0011_identity_clinical_access",
+        sql: include_str!("../../../migrations/0011_identity_clinical_access.sql"),
+    },
+    Migration {
+        version: 12,
+        name: "0012_clinical_records",
+        sql: include_str!("../../../migrations/0012_clinical_records.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -414,6 +424,72 @@ mod tests {
                 .unwrap(),
             2
         );
+    }
+
+    #[test]
+    fn clinical_access_upgrade_preserves_legacy_access_without_grants_and_rolls_back() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..10]).unwrap();
+        connection.execute(
+            "INSERT INTO identity_account_access VALUES ('account','user','device','assistant','active',1,'[]',42)",
+            [],
+        ).unwrap();
+        let broken_sql = format!("{}\nINVALID SQL;", MIGRATIONS[10].sql);
+        let mut broken = MIGRATIONS.to_vec();
+        broken[10].sql = &broken_sql;
+        assert!(migrate(&mut connection, &broken).is_err());
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            10
+        );
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        let permissions = connection
+            .query_row(
+                "SELECT clinical_permissions FROM identity_account_access",
+                [],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap();
+        assert_eq!(permissions, None);
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT checked_at FROM identity_account_access",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            42
+        );
+    }
+
+    #[test]
+    fn failed_clinical_records_migration_preserves_schema_eleven_and_outbox() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = seed_0002(&path);
+        migrate(&mut connection, &MIGRATIONS[..11]).unwrap();
+        let before = legacy_rows(&connection);
+        let broken_sql = format!("{}\nINVALID SQL;", MIGRATIONS[11].sql);
+        let mut migrations = MIGRATIONS.to_vec();
+        migrations[11].sql = &broken_sql;
+        assert!(migrate(&mut connection, &migrations).is_err());
+        assert_eq!(legacy_rows(&connection), before);
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            11
+        );
+        assert!(!connection.table_exists(None, "clinical_local").unwrap());
+        drop(connection);
+        assert!(open(&path).is_ok());
     }
 
     #[test]

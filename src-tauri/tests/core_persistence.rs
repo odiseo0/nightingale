@@ -72,7 +72,7 @@ fn item() -> RemoteItem {
 fn cursor() -> StoredCursor {
     StoredCursor {
         cursor: "opaque-cursor".into(),
-        window: json!({"appointmentsFrom":"2026-10-01","appointmentsUntil":"2026-11-01"}),
+        window: json!({"window":{"appointmentsFrom":"2026-10-01","appointmentsUntil":"2026-11-01"},"includeClinical":false,"clinicalSections":[]}),
     }
 }
 
@@ -86,6 +86,7 @@ fn access_context_and_installation_survive_reopen_and_revocation() {
         role: AccessRole::Assistant,
         status: AccessStatus::Active,
         allowed_actions: vec!["RegisterPatient".into()],
+        clinical_permissions: None,
         checked_at_millis: 42,
     };
     let identity = IdentityContext {
@@ -375,7 +376,7 @@ fn failed_page_rolls_back_cursor_inbox_and_projection_without_changing_file() {
             .query_row("SELECT count(*) FROM schema_migrations", [], |row| row
                 .get::<_, i64>(0))
             .unwrap(),
-        10
+        12
     );
     drop(connection);
     assert_eq!(fs::read(&db.0).unwrap(), before);

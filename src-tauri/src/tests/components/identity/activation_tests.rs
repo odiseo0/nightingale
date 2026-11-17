@@ -1,7 +1,11 @@
 use crate::components::identity::application::*;
 use crate::components::{
     devices::activation::{CredentialFailure, DeviceCredentials},
-    identity::{api::IdentityAPI, domain::AccessStatus, oidc::OidcSession},
+    identity::{
+        api::IdentityAPI,
+        domain::{AccessStatus, ClinicalLevel, ClinicalSection},
+        oidc::OidcSession,
+    },
     sync::domain::OperationStatus,
 };
 use crate::platform::http::APITransport;
@@ -140,7 +144,7 @@ fn accounts(id: &str, total: u64) -> Value {
 }
 
 fn access(status: &str) -> Value {
-    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"role":"assistant","status":status,"permissionEpoch":3,"allowedActions":["RegisterPatient","UpdateAccountPolicy","RegisterAccountDevice"]})
+    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"role":"assistant","status":status,"permissionEpoch":3,"allowedActions":["RegisterPatient","UpdateAccountPolicy","RegisterAccountDevice"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read","allergies":"none","encounters":"read_write","notes":"read","measurements":"none","immunizations":"read_write","antecedents":"read"}})
 }
 
 fn error(code: &str) -> Value {
@@ -239,7 +243,7 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                         .to_ascii_lowercase()
                         .contains(&format!("authorization: bearer {OIDC_TOKEN}"))
                 );
-                assert_eq!(body(request)["localSchemaVersion"], 10);
+                assert_eq!(body(request)["localSchemaVersion"], 12);
 
                 return (201, issue());
             }
@@ -294,6 +298,18 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
         assert!(!access.allows_offline("UpdateAccountPolicy"));
         assert!(!access.allows_offline("RegisterAccountDevice"));
         assert!(!access.allows_offline("UnknownAction"));
+        for (section, expected) in [
+            (ClinicalSection::ClinicalProfile, ClinicalLevel::ReadWrite),
+            (ClinicalSection::Conditions, ClinicalLevel::Read),
+            (ClinicalSection::Allergies, ClinicalLevel::None),
+            (ClinicalSection::Encounters, ClinicalLevel::ReadWrite),
+            (ClinicalSection::Notes, ClinicalLevel::Read),
+            (ClinicalSection::Measurements, ClinicalLevel::None),
+            (ClinicalSection::Immunizations, ClinicalLevel::ReadWrite),
+            (ClinicalSection::Antecedents, ClinicalLevel::Read),
+        ] {
+            assert_eq!(access.clinical_level(section), expected);
+        }
         assert_intention(&database, &expected);
         drop(database);
         let database = db.open();
@@ -304,6 +320,18 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                 .unwrap()
                 .unwrap()
                 .allows_offline("RegisterPatient")
+        );
+        let reopened = service
+            .cached_access((ISSUER, SUBJECT), &account())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            reopened.clinical_level(ClinicalSection::Conditions),
+            ClinicalLevel::Read
+        );
+        assert_eq!(
+            reopened.clinical_level(ClinicalSection::Allergies),
+            ClinicalLevel::None
         );
         let access = service
             .activate(&session, &account(), &UuidV7Generator, &SystemClock)

@@ -17,16 +17,73 @@ pub enum AccessStatus {
     Inactive,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClinicalLevel {
+    None,
+    Read,
+    ReadWrite,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClinicalSection {
+    ClinicalProfile,
+    Conditions,
+    Allergies,
+    Encounters,
+    Notes,
+    Measurements,
+    Immunizations,
+    Antecedents,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClinicalPermissions {
+    pub clinical_profile: ClinicalLevel,
+    pub conditions: ClinicalLevel,
+    pub allergies: ClinicalLevel,
+    pub encounters: ClinicalLevel,
+    pub notes: ClinicalLevel,
+    pub measurements: ClinicalLevel,
+    pub immunizations: ClinicalLevel,
+    pub antecedents: ClinicalLevel,
+}
+
+impl ClinicalPermissions {
+    pub fn level(&self, section: ClinicalSection) -> ClinicalLevel {
+        match section {
+            ClinicalSection::ClinicalProfile => self.clinical_profile,
+            ClinicalSection::Conditions => self.conditions,
+            ClinicalSection::Allergies => self.allergies,
+            ClinicalSection::Encounters => self.encounters,
+            ClinicalSection::Notes => self.notes,
+            ClinicalSection::Measurements => self.measurements,
+            ClinicalSection::Immunizations => self.immunizations,
+            ClinicalSection::Antecedents => self.antecedents,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountAccess {
     pub context: OperationContext,
     pub role: AccessRole,
     pub status: AccessStatus,
     pub allowed_actions: Vec<String>,
+    pub clinical_permissions: Option<ClinicalPermissions>,
     pub checked_at_millis: i64,
 }
 
 impl AccountAccess {
+    pub fn clinical_level(&self, section: ClinicalSection) -> ClinicalLevel {
+        self.clinical_permissions
+            .as_ref()
+            .map_or(ClinicalLevel::None, |permissions| {
+                permissions.level(section)
+            })
+    }
+
     pub fn allows_offline(&self, action: &str) -> bool {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]

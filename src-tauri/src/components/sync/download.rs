@@ -79,6 +79,20 @@ impl ChangeDownloader<'_> {
                 return Ok(DownloadOutcome::RecoveryRequired);
             };
 
+            if cursor
+                .window
+                .get("includeClinical")
+                .and_then(|value| value.as_bool())
+                != Some(false)
+                || cursor
+                    .window
+                    .get("clinicalSections")
+                    .and_then(|value| value.as_array())
+                    .is_none_or(|sections| !sections.is_empty())
+            {
+                return Ok(DownloadOutcome::RecoveryRequired);
+            }
+
             let page = match SyncAPI(self.http)
                 .changes(&credential.token, &scope.account_id, &cursor.cursor)
                 .await

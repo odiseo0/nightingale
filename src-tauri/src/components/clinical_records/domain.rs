@@ -1,0 +1,368 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClinicalError {
+    pub code: String,
+    pub message: String,
+}
+
+pub type Result<T> = std::result::Result<T, ClinicalError>;
+
+impl ClinicalError {
+    pub fn new(code: &str, message: &str) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn validation() -> Self {
+        Self::new("VALIDATION_ERROR", "revise los datos clínicos")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceType {
+    Patient,
+    RelatedPerson,
+    Professional,
+    ExternalDocument,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SexAtBirth {
+    Male,
+    Female,
+    Other,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordStatus {
+    Valid,
+    #[serde(rename = "entered-in-error")]
+    EnteredInError,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionClinicalStatus {
+    Active,
+    Recurrence,
+    Relapse,
+    Inactive,
+    Remission,
+    Resolved,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionVerificationStatus {
+    Unconfirmed,
+    Provisional,
+    Differential,
+    Confirmed,
+    Refuted,
+    #[serde(rename = "entered-in-error")]
+    EnteredInError,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AllergyClinicalStatus {
+    Active,
+    Inactive,
+    Resolved,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AllergyVerificationStatus {
+    Unconfirmed,
+    Presumed,
+    Confirmed,
+    Refuted,
+    #[serde(rename = "entered-in-error")]
+    EnteredInError,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AllergyType {
+    Allergy,
+    Intolerance,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InformationStatus {
+    NotRecorded,
+    NotAsked,
+    Unknown,
+    NoneKnown,
+    HasEntries,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewSection {
+    Conditions,
+    Allergies,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatePrecision {
+    Year,
+    Month,
+    Day,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct ClinicalDate(String);
+
+impl<'de> Deserialize<'de> for ClinicalDate {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+
+        // Patches and stored views go through the same validation as parsed
+        // input, so no write can smuggle an invalid date into a draft.
+        ClinicalDate::parse(value).map_err(|_| serde::de::Error::custom("fecha clínica inválida"))
+    }
+}
+
+/// Text fields present in a write may not be empty after trimming; the
+/// original content is stored untouched. Absent (`None`) stays valid.
+pub fn validate_present_text(value: Option<&str>) -> Result<()> {
+    if value.is_some_and(|text| text.trim().is_empty()) {
+        return Err(ClinicalError::validation());
+    }
+
+    Ok(())
+}
+
+impl ClinicalDate {
+    pub fn parse(value: impl Into<String>) -> Result<Self> {
+        let value = value.into();
+        let valid = match value.split('-').collect::<Vec<_>>().as_slice() {
+            [year] => valid_year(year),
+            [year, month] => {
+                valid_year(year)
+                    && month.len() == 2
+                    && NaiveDate::from_ymd_opt(number(year), number(month) as u32, 1).is_some()
+            }
+            [year, month, day] => {
+                valid_year(year)
+                    && month.len() == 2
+                    && day.len() == 2
+                    && NaiveDate::from_ymd_opt(
+                        number(year),
+                        number(month) as u32,
+                        number(day) as u32,
+                    )
+                    .is_some()
+            }
+            _ => false,
+        };
+
+        if !valid {
+            return Err(ClinicalError::validation());
+        }
+
+        Ok(Self(value))
+    }
+
+    pub fn precision(&self) -> DatePrecision {
+        match self.0.len() {
+            4 => DatePrecision::Year,
+            7 => DatePrecision::Month,
+            _ => DatePrecision::Day,
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+fn number(value: &str) -> i32 {
+    value.parse().unwrap_or(0)
+}
+
+fn valid_year(value: &str) -> bool {
+    value.len() == 4 && value.bytes().all(|byte| byte.is_ascii_digit()) && number(value) > 0
+}
+
+pub fn age_on(birth_date: Option<&str>, as_of: NaiveDate) -> Result<Option<u32>> {
+    let Some(birth_date) = birth_date else {
+        return Ok(None);
+    };
+    let birth = NaiveDate::parse_from_str(birth_date, "%Y-%m-%d")
+        .map_err(|_| ClinicalError::validation())?;
+
+    if birth > as_of {
+        return Err(ClinicalError::validation());
+    }
+
+    let mut years = as_of.year() - birth.year();
+    let birthday = birth
+        .with_year(as_of.year())
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(as_of.year(), 3, 1).unwrap());
+
+    if as_of < birthday {
+        years -= 1;
+    }
+
+    Ok(Some(years as u32))
+}
+
+use chrono::Datelike;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClinicalProfile {
+    pub patient_id: String,
+    pub sex_at_birth: Option<SexAtBirth>,
+    pub source_type: Option<SourceType>,
+    pub birth_date: Option<String>,
+    pub version: i64,
+    pub patient_version: i64,
+    pub age_as_of: String,
+    pub age_years: Option<u32>,
+}
+
+impl ClinicalProfile {
+    pub fn absent(patient_id: String, patient_version: i64, age_as_of: String) -> Self {
+        Self {
+            patient_id,
+            sex_at_birth: None,
+            source_type: None,
+            birth_date: None,
+            version: 0,
+            patient_version,
+            age_as_of,
+            age_years: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Condition {
+    pub condition_id: String,
+    pub patient_id: String,
+    pub name: String,
+    pub clinical_status: ConditionClinicalStatus,
+    pub verification_status: ConditionVerificationStatus,
+    pub source_type: SourceType,
+    pub onset_date: Option<ClinicalDate>,
+    pub abatement_date: Option<ClinicalDate>,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Allergy {
+    pub allergy_id: String,
+    pub patient_id: String,
+    pub substance: String,
+    #[serde(rename = "type")]
+    pub kind: AllergyType,
+    pub reaction_description: Option<String>,
+    pub clinical_status: AllergyClinicalStatus,
+    pub verification_status: AllergyVerificationStatus,
+    pub source_type: SourceType,
+    pub onset_date: Option<ClinicalDate>,
+    pub last_occurrence_date: Option<ClinicalDate>,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SectionReview {
+    pub patient_id: String,
+    pub section: ReviewSection,
+    pub information_status: InformationStatus,
+    pub source_type: Option<SourceType>,
+    pub reviewed_by_user_id: Option<String>,
+    pub reviewed_at: Option<String>,
+    pub active_count: u64,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeasurementKind {
+    Weight,
+    Temperature,
+    OxygenSaturation,
+    HeartRate,
+    BloodPressure,
+}
+
+pub fn validate_measurement(
+    kind: MeasurementKind,
+    value: Option<f64>,
+    systolic: Option<f64>,
+    diastolic: Option<f64>,
+    unit: &str,
+) -> Result<()> {
+    let expected_unit = match kind {
+        MeasurementKind::Weight => "kg",
+        MeasurementKind::Temperature => "Cel",
+        MeasurementKind::OxygenSaturation => "%",
+        MeasurementKind::HeartRate => "/min",
+        MeasurementKind::BloodPressure => "mm[Hg]",
+    };
+
+    if unit != expected_unit
+        || !value.is_none_or(f64::is_finite)
+        || !systolic.is_none_or(f64::is_finite)
+        || !diastolic.is_none_or(f64::is_finite)
+    {
+        return Err(ClinicalError::validation());
+    }
+
+    let valid = if kind == MeasurementKind::BloodPressure {
+        value.is_none()
+            && systolic
+                .into_iter()
+                .chain(diastolic)
+                .any(|v| (20.0..=300.0).contains(&v))
+            && systolic
+                .into_iter()
+                .chain(diastolic)
+                .all(|v| (20.0..=300.0).contains(&v))
+    } else {
+        systolic.is_none()
+            && diastolic.is_none()
+            && value.is_some_and(|v| {
+                (match kind {
+                    MeasurementKind::Weight => 0.01..=1000.0,
+                    MeasurementKind::Temperature => 20.0..=45.0,
+                    MeasurementKind::OxygenSaturation => 0.0..=100.0,
+                    MeasurementKind::HeartRate => 1.0..=300.0,
+                    MeasurementKind::BloodPressure => unreachable!(),
+                })
+                .contains(&v)
+            })
+    };
+
+    if valid {
+        Ok(())
+    } else {
+        Err(ClinicalError::validation())
+    }
+}

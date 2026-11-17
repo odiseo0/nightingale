@@ -12,6 +12,88 @@ fn contract() -> Value {
 }
 
 #[test]
+fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
+    let manifest: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/manifest.json"
+    ))
+    .unwrap();
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let administrative_actions = [
+        "UpdateAccountDetails",
+        "UpdateAccountPolicy",
+        "SetAccountStatus",
+        "CreateInvitation",
+        "RevokeInvitation",
+        "SetMembershipStatus",
+        "RegisterAccountDevice",
+        "RevokeAccountDevice",
+        "RestoreAccountDevice",
+        "UpdateProfessionalProfile",
+        "RegisterPatient",
+        "UpdatePatientProfile",
+        "SetPatientCompletion",
+        "SetPatientProfileStatus",
+        "AddPatientIdentifier",
+        "CreateContactPerson",
+        "UpdateContactPerson",
+        "SetContactPersonStatus",
+        "CreatePatientContactRelationship",
+        "UpdatePatientContactRelationship",
+        "SetPatientContactRelationshipStatus",
+        "CreateService",
+        "UpdateService",
+        "SetServiceStatus",
+        "OfferService",
+        "UpdateServiceOffer",
+        "SetServiceOfferStatus",
+        "CreateScheduleRule",
+        "UpdateScheduleRule",
+        "SetScheduleRuleStatus",
+        "CreateScheduleException",
+        "UpdateScheduleException",
+        "SetScheduleExceptionStatus",
+        "CreateScheduleBlock",
+        "UpdateScheduleBlock",
+        "SetScheduleBlockStatus",
+        "CreateAppointment",
+        "ConfirmAppointment",
+        "RescheduleAppointment",
+        "CancelAppointment",
+        "CompleteAppointment",
+        "MarkAppointmentNoShow",
+    ];
+
+    assert_eq!(manifest["files"].as_object().unwrap().len(), 5);
+    assert_eq!(manifest["modelRevision"], "api-v1.3");
+    assert_eq!(
+        manifest["sourceHead"],
+        "de3bbcbcca3f3d26a6ac27e071d8f226630f7eb3"
+    );
+    assert_eq!(
+        manifest["sourceSha256"],
+        "a575a52c4f692a24cdf526ecdbd3310fc05c4b9f6b99c416c2294d0e7968fddd"
+    );
+    assert_eq!(capabilities["contractVersion"], 1);
+    assert_eq!(capabilities["modelRevision"], "api-v1.3");
+    assert_eq!(
+        capabilities["operationCatalog"].as_array().unwrap().len(),
+        66
+    );
+
+    for action in administrative_actions {
+        assert!(
+            capabilities["operationCatalog"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action))
+        );
+    }
+}
+
+#[test]
 fn account_services_actions_payload_models_and_keys_match_fixed_bundle() {
     let capabilities: Value = serde_json::from_str(include_str!(
         "../../../../../docs/contracts/api-v1/capabilities.json"
@@ -172,7 +254,7 @@ fn patients_actions_payload_models_and_keys_match_fixed_bundle() {
 
 // Test-only structural checks for the schema forms used in these fixtures.
 // Business validation, IANA zones and full date arithmetic belong to API.
-fn check(root: &Value, schema: &Value, value: &Value, path: &str) -> Result<(), String> {
+pub(crate) fn check(root: &Value, schema: &Value, value: &Value, path: &str) -> Result<(), String> {
     let fail = || Err(format!("contract mismatch at {path}"));
 
     if let Some(reference) = schema["$ref"].as_str() {
@@ -864,4 +946,222 @@ fn appointment_history_and_states_match_fixed_bundle() {
     } else {
         panic!("expected appointment history projection");
     }
+}
+
+#[test]
+fn clinical_actions_payload_models_and_online_boundary_match_fixed_bundle() {
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/accepted-operations.schema.json"
+    ))
+    .unwrap();
+    let permissions = json!({"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"});
+    let fixtures = [
+        (
+            "SetMemberClinicalPermissions",
+            json!({"clinicalPermissions":permissions}),
+        ),
+        (
+            "SetPatientSexAtBirth",
+            json!({"sexAtBirth":"female","sourceType":"patient"}),
+        ),
+        (
+            "CreatePatientCondition",
+            json!({"patientId":"019a1234-0000-7000-8000-000000000010","name":"Synthetic condition","onsetDate":"2026-11"}),
+        ),
+        (
+            "UpdatePatientCondition",
+            json!({"verificationStatus":"confirmed"}),
+        ),
+        (
+            "InvalidatePatientCondition",
+            json!({"correctionReason":"Synthetic correction"}),
+        ),
+        (
+            "SetPatientClinicalSectionReview",
+            json!({"section":"conditions","informationStatus":"none_known","sourceType":"patient"}),
+        ),
+        (
+            "CreatePatientAllergyIntolerance",
+            json!({"patientId":"019a1234-0000-7000-8000-000000000010","substance":"Synthetic substance","type":"allergy"}),
+        ),
+        (
+            "UpdatePatientAllergyIntolerance",
+            json!({"reactionDescription":"Synthetic reaction"}),
+        ),
+        ("InvalidatePatientAllergyIntolerance", json!({})),
+        (
+            "CreatePatientEncounter",
+            json!({"patientId":"019a1234-0000-7000-8000-000000000010","attendingProfessionalId":"019a1234-0000-7000-8000-000000000011"}),
+        ),
+        (
+            "UpdatePatientEncounter",
+            json!({"assessment":"Synthetic assessment"}),
+        ),
+        ("InvalidatePatientEncounter", json!({})),
+        (
+            "CreatePatientNote",
+            json!({"patientId":"019a1234-0000-7000-8000-000000000010","body":"Synthetic note"}),
+        ),
+        ("UpdatePatientNote", json!({"body":"Synthetic correction"})),
+        ("InvalidatePatientNote", json!({})),
+        (
+            "RecordPatientMeasurement",
+            json!({"patientId":"019a1234-0000-7000-8000-000000000010","kind":"weight","value":70,"unit":"kg"}),
+        ),
+        ("CorrectPatientMeasurement", json!({"value":71})),
+        ("InvalidatePatientMeasurement", json!({})),
+        (
+            "RecordPatientImmunization",
+            json!({"patientId":"019a1234-0000-7000-8000-000000000010","vaccineName":"Synthetic vaccine","occurrenceDate":"2026"}),
+        ),
+        ("UpdatePatientImmunization", json!({"lotNumber":"SYN-1"})),
+        ("InvalidatePatientImmunization", json!({})),
+        (
+            "CreatePatientAntecedent",
+            json!({"patientId":"019a1234-0000-7000-8000-000000000010","category":"personal","content":"Synthetic antecedent"}),
+        ),
+        (
+            "UpdatePatientAntecedent",
+            json!({"content":"Synthetic correction"}),
+        ),
+        ("InvalidatePatientAntecedent", json!({})),
+    ];
+    assert_eq!(fixtures.len(), 24);
+
+    for (index, (action, payload)) in fixtures.into_iter().enumerate() {
+        let operation = json!({
+            "operationId":format!("019a1234-0000-7000-8000-{:012}", index + 100),
+            "contractVersion":1,
+            "action":action,
+            "entityKey":"019a1234-0000-7000-8000-000000000010",
+            "expectedVersion":if action.starts_with("Update") || action.starts_with("Invalidate") || action.starts_with("Correct") {1} else {0},
+            "payload":payload,
+            "dependsOn":[]
+        });
+        check(&schema, &schema, &operation, action).unwrap();
+        let envelope: OperationEnvelope = serde_json::from_value(operation.clone()).unwrap();
+        assert_eq!(serde_json::to_value(envelope).unwrap(), operation);
+        assert_eq!(
+            capabilities["payloadModels"][action]
+                .as_str()
+                .unwrap()
+                .rsplit('.')
+                .next()
+                .unwrap(),
+            schema["$defs"][capabilities["payloadModels"][action]
+                .as_str()
+                .unwrap()
+                .rsplit('.')
+                .next()
+                .unwrap()]["title"]
+                .as_str()
+                .unwrap()
+        );
+        assert_eq!(
+            capabilities["onlineOnlyActions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action)),
+            action == "SetMemberClinicalPermissions"
+        );
+        let mut invalid = operation.clone();
+        invalid["payload"]["unexpected"] = json!(true);
+        assert!(check(&schema, &schema, &invalid, action).is_err());
+    }
+}
+
+#[test]
+fn clinical_projection_models_keys_and_member_operation_state_match_fixed_schema() {
+    let root = contract();
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let entity = "019a1234-0000-7000-8000-000000000011";
+    let fixtures = [
+        (
+            "patient_clinical_profile",
+            "ClinicalProfileResponse",
+            json!({"patientId":patient,"sexAtBirth":null,"sourceType":null,"version":0,"patientVersion":1,"ageAsOf":"2026-11-16"}),
+        ),
+        (
+            "patient_condition",
+            "PatientConditionResponse",
+            json!({"conditionId":entity,"patientId":patient,"name":"Synthetic","clinicalStatus":"active","verificationStatus":"refuted","createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z","version":1}),
+        ),
+        (
+            "patient_clinical_section_review",
+            "ClinicalSectionReviewResponse",
+            json!({"patientId":patient,"section":"conditions","informationStatus":"none_known","sourceType":"patient","reviewedByUserId":null,"reviewedAt":null,"activeCount":0,"version":1}),
+        ),
+        (
+            "patient_allergy_intolerance",
+            "PatientAllergyIntoleranceResponse",
+            json!({"allergyId":entity,"patientId":patient,"substance":"Synthetic","type":"intolerance","verificationStatus":"entered-in-error","createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z","version":1}),
+        ),
+        (
+            "clinical_encounter",
+            "PatientEncounterResponse",
+            json!({"encounterId":entity,"patientId":patient,"appointmentId":null,"attendingProfessionalId":entity,"assistantUserId":null,"occurredAt":"2026-11-16T12:00:00Z","endedAt":null,"capturedAtLocal":null,"recordStatus":"valid","correctionReason":null,"createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z","version":1}),
+        ),
+        (
+            "patient_note",
+            "PatientNoteResponse",
+            json!({"noteId":entity,"patientId":patient,"encounterId":null,"body":"Synthetic","capturedAtLocal":null,"recordStatus":"valid","correctionReason":null,"createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z","version":1}),
+        ),
+        (
+            "patient_measurement",
+            "PatientMeasurementResponse",
+            json!({"measurementId":entity,"patientId":patient,"encounterId":null,"kind":"weight","measuredAt":"2026-11-16T12:00:00Z","capturedAtLocal":null,"method":null,"bodySite":null,"value":70,"systolicValue":null,"diastolicValue":null,"unit":"kg","recordStatus":"valid","correctionReason":null,"ageYears":null,"ageAsOf":"2026-11-16","patientVersion":1,"createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z","version":1}),
+        ),
+        (
+            "patient_immunization",
+            "PatientImmunizationResponse",
+            json!({"immunizationId":entity,"patientId":patient,"vaccineName":"Synthetic","occurrenceDate":"2026-11","encounterId":null,"capturedAtLocal":"2026-11-16T12:00:00Z","recordStatus":"valid","correctionReason":null,"createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z","version":1}),
+        ),
+        (
+            "patient_antecedent",
+            "PatientAntecedentResponse",
+            json!({"antecedentId":entity,"patientId":patient,"category":"family","content":"Synthetic","encounterId":null,"relatedPersonDescription":"Synthetic relative","capturedAtLocal":"2026-11-16T12:00:00Z","recordStatus":"valid","correctionReason":null,"createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z","version":1}),
+        ),
+    ];
+
+    for (entity_type, model, state) in fixtures {
+        let schema = &root["components"]["schemas"][model];
+        check(&root, schema, &state, model).unwrap();
+        let envelope = |value: Value| json!({"entityType":entity_type,"state":value});
+        let parsed: RemoteState = serde_json::from_value(envelope(state.clone())).unwrap();
+        assert_eq!(parsed.version(), state["version"].as_i64().unwrap());
+        if entity_type == "patient_clinical_section_review" {
+            assert_eq!(
+                parsed.key(),
+                json!({"patientId":patient,"section":"conditions"})
+            );
+        } else {
+            assert!(parsed.key().is_string());
+        }
+        for required in schema["required"].as_array().unwrap() {
+            let mut missing = state.clone();
+            missing
+                .as_object_mut()
+                .unwrap()
+                .remove(required.as_str().unwrap());
+            assert!(
+                serde_json::from_value::<RemoteState>(envelope(missing)).is_err(),
+                "{model}.{}",
+                required.as_str().unwrap()
+            );
+        }
+        let mut extra = state.clone();
+        extra["unexpected"] = json!(true);
+        assert!(serde_json::from_value::<RemoteState>(envelope(extra)).is_err());
+    }
+
+    let member: crate::components::sync::adapters::remote_models::MemberClinicalPermissionsResponse = serde_json::from_value(json!({
+        "userId":patient,
+        "clinicalPermissions":{"clinicalProfile":"none","conditions":"read","allergies":"read_write","encounters":"none","notes":"read","measurements":"read_write","immunizations":"none","antecedents":"read"},
+        "membershipVersion":2
+    })).unwrap();
+    assert_eq!(member.membership_version, 2);
 }

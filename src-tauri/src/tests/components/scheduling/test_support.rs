@@ -94,6 +94,7 @@ fn access_with_role(role: AccessRole) -> AccountAccess {
         context,
         role,
         status: AccessStatus::Active,
+        clinical_permissions: None,
         checked_at_millis: 1,
         allowed_actions: [
             "CreateScheduleRule",

@@ -1,4 +1,4 @@
-use super::domain::{AccessRole, AccessStatus};
+use super::domain::{AccessRole, AccessStatus, ClinicalPermissions};
 use crate::platform::http::{APICode, APIFailure, APIResponse, APIResult, APITransport};
 use crate::platform::secrets::Secret;
 use crate::shared_kernel::id::{AccountId, DeviceId, OperationId, UserId};
@@ -99,6 +99,7 @@ pub struct AccountAccessResponse {
     pub status: AccessStatus,
     pub permission_epoch: i64,
     pub allowed_actions: Vec<String>,
+    pub clinical_permissions: ClinicalPermissions,
 }
 
 pub struct IdentityAPI<'a>(pub &'a APITransport);

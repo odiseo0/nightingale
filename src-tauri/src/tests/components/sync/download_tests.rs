@@ -42,7 +42,7 @@ pub(crate) fn group() -> ChangeGroup {
 
 pub(crate) fn access(epoch: i64, status: &str) -> Value {
     let s = scope();
-    json!({"accountId":s.account_id,"userId":s.user_id,"deviceId":s.device_id,"permissionEpoch":epoch,"status":status,"role":"owner","allowedActions":["RegisterPatient"]})
+    json!({"accountId":s.account_id,"userId":s.user_id,"deviceId":s.device_id,"permissionEpoch":epoch,"status":status,"role":"owner","allowedActions":["RegisterPatient"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}})
 }
 
 pub(crate) struct Database {
@@ -66,6 +66,7 @@ impl Database {
                     role: AccessRole::Owner,
                     status: AccessStatus::Active,
                     allowed_actions: vec!["RegisterPatient".into()],
+                    clinical_permissions: None,
                     checked_at_millis: 1,
                 },
             )
@@ -96,10 +97,14 @@ impl Drop for Database {
     }
 }
 
+pub(crate) fn window() -> Value {
+    json!({"appointmentsFrom":"2026-10-01","appointmentsUntil":"2026-11-01","startsAt":"2026-10-01T00:00:00Z","endsAt":"2026-11-01T00:00:00Z","timeZone":"UTC"})
+}
+
 pub(crate) fn cursor(value: &str) -> StoredCursor {
     StoredCursor {
         cursor: value.into(),
-        window: json!({"appointmentsFrom":"2026-10-01","appointmentsUntil":"2026-11-01","startsAt":"2026-10-01T00:00:00Z","endsAt":"2026-11-01T00:00:00Z","timeZone":"UTC"}),
+        window: json!({"window":window(),"includeClinical":false,"clinicalSections":[]}),
     }
 }
 

@@ -372,6 +372,7 @@ mod tests {
             role: AccessRole::Assistant,
             status: AccessStatus::Active,
             allowed_actions: vec![],
+            clinical_permissions: None,
             checked_at_millis: 1,
         }
     }

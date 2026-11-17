@@ -130,13 +130,16 @@ impl SyncAPI<'_> {
         &self,
         token: &Secret,
         account: &AccountId,
+        request: super::super::snapshot::SnapshotRequest,
     ) -> APIResult<APIResponse<super::super::snapshot::Snapshot>> {
+        let body = serde_json::to_vec(&request)
+            .map_err(|_| APIFailure::local(APICode::ValidationError))?;
         self.0
             .request(
                 Method::POST,
                 &format!("v1/accounts/{}/sync/snapshots", account.as_str()),
                 Some(token),
-                Some(b"{}".to_vec()),
+                Some(body),
             )
             .await
     }

@@ -119,6 +119,7 @@ fn access() -> AccountAccess {
         role: AccessRole::Owner,
         status: AccessStatus::Active,
         allowed_actions: vec!["RegisterPatient".into(), "UpdatePatientProfile".into()],
+        clinical_permissions: None,
         checked_at_millis: 10,
     }
 }
@@ -516,7 +517,7 @@ fn authorization_scope_epoch_schedule_and_bootstrap_are_not_relabelled() {
 
 fn access_json(status: &str, epoch: i64) -> Value {
     json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"permissionEpoch":epoch,
-        "role":"owner","status":status,"allowedActions":["RegisterPatient","UpdatePatientProfile"]})
+        "role":"owner","status":status,"allowedActions":["RegisterPatient","UpdatePatientProfile"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}})
 }
 
 fn credential(config: &APIConfig, secrets: &MemorySecretStore) -> DeviceCredential {

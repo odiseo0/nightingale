@@ -1,0 +1,428 @@
+use super::domain::{ClinicalError, Result, ReviewSection};
+use crate::components::identity::domain::{
+    AccessStatus, AccountAccess, ClinicalLevel, ClinicalSection,
+};
+use crate::components::sync::{
+    adapters::outbound::SqliteOperationStore, application::record_operation, domain::NewOperation,
+};
+use crate::shared_kernel::{
+    Clock, IdGenerator,
+    id::{OperationContext, OperationId},
+};
+use rusqlite::{Connection, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Profile,
+    Conditions,
+    Allergies,
+    Encounters,
+    Notes,
+    Measurements,
+    Immunizations,
+    Antecedents,
+}
+
+impl Section {
+    fn permission(self) -> ClinicalSection {
+        match self {
+            Self::Profile => ClinicalSection::ClinicalProfile,
+            Self::Conditions => ClinicalSection::Conditions,
+            Self::Allergies => ClinicalSection::Allergies,
+            Self::Encounters => ClinicalSection::Encounters,
+            Self::Notes => ClinicalSection::Notes,
+            Self::Measurements => ClinicalSection::Measurements,
+            Self::Immunizations => ClinicalSection::Immunizations,
+            Self::Antecedents => ClinicalSection::Antecedents,
+        }
+    }
+
+    pub(crate) fn table(self) -> &'static str {
+        match self {
+            Self::Profile => "clinical_profile_view",
+            Self::Conditions => "clinical_condition_view",
+            Self::Allergies => "clinical_allergy_view",
+            Self::Encounters => "clinical_encounter_view",
+            Self::Notes => "clinical_note_view",
+            Self::Measurements => "clinical_measurement_view",
+            Self::Immunizations => "clinical_immunization_view",
+            Self::Antecedents => "clinical_antecedent_view",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Accepted {
+    pub state: Value,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Provisional {
+    pub state: Value,
+    pub operation_id: String,
+    pub expected_version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperationView {
+    pub operation_id: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub depends_on: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityView {
+    pub accepted: Option<Accepted>,
+    pub provisional: Option<Provisional>,
+    pub operations: Vec<OperationView>,
+}
+
+impl EntityView {
+    pub fn visible(&self) -> Option<&Value> {
+        self.provisional
+            .as_ref()
+            .map(|value| &value.state)
+            .or_else(|| self.accepted.as_ref().map(|value| &value.state))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditBase {
+    Accepted(i64),
+    LocalOperation(OperationId),
+}
+
+#[derive(Debug, Clone)]
+pub struct Mutation {
+    /// Section that grants permission for this mutation.
+    pub section: Section,
+    pub action: String,
+    pub entity_type: String,
+    /// Remote entityKey; for reviews it stays the patient UUID.
+    pub entity_id: String,
+    pub patient_id: String,
+    /// Review identity: when set, the edit base resolves on the review view
+    /// keyed {patient, section} instead of on `section`'s own view.
+    pub review: Option<ReviewSection>,
+    pub base: Option<EditBase>,
+    pub payload: Value,
+    pub draft: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MutationOutcome {
+    Saved { operation_id: String },
+    NoChanges,
+}
+
+pub struct ClinicalRecords<'a> {
+    pub connection: &'a mut Connection,
+    pub access: &'a AccountAccess,
+}
+
+impl ClinicalRecords<'_> {
+    pub fn read(&self, section: Section, entity_id: &str) -> Result<EntityView> {
+        self.authorize(section, ClinicalLevel::Read)?;
+
+        read_entity(self.connection, &self.access.context, section, entity_id)
+    }
+
+    pub fn list(&self, section: Section, patient_id: &str) -> Result<Vec<EntityView>> {
+        self.authorize(section, ClinicalLevel::Read)?;
+        let ids = super::adapters::outbound::list_ids(
+            self.connection,
+            &self.access.context,
+            section.table(),
+            entity_type(section),
+            patient_id,
+        )?;
+        let views = ids
+            .into_iter()
+            .map(|id| read_entity(self.connection, &self.access.context, section, &id))
+            .collect::<Result<Vec<_>>>()?;
+
+        Ok(views
+            .into_iter()
+            .filter(|view| {
+                !matches!(section, Section::Conditions | Section::Allergies)
+                    || view
+                        .visible()
+                        .is_some_and(|state| state["verificationStatus"] != "entered-in-error")
+            })
+            .collect())
+    }
+
+    pub fn mutate(
+        &mut self,
+        mutation: Mutation,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        self.authorize(mutation.section, ClinicalLevel::ReadWrite)?;
+        if !mutation.payload.is_object()
+            || !mutation.draft.is_object()
+            || mutation.entity_id.is_empty()
+            || mutation.patient_id.is_empty()
+        {
+            return Err(ClinicalError::validation());
+        }
+
+        let current = if let Some(section) = mutation.review {
+            read_review(
+                self.connection,
+                &self.access.context,
+                &mutation.patient_id,
+                section,
+            )?
+        } else {
+            read_entity(
+                self.connection,
+                &self.access.context,
+                mutation.section,
+                &mutation.entity_id,
+            )?
+        };
+
+        if current.visible() == Some(&mutation.draft) {
+            return Ok(MutationOutcome::NoChanges);
+        }
+
+        let (expected_version, base_operation_id, depends_on) = resolve_base(&current, &mutation)?;
+        let context = self.access.context.clone();
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        let created_at = clock
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| ClinicalError::new("INTERNAL_ERROR", "reloj local no disponible"))?
+            .as_millis() as i64;
+        let operation_id = record_operation(
+            &tx,
+            &SqliteOperationStore,
+            ids,
+            clock,
+            NewOperation {
+                context,
+                depends_on: depends_on.clone(),
+                action: mutation.action.clone(),
+                entity_type: mutation.entity_type.clone(),
+                entity_key: Value::String(mutation.entity_id.clone()),
+                expected_version,
+                payload: mutation.payload.clone(),
+                occurred_at_local: None,
+            },
+        )
+        .map_err(local_error)?;
+        super::adapters::outbound::insert_intent(
+            &tx,
+            &self.access.context,
+            &mutation,
+            &operation_id.to_string(),
+            expected_version,
+            base_operation_id,
+            &depends_on,
+            created_at,
+        )?;
+        tx.commit().map_err(storage_error)?;
+
+        Ok(MutationOutcome::Saved {
+            operation_id: operation_id.to_string(),
+        })
+    }
+
+    pub(crate) fn authorize(&self, section: Section, required: ClinicalLevel) -> Result<()> {
+        let level = self.access.clinical_level(section.permission());
+        let allowed = self.access.status == AccessStatus::Active
+            && match required {
+                ClinicalLevel::Read => level != ClinicalLevel::None,
+                ClinicalLevel::ReadWrite => level == ClinicalLevel::ReadWrite,
+                ClinicalLevel::None => false,
+            };
+
+        if allowed {
+            Ok(())
+        } else {
+            Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "no tiene permiso para esta sección clínica",
+            ))
+        }
+    }
+}
+
+fn resolve_base(
+    current: &EntityView,
+    mutation: &Mutation,
+) -> Result<(i64, Option<String>, Vec<OperationId>)> {
+    match (&mutation.base, &current.accepted, &current.provisional) {
+        (None, None, None) => Ok((0, None, vec![])),
+        (None, _, _) => Err(version_conflict()),
+        (Some(EditBase::Accepted(version)), Some(accepted), None)
+            if *version > 0 && accepted.version == *version =>
+        {
+            Ok((*version, None, vec![]))
+        }
+
+        (Some(EditBase::LocalOperation(id)), _, Some(provisional))
+            if provisional.operation_id == id.as_str() =>
+        {
+            if current.operations.iter().any(|operation| {
+                !matches!(
+                    operation.status.as_str(),
+                    "pending" | "in_flight" | "unknown" | "retryable" | "accepted"
+                )
+            }) {
+                return Err(ClinicalError::new(
+                    "DEPENDENCY_FAILED",
+                    "revise la operación clínica previa",
+                ));
+            }
+
+            let version = provisional
+                .expected_version
+                .checked_add(1)
+                .ok_or_else(version_conflict)?;
+
+            Ok((version, Some(id.as_str().into()), vec![id.clone()]))
+        }
+        _ => Err(version_conflict()),
+    }
+}
+
+fn version_conflict() -> ClinicalError {
+    ClinicalError::new(
+        "VERSION_CONFLICT",
+        "la base clínica cambió; consulte de nuevo",
+    )
+}
+
+pub(crate) fn read_entity(
+    connection: &Connection,
+    scope: &OperationContext,
+    section: Section,
+    entity_id: &str,
+) -> Result<EntityView> {
+    read_entity_kind(
+        connection,
+        scope,
+        section.table(),
+        entity_type(section),
+        entity_id,
+    )
+}
+
+pub(crate) fn read_entity_kind(
+    connection: &Connection,
+    scope: &OperationContext,
+    table: &str,
+    entity_type: &str,
+    entity_id: &str,
+) -> Result<EntityView> {
+    let accepted = super::adapters::outbound::accepted(connection, scope, table, entity_id)?;
+    let intents = super::adapters::outbound::intents(connection, scope, entity_type, entity_id)?;
+    entity_view(connection, scope, accepted, intents)
+}
+
+/// Reads the review of one section for one patient. Reviews never leak across
+/// sections: accepted rows are keyed {patient, section} and local intentions
+/// are filtered by the section recorded in their draft.
+pub(crate) fn read_review(
+    connection: &Connection,
+    scope: &OperationContext,
+    patient_id: &str,
+    section: ReviewSection,
+) -> Result<EntityView> {
+    let key = review_key(section);
+    let accepted = super::adapters::outbound::accepted_review(connection, scope, patient_id, key)?;
+    let intents = super::adapters::outbound::review_intents(connection, scope, patient_id, key)?;
+    entity_view(connection, scope, accepted, intents)
+}
+
+pub(crate) fn review_key(section: ReviewSection) -> &'static str {
+    match section {
+        ReviewSection::Conditions => "conditions",
+        ReviewSection::Allergies => "allergies",
+    }
+}
+
+fn entity_view(
+    connection: &Connection,
+    scope: &OperationContext,
+    accepted: Option<Accepted>,
+    intents: Vec<super::adapters::outbound::LocalIntent>,
+) -> Result<EntityView> {
+    let provisional = intents.last().map(|intent| Provisional {
+        state: intent.draft.clone(),
+        operation_id: intent.operation_id.clone(),
+        expected_version: intent.expected_version,
+    });
+
+    let operations = intents
+        .into_iter()
+        .map(|intent| {
+            let result = SqliteOperationStore
+                .operation_result(
+                    connection,
+                    scope,
+                    &OperationId::try_from(intent.operation_id.clone()).map_err(local_error)?,
+                )
+                .map_err(local_error)?;
+
+            Ok(OperationView {
+                operation_id: intent.operation_id,
+                status: result
+                    .as_ref()
+                    .map_or("pending", |result| result.status.as_str())
+                    .into(),
+                error: result
+                    .and_then(|result| result.review_code)
+                    .and_then(|code| serde_json::to_value(code).ok())
+                    .and_then(|code| code.as_str().map(str::to_owned)),
+                depends_on: intent.depends_on,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok(EntityView {
+        accepted,
+        provisional,
+        operations,
+    })
+}
+
+pub(crate) fn entity_type(section: Section) -> &'static str {
+    match section {
+        Section::Profile => "patient_clinical_profile",
+        Section::Conditions => "patient_condition",
+        Section::Allergies => "patient_allergy_intolerance",
+        Section::Encounters => "clinical_encounter",
+        Section::Notes => "patient_note",
+        Section::Measurements => "patient_measurement",
+        Section::Immunizations => "patient_immunization",
+        Section::Antecedents => "patient_antecedent",
+    }
+}
+
+pub(crate) fn storage_error(_: rusqlite::Error) -> ClinicalError {
+    ClinicalError::new("INTERNAL_ERROR", "almacenamiento clínico no disponible")
+}
+
+pub(crate) fn local_error(error: crate::shared_kernel::NightingaleError) -> ClinicalError {
+    let code = serde_json::to_value(error.code)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "INTERNAL_ERROR".into());
+
+    ClinicalError::new(&code, "no se pudo guardar el trabajo clínico")
+}

@@ -97,7 +97,7 @@ impl Server {
         if path.ends_with("/access") {
             return (
                 200,
-                json!({"accountId":s.account_id,"userId":s.user_id,"deviceId":s.device_id,"permissionEpoch":1,"role":"owner","status":if self.registered.contains(token){"active"}else{"registration_required"},"allowedActions":["RegisterAccountDevice","RegisterPatient"]}),
+                json!({"accountId":s.account_id,"userId":s.user_id,"deviceId":s.device_id,"permissionEpoch":1,"role":"owner","status":if self.registered.contains(token){"active"}else{"registration_required"},"allowedActions":["RegisterAccountDevice","RegisterPatient"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}}),
             );
         }
 
@@ -192,8 +192,8 @@ impl Server {
             let snapshot = json!({
                 "snapshotId":uuid::Uuid::now_v7().to_string(),
                 "accountId":s.account_id,"contractVersion":1,
-                "modelRevision":"api-v1.1",
-                "window":cursor("base").window,"baseCursor": if self.patient.is_some(){
+                "modelRevision":"api-v1.3",
+                "window":cursor("base").window["window"],"clinicalSections":[],"baseCursor": if self.patient.is_some(){
                     "cursor-1"
                 } else{
                     "cursor-0"

@@ -16,6 +16,7 @@ pub fn access() -> AccountAccess {
         context,
         role: AccessRole::Owner,
         status: AccessStatus::Active,
+        clinical_permissions: None,
         checked_at_millis: 1,
         allowed_actions: [
             "CreateService",

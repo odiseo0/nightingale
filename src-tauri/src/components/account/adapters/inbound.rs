@@ -260,6 +260,7 @@ mod tests {
         .into_iter()
         .map(String::from)
         .collect();
+
         for (role, allowed_actions, can_manage, label) in [
             (AccessRole::Owner, vec![], false, "owner"),
             (AccessRole::Owner, actions.clone(), true, "owner"),
@@ -278,6 +279,7 @@ mod tests {
                 role,
                 status: AccessStatus::Active,
                 allowed_actions,
+                clinical_permissions: None,
                 checked_at_millis: 10,
             };
             let tx = connection.transaction().unwrap();
@@ -314,6 +316,7 @@ mod tests {
                             role: AccessRole::Assistant,
                             status: AccessStatus::Active,
                             allowed_actions: vec![],
+                            clinical_permissions: None,
                             checked_at_millis: 1,
                         },
                     )
@@ -332,6 +335,7 @@ mod tests {
             assert_eq!(value["canManage"], can_manage);
             assert_eq!(value["preferences"]["theme"], "light");
             assert_eq!(connection.total_changes(), before);
+
             for status in [
                 AccessStatus::Revoked,
                 AccessStatus::Inactive,

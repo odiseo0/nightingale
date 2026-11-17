@@ -832,7 +832,7 @@ mod tests {
                     .finish()
                     .starts_with("GET /v1/accounts?page=2&shows=100 ")
             );
-            let server = Server::new(200,json!({"accountId":CORRELATION,"userId":CORRELATION,"deviceId":CORRELATION,"role":"owner","status":"registration_required","permissionEpoch":3,"allowedActions":["RegisterAccountDevice"]}).to_string(),"");
+            let server = Server::new(200,json!({"accountId":CORRELATION,"userId":CORRELATION,"deviceId":CORRELATION,"role":"owner","status":"registration_required","permissionEpoch":3,"allowedActions":["RegisterAccountDevice"],"clinicalPermissions":{"clinicalProfile":"none","conditions":"none","allergies":"none","encounters":"none","notes":"none","measurements":"none","immunizations":"none","antecedents":"none"}}).to_string(),"");
             let client = transport(&server);
             let access = IdentityAPI(&client)
                 .access(&token, &account)

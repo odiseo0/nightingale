@@ -35,7 +35,7 @@ impl SqliteAccessStore {
         let Some(account) = context.selected_account_id else {
             return Ok(None);
         };
-        let device=c.query_row("SELECT device_id FROM identity_account_access WHERE account_id=?1 AND user_id=?2 ORDER BY checked_at DESC,rowid DESC LIMIT 1",params![account.as_str(),context.user_id.as_str()],|r|r.get::<_,String>(0)).optional().map_err(storage_error)?;
+        let device = c.query_row("SELECT device_id FROM identity_account_access WHERE account_id=?1 AND user_id=?2 ORDER BY checked_at DESC,rowid DESC LIMIT 1",params![account.as_str(),context.user_id.as_str()],|r|r.get::<_,String>(0)).optional().map_err(storage_error)?;
 
         match device {
             Some(device) => {
@@ -67,7 +67,7 @@ impl AccessStore for SqliteAccessStore {
     ) -> Result<()> {
         // Online denial disables cached grants; it never deletes local intentions.
         tx.execute(
-            "UPDATE identity_account_access SET status='inactive',allowed_actions='[]'
+            "UPDATE identity_account_access SET status='inactive',allowed_actions='[]',clinical_permissions=NULL
             WHERE user_id=?1 AND device_id=?2 AND (?3 IS NULL OR account_id=?3)",
             params![
                 user.as_str(),
@@ -87,12 +87,15 @@ impl AccessStore for SqliteAccessStore {
 
         // Keep the last response, including revoked/inactive, to prevent stale offline access.
         // https://www.sqlite.org/lang_upsert.html
-        tx.execute("INSERT INTO identity_account_access (account_id,user_id,device_id,role,status,permission_epoch,allowed_actions,checked_at)
-            VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+        tx.execute("INSERT INTO identity_account_access (account_id,user_id,device_id,role,status,permission_epoch,allowed_actions,clinical_permissions,checked_at)
+            VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
             ON CONFLICT (account_id,user_id,device_id) DO UPDATE SET role=excluded.role,status=excluded.status,
-                permission_epoch=excluded.permission_epoch,allowed_actions=excluded.allowed_actions,checked_at=excluded.checked_at",
+                permission_epoch=excluded.permission_epoch,allowed_actions=excluded.allowed_actions,
+                clinical_permissions=excluded.clinical_permissions,checked_at=excluded.checked_at",
             params![context.account_id.as_str(),context.user_id.as_str(),context.device_id.as_str(),role.as_str(),status.as_str(),context.permission_epoch,
-                serde_json::to_string(&access.allowed_actions).map_err(storage_error)?,access.checked_at_millis]).map_err(storage_error)?;
+                serde_json::to_string(&access.allowed_actions).map_err(storage_error)?,
+                access.clinical_permissions.as_ref().map(serde_json::to_string).transpose().map_err(storage_error)?,
+                access.checked_at_millis]).map_err(storage_error)?;
 
         Ok(())
     }
@@ -104,28 +107,34 @@ impl AccessStore for SqliteAccessStore {
         user: &UserId,
         device: &DeviceId,
     ) -> Result<Option<AccountAccess>> {
-        let record = connection.query_row("SELECT role,status,permission_epoch,allowed_actions,checked_at FROM identity_account_access
+        let record = connection.query_row("SELECT role,status,permission_epoch,allowed_actions,clinical_permissions,checked_at FROM identity_account_access
             WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
-            params![account.as_str(),user.as_str(),device.as_str()], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,i64>(2)?,row.get::<_,String>(3)?,row.get::<_,i64>(4)?)))
+            params![account.as_str(),user.as_str(),device.as_str()], |row| Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,i64>(2)?,row.get::<_,String>(3)?,row.get::<_,Option<String>>(4)?,row.get::<_,i64>(5)?)))
             .optional().map_err(storage_error)?;
 
         record
-            .map(|(role, status, epoch, actions, checked_at_millis)| {
-                Ok(AccountAccess {
-                    context: OperationContext {
-                        account_id: account.clone(),
-                        user_id: user.clone(),
-                        device_id: device.clone(),
-                        permission_epoch: epoch,
-                    },
-                    role: serde_json::from_value(serde_json::Value::String(role))
-                        .map_err(storage_error)?,
-                    status: serde_json::from_value(serde_json::Value::String(status))
-                        .map_err(storage_error)?,
-                    allowed_actions: serde_json::from_str(&actions).map_err(storage_error)?,
-                    checked_at_millis,
-                })
-            })
+            .map(
+                |(role, status, epoch, actions, clinical_permissions, checked_at_millis)| {
+                    Ok(AccountAccess {
+                        context: OperationContext {
+                            account_id: account.clone(),
+                            user_id: user.clone(),
+                            device_id: device.clone(),
+                            permission_epoch: epoch,
+                        },
+                        role: serde_json::from_value(serde_json::Value::String(role))
+                            .map_err(storage_error)?,
+                        status: serde_json::from_value(serde_json::Value::String(status))
+                            .map_err(storage_error)?,
+                        allowed_actions: serde_json::from_str(&actions).map_err(storage_error)?,
+                        clinical_permissions: clinical_permissions
+                            .map(|value| serde_json::from_str(&value))
+                            .transpose()
+                            .map_err(storage_error)?,
+                        checked_at_millis,
+                    })
+                },
+            )
             .transpose()
     }
 

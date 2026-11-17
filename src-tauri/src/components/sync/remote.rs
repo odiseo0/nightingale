@@ -30,6 +30,15 @@ pub enum EntityType {
     ScheduleBlock,
     Appointment,
     AppointmentHistory,
+    PatientClinicalProfile,
+    PatientCondition,
+    PatientClinicalSectionReview,
+    PatientAllergyIntolerance,
+    ClinicalEncounter,
+    PatientNote,
+    PatientMeasurement,
+    PatientImmunization,
+    PatientAntecedent,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -121,6 +130,15 @@ impl EntityType {
             Self::ScheduleBlock => "schedule_block",
             Self::Appointment => "appointment",
             Self::AppointmentHistory => "appointment_history",
+            Self::PatientClinicalProfile => "patient_clinical_profile",
+            Self::PatientCondition => "patient_condition",
+            Self::PatientClinicalSectionReview => "patient_clinical_section_review",
+            Self::PatientAllergyIntolerance => "patient_allergy_intolerance",
+            Self::ClinicalEncounter => "clinical_encounter",
+            Self::PatientNote => "patient_note",
+            Self::PatientMeasurement => "patient_measurement",
+            Self::PatientImmunization => "patient_immunization",
+            Self::PatientAntecedent => "patient_antecedent",
         }
     }
 
@@ -128,6 +146,26 @@ impl EntityType {
         let fields: &[&str] = match self {
             Self::PatientContact => &["patientId", "contactPersonId"],
             Self::ServiceOffer => &["professionalId", "serviceId"],
+            Self::PatientClinicalSectionReview => {
+                let object = key.as_object().ok_or_else(invalid)?;
+
+                if object.len() != 2
+                    || !matches!(
+                        object.get("section").and_then(Value::as_str),
+                        Some("conditions" | "allergies")
+                    )
+                {
+                    return Err(invalid());
+                }
+
+                return canonical_uuid_v7(
+                    object
+                        .get("patientId")
+                        .and_then(Value::as_str)
+                        .ok_or_else(invalid)?,
+                )
+                .map(|_| ());
+            }
             _ => return canonical_uuid_v7(key.as_str().ok_or_else(invalid)?).map(|_| ()),
         };
         let object = key.as_object().ok_or_else(invalid)?;

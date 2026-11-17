@@ -974,6 +974,7 @@ impl app::ScheduleAvailabilityQuery for SqliteSchedulingRepository<'_> {
         let coverage = match cursors.cursor(&tx, &access.context) {
             Ok(Some(stored)) => {
                 let window = stored.window;
+                let window = window.get("window").unwrap_or(&window);
                 let from = window
                     .get("appointmentsFrom")
                     .or_else(|| window.get("appointments_from"))

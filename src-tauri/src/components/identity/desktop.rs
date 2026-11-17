@@ -61,6 +61,7 @@ pub struct DesktopSession {
 fn failed(_: impl std::fmt::Debug) -> NightingaleError {
     NightingaleError::temporary("acción no disponible; revise configuración, acceso o conexión")
 }
+
 fn locked() -> NightingaleError {
     NightingaleError::internal("estado local no disponible")
 }
@@ -621,6 +622,7 @@ mod tests {
                     role: AccessRole::Owner,
                     status: AccessStatus::Active,
                     allowed_actions: vec!["RegisterPatient".into()],
+                    clinical_permissions: None,
                     checked_at_millis: 1,
                 },
             )

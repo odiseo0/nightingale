@@ -34,12 +34,13 @@ fn access() -> AccountAccess {
             "UpdateAccountPolicy".into(),
             "SetAccountStatus".into(),
         ],
+        clinical_permissions: None,
         checked_at_millis: 1,
     }
 }
 
 fn access_response() -> Value {
-    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":["UpdateAccountDetails","UpdateAccountPolicy","SetAccountStatus"]})
+    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":["UpdateAccountDetails","UpdateAccountPolicy","SetAccountStatus"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}})
 }
 
 fn operation(request: &str) -> Value {

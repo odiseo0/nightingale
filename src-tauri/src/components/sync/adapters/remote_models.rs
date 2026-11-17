@@ -1,9 +1,12 @@
-// Transport models for the fixed api-v1.1 copy, not business entities.
+// Transport models for the fixed api-v1.3 copy, not business entities.
 // The entityType tag selects the state model. Keep nullable fields required.
 // https://serde.rs/enum-representations.html#adjacently-tagged
 use super::api::required_nullable;
 use crate::shared_kernel::{NightingaleError, id::canonical_uuid_v7};
 use serde::{Deserialize, Serialize};
+
+mod clinical;
+pub use clinical::*;
 
 /// UUIDv7 for a transport reference, without adding business IDs to the kernel.
 #[derive(Clone, Serialize, Deserialize)]
@@ -532,6 +535,15 @@ pub enum RemoteState {
     ScheduleBlock(ScheduleBlockResponse),
     Appointment(AppointmentResponse),
     AppointmentHistory(AppointmentHistoryProjection),
+    PatientClinicalProfile(ClinicalProfileResponse),
+    PatientCondition(PatientConditionResponse),
+    PatientClinicalSectionReview(ClinicalSectionReviewResponse),
+    PatientAllergyIntolerance(PatientAllergyIntoleranceResponse),
+    ClinicalEncounter(PatientEncounterResponse),
+    PatientNote(PatientNoteResponse),
+    PatientMeasurement(PatientMeasurementResponse),
+    PatientImmunization(PatientImmunizationResponse),
+    PatientAntecedent(PatientAntecedentResponse),
 }
 
 impl RemoteState {
@@ -553,6 +565,15 @@ impl RemoteState {
             Self::ScheduleBlock(state) => state.version,
             Self::Appointment(state) => state.version,
             Self::AppointmentHistory(state) => state.version,
+            Self::PatientClinicalProfile(state) => state.version,
+            Self::PatientCondition(state) => state.version,
+            Self::PatientClinicalSectionReview(state) => state.version,
+            Self::PatientAllergyIntolerance(state) => state.version,
+            Self::ClinicalEncounter(state) => state.version,
+            Self::PatientNote(state) => state.version,
+            Self::PatientMeasurement(state) => state.version,
+            Self::PatientImmunization(state) => state.version,
+            Self::PatientAntecedent(state) => state.version,
         }
     }
 
@@ -578,6 +599,17 @@ impl RemoteState {
             Self::ScheduleBlock(state) => serde_json::json!(state.id),
             Self::Appointment(state) => serde_json::json!(state.id),
             Self::AppointmentHistory(state) => serde_json::json!(state.appointment_id),
+            Self::PatientClinicalProfile(state) => serde_json::json!(state.patient_id),
+            Self::PatientCondition(state) => serde_json::json!(state.condition_id),
+            Self::PatientClinicalSectionReview(state) => {
+                serde_json::json!({"patientId": state.patient_id, "section": state.section})
+            }
+            Self::PatientAllergyIntolerance(state) => serde_json::json!(state.allergy_id),
+            Self::ClinicalEncounter(state) => serde_json::json!(state.encounter_id),
+            Self::PatientNote(state) => serde_json::json!(state.note_id),
+            Self::PatientMeasurement(state) => serde_json::json!(state.measurement_id),
+            Self::PatientImmunization(state) => serde_json::json!(state.immunization_id),
+            Self::PatientAntecedent(state) => serde_json::json!(state.antecedent_id),
         }
     }
 }

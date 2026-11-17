@@ -38,6 +38,33 @@ fn contract_version() -> i64 {
     1
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SnapshotRequest {
+    pub include_clinical: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClinicalSection {
+    Profile,
+    Conditions,
+    Allergies,
+    Encounters,
+    Notes,
+    Measurements,
+    Immunizations,
+    Antecedents,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotScope {
+    pub window: SyncWindow,
+    pub include_clinical: bool,
+    pub clinical_sections: Vec<ClinicalSection>,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -50,6 +77,10 @@ pub struct Snapshot {
     pub base_cursor: String,
     pub expires_at: String,
     pub item_count: i64,
+    // Optional in the contract: an administrative capture omits it; treat the
+    // absence as an empty clinical scope.
+    #[serde(default)]
+    pub clinical_sections: Vec<ClinicalSection>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -81,8 +112,12 @@ pub struct SnapshotPage {
 
 pub(crate) struct Recovery {
     pub(crate) snapshot: Snapshot,
+    pub(crate) scope: SnapshotScope,
     epoch: i64,
     pub(crate) next_page: i64,
+    // Metadata written before clinical scopes existed (a bare SyncWindow).
+    // Resume must not reuse that generation; the coordinator will Restart.
+    legacy: bool,
 }
 
 pub enum SnapshotMode {
@@ -139,19 +174,39 @@ pub(crate) fn load(
     record
         .map(
             |(id, base, window, expires, item_count, next_page, epoch)| {
+                let (snapshot_scope, legacy) = match serde_json::from_str::<SnapshotScope>(&window)
+                {
+                    Ok(scope) => (scope, false),
+                    Err(_) => {
+                        let window: SyncWindow =
+                            serde_json::from_str(&window).map_err(|_| invalid())?;
+                        (
+                            SnapshotScope {
+                                window,
+                                include_clinical: false,
+                                clinical_sections: Vec::new(),
+                            },
+                            true,
+                        )
+                    }
+                };
+
                 Ok(Recovery {
                     snapshot: Snapshot {
                         snapshot_id: OperationId::try_from(id).map_err(local)?,
                         account_id: scope.account_id.clone(),
                         contract_version: 1,
-                        model_revision: "api-v1.1".into(),
-                        window: serde_json::from_str(&window).map_err(|_| invalid())?,
+                        model_revision: "api-v1.3".into(),
+                        window: snapshot_scope.window.clone(),
+                        clinical_sections: snapshot_scope.clinical_sections.clone(),
                         base_cursor: base,
                         expires_at: expires,
                         item_count,
                     },
+                    scope: snapshot_scope,
                     epoch,
                     next_page,
+                    legacy,
                 })
             },
         )
@@ -178,7 +233,7 @@ fn discard(
 fn validate(snapshot: &Snapshot, scope: &OperationContext) -> Result<(), DispatchFailure> {
     if snapshot.account_id != scope.account_id
         || snapshot.contract_version != 1
-        || snapshot.model_revision != "api-v1.1"
+        || snapshot.model_revision != "api-v1.3"
         || snapshot.item_count < 0
         || snapshot.base_cursor.is_empty()
         || snapshot.expires_at.is_empty()
@@ -245,7 +300,11 @@ impl SnapshotRecovery<'_> {
             Some(record) => record,
             None => {
                 let snapshot = match SyncAPI(self.http)
-                    .create_snapshot(&credential.token, &scope.account_id)
+                    .create_snapshot(
+                        &credential.token,
+                        &scope.account_id,
+                        SnapshotRequest::default(),
+                    )
                     .await
                 {
                     Ok(response) => response.value,
@@ -256,6 +315,16 @@ impl SnapshotRecovery<'_> {
                 };
 
                 validate(&snapshot, scope)?;
+
+                if !snapshot.clinical_sections.is_empty() {
+                    return Err(invalid());
+                }
+
+                let snapshot_scope = SnapshotScope {
+                    window: snapshot.window.clone(),
+                    include_clinical: false,
+                    clinical_sections: snapshot.clinical_sections.clone(),
+                };
                 self.local(|c| {
                     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
                     ensure_access(&tx,scope)?;
@@ -264,17 +333,23 @@ impl SnapshotRecovery<'_> {
                         return Err(DispatchFailure::AccessChanged);
                     }
 
-                    tx.execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",params![scope.account_id.as_str(),scope.user_id.as_str(),scope.device_id.as_str(),scope.permission_epoch,snapshot.snapshot_id.as_str(),snapshot.base_cursor,encode(&snapshot.window)?,snapshot.expires_at,snapshot.item_count]).map_err(sql)?;
+                    tx.execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",params![scope.account_id.as_str(),scope.user_id.as_str(),scope.device_id.as_str(),scope.permission_epoch,snapshot.snapshot_id.as_str(),snapshot.base_cursor,encode(&snapshot_scope)?,snapshot.expires_at,snapshot.item_count]).map_err(sql)?;
                     tx.commit().map_err(sql)
                 })?;
 
                 Recovery {
                     snapshot,
+                    scope: snapshot_scope,
                     epoch: scope.permission_epoch,
                     next_page: 1,
+                    legacy: false,
                 }
             }
         };
+
+        if recovery.legacy {
+            return Ok(SnapshotOutcome::RecoveryRequired);
+        }
 
         if recovery.epoch != scope.permission_epoch {
             return Ok(SnapshotOutcome::RecoveryRequired);
@@ -504,7 +579,7 @@ impl SnapshotRecovery<'_> {
                 scope,
                 &StoredCursor {
                     cursor:recovery.snapshot.base_cursor.clone(),
-                    window:serde_json::to_value(&recovery.snapshot.window).map_err(|_| invalid())?
+                    window:serde_json::to_value(&recovery.scope).map_err(|_| invalid())?
                 }
             ).map_err(local)?;
 

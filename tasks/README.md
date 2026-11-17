@@ -100,11 +100,11 @@ Each new plan must state:
 - The component owner, native Rust use case, local SQLite data, and public interface.
 - What works without a network, which data must already be local, and how saved changes survive a restart.
 - How pending operations, conflicts, permissions and versions enter the HTTPS sync contract owned by Nightingale API. The desktop must not have SQL access or PostgreSQL credentials.
-- Each cloud owner and dependency. Patient Hub owns patient access and policy; its backend calls Nightingale API to read or change appointments. Rust consumes the Hub API without copying its rules. Local use cases must not need an HTTP service. Nightingale API owns shared acceptance and its own worker modules.
+- Each cloud owner and dependency. Patient Hub owns its web interface. Nightingale API owns all Hub server functions, public reads, appointment access, policy and requests. Rust consumes Nightingale API without copying those rules. Local use cases must not need an HTTP service. Nightingale API owns shared acceptance and its own worker modules. Use the [Hub Master Plan](../patient-hub-docs/Master-Plan.md) for its scope.
 - The focused checks for no connection, a failed cloud service, and recovery when these affect the change. State which remote checks are outside this plan.
 - Which contracts and migrations must be fixed before independent tasks can run in parallel. Name the shared files and integration owner.
 
-Keep one owner for each contract source across the three repositories. Nightingale API owns sync contracts and operational database migrations. Patient Hub owns its public contract and private data. Keep cloud servers and web apps out of desktop implementation plans; their initial specifications may live here until an explicit move to their own repositories. External work runs after commit, outside sync transactions.
+Keep one owner for each contract source across the three repositories. Nightingale API owns sync contracts, Hub HTTP contracts, server data and database migrations. Patient Hub owns its interface and content layout. Keep cloud servers and web apps out of desktop implementation plans; the [Hub documents](../patient-hub-docs/README.md) may live here until an explicit move to their own repository. External work runs after commit, outside sync transactions.
 
 Offline work uses the last valid permissions. Permission changes need a connection. Plans for identity or sync must define how permission versions and trusted effective dates govern pending operations; a client date alone is not proof of access.
 

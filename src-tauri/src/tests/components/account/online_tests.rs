@@ -292,3 +292,60 @@ fn duplicate_preserves_original_conflict_or_rejection() {
         }
     });
 }
+
+#[test]
+fn member_clinical_permissions_are_online_owner_scoped_to_user_without_outbox() {
+    tauri::async_runtime::block_on(async {
+        let server = TestApi::new(2, |request| {
+            if request.starts_with("GET ") {
+                let mut access = access_response();
+                access["allowedActions"] = json!(["SetMemberClinicalPermissions"]);
+                (200, access)
+            } else {
+                (200, reply(request, "accepted", None))
+            }
+        });
+        let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+        let token = Secret::new("synthetic-secret".into()).unwrap();
+        let mut access = access();
+        access.allowed_actions = vec!["SetMemberClinicalPermissions".into()];
+        let remote = OnlineAccount {
+            http: &http,
+            token: &token,
+            scope: &access.context,
+        };
+        let user = crate::shared_kernel::id::UserId::try_from(
+            "019a1234-0000-7000-8000-000000000020".to_owned(),
+        )
+        .unwrap();
+        let permissions=serde_json::from_value(json!({"clinicalProfile":"read","conditions":"none","allergies":"read_write","encounters":"none","notes":"read","measurements":"none","immunizations":"read","antecedents":"none"})).unwrap();
+        let result = application::set_member_clinical_permissions(
+            &remote,
+            &access,
+            user.clone(),
+            3,
+            permissions,
+            &UuidV7Generator,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, MutationStatus::Accepted);
+        let requests = server.finish();
+        let operation = operation(&requests[1]);
+        assert_eq!(operation["entityKey"], user.as_str());
+        assert_eq!(operation["expectedVersion"], 3);
+        assert_eq!(operation["action"], "SetMemberClinicalPermissions");
+        assert_eq!(
+            operation["payload"]["clinicalPermissions"]["conditions"],
+            "none"
+        );
+        let connection = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM sync_outbox", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    });
+}

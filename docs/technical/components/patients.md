@@ -1,7 +1,8 @@
 # Pacientes, contactos y responsables
 
 Responsabilidad: identidad administrativa de pacientes, documentos declarados,
-contactos de la cuenta y vínculos paciente/contacto. No incluye datos clínicos,
+contactos de la cuenta y vínculos paciente/contacto. No incluye datos clínicos;
+esos pertenecen a [clinical_records](clinical-records.md). Tampoco incluye
 fusión de duplicados, consentimiento de comunicación ni edad a fecha de cita.
 Propietario y asistente operan según `allowedActions` vigentes.
 

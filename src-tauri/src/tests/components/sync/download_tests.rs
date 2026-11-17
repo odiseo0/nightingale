@@ -104,7 +104,7 @@ pub(crate) fn window() -> Value {
 pub(crate) fn cursor(value: &str) -> StoredCursor {
     StoredCursor {
         cursor: value.into(),
-        window: json!({"window":window(),"includeClinical":false,"clinicalSections":[]}),
+        window: json!({"window":window(),"includeClinical":true,"clinicalSections":[]}),
     }
 }
 

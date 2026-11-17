@@ -9,10 +9,10 @@ use super::super::{
 use super::{desktop, outbound::SqliteAccountRepository};
 use crate::{
     components::identity::{
-        domain::{AccessRole, AccountAccess},
+        domain::{AccessRole, AccountAccess, ClinicalPermissions},
         repository::SqliteAccessStore,
     },
-    shared_kernel::SystemClock,
+    shared_kernel::{SystemClock, id::UserId},
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -133,6 +133,14 @@ pub struct StatusRequest {
     pub status: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemberClinicalPermissionsRequest {
+    pub user_id: UserId,
+    pub expected_membership_version: i64,
+    pub clinical_permissions: ClinicalPermissions,
+}
+
 fn selected_access(connection: &Connection) -> Result<AccountAccess> {
     SqliteAccessStore
         .selected_access(connection)?
@@ -232,6 +240,22 @@ pub async fn account_set_status(
         app,
         request.expected_version,
         AccountChange::Status(AccountStatus::try_from(request.status.as_str())?),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_set_member_clinical_permissions(
+    app: AppHandle,
+    request: MemberClinicalPermissionsRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_membership_version,
+        AccountChange::MemberClinicalPermissions {
+            user_id: request.user_id,
+            permissions: request.clinical_permissions,
+        },
     )
     .await
 }

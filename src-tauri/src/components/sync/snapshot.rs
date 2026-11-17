@@ -280,6 +280,50 @@ impl SnapshotRecovery<'_> {
         mode: SnapshotMode,
         projector: &impl RemoteProjector,
     ) -> Result<SnapshotOutcome, DispatchFailure> {
+        self.rebuild_scoped(
+            credential,
+            scope,
+            clock,
+            mode,
+            projector,
+            SnapshotRequest {
+                include_clinical: true,
+            },
+        )
+        .await
+    }
+
+    #[cfg(test)]
+    pub async fn rebuild_clinical(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        clock: &impl Clock,
+        mode: SnapshotMode,
+        projector: &impl RemoteProjector,
+    ) -> Result<SnapshotOutcome, DispatchFailure> {
+        self.rebuild_scoped(
+            credential,
+            scope,
+            clock,
+            mode,
+            projector,
+            SnapshotRequest {
+                include_clinical: true,
+            },
+        )
+        .await
+    }
+
+    async fn rebuild_scoped(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        clock: &impl Clock,
+        mode: SnapshotMode,
+        projector: &impl RemoteProjector,
+        request: SnapshotRequest,
+    ) -> Result<SnapshotOutcome, DispatchFailure> {
         let auth = OutboxDispatcher {
             http: self.http,
             database: self.database,
@@ -300,11 +344,7 @@ impl SnapshotRecovery<'_> {
             Some(record) => record,
             None => {
                 let snapshot = match SyncAPI(self.http)
-                    .create_snapshot(
-                        &credential.token,
-                        &scope.account_id,
-                        SnapshotRequest::default(),
-                    )
+                    .create_snapshot(&credential.token, &scope.account_id, request)
                     .await
                 {
                     Ok(response) => response.value,
@@ -316,13 +356,13 @@ impl SnapshotRecovery<'_> {
 
                 validate(&snapshot, scope)?;
 
-                if !snapshot.clinical_sections.is_empty() {
+                if !request.include_clinical && !snapshot.clinical_sections.is_empty() {
                     return Err(invalid());
                 }
 
                 let snapshot_scope = SnapshotScope {
                     window: snapshot.window.clone(),
-                    include_clinical: false,
+                    include_clinical: request.include_clinical,
                     clinical_sections: snapshot.clinical_sections.clone(),
                 };
                 self.local(|c| {
@@ -347,7 +387,7 @@ impl SnapshotRecovery<'_> {
             }
         };
 
-        if recovery.legacy {
+        if recovery.legacy || recovery.scope.include_clinical != request.include_clinical {
             return Ok(SnapshotOutcome::RecoveryRequired);
         }
 

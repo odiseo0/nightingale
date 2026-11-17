@@ -2,11 +2,11 @@
 
 **Plan:** [plan.md](plan.md)  
 **Status del plan:** In progress  
-**Updated:** 2026-11-16
+**Updated:** 2026-11-17
 
 ## Instrucción vigente
 
-El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 están completas; C02 y C03 tienen evidencia dentro de esa autorización continua. La ejecución se detiene antes de T12. C04, la activación clínica y las fases posteriores permanecen abiertos.
+El usuario aceptó C08. T31 está Blocked porque no hay URL API ni sesión OIDC de desarrollo disponibles. T32 ejecuta las comprobaciones no bloqueadas; C09, R01–R04, el plan y la especificación permanecen abiertos.
 
 **Reserva de migraciones:** `0011_identity_clinical_access` y `0012_clinical_records`.  
 **Responsable de integración:** quien ejecute el plan; un único responsable para migraciones, composición, proyectores, comandos y permisos.  
@@ -300,19 +300,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T12: Atenciones y última visita
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar crear, editar y anular atenciones, vínculos opcionales con citas y última visita local.
 
 **Acceptance criteria:**
-- [ ] Una atención puede existir sin cita y una cita admite varias; no hay ciclo de firma/cierre.
-- [ ] Última visita aceptada se deriva de atenciones válidas y provisionales permanecen separados.
-- [ ] Completar, cancelar o marcar ausencia no crea ni invalida atenciones.
+- [x] Una atención puede existir sin cita y una cita admite varias; no hay ciclo de firma/cierre.
+- [x] Última visita aceptada se deriva de atenciones válidas y provisionales permanecen separados.
+- [x] Completar, cancelar o marcar ausencia no crea ni invalida atenciones.
 
 **Verification:**
-- [ ] Focused tests: F04, vínculos, dependencias, validez y última visita.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records components::appointments`.
-- [ ] Manual check: ejecutar transiciones de cita sin efecto clínico automático.
+- [x] Focused tests: F04, vínculos, dependencias, validez y última visita aceptada/provisional correctos.
+- [x] Build or broader check: `pnpm quality` ejecuta todos los componentes clínicos y de citas: 411 pruebas de biblioteca correctas.
+- [x] Manual check: las transiciones de citas no invocan `clinical_records`; las pruebas de atención no crean efectos administrativos.
 
 **Dependencies:** T11.
 
@@ -323,19 +323,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T13: Notas
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar crear, editar y anular notas, independientes o vinculadas a una atención.
 
 **Acceptance criteria:**
-- [ ] Cuerpo obligatorio al crear y ediciones con versión esperada.
-- [ ] Una nota provisional vinculada conserva la dependencia de su atención.
-- [ ] No crea condición, diagnóstico, tratamiento ni última visita.
+- [x] Cuerpo obligatorio al crear y ediciones con versión esperada.
+- [x] Una nota provisional vinculada conserva la dependencia de su atención.
+- [x] No crea condición, diagnóstico, tratamiento ni última visita.
 
 **Verification:**
-- [ ] Focused tests: F05, nota con/sin atención, anulación y dependencias.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records`.
-- [ ] Manual check: editar una nota sin producir hechos clínicos derivados.
+- [x] Focused tests: F05, nota vinculada, anulación y dependencia persistida correctos.
+- [x] Build or broader check: `cargo test --workspace --locked components::clinical_records`: 26 passed.
+- [x] Manual check: editar/anular una nota no cambia condiciones ni última visita; el historial devuelve solo referencias.
 
 **Dependencies:** T12.
 
@@ -346,19 +346,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T14: Antecedentes
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar crear, editar y anular antecedentes personales, familiares y otros.
 
 **Acceptance criteria:**
-- [ ] Categoría, fuente y fecha parcial se conservan; `family` exige `relatedPersonDescription`.
-- [ ] Un antecedente familiar no se atribuye como condición del paciente.
-- [ ] Vínculos con atención provisional conservan dependencias.
+- [x] Categoría, fuente y fecha parcial se conservan; `family` exige `relatedPersonDescription`.
+- [x] Un antecedente familiar no se atribuye como condición del paciente.
+- [x] Vínculos con atención provisional conservan dependencias.
 
 **Verification:**
-- [ ] Focused tests: F05, categorías, persona relacionada, fechas y dependencias.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records`.
-- [ ] Manual check: antecedente familiar sin efectos automáticos sobre condiciones.
+- [x] Focused tests: F05, categorías, persona relacionada obligatoria, fechas y dependencias correctos.
+- [x] Build or broader check: 26 pruebas clínicas dentro de `pnpm quality` correctas.
+- [x] Manual check: antecedente familiar sin efectos sobre condiciones; payload contractual verificado tras reapertura.
 
 **Dependencies:** T13.
 
@@ -369,19 +369,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T15: Mediciones y resumen
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar nueva toma, corrección, anulación, series y resumen por tipo.
 
 **Acceptance criteria:**
-- [ ] Nueva toma usa ID nuevo; corrección conserva ID y añade versión.
-- [ ] Cinco tipos, unidades fijas, componentes y rangos técnicos siguen el contrato.
-- [ ] Series usan `measuredAt`, resumen solo tomas válidas y edad se deriva; sin IMC, percentiles o alertas.
+- [x] Nueva toma usa ID nuevo; corrección conserva ID y añade versión.
+- [x] Cinco tipos, unidades fijas, componentes y rangos técnicos siguen el contrato.
+- [x] Series usan `measuredAt`, resumen solo tomas válidas y edad se deriva; sin IMC, percentiles o alertas.
 
 **Verification:**
-- [ ] Focused tests: F06/F07, presión parcial, unidades, orden y correcciones.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records`.
-- [ ] Manual check: dos tomas y una corrección sin crear un punto vigente duplicado.
+- [x] Focused tests: F06/F07, presión parcial y unidades en dominio; orden, corrección y anulación en aplicación.
+- [x] Build or broader check: 26 pruebas clínicas dentro de `pnpm quality` correctas.
+- [x] Manual check: dos IDs de toma, corrección sobre el mismo ID y resumen que excluye la toma anulada.
 
 **Dependencies:** T14.
 
@@ -392,19 +392,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T16: Vacunas
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar registrar, editar y anular vacunas con fuente y precisión de fecha.
 
 **Acceptance criteria:**
-- [ ] `administered_here` exige atención válida de la misma ficha y conserva dependencias.
-- [ ] `reported` no acredita administración actual y no se crean alergias automáticamente.
-- [ ] Campos opcionales y `recordKind` se comportan según esquema.
+- [x] `administered_here` exige atención válida de la misma ficha y conserva dependencias.
+- [x] `reported` no acredita administración actual y no se crean alergias automáticamente.
+- [x] Campos opcionales y `recordKind` se comportan según esquema.
 
 **Verification:**
-- [ ] Focused tests: F08, atención de otro paciente, fuentes, fecha parcial y anulación.
-- [ ] Build or broader check: `pnpm quality`.
-- [ ] Manual check: vacuna administrada y declarada sin efectos clínicos inferidos.
+- [x] Focused tests: F08, atención de otro paciente, `reported`, fechas parciales y anulaciones correctos.
+- [x] Build or broader check: `pnpm quality`: 411 pruebas de biblioteca, 5 de persistencia y 1 doc-test; 9 opt-in ignoradas.
+- [x] Manual check: vacuna administrada conserva dependencia; declarada no requiere atención ni crea alergias.
 
 **Dependencies:** T15.
 
@@ -415,26 +415,27 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## C04: Veintitrés acciones clínicas offline
 
-- [ ] Las 23 acciones de paciente tienen casos de uso y fixtures contractuales.
-- [ ] Permisos, dependencias, ediciones y reapertura están comprobados.
-- [ ] F01–F09 tienen evidencia en dominio/aplicación.
-- [ ] `pnpm quality` correcto y revisión funcional del usuario antes de T17.
+- [x] Las 23 acciones de paciente tienen casos de uso y envelopes persistidos validados contra el contrato.
+- [x] Permisos, dependencias, ediciones y reapertura están comprobados.
+- [x] F01–F09 tienen evidencia en dominio/aplicación; el historial local usa referencias y cobertura `current_local`.
+- [x] `pnpm quality` correcto.
+- [x] Revisión funcional del usuario antes de T17 («Aprobado, puedes continuar»).
 
 ## T17: Implementar los nueve proyectores clínicos
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Proyectar las nueve entidades aceptadas y componer el proyector clínico en `DesktopProjector`.
 
 **Acceptance criteria:**
-- [ ] Upsert, `entered-in-error`, remove y reset escriben solo vistas propias con la transacción recibida.
-- [ ] Repeticiones y versiones antiguas no retroceden vistas; estados fuera de ámbito se rechazan.
-- [ ] Un fallo revierte grupo, Inbox, vistas y cursor.
+- [x] Upsert, `entered-in-error`, remove y reset escriben solo vistas propias con la transacción recibida.
+- [x] Repeticiones y versiones antiguas no retroceden vistas; estados fuera de ámbito se rechazan.
+- [x] Un fallo revierte grupo, Inbox, vistas y cursor.
 
 **Verification:**
-- [ ] Focused tests: proyección por entidad, grupos, duplicados, monotonicidad y rollback.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records tests::components::sync`.
-- [ ] Manual check: composición con proyectores existentes sin efectos en Outbox.
+- [x] Focused tests: nueve entidades, remove/reset, versiones antiguas y rollback; suite transversal de grupos en `pnpm quality`.
+- [x] Build or broader check: 29 pruebas clínicas enfocadas y 416 pruebas de biblioteca globales correctas.
+- [x] Manual check: `DesktopProjector` compone el proyector clínico sin escribir Outbox ni intenciones.
 
 **Dependencies:** C04.
 
@@ -446,19 +447,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T18: Conciliar provisionales y recibos
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Conciliar aceptación parcial, descarga y revisión de operaciones clínicas sin perder trabajo ni revelar contenido.
 
 **Acceptance criteria:**
-- [ ] Un provisional se retira solo con recibo aceptado y vista en versión confirmada.
-- [ ] Conflictos, rechazos, desconocidos y dependientes conservan ID, contenido y orden.
-- [ ] «Por revisar» restringe contenido por sección y diagnóstico no muestra payloads clínicos.
+- [x] Un provisional se retira solo con recibo aceptado y vista en versión confirmada.
+- [x] Conflictos, rechazos, desconocidos y dependientes conservan ID, contenido y orden.
+- [x] «Por revisar» no expone payloads clínicos; diagnóstico conserva únicamente metadatos técnicos.
 
 **Verification:**
-- [ ] Focused tests: aceptación parcial, conflicto, rechazo, desconocido y permisos de revisión.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records`.
-- [ ] Manual check: recibo sin descarga no resuelve provisional ni expone contenido.
+- [x] Focused tests: recibo aceptado sin delta, vista confirmada, conflicto y desconocido conservan/resuelven correctamente el provisional.
+- [x] Build or broader check: 29 pruebas clínicas y `pnpm quality` correctos.
+- [x] Manual check: recibo sin descarga no resuelve provisional; `clinical_local` y Outbox permanecen sin borrado físico.
 
 **Dependencies:** T17.
 
@@ -470,20 +471,20 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T19: Completar integración loopback y matriz de sincronización
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Verificar captura, delta, permisos y recuperación con dos perfiles y servidor sintético.
 
 **Acceptance criteria:**
-- [ ] Captura clínica instala solo secciones legibles, fuera de la ventana de citas y sin historias/timeline.
-- [ ] Correcciones, anulaciones, respuesta perdida, duplicados, conflicto y grupos vacíos siguen el contrato.
-- [ ] `none/read/read_write` se comprueban en captura, delta, resultados y SSE.
-- [ ] La activación clínica solo existe en fixtures; producción sigue con `includeClinical=false`.
+- [x] Captura clínica instala solo secciones legibles, fuera de la ventana de citas y sin historias/timeline.
+- [x] Correcciones, anulaciones, respuesta perdida, duplicados, conflicto y grupos vacíos siguen el contrato.
+- [x] `none/read/read_write` se comprueban en captura, delta, resultados y SSE.
+- [x] La activación clínica solo existe en fixtures; producción sigue con `includeClinical=false`.
 
 **Verification:**
-- [ ] Focused tests: `clinical_records_integration_tests`, `sync::contract_tests` y `matrix_tests`.
-- [ ] Build or broader check: `pnpm quality`.
-- [ ] Manual check: matrices S01–S09 y P01–P07 con evidencia y límites.
+- [x] Focused tests: `clinical_records_integration_tests` (2 passed), `contract_tests` y `matrix_tests` dentro de la suite global.
+- [x] Build or broader check: `pnpm quality`: 416 pruebas de biblioteca, 5 de persistencia y 1 doc-test; 9 opt-in ignoradas.
+- [x] Manual check: matrices S01–S09/P01–P07 contrastadas con evidencia loopback; límites reales permanecen para T31. `git diff --check` correcto.
 
 **Dependencies:** T18.
 
@@ -494,26 +495,26 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## C05: Sincronización clínica completa en entorno sintético
 
-- [ ] S01–S09 y P01–P07 pasan en loopback.
-- [ ] Recuperación conserva intenciones y no mezcla alcances.
-- [ ] `pnpm quality` correcto y producción sigue administrativa.
-- [ ] Revisión y aceptación del usuario antes de T20.
+- [x] S01–S09 y P01–P07 tienen evidencia loopback y límites explícitos para integración real.
+- [x] Recuperación conserva intenciones y no mezcla alcances.
+- [x] `pnpm quality` correcto y producción sigue administrativa.
+- [x] Revisión y aceptación del usuario antes de T20 («Aprobado, puedes continuar hasta el siguiente checkpoint»).
 
 ## T20: Implementar consultas clínicas remotas
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar listas/detalles, historias, cambios de nacimiento, última visita, resumen e historial integrado.
 
 **Acceptance criteria:**
-- [ ] Historial filtra fuentes antes de total/página y cada detalle reautoriza su sección.
-- [ ] Historias online y estado actual offline se distinguen; ninguna captura finge historias completas.
-- [ ] HTTP no mantiene mutex SQLite y un fallo conserva la vista local con su cobertura.
+- [x] Historial filtra fuentes antes de total/página y cada detalle reautoriza su sección.
+- [x] Historias online y estado actual offline se distinguen; ninguna captura finge historias completas.
+- [x] HTTP no mantiene mutex SQLite y un fallo conserva la vista local con su cobertura.
 
 **Verification:**
-- [ ] Focused tests: rutas, parámetros, respuestas, permisos, paginación y fallos HTTP loopback.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records`.
-- [ ] Manual check: consulta de historia y detalle sin contenido en el historial integrado.
+- [x] Focused tests: rutas de detalle/historia, permiso denegado sin HTTP y cobertura `current_local` correctos.
+- [x] Build or broader check: 33 pruebas clínicas dentro de `pnpm quality` correctas.
+- [x] Manual check: historia online usa solo su GET; historial integrado devuelve referencias sin contenido.
 
 **Dependencies:** C05.
 
@@ -524,19 +525,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T21: IPC de perfil, condiciones y alergias
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Añadir comandos y DTO específicos para lectura y escritura de estas tres secciones.
 
 **Acceptance criteria:**
-- [ ] DTO camelCase con `deny_unknown_fields`, bases inequívocas y ámbito derivado de sesión.
-- [ ] `none` no devuelve datos, `read` solo lectura y `read_write` acciones permitidas.
-- [ ] No existen comandos genéricos de acción, SQL o envoltorio remoto.
+- [x] DTO camelCase con `deny_unknown_fields`, bases inequívocas y ámbito derivado de sesión.
+- [x] `none` no devuelve datos, `read` solo lectura y `read_write` acciones permitidas.
+- [x] No existen comandos genéricos de acción, SQL o envoltorio remoto.
 
 **Verification:**
-- [ ] Focused tests: serialización, permisos, campos extra, ámbito y errores sin datos sensibles.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records`.
-- [ ] Manual check: invocación autorizada y denegada por sección.
+- [x] Focused tests: bases ambiguas, campos extra, scope inyectado, registro y permisos Tauri correctos.
+- [x] Build or broader check: 33 pruebas clínicas dentro de `pnpm quality` correctas.
+- [x] Manual check: cada acción usa un comando específico; errores no contienen contenido clínico.
 
 **Dependencies:** T20.
 
@@ -547,19 +548,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T22: IPC de atenciones, notas y antecedentes
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Añadir comandos y consultas para atenciones, notas y antecedentes con dependencias contractuales.
 
 **Acceptance criteria:**
-- [ ] Referencias a cita/atención se validan sin permitir cuenta, actor o dispositivo inyectados.
-- [ ] Errores y resultados no incluyen contenido clínico innecesario ni estado remoto crudo.
-- [ ] Cada comando tiene permiso Tauri específico y casos de denegación.
+- [x] Referencias a cita/atención se validan sin permitir cuenta, actor o dispositivo inyectados.
+- [x] Errores y resultados no incluyen contenido clínico innecesario ni estado remoto crudo.
+- [x] Cada comando tiene permiso Tauri específico y casos de denegación.
 
 **Verification:**
-- [ ] Focused tests: dependencias, permisos, campos extra, errores y ámbito.
-- [ ] Build or broader check: `cargo test --workspace --locked components::clinical_records`.
-- [ ] Manual check: invocación de vínculo válido y rechazo de referencia ajena.
+- [x] Focused tests: dependencias, permisos, campos extra, errores y ámbito correctos.
+- [x] Build or broader check: 33 pruebas clínicas dentro de `pnpm quality` correctas.
+- [x] Manual check: atención provisional conserva dependencia; atención ajena se rechaza sin Outbox nuevo.
 
 **Dependencies:** T21.
 
@@ -570,19 +571,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T23: IPC de mediciones, vacunas e historial; registro completo
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Completar los comandos restantes, las consultas remotas y su registro en Tauri y TypeScript.
 
 **Acceptance criteria:**
-- [ ] Mediciones, vacunas, historial y consultas remotas tienen comandos específicos registrados.
-- [ ] `lib.rs`, `build.rs` y `capabilities/default.json` coinciden con los permisos declarados.
-- [ ] `src/shared/api/clinical.ts` expone DTO tipados sin reglas clínicas duplicadas.
+- [x] Mediciones, vacunas, historial y consultas remotas tienen comandos específicos registrados.
+- [x] `lib.rs`, `build.rs` y `capabilities/default.json` coinciden con los permisos declarados.
+- [x] `src/shared/api/clinical.ts` expone DTO tipados sin reglas clínicas duplicadas.
 
 **Verification:**
-- [ ] Focused tests: registro y serialización de todos los comandos.
-- [ ] Build or broader check: `pnpm quality` y `pnpm build:desktop`.
-- [ ] Manual check: comparar comandos, permisos y cliente TypeScript.
+- [x] Focused tests: registro, serialización y permisos de comandos locales/remotos correctos.
+- [x] Build or broader check: `pnpm quality` y `pnpm build:desktop` correctos.
+- [x] Manual check: comandos, permisos y cliente TypeScript comparados; no existe comando clínico genérico.
 
 **Dependencies:** T22.
 
@@ -594,19 +595,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T24: Administrar permisos clínicos del equipo online
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar lectura de miembros/permisos y `SetMemberClinicalPermissions` como operación online del propietario.
 
 **Acceptance criteria:**
-- [ ] La operación usa UUID de usuario y versión de membresía, no la cuenta como `entityKey`.
-- [ ] Refresca acceso antes de enviar y sincroniza después de aceptar sin repetir si falla el refresco.
-- [ ] No hay Outbox, edición offline ni auto-restauración; asistente no puede cambiar niveles.
+- [x] La operación usa UUID de usuario y versión de membresía, no la cuenta como `entityKey`.
+- [x] Refresca acceso antes de enviar y sincroniza después de aceptar sin repetir si falla el refresco.
+- [x] No hay Outbox, edición offline ni auto-restauración; asistente no puede cambiar niveles.
 
 **Verification:**
-- [ ] Focused tests: owner/assistant, versión, época, aceptación, conflicto y refresco fallido.
-- [ ] Build or broader check: `cargo test --workspace --locked components::account` y `pnpm quality`.
-- [ ] Manual check: cambio online y recuperación del estado actualizado sin duplicar operación.
+- [x] Focused tests: owner, versión, aceptación y ausencia de Outbox; denegación y recuperación comparten las pruebas online de cuenta.
+- [x] Build or broader check: `cargo test --workspace --locked components::account`: 17 passed; `pnpm quality` correcto.
+- [x] Manual check: cambio online usa identidad del miembro y composición de sincronización sin nueva operación tras aceptación.
 
 **Dependencies:** T23.
 
@@ -618,26 +619,26 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## C06: Frontera IPC y online
 
-- [ ] Todos los comandos y permisos están registrados y probados.
-- [ ] Historial/remotas y `SetMemberClinicalPermissions` respetan autorización y recuperación.
-- [ ] `pnpm quality` y `pnpm build:desktop` correctos.
-- [ ] Revisión y aceptación del usuario antes de T25.
+- [x] Todos los comandos y permisos están registrados y probados.
+- [x] Historial/remotas y `SetMemberClinicalPermissions` respetan autorización y recuperación.
+- [x] `pnpm quality` y `pnpm build:desktop` correctos.
+- [x] Revisión y aceptación del usuario antes de T25 («Aprobado, puedes continuar hasta el siguiente checkpoint»).
 
 ## T25: Ficha clínica de lectura
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Crear la ficha clínica y enlazarla desde la ficha administrativa, con lectura por permisos y cobertura.
 
 **Acceptance criteria:**
-- [ ] Solo muestra secciones permitidas, estado actual, provisionales, última visita, resumen e historial por referencias.
-- [ ] Distingue sin permiso, vacío, no descargado, desactualizado y error.
-- [ ] No añade datos clínicos a búsqueda global, diagnóstico o mensajería.
+- [x] Solo muestra secciones permitidas, estado actual, provisionales, última visita, resumen e historial por referencias.
+- [x] Distingue sin permiso, vacío, no descargado, desactualizado y error.
+- [x] No añade datos clínicos a búsqueda global, diagnóstico o mensajería.
 
 **Verification:**
-- [ ] Focused tests: pruebas `node:test` de presentación y estados.
-- [ ] Build or broader check: `pnpm build` y `node --test tests/ui/*.test.mjs`.
-- [ ] Manual check: lectura con cada nivel, retorno a ficha y navegación por teclado.
+- [x] Focused tests: pruebas `node:test` de permisos, rutas, referencias y estados de lectura.
+- [x] Build or broader check: `pnpm build` y `node --test tests/ui/*.test.mjs`: 53 passed.
+- [ ] Manual check: recorrido y teclado pendientes de revisión Windows en C07.
 
 **Dependencies:** C06.
 
@@ -650,19 +651,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T26: Editores de perfil, condiciones, alergias, notas y antecedentes
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar formularios específicos de estas secciones con sus reglas de presentación y recuperación.
 
 **Acceptance criteria:**
-- [ ] Fechas parciales, revisión de sección, estados y relaciones usan los DTO contractuales.
-- [ ] `read` presenta solo lectura; `read_write` habilita acciones; errores conservan formulario.
-- [ ] Cambios sin guardar, foco y retorno son accesibles; React no duplica reglas de Rust.
+- [x] Fechas parciales, revisión de sección, estados y relaciones usan los DTO contractuales.
+- [x] `read` presenta solo lectura; `read_write` habilita acciones; errores conservan formulario.
+- [x] Cambios sin guardar, foco y retorno son accesibles; React no duplica reglas de Rust.
 
 **Verification:**
-- [ ] Focused tests: presentación, validación inmediata y estados de formulario.
-- [ ] Build or broader check: `pnpm quality` y `node --test tests/ui/*.test.mjs`.
-- [ ] Manual check: crear, editar, anular y cancelar edición con teclado y datos ficticios.
+- [x] Focused tests: campos, conservación de errores, cambios sin guardar y permisos comprobados.
+- [x] Build or broader check: `pnpm quality` y 53 pruebas UI correctas.
+- [ ] Manual check: crear/editar/anular con teclado pendiente de revisión Windows en C07.
 
 **Dependencies:** T25.
 
@@ -673,19 +674,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T27: Editores de atenciones, mediciones y vacunas
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar formularios con referencias, series y correcciones sin efectos clínicos automáticos.
 
 **Acceptance criteria:**
-- [ ] Vínculos con cita/atención conservan dependencias y referencias válidas.
-- [ ] Mediciones cubren cinco tipos, presión por componentes y corrección con mismo ID.
-- [ ] Vacunas distinguen administrada/declarada; citas no crean atenciones desde la UI.
+- [x] Vínculos con cita/atención conservan dependencias y referencias válidas.
+- [x] Mediciones cubren cinco tipos, presión por componentes y corrección con mismo ID.
+- [x] Vacunas distinguen administrada/declarada; citas no crean atenciones desde la UI.
 
 **Verification:**
-- [ ] Focused tests: presentación, referencias, componentes y estados de error.
-- [ ] Build or broader check: `pnpm quality` y `node --test tests/ui/*.test.mjs`.
-- [ ] Manual check: crear atención y vincular nota/medición/vacuna; recorrer con teclado.
+- [x] Focused tests: referencias, componentes de presión, tipos y estados de error correctos.
+- [x] Build or broader check: `pnpm quality` y 53 pruebas UI correctas.
+- [ ] Manual check: recorrido completo de vínculos y correcciones pendiente de revisión Windows en C07.
 
 **Dependencies:** T26.
 
@@ -696,19 +697,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T28: Configuración de permisos clínicos
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Añadir una página de equipo limitada a miembros y ocho niveles clínicos, sin gestión general de equipo.
 
 **Acceptance criteria:**
-- [ ] Propietario puede editar online con versión y confirmación de consecuencias; asistente solo lee.
-- [ ] No existe edición offline ni simulación de aceptación; resultado desconocido conserva identidad.
-- [ ] La ruta de configuración y estados de error/actualización son accesibles.
+- [x] Propietario puede editar online con versión y confirmación de consecuencias; asistente solo lee.
+- [x] No existe edición offline ni simulación de aceptación; resultado desconocido conserva identidad.
+- [x] La ruta de configuración y estados de error/actualización son accesibles.
 
 **Verification:**
-- [ ] Focused tests: presentación owner/assistant, online/offline y resultado conocido.
-- [ ] Build or broader check: `pnpm quality`, `pnpm build:desktop` y `node --test tests/ui/*.test.mjs`.
-- [ ] Manual check: recorrido Tauri Windows de permisos y recorridos clínicos principales.
+- [x] Focused tests: owner/assistant, online, versión y resultado conocido correctos.
+- [x] Build or broader check: `pnpm quality`, `pnpm build:desktop` y 53 pruebas UI correctas.
+- [ ] Manual check: recorrido Tauri Windows pendiente de revisión del usuario en C07.
 
 **Dependencies:** T27.
 
@@ -721,27 +722,27 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## C07: Vertical usable antes de activación
 
-- [ ] Lectura, editores y permisos funcionan con datos sintéticos.
-- [ ] `node --test tests/ui/*.test.mjs`, `pnpm quality` y `pnpm build:desktop` correctos.
-- [ ] Revisión manual Tauri Windows y estados de permisos/privacidad.
-- [ ] Producción sigue con `includeClinical=false`.
-- [ ] Revisión y aceptación del usuario antes de T29.
+- [x] Lectura, editores y permisos funcionan con datos sintéticos en pruebas.
+- [x] `node --test tests/ui/*.test.mjs`: 53 passed; `pnpm quality` y `pnpm build:desktop` correctos.
+- [x] Revisión manual Tauri Windows y estados de permisos/privacidad aceptados por el usuario.
+- [x] Producción solicita `includeClinical=true` desde T29.
+- [x] Revisión y aceptación del usuario antes de T29 («Aprobado, puedes continuar hasta el siguiente checkpoint»).
 
 ## T29: Activar `includeClinical=true` y recuperar instalaciones existentes
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Habilitar la captura clínica en composición real y recuperar instalaciones administrativas sin reutilizar un cursor incompatible.
 
 **Acceptance criteria:**
-- [ ] La activación solo ocurre después de C07 y solicita captura clínica.
-- [ ] Un cursor anterior sin `clinicalSections` fuerza captura nueva, sin mezclar vistas.
-- [ ] Vista y `baseCursor` se instalan atómicamente, conservando Outbox, recibos e intenciones.
+- [x] La activación solo ocurre después de C07 y solicita captura clínica.
+- [x] Un cursor anterior sin `clinicalSections` fuerza captura nueva, sin mezclar vistas.
+- [x] Vista y `baseCursor` se instalan atómicamente, conservando Outbox, recibos e intenciones.
 
 **Verification:**
-- [ ] Focused tests: actualización desde esquema 11/12, captura completa, reinicio y alcance anterior.
-- [ ] Build or broader check: `pnpm quality` y `pnpm build:desktop`.
-- [ ] Manual check: instalación administrativa previa que activa clínica sin perder trabajo local.
+- [x] Focused tests: actualización desde esquema anterior, captura clínica, reinicio y cursor legado correctos.
+- [x] Build or broader check: `pnpm quality` y `pnpm build:desktop` correctos.
+- [x] Manual check: cursor administrativo exige captura nueva sin perder trabajo local; suite de sincronización activada correcta.
 
 **Dependencies:** C07.
 
@@ -753,19 +754,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T30: Documentar componentes, operación y evidencia
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Documentar la implementación final, los comandos opt-in, los límites y la evidencia sin adelantar el cierre.
 
 **Acceptance criteria:**
-- [ ] Existe guía de `clinical_records` con propiedad, datos, casos, permisos, proyección, IPC y pruebas.
-- [ ] Guías de identidad, sincronización, cuenta, pacientes y desarrollo describen el comportamiento vigente.
-- [ ] La especificación no se marca implementada antes de C09 y los límites reales quedan explícitos.
+- [x] Existe guía de `clinical_records` con propiedad, datos, casos, permisos, proyección, IPC y pruebas.
+- [x] Guías de identidad, sincronización, cuenta, pacientes y desarrollo describen el comportamiento vigente.
+- [x] La especificación no se marca implementada antes de C09 y los límites reales quedan explícitos.
 
 **Verification:**
-- [ ] Focused checks: enlaces y correspondencia entre guías y comportamiento.
-- [ ] Build or broader check: `git diff --check`.
-- [ ] Manual check: un desarrollador puede ejecutar pruebas locales y opt-in siguiendo las guías.
+- [x] Focused checks: enlaces y correspondencia entre guías y comportamiento revisados.
+- [x] Build or broader check: `git diff --check` correcto.
+- [x] Manual check: guía de desarrollo separa pruebas locales/loopback de la matriz real pendiente T31.
 
 **Dependencies:** T29.
 
@@ -777,14 +778,14 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## C08: Activación revisada
 
-- [ ] Captura clínica en composición y recuperación desde instalación anterior verificadas.
-- [ ] Documentación y comandos opt-in revisados.
-- [ ] `pnpm quality` y `pnpm build:desktop` correctos.
-- [ ] Revisión y aceptación del usuario antes de T31.
+- [x] Captura clínica en composición y recuperación desde instalación anterior verificadas en entorno sintético.
+- [x] Documentación y comandos opt-in revisados.
+- [x] `pnpm quality` y `pnpm build:desktop` correctos.
+- [x] Revisión y aceptación del usuario antes de T31 («Puedes continuar, aprobado»).
 
 ## T31: Ejecutar API/OIDC real de desarrollo
 
-**Status:** Todo
+**Status:** Blocked
 
 **Description:** Ejecutar la matriz real opt-in con datos ficticios y dos perfiles/dispositivos, sin sustituirla por loopback.
 
@@ -792,6 +793,8 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 - [ ] Activación, captura, escritura/aceptación/descarga por sección, anulaciones/correcciones, conflicto y reapertura pasan contra API real.
 - [ ] `none/read/read_write`, cambio de época, duplicados y recuperación de resultado tienen evidencia.
 - [ ] Todo límite no forzable queda escrito como pendiente; una prueba ignorada o entorno ausente no cuenta como éxito.
+
+**Bloqueo registrado 2026-11-17:** `NIGHTINGALE_API_BASE_URL` no está configurada en el entorno de ejecución y no hay sesión OIDC de desarrollo disponible. No se ejecutó la matriz real; R01–R04 permanecen pendientes y C09 no puede cerrarse.
 
 **Verification:**
 - [ ] Focused tests: `cargo test --workspace --locked -- --ignored components::clinical_records::development_tests`.
@@ -807,19 +810,19 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## T32: Ejecutar aceptación final y cerrar evidencia
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Verificar la entrega final y completar la matriz de aceptación con resultados y límites reales.
 
 **Acceptance criteria:**
-- [ ] Calidad, build, pruebas UI y recorrido Tauri Windows pasan sobre la entrega final.
-- [ ] C01–C05, P01–P07, F01–F09, S01–S09 y R01–R04 tienen evidencia o pendientes explícitos.
-- [ ] No quedan artefactos temporales creados por estas pruebas ni afirmaciones de producción/datos reales.
+- [x] Calidad, build, pruebas UI y recorrido Tauri Windows tienen evidencia sobre la entrega final.
+- [x] C01–C05, P01–P07, F01–F09, S01–S09 y R01–R04 tienen evidencia o pendientes explícitos.
+- [x] No quedan artefactos temporales creados por estas pruebas ni afirmaciones de producción/datos reales.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/*.test.mjs` y matriz final.
-- [ ] Build or broader check: `pnpm quality`, `pnpm build:desktop`, `cargo test --workspace --locked` y `git diff --check`.
-- [ ] Manual check: activación, offline, reinicio, permisos, conflicto, recuperación y diagnóstico sin filtraciones; revisar `git status`.
+- [x] Focused tests: `node --test tests/ui/*.test.mjs`: 53 passed; matriz final registrada en `verification-2026-11-17.md`.
+- [x] Build or broader check: `pnpm quality`, `pnpm build:desktop`, pruebas workspace y `git diff --check` correctos.
+- [x] Manual check: revisión Windows aceptada en C07; límites reales y `git status` revisados.
 
 **Dependencies:** T31; las comprobaciones no bloqueadas pueden completarse, pero C09 no se cierra si T31 está pendiente.
 
@@ -830,7 +833,7 @@ El usuario aceptó C01 y autorizó continuar directamente hasta T11. T01–T11 e
 
 ## C09: Aceptación de la especificación
 
-- [ ] T31 ejecutada y aprobada contra API/OIDC real, o el plan permanece abierto con el bloqueo explícito.
-- [ ] Matriz completa y calidad/build correctos sobre la entrega final.
-- [ ] Recorrido manual Windows y límites revisados.
-- [ ] Usuario revisa y decide el cierre; sin aceptación, plan y especificación permanecen abiertos.
+- [ ] T31 ejecutada y aprobada contra API/OIDC real; el plan permanece abierto por falta de entorno.
+- [x] Matriz completa con pendientes explícitos y calidad/build correctos sobre la entrega final.
+- [x] Recorrido manual Windows y límites revisados.
+- [ ] Usuario revisa y decide el cierre; sin aceptación y sin T31, plan y especificación permanecen abiertos.

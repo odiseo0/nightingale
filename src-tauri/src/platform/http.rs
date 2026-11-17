@@ -411,9 +411,11 @@ fn development_certificate(
 
     let pem = std::fs::read(path).map_err(|_| invalid())?;
     let mut certificates = reqwest::Certificate::from_pem_bundle(&pem).map_err(|_| invalid())?;
+
     if certificates.len() != 1 {
         return Err(invalid());
     }
+
     Ok(certificates.pop())
 }
 

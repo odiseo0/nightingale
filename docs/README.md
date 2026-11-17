@@ -51,6 +51,7 @@ Las guías de módulos viven en [technical/components/](technical/components/):
 [agenda y disponibilidad](technical/components/scheduling.md),
 [citas y historia](technical/components/appointments.md),
 [pacientes](technical/components/patients.md),
+[registro clínico](technical/components/clinical-records.md),
 [plataforma](technical/components/platform.md) y
 [núcleo compartido](technical/components/shared-kernel.md).
 El [catálogo de datos de referencia](technical/reference-data.md) documenta las

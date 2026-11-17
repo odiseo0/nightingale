@@ -15,6 +15,9 @@ export default function SettingsLayout() {
         <NavLink to="/configuracion/horarios" className="tab">
           Horarios
         </NavLink>
+        <NavLink to="/configuracion/permisos-clinicos" className="tab">
+          Permisos clínicos
+        </NavLink>
       </nav>
       <Outlet />
     </>

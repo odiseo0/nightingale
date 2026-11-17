@@ -65,6 +65,7 @@ pub async fn execute(
             token: &credential.token,
             scope: &access.context,
         };
+
         match change {
             AccountChange::Details(patch) => {
                 application::update_account_details(
@@ -92,6 +93,20 @@ pub async fn execute(
                     &access,
                     expected_version,
                     status,
+                    &UuidV7Generator,
+                )
+                .await?
+            }
+            AccountChange::MemberClinicalPermissions {
+                user_id,
+                permissions,
+            } => {
+                application::set_member_clinical_permissions(
+                    &remote,
+                    &access,
+                    user_id,
+                    expected_version,
+                    permissions,
                     &UuidV7Generator,
                 )
                 .await?

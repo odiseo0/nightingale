@@ -198,6 +198,9 @@ export default function PatientRecordPage() {
           </p>
         </div>
         <div className="toolbar" role="group" aria-label="Acciones de la ficha">
+          <Link className="btn" to={`/paciente/${patientId}/clinica`}>
+            Registro clínico
+          </Link>
           <Link className="btn" to={`/paciente/${patientId}/editar`}>
             <PencilSimple size={16} aria-hidden="true" />
             Editar

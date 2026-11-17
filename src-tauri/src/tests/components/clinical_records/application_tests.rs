@@ -23,6 +23,7 @@ fn mutation(base: Option<EditBase>, draft: serde_json::Value) -> Mutation {
         entity_id: ENTITY.into(),
         patient_id: PATIENT.into(),
         review: None,
+        depends_on: vec![],
         base,
         payload: json!({"patientId":PATIENT,"name":draft["name"]}),
         draft,

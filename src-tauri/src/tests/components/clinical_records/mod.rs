@@ -1,6 +1,11 @@
 mod application_tests;
 mod contract_payload_tests;
 mod domain_tests;
+mod ipc_tests;
+mod online_tests;
+mod projection_tests;
+mod reconciliation_tests;
 mod repository_tests;
 mod stage_one_tests;
-mod test_support;
+mod stage_two_tests;
+pub(crate) mod test_support;

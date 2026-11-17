@@ -15,6 +15,9 @@ import ScheduleSettingsPage from "./features/scheduling/ScheduleSettingsPage";
 import PatientsPage from "./features/patients/PatientsPage";
 import PatientEditorPage from "./features/patients/PatientEditorPage";
 import PatientRecordPage from "./features/patients/PatientRecordPage";
+import ClinicalRecordPage from "./features/clinical/ClinicalRecordPage";
+import ClinicalEditorPage from "./features/clinical/ClinicalEditorPage";
+import TeamClinicalSettingsPage from "./features/settings/TeamClinicalSettingsPage";
 import "./App.css";
 
 // createHashRouter (data router) habilita la API oficial de bloqueo de
@@ -29,6 +32,9 @@ const router = createHashRouter([
       { path: "/pacientes", element: <PatientsPage /> },
       { path: "/pacientes/nueva", element: <PatientEditorPage /> },
       { path: "/paciente/:patientId/editar", element: <PatientEditorPage /> },
+      { path: "/paciente/:patientId/clinica", element: <ClinicalRecordPage /> },
+      { path: "/paciente/:patientId/clinica/:section/nuevo", element: <ClinicalEditorPage /> },
+      { path: "/paciente/:patientId/clinica/:section/:entityId/editar", element: <ClinicalEditorPage /> },
       { path: "/paciente/:patientId", element: <PatientRecordPage /> },
       { path: "/cita/nueva", element: <AppointmentEditorPage /> },
       { path: "/cita/:appointmentId/reprogramar", element: <ReschedulePage /> },
@@ -44,6 +50,7 @@ const router = createHashRouter([
           { path: "cuenta", element: <AccountSettingsPage /> },
           { path: "servicios", element: <ServicesPage /> },
           { path: "horarios", element: <ScheduleSettingsPage /> },
+          { path: "permisos-clinicos", element: <TeamClinicalSettingsPage /> },
         ],
       },
       { path: "/desarrollo", element: <DevelopmentPage /> },

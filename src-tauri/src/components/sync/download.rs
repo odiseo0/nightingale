@@ -54,6 +54,30 @@ impl ChangeDownloader<'_> {
         clock: &impl Clock,
         projector: &impl RemoteProjector,
     ) -> Result<DownloadOutcome, DispatchFailure> {
+        self.download_scoped(credential, scope, clock, projector, true)
+            .await
+    }
+
+    #[cfg(test)]
+    pub async fn download_clinical(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        clock: &impl Clock,
+        projector: &impl RemoteProjector,
+    ) -> Result<DownloadOutcome, DispatchFailure> {
+        self.download_scoped(credential, scope, clock, projector, true)
+            .await
+    }
+
+    async fn download_scoped(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        clock: &impl Clock,
+        projector: &impl RemoteProjector,
+        allow_clinical: bool,
+    ) -> Result<DownloadOutcome, DispatchFailure> {
         let access = OutboxDispatcher {
             http: self.http,
             database: self.database,
@@ -79,17 +103,19 @@ impl ChangeDownloader<'_> {
                 return Ok(DownloadOutcome::RecoveryRequired);
             };
 
-            if cursor
+            let include = cursor
                 .window
                 .get("includeClinical")
-                .and_then(|value| value.as_bool())
-                != Some(false)
-                || cursor
-                    .window
-                    .get("clinicalSections")
-                    .and_then(|value| value.as_array())
-                    .is_none_or(|sections| !sections.is_empty())
-            {
+                .and_then(|value| value.as_bool());
+            let sections = cursor
+                .window
+                .get("clinicalSections")
+                .and_then(|value| value.as_array());
+            let administrative =
+                include == Some(false) && sections.is_some_and(|sections| sections.is_empty());
+            let clinical = allow_clinical && include.is_some() && sections.is_some();
+
+            if !administrative && !clinical {
                 return Ok(DownloadOutcome::RecoveryRequired);
             }
 

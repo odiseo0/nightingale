@@ -49,7 +49,7 @@ fn items(count: usize) -> Vec<SnapshotItem> {
 }
 
 fn save(c: &mut Connection, snapshot: &Snapshot) {
-    c.execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),scope().permission_epoch,snapshot.snapshot_id.as_str(),snapshot.base_cursor,encode(&SnapshotScope { window: snapshot.window.clone(), include_clinical: false, clinical_sections: snapshot.clinical_sections.clone() }).unwrap(),snapshot.expires_at,snapshot.item_count]).unwrap();
+    c.execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,1)",params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),scope().permission_epoch,snapshot.snapshot_id.as_str(),snapshot.base_cursor,encode(&SnapshotScope { window: snapshot.window.clone(), include_clinical: true, clinical_sections: snapshot.clinical_sections.clone() }).unwrap(),snapshot.expires_at,snapshot.item_count]).unwrap();
 }
 
 fn count(c: &Connection, table: &str) -> i64 {
@@ -95,7 +95,7 @@ fn empty_profile_downloads_multiple_snapshot_pages_installs_and_continues_increm
             } else if request.starts_with("POST ") {
                 let body: Value =
                     serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
-                assert_eq!(body, json!({"includeClinical": false}));
+                assert_eq!(body, json!({"includeClinical": true}));
                 (200, json!(snapshot(101)))
             } else if request.contains("/items?") {
                 let all = items(101);

@@ -366,3 +366,123 @@ pub fn validate_measurement(
         Err(ClinicalError::validation())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Encounter {
+    pub encounter_id: String,
+    pub patient_id: String,
+    pub appointment_id: Option<String>,
+    pub attending_professional_id: String,
+    pub assistant_user_id: Option<String>,
+    pub occurred_at: String,
+    pub ended_at: Option<String>,
+    pub captured_at_local: Option<String>,
+    pub reason: Option<String>,
+    pub reason_source_type: SourceType,
+    pub history_present_illness: Option<String>,
+    pub findings: Option<String>,
+    pub assessment: Option<String>,
+    pub indications: Option<String>,
+    pub record_status: RecordStatus,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Note {
+    pub note_id: String,
+    pub patient_id: String,
+    pub encounter_id: Option<String>,
+    pub body: String,
+    pub captured_at_local: Option<String>,
+    pub record_status: RecordStatus,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AntecedentCategory {
+    Personal,
+    Family,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Antecedent {
+    pub antecedent_id: String,
+    pub patient_id: String,
+    pub category: AntecedentCategory,
+    pub content: String,
+    pub encounter_id: Option<String>,
+    pub related_person_description: Option<String>,
+    pub occurrence_date: Option<ClinicalDate>,
+    pub source_type: SourceType,
+    pub captured_at_local: String,
+    pub record_status: RecordStatus,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Measurement {
+    pub measurement_id: String,
+    pub patient_id: String,
+    pub encounter_id: Option<String>,
+    pub kind: MeasurementKind,
+    pub measured_at: String,
+    pub captured_at_local: Option<String>,
+    pub method: Option<String>,
+    pub body_site: Option<String>,
+    pub value: Option<f64>,
+    pub systolic_value: Option<f64>,
+    pub diastolic_value: Option<f64>,
+    pub unit: String,
+    pub record_status: RecordStatus,
+    pub correction_reason: Option<String>,
+    pub age_years: Option<u32>,
+    pub age_as_of: String,
+    pub patient_version: i64,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordKind {
+    AdministeredHere,
+    Reported,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Immunization {
+    pub immunization_id: String,
+    pub patient_id: String,
+    pub vaccine_name: String,
+    pub occurrence_date: ClinicalDate,
+    pub encounter_id: Option<String>,
+    pub record_kind: RecordKind,
+    pub source_type: SourceType,
+    pub product_name: Option<String>,
+    pub dose_description: Option<String>,
+    pub lot_number: Option<String>,
+    pub route: Option<String>,
+    pub body_site: Option<String>,
+    pub location_text: Option<String>,
+    pub administrator_name: Option<String>,
+    pub captured_at_local: String,
+    pub record_status: RecordStatus,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+pub fn validate_instant(value: &str) -> Result<()> {
+    chrono::DateTime::parse_from_rfc3339(value)
+        .map(|_| ())
+        .map_err(|_| ClinicalError::validation())
+}

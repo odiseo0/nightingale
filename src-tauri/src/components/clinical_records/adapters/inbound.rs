@@ -1,0 +1,371 @@
+use super::super::application::{
+    ClinicalRecords, EditBase, EntityView, MutationOutcome, Section, local_error,
+};
+use super::super::domain::*;
+use super::super::{
+    HistoryPage, LastVisit, NewAllergy, NewAntecedent, NewCondition, NewEncounter, NewImmunization,
+    NewMeasurement, NewNote, ReviewInput, SexAtBirthInput,
+};
+use crate::components::identity::repository::SqliteAccessStore;
+use crate::shared_kernel::id::OperationId;
+use crate::shared_kernel::{SystemClock, UuidV7Generator};
+use chrono::NaiveDate;
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::Value;
+use std::sync::Mutex;
+use tauri::State;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BaseDto {
+    pub accepted_version: Option<i64>,
+    pub operation_id: Option<OperationId>,
+}
+
+impl BaseDto {
+    pub(crate) fn base(self) -> std::result::Result<EditBase, ClinicalError> {
+        match (self.accepted_version, self.operation_id) {
+            (Some(version), None) if version > 0 => Ok(EditBase::Accepted(version)),
+            (None, Some(id)) => Ok(EditBase::LocalOperation(id)),
+            _ => Err(ClinicalError::validation()),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateRequest {
+    pub input: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EditRequest {
+    pub entity_id: String,
+    pub base: BaseDto,
+    pub patch: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InvalidateRequest {
+    pub entity_id: String,
+    pub base: BaseDto,
+    pub correction_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EntityRequest {
+    pub patient_id: String,
+    pub entity_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProfileRequest {
+    pub input: SexAtBirthInput,
+    pub base: Option<BaseDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewRequest {
+    pub input: ReviewInput,
+    pub base: Option<BaseDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProfileReadRequest {
+    pub patient_id: String,
+    pub as_of: NaiveDate,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MeasurementsRequest {
+    pub patient_id: String,
+    pub kind: MeasurementKind,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HistoryRequest {
+    pub patient_id: String,
+    pub sources: Option<Vec<Section>>,
+    pub page: usize,
+    pub shows: usize,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(value: Value) -> std::result::Result<T, ClinicalError> {
+    serde_json::from_value(value).map_err(|_| ClinicalError::validation())
+}
+
+fn with<T>(
+    connection: &State<Mutex<Connection>>,
+    work: impl FnOnce(&mut ClinicalRecords) -> std::result::Result<T, ClinicalError>,
+) -> std::result::Result<T, ClinicalError> {
+    let mut connection = connection
+        .lock()
+        .map_err(|_| ClinicalError::new("INTERNAL_ERROR", "base local no disponible"))?;
+    let access = SqliteAccessStore
+        .selected_access(&connection)
+        .map_err(local_error)?
+        .ok_or_else(|| {
+            ClinicalError::new(
+                "AUTHENTICATION_REQUIRED",
+                "inicie sesión y elija una cuenta",
+            )
+        })?;
+
+    work(&mut ClinicalRecords {
+        connection: &mut connection,
+        access: &access,
+    })
+}
+
+macro_rules! create {
+    ($name:ident,$method:ident,$input:ty) => {
+        #[tauri::command]
+        pub fn $name(
+            connection: State<Mutex<Connection>>,
+            request: CreateRequest,
+        ) -> std::result::Result<MutationOutcome, ClinicalError> {
+            with(&connection, |records| {
+                records.$method(
+                    parse::<$input>(request.input)?,
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+            })
+        }
+    };
+}
+
+macro_rules! update {
+    ($name:ident,$method:ident) => {
+        #[tauri::command]
+        pub fn $name(
+            connection: State<Mutex<Connection>>,
+            request: EditRequest,
+        ) -> std::result::Result<MutationOutcome, ClinicalError> {
+            with(&connection, |records| {
+                records.$method(
+                    &request.entity_id,
+                    request.base.base()?,
+                    request.patch,
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+            })
+        }
+    };
+}
+
+macro_rules! invalidate {
+    ($name:ident,$method:ident) => {
+        #[tauri::command]
+        pub fn $name(
+            connection: State<Mutex<Connection>>,
+            request: InvalidateRequest,
+        ) -> std::result::Result<MutationOutcome, ClinicalError> {
+            with(&connection, |records| {
+                records.$method(
+                    &request.entity_id,
+                    request.base.base()?,
+                    request.correction_reason,
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+            })
+        }
+    };
+}
+
+macro_rules! list {
+    ($name:ident,$section:expr) => {
+        #[tauri::command]
+        pub fn $name(
+            connection: State<Mutex<Connection>>,
+            request: EntityRequest,
+        ) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+            with(&connection, |records| {
+                records.list($section, &request.patient_id)
+            })
+        }
+    };
+}
+
+create!(clinical_create_condition, create_condition, NewCondition);
+create!(clinical_create_allergy, create_allergy, NewAllergy);
+create!(clinical_create_encounter, create_encounter, NewEncounter);
+create!(clinical_create_note, create_note, NewNote);
+create!(clinical_create_antecedent, create_antecedent, NewAntecedent);
+create!(
+    clinical_record_measurement,
+    record_measurement,
+    NewMeasurement
+);
+create!(
+    clinical_record_immunization,
+    record_immunization,
+    NewImmunization
+);
+update!(clinical_update_condition, update_condition);
+update!(clinical_update_allergy, update_allergy);
+update!(clinical_update_encounter, update_encounter);
+update!(clinical_update_note, update_note);
+update!(clinical_update_antecedent, update_antecedent);
+update!(clinical_correct_measurement, correct_measurement);
+update!(clinical_update_immunization, update_immunization);
+invalidate!(clinical_invalidate_condition, invalidate_condition);
+invalidate!(clinical_invalidate_allergy, invalidate_allergy);
+invalidate!(clinical_invalidate_encounter, invalidate_encounter);
+invalidate!(clinical_invalidate_note, invalidate_note);
+invalidate!(clinical_invalidate_antecedent, invalidate_antecedent);
+invalidate!(clinical_invalidate_measurement, invalidate_measurement);
+invalidate!(clinical_invalidate_immunization, invalidate_immunization);
+list!(clinical_list_conditions, Section::Conditions);
+list!(clinical_list_allergies, Section::Allergies);
+list!(clinical_list_encounters, Section::Encounters);
+list!(clinical_list_notes, Section::Notes);
+list!(clinical_list_antecedents, Section::Antecedents);
+list!(clinical_list_immunizations, Section::Immunizations);
+
+macro_rules! read {
+    ($name:ident,$section:expr) => {
+        #[tauri::command]
+        pub fn $name(
+            connection: State<Mutex<Connection>>,
+            request: EntityRequest,
+        ) -> std::result::Result<EntityView, ClinicalError> {
+            let id = request.entity_id.ok_or_else(ClinicalError::validation)?;
+            with(&connection, |records| records.read($section, &id))
+        }
+    };
+}
+
+read!(clinical_get_condition, Section::Conditions);
+read!(clinical_get_allergy, Section::Allergies);
+read!(clinical_get_encounter, Section::Encounters);
+read!(clinical_get_note, Section::Notes);
+read!(clinical_get_antecedent, Section::Antecedents);
+read!(clinical_get_immunization, Section::Immunizations);
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClinicalAccessDto {
+    pub clinical_permissions: crate::components::identity::domain::ClinicalPermissions,
+}
+
+#[tauri::command]
+pub fn clinical_get_access(
+    connection: State<Mutex<Connection>>,
+) -> std::result::Result<ClinicalAccessDto, ClinicalError> {
+    let connection = connection
+        .lock()
+        .map_err(|_| ClinicalError::new("INTERNAL_ERROR", "base local no disponible"))?;
+    let access = SqliteAccessStore
+        .selected_access(&connection)
+        .map_err(local_error)?
+        .ok_or_else(|| {
+            ClinicalError::new(
+                "AUTHENTICATION_REQUIRED",
+                "inicie sesión y elija una cuenta",
+            )
+        })?;
+    let clinical_permissions = access.clinical_permissions.ok_or_else(|| {
+        ClinicalError::new("PERMISSION_DENIED", "actualice el acceso de la cuenta")
+    })?;
+
+    Ok(ClinicalAccessDto {
+        clinical_permissions,
+    })
+}
+
+#[tauri::command]
+pub fn clinical_set_sex_at_birth(
+    connection: State<Mutex<Connection>>,
+    request: ProfileRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.set_sex_at_birth(
+            request.input,
+            request.base.map(BaseDto::base).transpose()?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_set_section_review(
+    connection: State<Mutex<Connection>>,
+    request: ReviewRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.set_review(
+            request.input,
+            request.base.map(BaseDto::base).transpose()?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_profile(
+    connection: State<Mutex<Connection>>,
+    request: ProfileReadRequest,
+) -> std::result::Result<ClinicalProfile, ClinicalError> {
+    with(&connection, |records| {
+        records.profile(&request.patient_id, request.as_of)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_last_visit(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<LastVisit, ClinicalError> {
+    with(&connection, |records| {
+        records.last_visit(&request.patient_id)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_list_measurements(
+    connection: State<Mutex<Connection>>,
+    request: MeasurementsRequest,
+) -> std::result::Result<Vec<Measurement>, ClinicalError> {
+    with(&connection, |records| {
+        records.measurements(&request.patient_id, request.kind)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_measurement_summary(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<Vec<Measurement>, ClinicalError> {
+    with(&connection, |records| {
+        records.measurement_summary(&request.patient_id)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_history(
+    connection: State<Mutex<Connection>>,
+    request: HistoryRequest,
+) -> std::result::Result<HistoryPage, ClinicalError> {
+    with(&connection, |records| {
+        records.clinical_history(
+            &request.patient_id,
+            request.sources.as_deref(),
+            request.page,
+            request.shows,
+        )
+    })
+}

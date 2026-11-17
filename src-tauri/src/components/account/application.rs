@@ -2,7 +2,9 @@
 use super::domain::{
     AccountDetailsPatch, AccountPolicy, AccountStatus, AccountView, Preference, Preferences,
 };
-use crate::components::identity::domain::{AccessRole, AccessStatus, AccountAccess};
+use crate::components::identity::domain::{
+    AccessRole, AccessStatus, AccountAccess, ClinicalPermissions,
+};
 use crate::components::sync::domain::{CONTRACT_VERSION, OperationEnvelope};
 use crate::shared_kernel::{IdGenerator, id::OperationId};
 use crate::shared_kernel::{NightingaleError, id::OperationContext};
@@ -130,6 +132,10 @@ pub enum AccountChange {
     Details(AccountDetailsPatch),
     Policy(AccountPolicy),
     Status(AccountStatus),
+    MemberClinicalPermissions {
+        user_id: crate::shared_kernel::id::UserId,
+        permissions: ClinicalPermissions,
+    },
 }
 
 impl AccountChange {
@@ -138,6 +144,7 @@ impl AccountChange {
             Self::Details(_) => "UpdateAccountDetails",
             Self::Policy(_) => "UpdateAccountPolicy",
             Self::Status(_) => "SetAccountStatus",
+            Self::MemberClinicalPermissions { .. } => "SetMemberClinicalPermissions",
         }
     }
 
@@ -148,6 +155,16 @@ impl AccountChange {
                 serde_json::json!({"noShowGraceMinutes": policy.no_show_grace_minutes()})
             }
             Self::Status(status) => serde_json::json!({"status": status.as_str()}),
+            Self::MemberClinicalPermissions { permissions, .. } => {
+                serde_json::json!({"clinicalPermissions":permissions})
+            }
+        }
+    }
+
+    fn entity_key(&self, account: &crate::shared_kernel::id::AccountId) -> serde_json::Value {
+        match self {
+            Self::MemberClinicalPermissions { user_id, .. } => serde_json::json!(user_id),
+            _ => serde_json::json!(account),
         }
     }
 }
@@ -236,7 +253,7 @@ async fn change_account(
         operation_id: OperationId::try_from(ids.new_id().to_string())?,
         contract_version: CONTRACT_VERSION,
         action: change.action().to_owned(),
-        entity_key: serde_json::json!(access.context.account_id),
+        entity_key: change.entity_key(&access.context.account_id),
         expected_version,
         payload: change.payload(),
         depends_on: vec![],
@@ -319,6 +336,27 @@ pub async fn set_account_status(
     .await
 }
 
+pub async fn set_member_clinical_permissions(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    user_id: crate::shared_kernel::id::UserId,
+    expected_membership_version: i64,
+    permissions: ClinicalPermissions,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_membership_version,
+        AccountChange::MemberClinicalPermissions {
+            user_id,
+            permissions,
+        },
+        ids,
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,14 +367,17 @@ mod tests {
         preferences: Preferences,
         writes: usize,
     }
+
     impl AccountViewQuery for Fake {
         fn account_view(&self, _: &OperationContext) -> Result<Option<AccountView>> {
             Ok(None)
         }
+
         fn account_policy(&self, _: &OperationContext) -> Result<Option<AccountPolicy>> {
             Ok(None)
         }
     }
+
     impl AccountReadRepository for Fake {
         fn preferences(&self, _: &OperationContext) -> Result<Preferences> {
             Ok(self.preferences)

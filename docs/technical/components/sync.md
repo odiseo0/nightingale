@@ -11,6 +11,8 @@ Entradas nativas:
 
 El estado de la intención y el estado remoto son distintos. `accepted` de un recibo no mueve cursor ni sustituye la proyección. `remove` solo retira la vista. Repetir un grupo no proyecta otra vez. La captura y `baseCursor`, o la página y `nextCursor`, se confirman juntos.
 
+Desde T29, `SnapshotRecovery::rebuild` solicita `includeClinical=true` y conserva `clinicalSections`. Cursores administrativos o sin ese alcance exigen captura nueva. Los nueve tipos clínicos se proyectan mediante `ClinicalProjector`; la activación no mezcla generaciones ni borra intenciones.
+
 `unknown` primero consulta su ID; un resultado temporal conocido puede reintentar POST. 404 y `RESULT_EXPIRED` requieren revisión. El modo manual retira una espera, sin cambiar ID, huella, contador o reservas vigentes. Una época nueva no reasigna operaciones antiguas.
 
 Puertos y adaptadores: `OperationStore`, `CursorStore`, `InboxStore` y `RemoteProjectionStore` tienen implementaciones SQLite; `APITransport`/`SyncAPI` adaptan HTTPS y SSE; `RemoteProjector` pertenece a cada componente consumidor. No publica eventos de dominio propios: los recibos y avisos de transporte no sustituyen eventos aceptados de negocio.

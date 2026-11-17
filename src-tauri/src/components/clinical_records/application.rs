@@ -13,7 +13,8 @@ use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Section {
     Profile,
     Conditions,
@@ -26,7 +27,7 @@ pub enum Section {
 }
 
 impl Section {
-    fn permission(self) -> ClinicalSection {
+    pub(crate) fn permission(self) -> ClinicalSection {
         match self {
             Self::Profile => ClinicalSection::ClinicalProfile,
             Self::Conditions => ClinicalSection::Conditions,
@@ -112,6 +113,7 @@ pub struct Mutation {
     /// Review identity: when set, the edit base resolves on the review view
     /// keyed {patient, section} instead of on `section`'s own view.
     pub review: Option<ReviewSection>,
+    pub depends_on: Vec<OperationId>,
     pub base: Option<EditBase>,
     pub payload: Value,
     pub draft: Value,
@@ -197,6 +199,35 @@ impl ClinicalRecords<'_> {
         }
 
         let (expected_version, base_operation_id, depends_on) = resolve_base(&current, &mutation)?;
+
+        for dependency in &depends_on {
+            let result = SqliteOperationStore
+                .operation_result(self.connection, &self.access.context, dependency)
+                .map_err(local_error)?
+                .ok_or_else(|| {
+                    ClinicalError::new(
+                        "DEPENDENCY_FAILED",
+                        "una dependencia clínica no está disponible",
+                    )
+                })?;
+
+            if result.review_code.is_some()
+                || !matches!(
+                    result.status,
+                    crate::components::sync::domain::OperationStatus::Pending
+                        | crate::components::sync::domain::OperationStatus::InFlight
+                        | crate::components::sync::domain::OperationStatus::Unknown
+                        | crate::components::sync::domain::OperationStatus::Retryable
+                        | crate::components::sync::domain::OperationStatus::Accepted
+                )
+            {
+                return Err(ClinicalError::new(
+                    "DEPENDENCY_FAILED",
+                    "revise una dependencia clínica previa",
+                ));
+            }
+        }
+
         let context = self.access.context.clone();
         let tx = self
             .connection
@@ -241,6 +272,19 @@ impl ClinicalRecords<'_> {
         })
     }
 
+    pub(crate) fn visible<T: serde::de::DeserializeOwned>(
+        &self,
+        section: Section,
+        id: &str,
+    ) -> Result<T> {
+        self.read(section, id)?
+            .visible()
+            .cloned()
+            .map(|state| serde_json::from_value(state).map_err(|_| ClinicalError::validation()))
+            .transpose()?
+            .ok_or_else(|| ClinicalError::new("NOT_FOUND", "registro clínico no disponible"))
+    }
+
     pub(crate) fn authorize(&self, section: Section, required: ClinicalLevel) -> Result<()> {
         let level = self.access.clinical_level(section.permission());
         let allowed = self.access.status == AccessStatus::Active
@@ -265,39 +309,52 @@ fn resolve_base(
     current: &EntityView,
     mutation: &Mutation,
 ) -> Result<(i64, Option<String>, Vec<OperationId>)> {
-    match (&mutation.base, &current.accepted, &current.provisional) {
-        (None, None, None) => Ok((0, None, vec![])),
-        (None, _, _) => Err(version_conflict()),
-        (Some(EditBase::Accepted(version)), Some(accepted), None)
-            if *version > 0 && accepted.version == *version =>
-        {
-            Ok((*version, None, vec![]))
-        }
-
-        (Some(EditBase::LocalOperation(id)), _, Some(provisional))
-            if provisional.operation_id == id.as_str() =>
-        {
-            if current.operations.iter().any(|operation| {
-                !matches!(
-                    operation.status.as_str(),
-                    "pending" | "in_flight" | "unknown" | "retryable" | "accepted"
-                )
-            }) {
-                return Err(ClinicalError::new(
-                    "DEPENDENCY_FAILED",
-                    "revise la operación clínica previa",
-                ));
+    let (version, base, mut dependencies) =
+        match (&mutation.base, &current.accepted, &current.provisional) {
+            (None, None, None) => Ok((0, None, vec![])),
+            (None, _, _) => Err(version_conflict()),
+            (Some(EditBase::Accepted(version)), Some(accepted), None)
+                if *version > 0 && accepted.version == *version =>
+            {
+                Ok((*version, None, vec![]))
             }
 
-            let version = provisional
-                .expected_version
-                .checked_add(1)
-                .ok_or_else(version_conflict)?;
+            (Some(EditBase::LocalOperation(id)), _, Some(provisional))
+                if provisional.operation_id == id.as_str() =>
+            {
+                if current.operations.iter().any(|operation| {
+                    !matches!(
+                        operation.status.as_str(),
+                        "pending" | "in_flight" | "unknown" | "retryable" | "accepted"
+                    )
+                }) {
+                    return Err(ClinicalError::new(
+                        "DEPENDENCY_FAILED",
+                        "revise la operación clínica previa",
+                    ));
+                }
 
-            Ok((version, Some(id.as_str().into()), vec![id.clone()]))
-        }
-        _ => Err(version_conflict()),
+                let version = provisional
+                    .expected_version
+                    .checked_add(1)
+                    .ok_or_else(version_conflict)?;
+
+                Ok((version, Some(id.as_str().into()), vec![id.clone()]))
+            }
+            _ => Err(version_conflict()),
+        }?;
+
+    dependencies.extend(mutation.depends_on.iter().cloned());
+    let unique = dependencies
+        .iter()
+        .map(OperationId::as_str)
+        .collect::<std::collections::BTreeSet<_>>();
+
+    if dependencies.len() > 8 || unique.len() != dependencies.len() {
+        return Err(ClinicalError::validation());
     }
+
+    Ok((version, base, dependencies))
 }
 
 fn version_conflict() -> ClinicalError {
@@ -331,6 +388,7 @@ pub(crate) fn read_entity_kind(
 ) -> Result<EntityView> {
     let accepted = super::adapters::outbound::accepted(connection, scope, table, entity_id)?;
     let intents = super::adapters::outbound::intents(connection, scope, entity_type, entity_id)?;
+
     entity_view(connection, scope, accepted, intents)
 }
 
@@ -346,6 +404,7 @@ pub(crate) fn read_review(
     let key = review_key(section);
     let accepted = super::adapters::outbound::accepted_review(connection, scope, patient_id, key)?;
     let intents = super::adapters::outbound::review_intents(connection, scope, patient_id, key)?;
+
     entity_view(connection, scope, accepted, intents)
 }
 
@@ -362,7 +421,35 @@ fn entity_view(
     accepted: Option<Accepted>,
     intents: Vec<super::adapters::outbound::LocalIntent>,
 ) -> Result<EntityView> {
-    let provisional = intents.last().map(|intent| Provisional {
+    let accepted_version = accepted.as_ref().map(|value| value.version);
+    let mut unresolved = Vec::new();
+
+    for intent in &intents {
+        let operation_id =
+            OperationId::try_from(intent.operation_id.clone()).map_err(local_error)?;
+        let result = SqliteOperationStore
+            .operation_result(connection, scope, &operation_id)
+            .map_err(local_error)?;
+        let confirmed = result.as_ref().is_some_and(|result| {
+            result.review_code.is_none()
+                && result.status == crate::components::sync::domain::OperationStatus::Accepted
+                && result
+                    .result
+                    .as_ref()
+                    .and_then(|value| value.get("entityVersion"))
+                    .and_then(Value::as_i64)
+                    .is_some_and(|confirmed| {
+                        confirmed > intent.expected_version
+                            && accepted_version.is_some_and(|version| version >= confirmed)
+                    })
+        });
+
+        if !confirmed {
+            unresolved.push(intent.clone());
+        }
+    }
+
+    let provisional = unresolved.last().map(|intent| Provisional {
         state: intent.draft.clone(),
         operation_id: intent.operation_id.clone(),
         expected_version: intent.expected_version,
@@ -425,4 +512,43 @@ pub(crate) fn local_error(error: crate::shared_kernel::NightingaleError) -> Clin
         .unwrap_or_else(|| "INTERNAL_ERROR".into());
 
     ClinicalError::new(&code, "no se pudo guardar el trabajo clínico")
+}
+
+pub(crate) fn next_version(current: i64, base: &Option<EditBase>) -> Result<i64> {
+    match (current, base) {
+        (0, None) => Ok(1),
+        (version, Some(EditBase::Accepted(expected))) if version == *expected => Ok(version + 1),
+        (version, Some(EditBase::LocalOperation(_))) if version > 0 => Ok(version + 1),
+        _ => Err(ClinicalError::new(
+            "VERSION_CONFLICT",
+            "la base clínica cambió; consulte de nuevo",
+        )),
+    }
+}
+
+pub(crate) fn apply_patch(
+    current: &mut Value,
+    patch: &Value,
+    allowed: &[&str],
+    non_nullable: &[&str],
+) -> Result<Value> {
+    let patch = patch.as_object().ok_or_else(ClinicalError::validation)?;
+
+    if patch.is_empty() || patch.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err(ClinicalError::validation());
+    }
+
+    let current = current
+        .as_object_mut()
+        .ok_or_else(ClinicalError::validation)?;
+
+    for (key, value) in patch {
+        if value.is_null() && non_nullable.contains(&key.as_str()) {
+            return Err(ClinicalError::validation());
+        }
+
+        current.insert(key.clone(), value.clone());
+    }
+
+    Ok(Value::Object(patch.clone()))
 }

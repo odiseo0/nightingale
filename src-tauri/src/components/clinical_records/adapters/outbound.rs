@@ -3,6 +3,7 @@ use crate::shared_kernel::id::OperationContext;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 
+#[derive(Clone)]
 pub struct LocalIntent {
     pub operation_id: String,
     pub expected_version: i64,

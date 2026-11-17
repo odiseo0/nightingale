@@ -1,6 +1,6 @@
 use super::application::{
-    ClinicalRecords, EditBase, Mutation, MutationOutcome, Section, entity_type, read_entity,
-    read_review, storage_error,
+    ClinicalRecords, EditBase, Mutation, MutationOutcome, Section, apply_patch, entity_type,
+    next_version, read_entity, read_review, storage_error,
 };
 use super::domain::*;
 use crate::shared_kernel::{Clock, IdGenerator};
@@ -8,6 +8,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SexAtBirthInput {
     pub patient_id: String,
     pub sex: Option<SexAtBirth>,
@@ -15,6 +17,8 @@ pub struct SexAtBirthInput {
     pub as_of: NaiveDate,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReviewInput {
     pub patient_id: String,
     pub section: ReviewSection,
@@ -22,6 +26,8 @@ pub struct ReviewInput {
     pub source: Option<SourceType>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewCondition {
     pub patient_id: String,
     pub name: String,
@@ -32,6 +38,8 @@ pub struct NewCondition {
     pub abatement_date: Option<ClinicalDate>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewAllergy {
     pub patient_id: String,
     pub substance: String,
@@ -115,6 +123,7 @@ impl ClinicalRecords<'_> {
                 entity_id: patient_id.clone(),
                 patient_id,
                 review: None,
+                depends_on: vec![],
                 base,
                 payload,
                 draft: serde_json::to_value(draft).map_err(|_| ClinicalError::validation())?,
@@ -154,6 +163,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: condition.patient_id.clone(),
                 review: None,
+                depends_on: vec![],
                 base: None,
                 payload,
                 draft: serde_json::to_value(condition).map_err(|_| ClinicalError::validation())?,
@@ -206,6 +216,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id.into(),
                 patient_id: condition.patient_id.clone(),
                 review: None,
+                depends_on: vec![],
                 base: Some(base),
                 payload,
                 draft: serde_json::to_value(condition).map_err(|_| ClinicalError::validation())?,
@@ -238,6 +249,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id.into(),
                 patient_id: condition.patient_id.clone(),
                 review: None,
+                depends_on: vec![],
                 base: Some(base),
                 payload: json!({"correctionReason":reason}),
                 draft: serde_json::to_value(condition).map_err(|_| ClinicalError::validation())?,
@@ -280,6 +292,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: allergy.patient_id.clone(),
                 review: None,
+                depends_on: vec![],
                 base: None,
                 payload,
                 draft: serde_json::to_value(allergy).map_err(|_| ClinicalError::validation())?,
@@ -340,6 +353,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id.into(),
                 patient_id: allergy.patient_id.clone(),
                 review: None,
+                depends_on: vec![],
                 base: Some(base),
                 payload,
                 draft: serde_json::to_value(allergy).map_err(|_| ClinicalError::validation())?,
@@ -372,6 +386,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id.into(),
                 patient_id: allergy.patient_id.clone(),
                 review: None,
+                depends_on: vec![],
                 base: Some(base),
                 payload: json!({"correctionReason":reason}),
                 draft: serde_json::to_value(allergy).map_err(|_| ClinicalError::validation())?,
@@ -495,6 +510,7 @@ impl ClinicalRecords<'_> {
                 entity_id: patient_id.clone(),
                 patient_id,
                 review: Some(section),
+                depends_on: vec![],
                 base,
                 payload: json!({"section":section,"informationStatus":status,"sourceType":source}),
                 draft: serde_json::to_value(review).map_err(|_| ClinicalError::validation())?,
@@ -502,15 +518,6 @@ impl ClinicalRecords<'_> {
             ids,
             clock,
         )
-    }
-
-    fn visible<T: serde::de::DeserializeOwned>(&self, section: Section, id: &str) -> Result<T> {
-        self.read(section, id)?
-            .visible()
-            .cloned()
-            .map(|state| serde_json::from_value(state).map_err(|_| ClinicalError::validation()))
-            .transpose()?
-            .ok_or_else(|| ClinicalError::new("NOT_FOUND", "registro clínico no disponible"))
     }
 
     fn patient_reference(&self, patient_id: &str) -> Result<(Option<String>, i64)> {
@@ -527,45 +534,6 @@ fn local_section(section: ReviewSection) -> Section {
         ReviewSection::Conditions => Section::Conditions,
         ReviewSection::Allergies => Section::Allergies,
     }
-}
-
-fn next_version(current: i64, base: &Option<EditBase>) -> Result<i64> {
-    match (current, base) {
-        (0, None) => Ok(1),
-        (version, Some(EditBase::Accepted(expected))) if version == *expected => Ok(version + 1),
-        (version, Some(EditBase::LocalOperation(_))) if version > 0 => Ok(version + 1),
-        _ => Err(ClinicalError::new(
-            "VERSION_CONFLICT",
-            "la base clínica cambió; consulte de nuevo",
-        )),
-    }
-}
-
-fn apply_patch(
-    current: &mut Value,
-    patch: &Value,
-    allowed: &[&str],
-    non_nullable: &[&str],
-) -> Result<Value> {
-    let patch = patch.as_object().ok_or_else(ClinicalError::validation)?;
-
-    if patch.is_empty() || patch.keys().any(|key| !allowed.contains(&key.as_str())) {
-        return Err(ClinicalError::validation());
-    }
-
-    let current = current
-        .as_object_mut()
-        .ok_or_else(ClinicalError::validation)?;
-
-    for (key, value) in patch {
-        if value.is_null() && non_nullable.contains(&key.as_str()) {
-            return Err(ClinicalError::validation());
-        }
-
-        current.insert(key.clone(), value.clone());
-    }
-
-    Ok(Value::Object(patch.clone()))
 }
 
 fn condition_payload(condition: &Condition) -> Result<Value> {

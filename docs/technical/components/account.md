@@ -1,7 +1,7 @@
 # Cuenta
 
 Responsabilidad: vista aceptada de la cuenta seleccionada, preferencias de este
-dispositivo y cambios administrativos con conexión. No posee miembros ni credenciales.
+dispositivo y cambios administrativos con conexión. También administra los permisos clínicos de miembros mediante la operación online contratada; no posee credenciales.
 
 Datos: `account_view` y `account_preferences`, migración `0005_account`.
 Cada fila tiene ámbito de cuenta, usuario y dispositivo. Solo el proyector escribe
@@ -10,6 +10,8 @@ la vista; las preferencias se guardan sin Outbox y no sustituyen la política ce
 API de C01: get_account_view, get_preferences, set_preference,
 update_account_details, update_account_policy y set_account_status.
 El puerto público AccountViewQuery devuelve solo la vista y política aceptadas.
+
+`SetMemberClinicalPermissions` exige propietario, versión de membresía y UUID del usuario como `entityKey`. Refresca acceso, no usa Outbox y sincroniza después de aceptar. La lectura remota usa `GET /members/{user_id}/clinical-permissions`.
 
 Los cambios administrativos exigen propietario y acceso activo, refrescan `/access`
 y envían una operación en memoria. La cuenta solo cambia al proyectar el estado

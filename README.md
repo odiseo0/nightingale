@@ -20,7 +20,7 @@ Rust consumirá Nightingale API para los resultados del Hub y conservará una vi
 
 La [documentación del Patient Hub](patient-hub-docs/README.md), recopilada el 2026-11-14, contiene su [plan maestro](patient-hub-docs/Master-Plan.md) y [especificación técnica](patient-hub-docs/especificacion-tecnica.md). Incluye desde su primera versión las presentaciones públicas de médicos independientes y centros; no añade gestión interna completa de clínicas al escritorio ni acredita implementación del Hub.
 
-La [especificación de escritorio para API v1.3](docs/specifications/desktop-api-v1.3.md) fija la actualización administrativa y la vertical clínica objetivo. Durante su implementación incremental, las capturas de producción mantienen `includeClinical=false` hasta la activación expresamente planeada.
+La [especificación de escritorio para API v1.3](docs/specifications/desktop-api-v1.3.md) fija la actualización administrativa y la vertical clínica objetivo. Tras la activación revisada de T29, las capturas solicitan `includeClinical=true`; la verificación clínica con API/OIDC real permanece pendiente.
 
 Sin conexión se usarán los últimos permisos válidos; cambiarlos requiere conexión. El [ADR vigente y su diagrama](docs/decisions/transactional-sync-three-projects.md) y las especificaciones breves de [Nightingale API](docs/specifications/nightingale-api.md) y [Patient Hub](docs/specifications/nightingale-patient-hub.md) recogen el diseño. Los otros dos repositorios se crearán aparte. Son objetivos del producto; la base disponible sigue limitada al diagnóstico y los metadatos SQLite descritos arriba.
 

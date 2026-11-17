@@ -1,8 +1,40 @@
 # Nightingale · Prototipo de diseño
 
-Prototipo independiente de la aplicación de escritorio y del recorrido del paciente. Contiene 52 rutas en el catálogo. Las capturas de `previews/` son históricas, del 2026-10-22; la ampliación registra sus capturas en las carpetas de evidencia [C01–C08](../tasks/P-20261111-01-prototype-completion/) y la hoja de vistas final en [ampliacion-contact-sheet.png](previews/ampliacion-contact-sheet.png). No modifica la aplicación Tauri.
+Prototipo independiente de la aplicación de escritorio y del recorrido del paciente. Contiene **83 rutas de ejemplo** en el catálogo, incluidas las 52 del alcance anterior y 31 entradas clínicas. Los editores y detalles también admiten los registros creados durante la visita. No modifica la aplicación Tauri.
+
+La ampliación clínica se registra en [P-20261117-02](../tasks/P-20261117-02-clinical-design-prototype/plan.md), con su [evidencia y límites](../tasks/P-20261117-02-clinical-design-prototype/evidence/verification.md). Las capturas de `previews/` y la hoja [ampliacion-contact-sheet.png](previews/ampliacion-contact-sheet.png) documentan el alcance anterior; no representan estas pantallas clínicas.
 
 Ampliación [P-20261111-01](../tasks/P-20261111-01-prototype-completion/plan.md): **T01–T21 terminadas; C01–C07 aprobadas por el usuario; C08 y C09 pendientes de su revisión.** La carga de una ruta no acredita que su recorrido esté terminado; los recorridos se verifican por bloque en la evidencia enlazada.
+
+## Registro clínico · 2026-11-17
+
+Desde la ficha de un paciente, abre **Registro clínico**. Ana María Rodríguez tiene ejemplos de todas las secciones; Gabriel Rivas permite revisar el estado sin registros. La ficha administrativa conserva sus citas, contactos y responsables. El detalle de una cita distingue **Marcar cita atendida** de **Registrar atención clínica**.
+
+| Vista | Ruta después de `index.html#` |
+|---|---|
+| Resumen clínico | `/paciente/p1/clinica/resumen` |
+| Perfil clínico | `/paciente/p1/clinica/perfil` |
+| Condiciones y revisión | `/paciente/p1/clinica/condiciones` |
+| Alergias e intolerancias y revisión | `/paciente/p1/clinica/alergias` |
+| Atenciones | `/paciente/p1/clinica/atenciones` |
+| Notas | `/paciente/p1/clinica/notas` |
+| Antecedentes | `/paciente/p1/clinica/antecedentes` |
+| Mediciones y series | `/paciente/p1/clinica/mediciones` |
+| Vacunas | `/paciente/p1/clinica/vacunas` |
+| Historial integrado | `/paciente/p1/clinica/historial` |
+| Permisos de la asistente | `/configuracion/permisos-clinicos` |
+
+Las listas permiten buscar y consultar anulados. Cada registro tiene detalle, editor y versiones; la anulación por error exige confirmación y conserva la historia. Las condiciones y alergias distinguen sin registrar, no preguntado, desconocido, ninguna conocida y con registros. Las fechas parciales mantienen su precisión.
+
+Las atenciones pueden existir sin cita; las notas no crean atenciones ni diagnósticos. Las mediciones incluyen peso, temperatura, saturación, frecuencia cardíaca y presión arterial, con unidades y fecha de toma. Corregir conserva el ID de la toma y su valor anterior en versiones. Una vacuna administrada aquí exige una atención válida del mismo paciente; las vacunas declaradas no afirman administración actual.
+
+**Probar un escenario** permite cambiar la cobertura, carga, error de lectura o guardado, acceso retirado, resultado desconocido y conflicto clínico. Para simular permisos, guarda como dueña en **Configuración → Permisos clínicos** y cambia a la vista de asistente. Cada sección distingue sin acceso, solo lectura y edición. Cambiar permisos e historias completas requiere conexión simulada; la edición local permitida funciona en el escenario sin conexión.
+
+Las propuestas en conflicto aparecen en contexto y en **Por revisar**, solo con permiso para esa sección. El resultado desconocido conserva una intención única y ofrece comprobarla antes de repetir. Salir de un formulario con cambios permite seguir editando sin perder el texto.
+
+Los registros clínicos se guardan solo en memoria. Recargar restablece los ejemplos. No hay API, persistencia SQLite, consultas remotas, cifrado ni permisos reales. No se activa el consumo clínico del producto. Las historias compartidas y su consulta online son simuladas. Hub, búsqueda global administrativa, mensajes e indicadores no muestran contenido clínico.
+
+Los archivos `clinical.js` y `clinical.css` amplían los archivos compartidos originales. No requieren instalar paquetes. La revisión usa controles HTML nativos, documentados en [dialog](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog), [datetime-local](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/datetime-local) y [aria-current](https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Attributes/aria-current).
 
 ## Abrir
 
@@ -51,7 +83,7 @@ El mismo control permite revisar los estados de lectura de Agenda, el permiso de
 
 ## Índice de vistas y capturas
 
-Cada ruta se añade después de `index.html#`. Todas las vistas están guardadas en los archivos compartidos `index.html`, `styles.css` y `app.js`; no requieren un servidor que resuelva rutas.
+Cada ruta se añade después de `index.html#`. Las vistas usan `index.html`, `styles.css`, `app.js`, `clinical.css` y `clinical.js`; no requieren un servidor que resuelva rutas.
 
 | Pantalla | Ruta | Captura |
 |---|---|---|

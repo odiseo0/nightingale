@@ -1,0 +1,33 @@
+{
+  "date": "2026-11-17",
+  "scope": "Design prototype only; fictional in-memory data",
+  "catalogExampleRoutes": 83,
+  "tests": {
+    "existing": 16,
+    "failed": 0,
+    "passed": 48,
+    "clinical": 32,
+    "skipped": 0
+  },
+  "syntaxChecks": [
+    "app.js",
+    "clinical.js"
+  ],
+  "diffCheck": "passed",
+  "manualBrowser": "Brave, user-opened local file",
+  "manualCoverage": "Partial; see linked evidence",
+  "visualCorrectionsVerified": [
+    "active clinical tab",
+    "condition metadata below name"
+  ],
+  "userVisualAcceptance": "pending",
+  "accessibilityComplete": false,
+  "evidence": "../tasks/P-20261117-02-clinical-design-prototype/evidence/verification.md",
+  "sha256": {
+    "index.html": "e5ac373861b13e5437dcfb347ae09c6f40db99d105c9594e07589d8c7d03df7c",
+    "app.js": "afb595032d20a90083a99c33108cbed794698ac4485fdc3f29fcf9c38a4e30d8",
+    "styles.css": "6e336de413fca79a27de943bcfb73587a8b0605961d93d5f21e396b9785ecba6",
+    "clinical.js": "62bf31bb4b94f5e7ac0b9ec517c8080ec8d49f5e5314ea67a4a601ecbfa1f304",
+    "clinical.css": "12ffe89116331905f023a49df56df40529ce643f0b4e103d3661982f29043645"
+  }
+}

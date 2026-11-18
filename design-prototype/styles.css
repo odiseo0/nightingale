@@ -217,3 +217,13 @@ p{max-inline-size:58ch}
 .date-picker-nav select{gap:6px}.date-picker-nav select[aria-label="Año"]{width:86px}
 .brand-mark{line-height:1}
 .week .day-header b{line-height:1.2}
+.catalog-actions{margin-top:20px}
+.catalog-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:8px 16px;margin:24px 0}
+.catalog-toolbar label{width:min(100%,360px)}
+.catalog-toolbar p{padding-block:8px}
+.catalog-toolbar p:empty{display:none}
+@media(max-width:850px){
+  .settings-layout{grid-template-columns:minmax(0,1fr)}
+  .settings-layout .list-item,.settings-layout .item-actions{flex-wrap:wrap}
+  .settings-layout .item-actions{max-width:100%}
+}

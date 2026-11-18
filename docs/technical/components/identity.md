@@ -6,7 +6,9 @@ Propietario de OIDC/PKCE, identidad seleccionada y último acceso válido por cu
 
 Offline: `cached_access` y `selected_access` permiten leer la última autorización. Un caso local debe usar `AccountAccess::allows_offline` y conservar el actor/época de la intención. No concede permisos por fecha local ni permite cambios administrativos offline. API vuelve a decidir al aceptar.
 
-`ClinicalPermissions` conserva ocho niveles por sección. La migración `0011_identity_clinical_access` deja instalaciones anteriores con alcance `NULL`: no leen ni escriben clínica hasta recibir una respuesta completa válida. `clinical_level` devuelve `none` en ausencia, pero no inventa defaults remotos.
+La implementación actual de `ClinicalPermissions` conserva ocho niveles por sección. La migración `0011_identity_clinical_access` deja instalaciones anteriores con alcance `NULL`: no leen ni escriben clínica hasta recibir una respuesta completa válida. `clinical_level` devuelve `none` en ausencia, pero no inventa defaults remotos.
+
+El bundle del 2026-11-18 amplía el contrato a doce campos con `declaredMedications`, `carePlans`, `diagnosticReports` y `specialtyTemplates`. Esos campos tienen default remoto `read_write` al omitirlos en payloads compatibles, pero Rust no los aplicará localmente: deberá consumir una respuesta efectiva completa y actualizar modelo, persistencia y pruebas en un plan aprobado. La migración y el alcance actual no cambiaron. No existe `clinicalAnalytics`; las consultas de series y crecimiento usan `measurements`.
 
 Puertos y adaptadores: `AccessStore` tiene implementación SQLite; `IdentityAPI`, `OidcProvider` y `SystemBrowser` adaptan API, OIDC y navegador; `SecretStore` protege las credenciales. No publica eventos de dominio propios. Los comandos IPC exponen solo identidad seleccionada, cuentas, acceso y metadatos de sincronización.
 

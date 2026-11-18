@@ -64,7 +64,8 @@ const patientSeed = [
   {id:'p9',name:'Gabriel Rivas',phoneCode:'',phoneNumber:'',email:'',contact:'Responsable',visits:1,birthDate:'2015-05-18',needsResponsible:true,responsibleIds:['c1','c2'],completion:'complete',identificationBasis:'minor_without_document'},
   {id:'p10',name:'Ricardo Salas',phoneCode:'',phoneNumber:'',email:'',contact:'No definida',visits:0,completion:'draft'},
   {id:'p11',name:'Ana María Rodríguez',phoneCode:'+58',phoneNumber:'414 555 0182',email:'',contact:'WhatsApp',visits:0,completion:'complete',identificationBasis:'own_document',identifier:{country:'VE',type:'national_id',number:'V-00984127',status:'declared'}},
-  {id:'p12',name:'Beatriz Luna',phoneCode:'+58',phoneNumber:'',email:'',contact:'No definida',visits:0,completion:'draft',identificationBasis:'own_document',identifier:{country:'VE',type:'passport',number:'A-00223344',status:'declared'}}
+  {id:'p12',name:'Beatriz Luna',phoneCode:'+58',phoneNumber:'',email:'',contact:'No definida',visits:0,completion:'draft',identificationBasis:'own_document',identifier:{country:'VE',type:'passport',number:'A-00223344',status:'declared'}},
+  {id:'p13',name:'Mateo Silva',phoneCode:'',phoneNumber:'',email:'',contact:'Responsable',visits:0,birthDate:'2026-05-15',needsResponsible:true,responsibleIds:['c3'],completion:'complete',identificationBasis:'minor_without_document'}
 ];
 const appointmentSeed = [
   {id:'a1',patient:'p1',date:TODAY,start:'09:00',end:'09:30',service:'Consulta general',status:'Confirmada'},
@@ -125,7 +126,8 @@ function ensureService(name){if(serviceCatalog.some(s=>s.name===name))return;con
 const professionals = [{id:'elena',name:'Elena Arias'},{id:'martin',name:'Martín Vega'}];
 const responsibleContacts=[
   {id:'c1',name:'Laura Rivas',phoneCode:'+58',phoneNumber:'412 000 2001',relationship:'Madre',role:'Contacto y decisiones administrativas',active:true,since:'2026-04-10',representation:'declared'},
-  {id:'c2',name:'Tomás Rivas',phoneCode:'+58',phoneNumber:'414 000 3002',relationship:'Padre',role:'Solo contacto',active:false,since:'2025-09-01',until:'2026-06-30',representation:'none'}
+  {id:'c2',name:'Tomás Rivas',phoneCode:'+58',phoneNumber:'414 000 3002',relationship:'Padre',role:'Solo contacto',active:false,since:'2025-09-01',until:'2026-06-30',representation:'none'},
+  {id:'c3',name:'Daniela Silva',phoneCode:'+58',phoneNumber:'412 000 2003',relationship:'Madre',role:'Contacto y decisiones administrativas',active:true,since:'2026-05-15',representation:'declared'}
 ];
 appointmentSeed.forEach(a=>{a.professionalId||='elena';});
 // Teléfono del contrato: código y número son una pareja; ambos presentes o ambos vacíos.
@@ -269,13 +271,130 @@ function professionalControl(){
   return showProfessional()?`<select id="professional-filter" aria-label="Filtrar por profesional"><option value="">Todos los profesionales</option>${professionals.slice(0,state.professionalCount).map(p=>`<option value="${p.id}" ${state.professionalFilter===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`:'';
 }
 
+const generalClinicalSections=clinicalSections.filter(([,slug])=>!['mediciones','medicacion','cuidados','informes','especialidad'].includes(slug));
 const screens = [
   ['Acceso y preparación',[['acceso','Acceso al escritorio'],['acceso/navegador','Acceso en el navegador'],['acceso/cuentas','Seleccionar consulta'],['acceso/equipo','Autorizar equipo'],['acceso/preparando','Preparación inicial pendiente'],['acceso/local','Acceso local permitido'],['acceso/sesion-vencida','Sesión remota vencida'],['acceso/denegado','Acceso revocado'],['acceso/conexion','Conexión necesaria'],['acceso/servicio','Servicio de acceso no disponible'],['preparacion','Preparación de la consulta'],['preparacion/lista','Resultado de preparación']]],
   ['Agenda y citas',[['agenda','Agenda del día'],['agenda/semana','Agenda semanal'],['citas','Lista de citas'],['cita/a1','Detalle de cita'],['cita/nueva','Nueva cita'],['cita/a1/reprogramar','Reprogramar cita'],['cita/a16/reprogramar','Reprogramar cita de 45 minutos'],['cita/a10','Cita atendida'],['cita/a11','Cita cancelada'],['cita/a19','Ausencia registrada']]],
   ['Pacientes',[['pacientes','Directorio de pacientes'],['paciente/p1','Ficha del paciente'],['paciente/p9','Ficha de menor con responsable'],['paciente/p10','Ficha incompleta · borrador'],['paciente/p11','Pacientes homónimos'],['pacientes/nuevo','Registrar paciente']]],
-  ['Registro clínico', [['paciente/p1/clinica/resumen','Resumen clínico'],...clinicalSections.map(([,slug,label])=>['paciente/p1/clinica/'+slug,label]),['paciente/p1/clinica/historial','Historial clínico'],['configuracion/permisos-clinicos','Permisos clínicos'],['paciente/p9/clinica/resumen','Paciente sin registro clínico'],['paciente/p1/clinica/condiciones/revision','Revisar condiciones'],['paciente/p1/clinica/alergias/revision','Revisar alergias'],...clinicalSections.map(([,slug,label])=>['paciente/p1/clinica/'+slug+'/nuevo','Registrar · '+label]),...clinicalRecords.filter(r=>r.patientId==='p1'&&['clinicalProfile','conditions','allergies','encounters','notes','antecedents','immunizations'].includes(r.section)).map(r=>['paciente/p1/clinica/'+clinicalSections.find(s=>s[0]===r.section)[1]+'/'+r.id,'Detalle · '+clinicalSections.find(s=>s[0]===r.section)[2]]),['paciente/p1/clinica/mediciones/measurement-1','Detalle de medición'],['paciente/p1/clinica/notas/note-1/historia','Versiones de una nota']]],
+  ['Registro clínico', [
+    ['paciente/p1/clinica/resumen','Resumen clínico'],
+    ...generalClinicalSections.map(([,slug,label])=>['paciente/p1/clinica/'+slug,label]),
+    ['paciente/p1/clinica/historial','Historial clínico'],
+    ['configuracion/permisos-clinicos','Permisos clínicos'],
+    ['paciente/p9/clinica/resumen','Paciente sin registro clínico'],
+    ['paciente/p1/clinica/condiciones/revision','Revisar condiciones'],
+    ['paciente/p1/clinica/alergias/revision','Revisar alergias'],
+    ...generalClinicalSections.map(([,slug,label])=>['paciente/p1/clinica/'+slug+'/nuevo',slug==='perfil'?'Editor de perfil clínico':'Registrar · '+label]),
+    ...clinicalRecords.filter(r=>r.patientId==='p1'&&['clinicalProfile','conditions','allergies','encounters','notes','antecedents','immunizations'].includes(r.section)).map(r=>['paciente/p1/clinica/'+clinicalSections.find(s=>s[0]===r.section)[1]+'/'+r.id,'Detalle · '+clinicalSections.find(s=>s[0]===r.section)[2]]),
+    ['paciente/p1/clinica/notas/note-1/historia','Versiones de una nota']
+  ]],
+  ['Mediciones y crecimiento', [
+    ['paciente/p1/clinica/mediciones','Tomas locales'],
+    ['paciente/p1/clinica/mediciones/nuevo','Registrar medición'],
+    ['paciente/p1/clinica/mediciones/measurement-1','Detalle de medición'],
+    ['paciente/p1/clinica/mediciones/series/weight','Serie de peso'],
+    ['paciente/p1/clinica/mediciones/series/blood_pressure','Serie de presión arterial'],
+    ['paciente/p1/clinica/mediciones/series/temperature','Serie de temperatura sin tomas'],
+    ['paciente/p13/clinica/mediciones/crecimiento/weight_for_age','Crecimiento con referencia parcial'],
+    ['paciente/p1/clinica/mediciones/crecimiento/weight_for_age','Crecimiento sin referencia aplicable'],
+    ['paciente/p13/clinica/mediciones/crecimiento/length_height_for_age','Indicador sin datos de crecimiento']
+  ]],
+  ['Medicación declarada', [
+    ['paciente/p1/clinica/medicacion','Medicamentos declarados'],
+    ['paciente/p1/clinica/medicacion/nuevo','Registrar medicamento declarado'],
+    ['paciente/p1/clinica/medicacion/medication-1','Detalle y revisión de medicamento'],
+    ['paciente/p1/clinica/medicacion/medication-1/editar','Editar medicamento'],
+    ['paciente/p1/clinica/medicacion/medication-2/historia','Versiones de un medicamento'],
+    ['paciente/p9/clinica/medicacion','Medicación sin registros']
+  ]],
+  ['Planes de cuidados', [
+    ['paciente/p1/clinica/cuidados','Lista de planes de cuidados'],
+    ['paciente/p1/clinica/cuidados/nuevo','Crear plan de cuidados'],
+    ['paciente/p1/clinica/cuidados/care-1','Detalle de plan de cuidados'],
+    ['paciente/p1/clinica/cuidados/care-1/editar','Editar plan de cuidados'],
+    ['paciente/p1/clinica/cuidados/care-1/estado','Cambiar estado del plan'],
+    ['paciente/p1/clinica/cuidados/care-1/anular','Anular plan por error'],
+    ['paciente/p1/clinica/cuidados/care-1/historia','Versiones de un plan'],
+    ['paciente/p1/clinica/cuidados/care-2','Plan de cuidados cerrado'],
+    ['paciente/p1/clinica/cuidados/care-1/objetivos','Objetivos del plan'],
+    ['paciente/p1/clinica/cuidados/care-1/objetivos/nuevo','Añadir objetivo'],
+    ['paciente/p1/clinica/cuidados/care-1/objetivos/goal-1','Detalle de objetivo'],
+    ['paciente/p1/clinica/cuidados/care-1/objetivos/goal-1/editar','Editar objetivo'],
+    ['paciente/p1/clinica/cuidados/care-1/objetivos/goal-1/evaluar','Evaluar objetivo'],
+    ['paciente/p1/clinica/cuidados/care-1/objetivos/goal-1/anular','Anular objetivo por error'],
+    ['paciente/p1/clinica/cuidados/care-1/objetivos/goal-1/historia','Versiones de un objetivo'],
+    ['paciente/p1/clinica/cuidados/care-1/acciones','Acciones del plan'],
+    ['paciente/p1/clinica/cuidados/care-1/acciones/nuevo','Añadir acción de cuidado'],
+    ['paciente/p1/clinica/cuidados/care-1/acciones/care-action-1','Detalle de acción'],
+    ['paciente/p1/clinica/cuidados/care-1/acciones/care-action-1/editar','Editar acción'],
+    ['paciente/p1/clinica/cuidados/care-1/acciones/care-action-1/completar','Completar acción'],
+    ['paciente/p1/clinica/cuidados/care-1/acciones/care-action-1/anular','Anular acción por error'],
+    ['paciente/p1/clinica/cuidados/care-1/acciones/care-action-1/historia','Versiones de una acción'],
+    ['paciente/p1/clinica/cuidados/care-1/revisiones','Revisiones del plan'],
+    ['paciente/p1/clinica/cuidados/care-1/revisiones/nuevo','Registrar revisión del plan'],
+    ['paciente/p1/clinica/cuidados/care-1/revisiones/care-review-1','Detalle de revisión del plan'],
+    ['paciente/p1/clinica/cuidados/care-1/revisiones/care-review-1/anular','Anular revisión por error'],
+    ['paciente/p1/clinica/cuidados/care-1/revisiones/care-review-1/historia','Versiones de una revisión']
+  ]],
+  ['Informes diagnósticos', [
+    ['paciente/p1/clinica/informes','Lista de informes'],
+    ['paciente/p1/clinica/informes/nuevo','Registrar informe diagnóstico'],
+    ['paciente/p1/clinica/informes/report-1','Detalle de informe de laboratorio'],
+    ['paciente/p1/clinica/informes/report-1/editar','Editar informe'],
+    ['paciente/p1/clinica/informes/report-1/historia','Versiones de un informe'],
+    ['paciente/p1/clinica/informes/report-2','Informe de imagen final'],
+    ['paciente/p1/clinica/informes/report-1/corregir','Corregir informe y resultados'],
+    ['paciente/p1/clinica/informes/report-1/resultados','Resultados del informe'],
+    ['paciente/p1/clinica/informes/report-1/resultados/nuevo','Añadir resultado'],
+    ['paciente/p1/clinica/informes/report-1/resultados/result-1','Detalle de resultado'],
+    ['paciente/p1/clinica/informes/report-1/resultados/result-1/editar','Editar resultado'],
+    ['paciente/p1/clinica/informes/report-1/resultados/result-1/anular','Anular resultado por error'],
+    ['paciente/p1/clinica/informes/report-1/resultados/result-1/historia','Versiones de un resultado'],
+    ['paciente/p1/clinica/informes/report-2/adjuntos','Adjuntos privados del informe'],
+    ['paciente/p1/clinica/informes/report-2/adjuntos/nuevo','Guardar adjunto de ejemplo'],
+    ['paciente/p1/clinica/informes/report-2/adjuntos/attachment-1','Datos del adjunto privado'],
+    ['paciente/p1/clinica/informes/report-2/adjuntos/attachment-1/contenido','Contenido del adjunto privado'],
+    ['paciente/p1/clinica/informes/report-2/adjuntos/attachment-1/anular','Anular adjunto por error'],
+    ['paciente/p1/clinica/informes/report-2/adjuntos/attachment-1/historia','Versiones de un adjunto'],
+    ['paciente/p1/clinica/informes/report-1/adjuntos/attachment-2/vincular','Vincular adjunto al informe']
+  ]],
+  ['Registros de especialidad', [
+    ['paciente/p1/clinica/especialidad','Lista de registros de especialidad'],
+    ['paciente/p1/clinica/especialidad/nuevo','Elegir plantilla para un registro'],
+    ['paciente/p1/clinica/especialidad/nuevo/plantilla/template-1','Capturar con plantilla odontológica'],
+    ['paciente/p1/clinica/especialidad/specialty-1','Detalle de registro de especialidad'],
+    ['paciente/p1/clinica/especialidad/specialty-1/editar','Editar registro de especialidad'],
+    ['paciente/p1/clinica/especialidad/specialty-1/historia','Versiones de un registro de especialidad'],
+    ['paciente/p1/clinica/especialidad/specialty-1/anular','Anular registro de especialidad']
+  ]],
+  ['Odontología', [
+    ['paciente/p1/clinica/odontologia','Odontograma'],
+    ['paciente/p1/clinica/odontologia/permanente','Dentición permanente'],
+    ['paciente/p1/clinica/odontologia/temporal','Dentición temporal'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16','Pieza permanente 16'],
+    ['paciente/p1/clinica/odontologia/temporal/pieza/61','Pieza temporal 61'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/nuevo','Registrar hallazgo odontológico'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1','Detalle de hallazgo'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/editar','Editar hallazgo'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/resolver','Resolver hallazgo'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/anular','Anular hallazgo'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/historia','Versiones de un hallazgo'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/actuaciones','Actuaciones del hallazgo'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/actuaciones/nuevo','Registrar actuación'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/actuaciones/treatment-1','Detalle de actuación'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/actuaciones/treatment-1/editar','Editar actuación'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/actuaciones/treatment-1/realizar','Registrar actuación como realizada'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/actuaciones/treatment-1/anular','Anular actuación'],
+    ['paciente/p1/clinica/odontologia/permanente/pieza/16/hallazgos/dental-1/actuaciones/treatment-1/historia','Versiones de una actuación']
+  ]],
   ['Seguimiento',[['solicitudes','Solicitudes del paciente'],['solicitud/r1','Revisar una solicitud'],['lista-espera','Lista de espera'],['comunicaciones','Comunicaciones'],['indicadores','Indicadores']]],
-  ['Configuración',[['configuracion/cuenta','Cuenta profesional'],['configuracion/servicios','Servicios'],['configuracion/horarios','Horarios y bloqueos'],['configuracion/comunicaciones','Política de comunicaciones'],['configuracion/equipo','Usuarios y permisos'],['configuracion/dispositivos','Dispositivos']]],
+  ['Configuración',[['configuracion/cuenta','Cuenta profesional'],['configuracion/servicios','Servicios'],['configuracion/horarios','Horarios y bloqueos'],['configuracion/comunicaciones','Política de comunicaciones'],['configuracion/equipo','Usuarios y permisos'],['configuracion/dispositivos','Dispositivos'],
+    ['configuracion/plantillas-especialidad','Plantillas de especialidad'],
+    ['configuracion/plantillas-especialidad/nueva','Nueva plantilla odontológica'],
+    ['configuracion/plantillas-especialidad/template-1','Detalle de plantilla'],
+    ['configuracion/plantillas-especialidad/template-1/editar','Publicar otra versión de plantilla'],
+    ['configuracion/plantillas-especialidad/template-1/retirar','Retirar plantilla'],
+    ['configuracion/plantillas-especialidad/template-1/historia','Versiones de una plantilla']]],
   ['Excepciones y ayuda',[['actividad','Por revisar'],['conflicto/a3','Conflicto de horario'],['diagnostico','Diagnóstico de desarrollo']]],
   ['Patient Hub',[['hub/cita','Cita del paciente'],['hub/confirmada','Confirmación recibida'],['hub/cancelar','Cancelar la cita'],['hub/cancelada','Cita cancelada'],['hub/cambiar','Solicitar cambio'],['hub/solicitud','Solicitud recibida'],['hub/cita-modificada','Cita modificada'],['hub/enlace-vencido','Enlace vencido o revocado'],['hub/no-disponible','Resultado por comprobar'],['hub/servicio','Servicio no disponible']]]
 ];
@@ -561,9 +680,10 @@ function activity(){
 
 function conflict(){return shell(head('Revisar un horario','Otro equipo reservó el intervalo que elegiste.',link('Volver a Agenda','agenda','button quiet'))+`<div class="patient-heading">${avatar(getPatient('p3').name,'p3')}<div><h2>${getPatient('p3').name}</h2><p class="small subtle">Consulta general</p></div></div><div class="compare"><div><h3>Tu propuesta</h3><p>22 de octubre · 10:00 – 10:30</p><p class="small muted space-top">La conservamos para que puedas elegir otra hora.</p></div><div><h3>Horario compartido</h3><p>Ese intervalo ya está ocupado.</p><p class="small muted space-top">No se ha confirmado la reserva de este paciente en ese horario.</p></div></div><div class="detail-actions">${link('Elegir otro horario','cita/a3/reprogramar','button primary')}${button('Descartar mi propuesta','discard-conflict')}</div>`,'Agenda','agenda','Revisar horario');}
 
-const settingsItems=[['Cuenta','cuenta'],['Servicios','servicios'],['Horarios y bloqueos','horarios'],['Comunicaciones','comunicaciones'],['Usuarios y permisos','equipo'],['Permisos clínicos','permisos-clinicos'],['Dispositivos','dispositivos']];
-function settings(section){
+const settingsItems=[['Cuenta','cuenta'],['Servicios','servicios'],['Horarios y bloqueos','horarios'],['Comunicaciones','comunicaciones'],['Usuarios y permisos','equipo'],['Permisos clínicos','permisos-clinicos'],['Plantillas de especialidad','plantillas-especialidad'],['Dispositivos','dispositivos']];
+function settings(section,parts=[]){
   let content='';
+  if(section==='plantillas-especialidad')content=`<section class="specialty-content">${specialtyTemplatePage(parts)}</section>`;
   if(section==='cuenta'){
     const account=state.account,place=account.place,editable=state.viewerRole==='owner';
     const snapshotExample=state.appointments.find(a=>a.location);
@@ -599,7 +719,8 @@ function settings(section){
     const next=d=>d.status==='revoking'?(owner?button('Comprobar de nuevo',`device-recheck:${d.id}`,'quiet'):''):d.status==='revoked'?(owner?button('Autorizar de nuevo',`device-reactivate:${d.id}`,'quiet'):''):'';
     content=`<h2>Equipos autorizados</h2><p class="muted small" style="margin-top:8px">Revisa desde qué equipos se accede a la consulta. Los secretos de sesión no se muestran.</p>${devices.map(d=>`<div class="list-item"><div class="link-row">${icon('device')}<div><strong>${esc(d.name)}</strong><p>${esc(d.os)} · ${esc(d.app)} · Último acceso: ${esc(d.last)}</p></div></div><div class="item-actions">${statusBadge(d)}${button('Revisar acceso',`device:${d.id}`,'quiet')}${next(d)}</div></div>`).join('')}${owner?'':'<p class="small subtle space-top">Solo la persona que administra la consulta puede revocar o autorizar equipos.</p>'}`;
   }
-  return shell(head('Configuración','Preferencias y datos de tu consulta.')+`<div class="settings-layout"><nav class="settings-nav" aria-label="Secciones de configuración">${settingsItems.map(([name,id])=>`<a href="#/configuracion/${id}" ${section===id?'aria-current="page"':''}>${name}</a>`).join('')}</nav><div>${content}</div></div>`,'Configuración','configuracion');
+  const available=settingsItems.filter(([,id])=>id!=='plantillas-especialidad'||clinicalCanRead('specialtyTemplates'));
+  return shell(head('Configuración','Preferencias y datos de tu consulta.')+`<div class="settings-layout"><nav class="settings-nav" aria-label="Secciones de configuración">${available.map(([name,id])=>`<a href="#/configuracion/${id}" ${section===id?'aria-current="page"':''}>${name}</a>`).join('')}</nav><div>${content}</div></div>`,'Configuración','configuracion');
 }
 function diagnostics(){return shell(head('Diagnóstico','Información de ejemplo para revisar la propuesta visual.')+notice('Esta pantalla no consulta el escritorio real.','Las versiones y el estado de servicios solo se verificarán en la aplicación Tauri.')+`<table class="data-table"><tbody><tr><td>Vista</td><td>Prototipo de diseño</td></tr><tr><td>Datos</td><td>Ficticios, en memoria</td></tr><tr><td>Zona horaria del ejemplo</td><td>América / Caracas</td></tr><tr><td>Conexiones a servicios</td><td>Ninguna</td></tr></tbody></table>`,'Ayuda');}
 
@@ -649,7 +770,30 @@ function hub(screen){
   if(screen==='cita-modificada')content=`<div class="hub-success" style="background:var(--panel);color:var(--muted)">${icon('calendar')}</div><h1>Tu cita ha cambiado</h1><p>La consulta movió tu cita. Este es el horario que te corresponde ahora.</p><div class="hub-date"><div class="date-block"><strong>23</strong><small>OCTUBRE</small></div><div><strong>Viernes · 09:30 – 10:00</strong><p class="small muted">Hora de Caracas</p></div></div><div class="facts"><div class="fact"><span>Servicio</span><span>Consulta general</span></div><div class="fact"><span>Lugar</span><span>Centro Médico Los Olivos<br>Consultorio 204</span></div></div><div class="section-line"><p class="small muted">Horario anterior: jueves 22 de octubre, 09:00 – 09:30.</p></div><div class="hub-actions">${link('Volver a mi cita','hub/cita','button')}</div>`;
   return `<main id="main" class="hub-page"><div class="hub-brand">${brand('hub/cita')}</div><section class="hub-card">${content}</section><p class="hub-foot">Solo la información administrativa de tu cita.<br>Prototipo: las acciones y respuestas son simuladas.</p></main>${prototypeBar()}`;
 }
-function catalog(){return `<main id="main" class="catalog">${brand()}<h1>Pantallas de Nightingale</h1><p>Un recorrido por la propuesta de escritorio y el acceso del paciente. Todas las pantallas comparten el mismo sistema visual y datos de ejemplo.</p><div class="head-actions space-bottom">${link('Explorar Agenda '+icon('arrow'),'agenda','button primary')}${link('Abrir vista del paciente','hub/cita','button')}</div><div class="catalog-grid">${screens.map(([group,items])=>`<section class="catalog-group"><h2>${group}</h2>${items.map(([path,title])=>link(esc(title)+icon('right'),path)).join('')}</section>`).join('')}</div></main>${prototypeBar()}`;}
+function catalog(){
+  return `<main id="main" class="catalog">${brand()}<h1>Pantallas de Nightingale</h1>
+    <div class="head-actions catalog-actions">${link('Abrir Agenda '+icon('arrow'),'agenda','button primary')}${link('Abrir vista del paciente','hub/cita','button')}${button('Probar un escenario','scenarios')}</div>
+    <div class="catalog-toolbar"><label>Buscar pantallas<input id="catalog-search" type="search" value="${esc(state.catalogQuery||'')}"></label><p id="catalog-status" class="small subtle" role="status"></p></div>
+    <div class="catalog-grid">${screens.map(([group,items])=>`<section class="catalog-group"><h2>${esc(group)}</h2>${items.map(([path,title])=>link(esc(title)+icon('right'),path)).join('')}</section>`).join('')}</div>
+  </main>${prototypeBar()}`;
+}
+function filterCatalog(query){
+  const normalize=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('es');
+  const terms=normalize(query).trim().split(/\s+/).filter(Boolean);
+  let total=0;
+  for(const group of document.querySelectorAll('.catalog-group')){
+    const title=group.querySelector('h2').textContent;
+    let matches=0;
+    for(const entry of group.querySelectorAll('a')){
+      const keywords=normalize(title+' '+entry.textContent);
+      entry.hidden=!terms.every(term=>keywords.includes(term));
+      if(!entry.hidden)matches++;
+    }
+    group.hidden=matches===0;
+    total+=matches;
+  }
+  document.getElementById('catalog-status').textContent=terms.length?(total?`${total} ${total===1?'pantalla':'pantallas'}`:'Sin pantallas para esta búsqueda.'):'';
+}
 
 let datePicker=null,dateInput=null,dateDraft='',dateMonth='';
 function enhanceDates(){
@@ -769,10 +913,14 @@ function render(){
   else if(route==='indicadores')html=metrics();
   else if(route==='actividad')html=activity();
   else if(route.startsWith('conflicto/'))html=conflict();
-  else if(route.startsWith('configuracion/'))html=settings(route.split('/')[1]);
+  else if(route.startsWith('configuracion/')){
+    const [,section,...parts]=route.split('/');
+    html=settings(section,parts);
+  }
   else if(route==='diagnostico')html=diagnostics();
   else html=agenda();
   document.getElementById('app').innerHTML=html;
+  if(surfaceRoute==='pantallas'&&state.catalogQuery)filterCatalog(state.catalogQuery);
   enhanceDates();
   const title=appointment?'Cita de '+getPatient(appointment.patient).name:document.querySelector('h1')?.textContent||'Agenda';
   document.title=`Nightingale · ${title}`;
@@ -788,8 +936,13 @@ function render(){
   }
   if(previousRoute&&previousRoute!==route){
     const returnLink=route===state.detailOrigin&&/^cita\/[^/]+$/.test(previousRoute)?Array.from(document.querySelectorAll('.data-table a,.week-event,a[href^="#/cita/"]')).find(a=>a.getAttribute('href')===href(previousRoute)):null;
-    const target=returnLink||document.querySelector('.detail-panel h2')||document.querySelector('main h1,main h2');
-    if(target){if(!returnLink)target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
+    const clinicalReturn=previousRoute.startsWith(route+'/')?Array.from(document.querySelectorAll('.clinical-content a')).find(a=>a.getAttribute('href')===href(previousRoute)):null;
+    const analysisReturn=Array.from(document.querySelectorAll('.clinical-analysis-table a')).find(a=>a.getAttribute('href').split('?')[0]===href(previousRoute.replace(/\/editar$/,'')));
+    const analysisFilter=focusId==='clinical-analysis-filter'?document.getElementById(focusId):null;
+    const catalogReturn=route==='pantallas'?Array.from(document.querySelectorAll('.catalog-group:not([hidden]) a:not([hidden])')).find(a=>a.getAttribute('href')===href(previousRoute)):null;
+    const control=returnLink||clinicalReturn||analysisReturn||analysisFilter||catalogReturn;
+    const target=control||document.querySelector('.clinical-content [data-clinical-focus]')||document.querySelector('.clinical-content h2,.specialty-content h2,.detail-panel h2')||document.querySelector('main h1,main h2');
+    if(target){if(!control)target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
   }else{
     const target=focusId?document.getElementById(focusId):focusAction?Array.from(document.querySelectorAll('[data-action]')).find(el=>el.dataset.action===focusAction):null;
     target?.focus({preventScroll:true});
@@ -1043,7 +1196,7 @@ document.addEventListener('click',event=>{
   else if(action==='hub-retry')toast('Ejemplo: el resultado sigue pendiente de comprobar.');
   else if(action==='scenarios')dialog('Probar un escenario',`<p>Estos controles pertenecen al prototipo, no a la aplicación.</p><div class="fields"><label>Vista de usuario<select id="prototype-viewer"><option value="owner-one" ${state.viewerRole==='owner'&&state.professionalCount===1?'selected':''}>Dueña · un profesional</option><option value="assistant-one" ${state.viewerRole==='assistant'?'selected':''}>Asistente · un profesional</option><option value="owner-many" ${state.professionalCount>1?'selected':''}>Dueña · varios profesionales</option></select></label><label>Permiso de citas<select id="prototype-appointment-access"><option value="edit" ${state.canEditAppointments?'selected':''}>Consultar y gestionar</option><option value="read" ${!state.canEditAppointments?'selected':''}>Solo lectura</option></select></label><label>Hora del ejemplo · Caracas<input type="datetime-local" id="prototype-now" value="${state.exampleNow}"></label><p class="field-help">Margen de ausencia del ejemplo: 15 minutos, según el contrato vigente.</p><label>Estado de Agenda<select id="agenda-mode">${[['ready','Datos disponibles'],['loading','Carga inicial'],['refreshing','Actualización con datos visibles'],['stale','Datos desactualizados'],['read-error','Error de lectura local'],['no-permission','Sin permiso de consulta']].map(([value,label])=>`<option value="${value}" ${state.agendaMode===value?'selected':''}>${label}</option>`).join('')}</select></label>${clinicalScenarioControls()}<fieldset class="scenario-options"><legend>Estado del ejemplo</legend>${[['normal','Funcionamiento normal'],['offline','Sin conexión · trabajo local permitido'],['unavailable','Servicio temporalmente no disponible'],['conflict','Conflicto de horario']].map(([value,label])=>`<label class="radio-line"><input type="radio" name="scenario" value="${value}" ${state.scenario===value?'checked':''}>${label}</label>`).join('')}</fieldset></div>`,button('Mostrar escenario','apply-scenario','primary'));
 
-  else if(action==='apply-scenario'){if(document.querySelector('#clinical-form[data-dirty],#clinical-review-form[data-dirty],#clinical-permissions-form[data-dirty]')){toast('Guarda o descarta la edición clínica antes de cambiar el escenario.');return;}clinicalState.mode=document.getElementById('clinical-mode').value;state.scenario=document.querySelector('input[name=scenario]:checked').value;state.agendaMode=document.getElementById('agenda-mode').value;state.canEditAppointments=document.getElementById('prototype-appointment-access').value==='edit';state.exampleNow=document.getElementById('prototype-now').value||state.exampleNow;const viewer=document.getElementById('prototype-viewer').value;state.viewerRole=viewer==='assistant-one'?'assistant':'owner';state.professionalCount=viewer==='owner-many'?2:1;if(!showProfessional()||!professionals.slice(0,state.professionalCount).some(p=>p.id===state.professionalFilter))state.professionalFilter='';if(state.scenario==='normal'&&canEditAppointments())for(const a of state.appointments.filter(a=>a.pendingAction)){a.history=[...a.history,...a.localActivity.slice().reverse()];a.localActivity=[];a.accepted=appointmentSnapshot(a);a.pendingAction=false;}closeDialog();render();}
+  else if(action==='apply-scenario'){if(document.querySelector('#clinical-form[data-dirty],#clinical-review-form[data-dirty],#clinical-permissions-form[data-dirty],#care-form[data-dirty],#report-form[data-dirty],#specialty-template-form[data-dirty],#specialty-record-form[data-dirty],#dental-form[data-dirty]')){toast('Guarda o descarta la edición clínica antes de cambiar el escenario.');return;}applyClinicalScenario();state.scenario=document.querySelector('input[name=scenario]:checked').value;state.agendaMode=document.getElementById('agenda-mode').value;state.canEditAppointments=document.getElementById('prototype-appointment-access').value==='edit';state.exampleNow=document.getElementById('prototype-now').value||state.exampleNow;const viewer=document.getElementById('prototype-viewer').value;state.viewerRole=viewer==='assistant-one'?'assistant':'owner';state.professionalCount=viewer==='owner-many'?2:1;if(!showProfessional()||!professionals.slice(0,state.professionalCount).some(p=>p.id===state.professionalFilter))state.professionalFilter='';if(state.scenario==='normal'&&canEditAppointments())for(const a of state.appointments.filter(a=>a.pendingAction)){a.history=[...a.history,...a.localActivity.slice().reverse()];a.localActivity=[];a.accepted=appointmentSnapshot(a);a.pendingAction=false;}closeDialog();render();}
   else if(action==='reset')dialog('Restablecer los datos de ejemplo','<p>Se retirarán las ediciones hechas durante esta visita al prototipo.</p>',button('Restablecer','do-reset','primary'));
   else if(action==='do-reset'){location.reload();}
   else if(action==='keep-editing'){pendingNavigation=null;closeDialog();}
@@ -1066,6 +1219,7 @@ document.addEventListener('input',event=>{
   if(el.closest('#patient-form'))el.closest('form').dataset.dirty='true';
   if(el.closest('#setup-form'))el.closest('form').dataset.dirty='true';
   if(el.id==='global-search'){state.lastSearch=el.value;document.getElementById('global-results').innerHTML=searchResults(el.value);}
+  if(el.id==='catalog-search'){state.catalogQuery=el.value;filterCatalog(el.value);}
   if(['patient-search','appointment-search'].includes(el.id)){const selection=el.selectionStart;if(el.id==='patient-search')state.query=el.value;else state.appointmentQuery=el.value;state.listLimit=8;render();const replacement=document.getElementById(el.id);replacement.focus();replacement.setSelectionRange(selection,selection);}
 });
 document.addEventListener('change',event=>{
@@ -1295,6 +1449,8 @@ window.addEventListener('hashchange',()=>{
   const restoring=/^cita\/[^/]+$/.test(from)&&route===state.detailOrigin;
   const opening=/^cita\/[^/]+$/.test(route)&&route!=='cita/nueva';
   window.scrollTo({top:restoring||opening?state.agendaScroll.top:0});
+  const focused=document.activeElement;
+  if(!restoring&&!opening&&focused?.closest('.clinical-content,.specialty-content,.catalog-group'))focused.scrollIntoView({block:'nearest'});
   const scroll=document.querySelector('.week-scroll');
   if(scroll&&(restoring||opening)){scroll.scrollLeft=state.agendaScroll.left;scroll.scrollTop=state.agendaScroll.weekTop;}
 });

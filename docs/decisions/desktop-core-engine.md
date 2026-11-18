@@ -3,7 +3,9 @@
 **Estado:** Aprobado por el usuario en C01 el 2026-10-29.
 **Fecha:** 2026-10-29  
 **Plan:** [P-20261029-03-core-engine](../../tasks/P-20261029-03-core-engine/plan.md)  
-**Contrato remoto:** Nightingale API v1, revisión fija `api-v1.3`.
+**Contrato remoto:** Nightingale API v1, revisión fija `api-v1.3`, corte 2026-11-18 y `sourceHead=8b72ccce2dc0c9fa6164f893e0d7a62434e16e80`.
+
+El nuevo corte mantiene la arquitectura de esta decisión y amplía el objetivo a Etapas clínicas 1–3: 104 acciones, doce permisos y 37 proyecciones. No cambia los propietarios ni acredita actualización del motor. La implementación actual sigue siendo la evidencia del corte anterior; modelos, proyectores, permisos y pruebas del nuevo alcance requieren planes posteriores.
 
 ## Contexto
 

@@ -3,7 +3,10 @@
 .clinical-identity>.avatar{width:48px;height:48px;font-size:var(--text-16);flex-shrink:0}
 .clinical-identity>div{min-width:0;flex:1}.clinical-identity h1{font-size:var(--text-24);margin:0;overflow-wrap:anywhere}.clinical-identity p{color:var(--subtle);font-size:var(--text-12);margin:6px 0 0}
 .clinical-layout{display:grid;grid-template-columns:192px minmax(0,1fr);gap:32px;padding-top:24px}
-.clinical-nav{display:flex;flex-direction:column;gap:4px;align-self:start;position:sticky;top:80px}
+.clinical-nav{display:flex;flex-direction:column;gap:12px;align-self:start;position:sticky;top:80px}
+.clinical-nav-group{display:flex;flex-direction:column;gap:2px;min-width:0}
+.clinical-nav-group+ .clinical-nav-group{border-top:1px solid var(--border);padding-top:10px}
+.clinical-nav-group>p{margin:0 0 2px;padding-inline:12px;color:var(--subtle);font-size:var(--text-12);line-height:1.67}
 .clinical-nav a{display:flex;align-items:center;gap:10px;border-radius:6px;padding:10px 12px;color:var(--muted);font-size:var(--text-12);font-weight:500;min-height:40px}
 .clinical-nav a .i{width:18px;height:18px;flex-shrink:0}.clinical-nav a:hover{background:var(--hover)}.clinical-nav a[aria-current=page]{background:var(--blue-soft);color:var(--blue-ink)}
 .clinical-content{min-width:0;max-width:1080px;padding-bottom:32px}.clinical-content h2{font-size:var(--text-20);margin:0}.clinical-content h3{font-size:var(--text-16)}
@@ -18,12 +21,63 @@
 .clinical-list-row>div:first-of-type>strong,.clinical-list-row>div:first-of-type>.small{display:block;overflow-wrap:anywhere}.clinical-list-row>div:first-of-type>.small{margin-top:6px}
 .clinical-review{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;background:var(--panel);border-radius:8px;margin-bottom:24px;flex-wrap:wrap}.clinical-review>div{display:flex;align-items:center;gap:12px;flex:1}.clinical-review strong{font-size:var(--text-12);font-weight:600}.clinical-review .i{flex-shrink:0;color:var(--muted)}
 .clinical-form{max-width:760px}.clinical-form .fields{gap:20px}.clinical-form fieldset{min-width:0}.clinical-form textarea{min-height:112px}.clinical-form>.form-actions{position:sticky;bottom:40px;background:var(--bg);padding-block:16px;z-index:1;border-top:1px solid var(--border)}
-.clinical-field-group{border:0;padding:0;margin:0}.clinical-field-group+ .clinical-field-group{border-top:1px solid var(--border);padding-top:24px}.clinical-field-group legend{font-family:Montserrat,sans-serif;font-weight:600;margin-bottom:20px}.clinical-optional{border-top:1px solid var(--border);padding-top:16px}.clinical-optional summary,.clinical-series summary{cursor:pointer;font-size:var(--text-12);font-weight:500;padding:8px 0}.clinical-optional .fields{margin-top:16px}.clinical-measurement-summary{border-bottom:1px solid var(--border);padding:0 0 24px;margin-bottom:16px}.clinical-series{margin-top:24px}.clinical-series>label{max-width:300px;margin:16px 0}
+.clinical-field-group{border:0;padding:0;margin:0}.clinical-field-group+ .clinical-field-group{border-top:1px solid var(--border);padding-top:24px}.clinical-field-group legend{font-family:Montserrat,sans-serif;font-weight:600;margin-bottom:20px}.clinical-optional{border-top:1px solid var(--border);padding-top:16px}.clinical-optional summary{cursor:pointer;font-size:var(--text-12);font-weight:500;padding:8px 0}.clinical-optional .fields{margin-top:16px}.clinical-measurement-summary{border-bottom:1px solid var(--border);padding:0 0 24px;margin-bottom:16px}
 .clinical-member{display:flex;align-items:center;gap:12px;padding:16px 0 24px;border-bottom:1px solid var(--border)}.clinical-permission-list{margin-bottom:20px}.clinical-permission-row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:1px solid var(--border)}.clinical-permission-row>span{display:flex;align-items:center;gap:10px;flex:1;min-width:0}.clinical-permission-row strong{font-size:var(--text-16);font-weight:500}.clinical-permission-row>select{width:224px;flex-shrink:0;font-size:var(--text-16)}
+.clinical-permission-row>.clinical-permission-level{flex:none;color:var(--muted)}
 .clinical-history-filter{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;padding-bottom:20px;border-bottom:1px solid var(--border)}.clinical-history-filter label{max-width:360px;width:100%}.clinical-timeline{list-style:none;margin:0;padding:0}.clinical-timeline li{display:flex;align-items:center;gap:16px;padding:20px 0;border-bottom:1px solid var(--border)}.clinical-timeline li>div{flex:1;min-width:0}.clinical-timeline p{margin:0 0 6px}.clinical-timeline p:last-child{margin:6px 0 0}.clinical-version{border-bottom:1px solid var(--border);padding:16px 0}.clinical-version summary{display:flex;gap:16px;align-items:center;justify-content:space-between;cursor:pointer;font-size:var(--text-12)}.clinical-version summary span{color:var(--subtle)}.clinical-comparison{display:grid;grid-template-columns:1fr 1fr;gap:24px}.clinical-comparison .clinical-facts>div{grid-template-columns:1fr;gap:8px}.clinical-comparison .clinical-facts dd{font-size:var(--text-12)}
 .clinical-facts{margin:0}.clinical-facts>div{display:grid;grid-template-columns:176px minmax(0,1fr);gap:24px;padding:16px 0;border-bottom:1px solid var(--border)}.clinical-facts dt{font-size:var(--text-12);color:var(--subtle)}.clinical-facts dd{margin:0;font-size:var(--text-16);white-space:pre-wrap;overflow-wrap:anywhere;max-width:65ch}.clinical-facts a{color:var(--blue-ink)}.clinical-measurement-value{font-size:var(--text-32);font-weight:600}.clinical-measurement-value span{font-size:var(--text-16);color:var(--muted);font-weight:400}
 .clinical-loading>div{height:24px;background:var(--panel);margin-bottom:16px;border-radius:4px}.clinical-loading>div:nth-child(2){width:75%}.clinical-loading>div:nth-child(3){width:50%}
+.report-file-preview{padding:20px;border:1px solid var(--border);border-radius:8px;background:var(--surface);white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.specialty-template-preview{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:16px;margin-top:12px}
+.specialty-template-preview label{min-width:0}
+.dental-chart{padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.dental-arch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.dental-arch+.dental-arch{margin-top:16px;padding-top:16px;border-top:1px solid var(--border)}
+.dental-arch h3{margin:0 0 8px;color:var(--muted)}
+.dental-quadrant{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.dental-quadrant.dental-temporal{grid-template-columns:repeat(5,minmax(0,1fr))}
+.dental-tooth{display:grid;justify-items:center;align-content:center;gap:4px;min-height:44px;border:1px solid var(--border);border-radius:8px 8px 12px 12px;color:var(--ink);font-size:var(--text-12);font-variant-numeric:tabular-nums}
+.dental-tooth:hover{background:var(--hover)}
+.dental-tooth[aria-current=page],.dental-list a[aria-current=page]{color:var(--blue-ink);background:var(--blue-soft);box-shadow:inset 0 0 0 1px var(--blue)}
+.dental-marker{display:inline-block;flex:none;width:8px;height:8px;border:1px solid var(--muted);border-radius:2px}
+.dental-active .dental-marker{border-color:var(--blue-ink);background:var(--blue);border-radius:50%}
+.dental-resolved .dental-marker{border:2px solid var(--green);border-radius:50%}
+.dental-legend,.dental-list ul{padding:0;list-style:none}
+.dental-legend{display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:var(--text-12);margin:16px 0 0}
+.dental-legend li{display:flex;align-items:center;gap:6px}
+.dental-list{margin-top:16px}.dental-list summary{cursor:pointer;font-weight:600}
+.dental-list ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:4px;margin-bottom:0}
+.dental-list a{display:grid;gap:3px;padding:8px;border-radius:6px;font-size:var(--text-12)}
+.dental-list a:hover{background:var(--hover)}
+.dental-list summary:focus-visible,.dental-piece [data-clinical-focus]:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.dental-piece [data-clinical-focus]{scroll-margin-top:80px}
+.clinical-analysis-filter{max-width:320px;margin:0 0 24px}
+.clinical-analysis-chart{margin:0 0 24px;padding:16px 16px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.clinical-analysis-chart figcaption,.clinical-analysis-chart ul{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:var(--text-12)}
+.clinical-analysis-chart figcaption{justify-content:space-between}
+.clinical-analysis-chart ul{list-style:none;margin:0;padding:0}
+.clinical-analysis-chart li{display:flex;align-items:center;gap:6px}
+.clinical-analysis-chart li span{width:8px;height:8px;background:var(--analysis-track);border-radius:50%}
+.analysis-plot{overflow-x:auto}
+.analysis-plot svg{display:block;min-width:520px;width:100%;height:auto;max-height:300px}
+.analysis-plot text{fill:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.analysis-grid-line{stroke:var(--border);vector-effect:non-scaling-stroke}
+.analysis-track-1{--analysis-track:var(--blue-ink)}
+.analysis-track-2{--analysis-track:var(--green)}
+.analysis-trace{stroke:var(--analysis-track);stroke-width:2px;vector-effect:non-scaling-stroke}
+.analysis-track-2 .analysis-trace{stroke-dasharray:5 4}
+.clinical-analysis-chart li.analysis-track-2 span{border-radius:1px}
+.analysis-point{fill:var(--analysis-track)}
+.analysis-plot:focus-visible,.clinical-analysis-table:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.clinical-analysis-table td a{color:var(--blue-ink);text-decoration:underline;text-underline-offset:3px}
+.clinical-growth-reference{display:flex;gap:8px 16px;flex-wrap:wrap;margin-bottom:16px;color:var(--muted);font-size:var(--text-12);overflow-wrap:anywhere}
+.clinical-error-action{margin-top:10px}
+.clinical-form .fields{grid-template-columns:minmax(0,1fr)}
+.clinical-form .two-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,16.25rem),1fr))}
+.clinical-form label{min-width:0}
+@media(max-width:960px){.dental-arch{grid-template-columns:minmax(0,1fr);gap:12px}}
+@media(max-width:600px){.dental-chart{padding:12px}.dental-quadrant{gap:3px}}
 @media(max-width:1100px){.clinical-layout{grid-template-columns:168px minmax(0,1fr);gap:20px}.clinical-reference-grid{grid-template-columns:1fr}}
-@media(max-width:760px){.clinical-layout{grid-template-columns:1fr;padding-top:16px}.clinical-nav{position:static;flex-direction:row;overflow-x:auto;padding-bottom:8px}.clinical-nav a{flex-shrink:0}.clinical-identity{align-items:flex-start;flex-wrap:wrap}.clinical-identity>.button{margin-left:64px}.clinical-reference-grid{gap:16px}.clinical-section-head{gap:12px}}
+@media(max-width:760px){.clinical-layout{grid-template-columns:minmax(0,1fr);padding-top:16px}.clinical-nav{position:static;gap:8px;padding-bottom:8px}.clinical-nav-group{flex-direction:row;flex-wrap:wrap}.clinical-nav-group>p{flex-basis:100%}.clinical-nav a{min-width:0}.clinical-nav a span{overflow-wrap:anywhere}.clinical-identity{align-items:flex-start;flex-wrap:wrap}.clinical-identity>.button{margin-left:64px}.clinical-reference-grid{gap:16px}.clinical-section-head{gap:12px}}
 @media(max-width:600px){.clinical-facts>div{grid-template-columns:1fr;gap:8px}.clinical-row-icon{display:none}.clinical-list-row{gap:10px}.clinical-row-status .badge{font-size:var(--text-12)}.clinical-form .two-fields{grid-template-columns:1fr}.clinical-form>.form-actions{position:static}.clinical-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.clinical-permission-row{flex-wrap:wrap;gap:12px}.clinical-permission-row>select{width:100%}.clinical-comparison{grid-template-columns:1fr}.clinical-timeline li{flex-wrap:wrap}.clinical-timeline li>.button{margin-left:52px}}

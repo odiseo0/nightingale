@@ -2,7 +2,7 @@
 
 > **Patient Hub, actualización del 2026-11-14:** consultar la [especificación técnica del Hub](../patient-hub-docs/especificacion-tecnica.md) y su [plan maestro](../patient-hub-docs/Master-Plan.md). Todo el servidor del Hub corresponde a Nightingale API; el proyecto Hub contiene solo la interfaz, con micrositio público de médico o centro y gestión de citas existentes. Las menciones y diagramas de este documento que muestran una API o almacenamiento propios del Hub quedan como antecedentes sustituidos. Se conservan las reglas compatibles de citas y operación local; esta recopilación no cambia código ni contratos ejecutables.
 
-> **Registro clínico, alcance del 2026-11-16:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) define la vertical clínica local-first de las etapas 1 y 2. Sustituye las exclusiones generales de historia clínica de este documento; no añade diagnóstico automatizado, prescripción, laboratorio, adjuntos ni analítica clínica. Los datos clínicos permanecen aislados por cuenta, usuario, dispositivo y permiso de sección, fuera de mensajes, Hub y analítica.
+> **Registro clínico, alcance del 2026-11-18:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) define la vertical clínica local-first de las Etapas 1–3. Sustituye las exclusiones generales anteriores; incorpora medicación declarada, cuidados, informes/resultados, adjuntos privados, especialidades/odontología y analítica individual online, sin diagnóstico automatizado, prescripción ni integración con laboratorios. Los datos clínicos permanecen aislados por cuenta, usuario, dispositivo y permiso de sección, fuera de mensajes, Hub y analítica general. Historias, bytes y analítica individual son consultas online.
 
 **Versión:** 0.3\
 **Fecha:** 21/10/2026\
@@ -102,7 +102,7 @@ n8n, WhatsApp y futuros proveedores de inteligencia artificial ejecutarán integ
 
 ### 4.6 Las funciones médicas y administrativas estarán separadas
 
-Nightingale separará los datos administrativos del componente `clinical_records`. Este almacenará únicamente el registro de las etapas clínicas 1 y 2 autorizado por sección; no producirá diagnósticos, recomendaciones ni decisiones clínicas automatizadas.
+Nightingale separará los datos administrativos del componente `clinical_records`. Este almacenará el registro de las Etapas clínicas 1–3 autorizado por sección; no producirá diagnósticos, recomendaciones ni decisiones clínicas automatizadas. Los adjuntos conservarán metadatos sincronizables y sus bytes se obtendrán online con autorización vigente; series y crecimiento también serán consultas online.
 
 ## 5. Decisiones tecnológicas
 
@@ -223,7 +223,7 @@ Se evaluará el modo WAL para permitir lecturas y escrituras concurrentes dentro
 
 ### 7.3 Nightingale API y procesos de apoyo
 
-Nightingale API es un proyecto Python/FastAPI separado, implementado en su propio repositorio: recibe operaciones completas del escritorio, autoriza cada entrada y revalida versiones, transiciones y reglas compartidas. Confirma efecto, resultado idempotente, auditoría y Change Log en una transacción PostgreSQL. No es un acceso SQL genérico ni un guardado ciego. Su contrato v1 (revisión `api-v1.3`, corte 2026-11-16) está exportado y se conserva como copia fija en `docs/contracts/`; la integración del consumidor Rust con ese contrato sigue pendiente y no está acreditada de extremo a extremo.
+Nightingale API es un proyecto Python/FastAPI separado, implementado en su propio repositorio: recibe operaciones completas del escritorio, autoriza cada entrada y revalida versiones, transiciones y reglas compartidas. Confirma efecto, resultado idempotente, auditoría y Change Log en una transacción PostgreSQL. No es un acceso SQL genérico ni un guardado ciego. Su contrato v1 (revisión `api-v1.3`, corte 2026-11-18) está exportado y se conserva como copia fija en `docs/contracts/`; la integración del consumidor Rust con ese contrato sigue pendiente y no está acreditada de extremo a extremo.
 
 También incluye módulos y workers para recordatorios, entregas y webhooks, integración con n8n y ETL/analítica. Los trabajos se conservan de forma duradera y se ejecutan después del commit. Una caída o entrega repetida no debe perder ni duplicar efectos. n8n es una herramienta externa que usa API interna autenticada.
 
@@ -665,7 +665,7 @@ Se separan los contratos nativos de los HTTP externos. Una interfaz pública de 
 | n8n hacia servicio de recordatorios | Obtención de trabajos y registro de resultados autenticados |
 | Analítica | Entrega de datos preparados por los servicios externos |
 
-Nightingale API expondrá operaciones de alto nivel, no SQL ni escritura libre sobre tablas. Posee su fuente contractual y las migraciones operativas; el Hub posee su contrato público. Las formas HTTP están acordadas y exportadas: el contrato v1 (revisión `api-v1.3`, corte 2026-11-16) se conserva como copia fija en `docs/contracts/` y es la referencia para implementar los clientes. Las especificaciones iniciales son [API](specifications/nightingale-api.md) y [Patient Hub](specifications/nightingale-patient-hub.md).
+Nightingale API expondrá operaciones de alto nivel, no SQL ni escritura libre sobre tablas. Posee su fuente contractual y las migraciones operativas; el Hub posee su contrato público. Las formas HTTP están acordadas y exportadas: el contrato v1 (revisión `api-v1.3`, corte 2026-11-18) se conserva como copia fija en `docs/contracts/` y es la referencia para implementar los clientes. Las especificaciones iniciales son [API](specifications/nightingale-api.md) y [Patient Hub](specifications/nightingale-patient-hub.md).
 
 ## 15. Diseño de recordatorios y cola
 

@@ -2,7 +2,7 @@
 
 > **Patient Hub, alcance del 2026-11-14:** la especificación del proyecto se reúne en [patient-hub-docs/](../patient-hub-docs/README.md). Su [plan maestro](../patient-hub-docs/Master-Plan.md) añade las presentaciones públicas de médicos y centros desde la primera versión, conserva consulta, confirmación, cancelación y solicitud de reprogramación y asigna todo su servidor a Nightingale API. Las restricciones anteriores de este documento sobre esa presentación pública y el servidor propio del Hub quedan sustituidas para el Hub; no se amplía por ello la gestión interna del escritorio ni se permite al paciente reservar o marcar ausencia.
 
-> **Registro clínico, alcance del 2026-11-16:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las etapas clínicas 1 y 2 con permisos por sección y operación local. Sustituye las exclusiones generales de historia clínica de este documento, pero mantiene fuera diagnósticos automatizados, decisiones clínicas, prescripción, laboratorio, adjuntos y analítica clínica. Esta alineación no declara la vertical implementada.
+> **Registro clínico, alcance del 2026-11-18:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 con permisos por sección y operación local para los estados sincronizables. Sustituye las exclusiones generales anteriores e incluye medicación declarada, cuidados, informes/resultados con adjuntos privados, especialidades/odontología y analítica individual online. Mantiene fuera diagnósticos o decisiones automatizadas, prescripción, extracción automática e integración con laboratorios. Esta alineación no declara Etapa 3 implementada.
 
 > Documento centrado en la visión, el alcance y las funciones esperadas del producto. Las decisiones técnicas y de implementación quedan fuera de esta versión.
 
@@ -49,7 +49,7 @@ Las clínicas y los especialistas tendrán mayor seguridad sobre la disponibilid
 4. Recuperar horarios cancelados mediante una lista de espera.
 5. Mostrar indicadores básicos sobre citas, confirmaciones, cancelaciones, asistencia y ausencias.
 
-El registro clínico de las etapas 1 y 2 forma parte del objetivo aprobado; las analíticas avanzadas y la gestión de récipes podrán evaluarse en versiones posteriores.
+El registro clínico de las Etapas 1–3 forma parte del objetivo aprobado, incluida la analítica individual con límites explícitos; la prescripción y la gestión de récipes podrán evaluarse en versiones posteriores.
 
 ## 5. Usuarios y participantes
 
@@ -67,7 +67,8 @@ Las listas de este documento definen el alcance esperado; no indican funciones i
 ### 6.1 Funciones incluidas en la primera versión
 
 - Registro y administración de los datos básicos de pacientes.
-- Registro clínico de las etapas 1 y 2 con permisos independientes por sección.
+- Registro clínico de las Etapas 1–3 con permisos independientes por sección: datos de referencia, atenciones, notas, mediciones, vacunas, antecedentes, medicación declarada, cuidados, informes/resultados, especialidades y odontología.
+- Adjuntos clínicos privados y analítica individual de series y crecimiento como consultas online autorizadas.
 - Consulta del profesional, su especialidad, servicios y horarios previamente configurados.
 - Creación, consulta, confirmación, cancelación y reprogramación de citas.
 - Control de disponibilidad y prevención de conflictos de horario.
@@ -171,7 +172,7 @@ P05 y P06, aprobados por el usuario el 2026-10-23, separan la solicitud del esta
 - Comunicaciones enviadas y respuestas recibidas.
 - Usuarios internos, funciones y permisos.
 
-**Información que no deberá almacenarse:** resultados de laboratorio, imágenes clínicas, adjuntos, información financiera completa o contenido fuera del registro clínico contratado y de la administración de citas.
+**Información que no deberá almacenarse:** información financiera completa, contenido fuera del registro clínico contratado y de la administración de citas, o bytes de adjuntos dentro de snapshot/delta. Los informes, resultados y adjuntos privados contratados sí forman parte del objetivo; sus bytes se descargan por la ruta autorizada.
 
 ## 11. Expectativas de calidad
 

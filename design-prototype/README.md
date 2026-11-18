@@ -1,10 +1,32 @@
 # Nightingale · Prototipo de diseño
 
-Prototipo independiente de la aplicación de escritorio y del recorrido del paciente. Contiene **83 rutas de ejemplo** en el catálogo, incluidas las 52 del alcance anterior y 31 entradas clínicas. Los editores y detalles también admiten los registros creados durante la visita. No modifica la aplicación Tauri.
+Prototipo independiente de la aplicación de escritorio y del recorrido del paciente. Contiene **173 rutas de ejemplo en 14 áreas**. Los editores y detalles también admiten los registros creados durante la visita. No modifica la aplicación Tauri.
+
+Abre [Ver todas las pantallas](index.html#/pantallas) para buscar por nombre o por área. **Probar un escenario** permite revisar carga, datos aún no descargados, errores de lectura o guardado, conflictos, resultados por comprobar, permisos y conexión. Al volver desde una pantalla, el catálogo conserva la búsqueda y devuelve el foco a su enlace.
 
 La ampliación clínica se registra en [P-20261117-02](../tasks/P-20261117-02-clinical-design-prototype/plan.md), con su [evidencia y límites](../tasks/P-20261117-02-clinical-design-prototype/evidence/verification.md). Las capturas de `previews/` y la hoja [ampliacion-contact-sheet.png](previews/ampliacion-contact-sheet.png) documentan el alcance anterior; no representan estas pantallas clínicas.
 
 Ampliación [P-20261111-01](../tasks/P-20261111-01-prototype-completion/plan.md): **T01–T21 terminadas; C01–C07 aprobadas por el usuario; C08 y C09 pendientes de su revisión.** La carga de una ruta no acredita que su recorrido esté terminado; los recorridos se verifican por bloque en la evidencia enlazada.
+
+## Etapa 3 · Ficha, permisos y medicación declarada
+
+La ficha agrupa las secciones en **Datos de referencia** y **Atención y seguimiento**. En [Medicación declarada](index.html#/paciente/p1/clinica/medicacion) puedes registrar lo informado por el paciente, una persona cuidadora, otro profesional o un documento. El periodo admite fechas parciales. Desde el detalle puedes editar, marcar como revisado, consultar versiones y anular por error con un motivo. El filtro de búsqueda se conserva al volver al listado.
+
+La propietaria puede editar los doce permisos de ejemplo desde [Configuración → Permisos clínicos](index.html#/configuracion/permisos-clinicos) con conexión simulada. La asistente puede consultar sus niveles efectivos y probar su acceso desde la ficha de un paciente. [Plan de Etapa 3](../tasks/P-20261118-02-clinical-stage-3-prototype/plan.md).
+
+En [Planes de cuidados](index.html#/paciente/p1/clinica/cuidados) puedes crear un plan preventivo sin condición, editarlo, suspenderlo, reactivarlo, cerrarlo o cancelarlo. Cada plan tiene objetivos narrativos o medibles. Desde el objetivo puedes registrar su evaluación y consultar versiones. El cierre y la cancelación fijan el estado del plan. La anulación por error retira el registro de la lista habitual y conserva sus versiones.
+
+Dentro de **Seguimiento del plan** puedes asignar [acciones](index.html#/paciente/p1/clinica/cuidados/care-1/acciones), vincularlas a un objetivo del mismo plan al crearlas y marcar su finalización. Las [revisiones](index.html#/paciente/p1/clinica/cuidados/care-1/revisiones) guardan el resumen, los hallazgos comunicados y la próxima revisión si se conoce. Completar una acción o registrar una revisión conserva el estado del plan y la evaluación de sus objetivos.
+
+En [Informes diagnósticos](index.html#/paciente/p1/clinica/informes) puedes registrar el tipo, la fuente y las fechas del informe, además de resultados numéricos y textuales. Al [corregir un informe](index.html#/paciente/p1/clinica/informes/report-1/corregir), revisa qué resultados conservar, editar, omitir o añadir. El informe y sus resultados cambian juntos. En [Adjuntos privados](index.html#/paciente/p1/clinica/informes/report-2/adjuntos) puedes guardar un archivo de ejemplo, vincularlo y abrirlo o descargarlo con permiso vigente y conexión simulada. Los escenarios de tamaño o huella discrepante permiten revisar el rechazo sin cargar archivos propios.
+
+En [Configuración → Plantillas de especialidad](index.html#/configuracion/plantillas-especialidad) puedes definir campos de Odontología, consultar la vista previa, publicar versiones y retirar una plantilla. En [Registros de especialidad](index.html#/paciente/p1/clinica/especialidad), cada captura conserva la versión de la plantilla que usó. Al retirar una plantilla desaparece de las capturas nuevas y sus registros anteriores siguen disponibles para quien tenga permiso.
+
+En el [Odontograma](index.html#/paciente/p1/clinica/odontologia) puedes seleccionar piezas de las denticiones permanente y temporal en el esquema FDI o en la lista equivalente. Cada pieza reúne sus hallazgos y superficies. Una actuación nueva queda prevista. Al registrarla como realizada, debes indicar su fecha. Para resolver el hallazgo, usa su propia acción. El hallazgo y la actuación conservan sus versiones.
+
+En Mediciones, **Tomas locales** reúne los registros disponibles en el equipo. [Series](index.html#/paciente/p1/clinica/mediciones/series/weight) muestra el gráfico, la tabla y la versión de cada toma. La presión arterial distingue sistólica y diastólica, incluso cuando solo se registró un componente. **Probar un escenario** permite cambiar el estado de la consulta en línea y volver a las tomas locales.
+
+[Crecimiento de Mateo Silva](index.html#/paciente/p13/clinica/mediciones/crecimiento/weight_for_age) incluye tomas de peso con puntuación z y una edad fuera de la cobertura de la referencia de ejemplo. [Crecimiento de Ana María Rodríguez](index.html#/paciente/p1/clinica/mediciones/crecimiento/weight_for_age) muestra tomas de peso con el motivo por el que falta una referencia. Los otros tres indicadores tienen su propio estado sin datos en este corte. Series y Crecimiento usan el permiso de Mediciones.
 
 ## Registro clínico · 2026-11-17
 
@@ -31,6 +53,8 @@ Las atenciones pueden existir sin cita; las notas no crean atenciones ni diagnó
 **Probar un escenario** permite cambiar la cobertura, carga, error de lectura o guardado, acceso retirado, resultado desconocido y conflicto clínico. Para simular permisos, guarda como dueña en **Configuración → Permisos clínicos** y cambia a la vista de asistente. Cada sección distingue sin acceso, solo lectura y edición. Cambiar permisos e historias completas requiere conexión simulada; la edición local permitida funciona en el escenario sin conexión.
 
 Las propuestas en conflicto aparecen en contexto y en **Por revisar**, solo con permiso para esa sección. El resultado desconocido conserva una intención única y ofrece comprobarla antes de repetir. Salir de un formulario con cambios permite seguir editando sin perder el texto.
+
+Cuando el escenario simula un fallo al guardar, **Volver a intentar** envía los mismos campos desde el editor. Si hay un conflicto, **Comparar propuesta** muestra la edición conservada junto al registro vigente. Al retirar un permiso, la ficha, el historial y Por revisar dejan de mostrar los datos, enlaces y conteos correspondientes.
 
 Los registros clínicos se guardan solo en memoria. Recargar restablece los ejemplos. No hay API, persistencia SQLite, consultas remotas, cifrado ni permisos reales. No se activa el consumo clínico del producto. Las historias compartidas y su consulta online son simuladas. Hub, búsqueda global administrativa, mensajes e indicadores no muestran contenido clínico.
 
@@ -81,9 +105,9 @@ Los datos solo viven en memoria. Recargar la página restablece el ejemplo. El e
 
 El mismo control permite revisar los estados de lectura de Agenda, el permiso de edición de citas y la hora ficticia. El ejemplo usa un margen de ausencia de 15 minutos, conforme al valor inicial del contrato vigente; la ausencia siempre exige una acción del personal. Volver al escenario normal representa una aceptación conocida de los cambios locales del ejemplo: no llama a un servidor. Una cancelación local conserva la ocupación anterior hasta esa aceptación simulada.
 
-## Índice de vistas y capturas
+## Capturas históricas
 
-Cada ruta se añade después de `index.html#`. Las vistas usan `index.html`, `styles.css`, `app.js`, `clinical.css` y `clinical.js`; no requieren un servidor que resuelva rutas.
+Cada ruta se añade después de `index.html#`. La lista completa y actualizada está en el [catálogo del prototipo](index.html#/pantallas).
 
 | Pantalla | Ruta | Captura |
 |---|---|---|
@@ -175,7 +199,9 @@ La verificación de T01/T02 del 2026-11-11 se registra en el plan y su carpeta `
 
 Se probaron creación, solapamiento con conservación del formulario, reprogramación, aviso de cambios sin guardar, cancelación, búsqueda/registro de pacientes, petición del Hub y escenarios de desconexión/conflicto. Las pruebas verifican el prototipo, no la arquitectura distribuida. No se afirma conformidad completa de accesibilidad; faltan revisión con lector de pantalla y pruebas con usuarios reales.
 
-No hay autenticación, SQLite, sincronización, WhatsApp ni servicios externos. No se introducen datos reales. La muestra aplica las bases de identificación, permisos y duración descritas en el contrato vigente, sin acreditar su aplicación en el producto. Incluye citas de 15/30/45/60 minutos. Las políticas pendientes, como la prioridad de espera o los plazos de cancelación, siguen pendientes y el prototipo las muestra como diseño o ejemplo de revisión, no como regla. Zoom al 200 %, lector de pantalla y pruebas con usuarios siguen sin comprobarse.
+La [verificación final de Etapa 3](../tasks/P-20261118-02-clinical-stage-3-prototype/evidence/C08/verification.md) registra la carga de las 173 rutas a tres tamaños y con zoom de Edge al 200 %. Incluye recorridos de teclado, recuperación y acceso revocado. Quedan pendientes la revisión visual del usuario y una prueba con lector de pantalla real.
+
+No hay autenticación, SQLite, sincronización, WhatsApp ni servicios externos. No se introducen datos reales. La muestra aplica las bases de identificación, permisos y duración descritas en el contrato vigente, sin acreditar su aplicación en el producto. Incluye citas de 15/30/45/60 minutos. Las políticas pendientes, como la prioridad de espera o los plazos de cancelación, aparecen como ejemplos de revisión.
 
 Referencias de los controles nativos: [diálogo modal](https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/showModal), [campo de fecha](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/date), [fuentes variables](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@font-face/font-weight#setting_a_range_for_a_variable_font), [foco](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/focus) y [fondo no interactivo del menú](https://developer.mozilla.org/en-US/docs/Web/API/HTMLElement/inert). Montserrat y Mulish conservan origen y licencia en `assets/fonts-LICENSE.txt`; [Phosphor 2.1.10](https://github.com/phosphor-icons/react/tree/v2.1.10) en `assets/icons-LICENSE.txt`. Los recursos de Inter se conservan como antecedentes y no se cargan.
 

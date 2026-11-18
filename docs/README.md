@@ -6,6 +6,7 @@
 **Revisión documental:** 2026-10-23-r2, alineación y criterios P05/P06 aprobados por el usuario; sin implementación.
 **Revisión documental:** 2026-10-29, registro de `docs/contracts/` como estado vigente de Nightingale API y retiro de `docs/database-schema.md` de este repositorio; sin implementación.
 **Revisión documental:** 2026-11-16, copia completa de `api-v1.3`, guía de uso y ejemplos; conserva los límites de consumidores y producción.
+**Revisión documental:** 2026-11-18, nuevo corte de `api-v1.3` con Etapas clínicas 1–3 publicadas en API y adoptadas como objetivo del escritorio; no acredita su implementación local.
 **Origen:** carpeta `docs/` del proyecto [Nightingale](https://github.com/odiseo0/nightingale). El usuario aportó estos archivos; no se ha contrastado la copia con una revisión remota. La importación no incluye un identificador Git del origen.
 
 El usuario trasladará esta documentación al repositorio original del escritorio. Se conservan los nombres, carpetas y destinos de enlaces originales. Las rutas hacia planes del escritorio se evalúan en su repositorio; esta copia no los incluye. No se modifica aquí ese repositorio ni se crea una ubicación relativa para los archivos de API.
@@ -23,7 +24,7 @@ El usuario trasladará esta documentación al repositorio original del escritori
 | [Guía de desarrollo](operations/development.md) | Sin número de versión; incluye notas del 2026-10-21 | D06; enlace original a C05 conservado |
 | [Referencia a Nightingale API](specifications/nightingale-api.md) | Antes: especificación inicial 0.1, 2026-10-21 | Referencia por repositorio y documento a la fuente API, sin cuerpo duplicado ni ruta entre repositorios |
 | [Referencia al Hub](specifications/nightingale-patient-hub.md) | Recopilación 0.2, 2026-11-14 | Especificación reunida en [patient-hub-docs/](../patient-hub-docs/README.md); ruta anterior conservada como referencia |
-| [Contrato API v1](contracts/api-v1/nightingale-api.md) | Copia de consulta exportada de `nightingale-api`, revisión `api-v1.3`, corte 2026-11-16 | Ninguno; copia fija, no fuente editable (ver sección siguiente) |
+| [Contrato API v1](contracts/api-v1/nightingale-api.md) | Copia de consulta exportada de `nightingale-api`, revisión `api-v1.3`, corte 2026-11-18 | Nuevo bundle completo; la guía narrativa conserva alcance anterior y los JSON fijan el catálogo actual |
 
 ## Diseño e interfaz
 
@@ -31,16 +32,17 @@ El usuario trasladará esta documentación al repositorio original del escritori
 
 ## Contrato API v1 (`docs/contracts/`)
 
-La carpeta [contracts/](contracts/) conserva la copia de consulta del contrato vigente de Nightingale API, exportada desde `nightingale-api` con `scripts/export_contracts.py` (contrato v1, revisión de modelos `api-v1.3`, head de referencia `ae7621bcfc8f6ee687a36757ac9348a7fef4b854`, corte 2026-11-16; 78 rutas, 127 esquemas y 66 acciones de escritura por lote). `sourceSha256` del manifiesto cubre las fuentes exactas de esta exportación.
+La carpeta [contracts/](contracts/) conserva la copia de consulta del contrato vigente de Nightingale API, exportada desde `nightingale-api` con `scripts/export_contracts.py`. El paquete procede de `nightingale-api@117dc6803fed57c760bdf04822fe48849e37cf21`, con corte 2026-11-18. Su manifiesto fija `sourceHead=8b72ccce2dc0c9fa6164f893e0d7a62434e16e80`, contrato v1, revisión `api-v1.3`, 113 rutas, 176 esquemas, 104 acciones por lote, doce permisos clínicos y 37 proyecciones. `sourceSha256` cubre las fuentes exactas de la generación; el commit del paquete incluye cierres documentales posteriores y no se confunde con ese HEAD.
 
 - `contracts/api-v1/openapi.json`, `public-models.schema.json`, `accepted-operations.schema.json`, `sse.schema.json`, `capabilities.json` y `manifest.json` son **artefactos generados y copia fija**: no se editan a mano en este repositorio. Una actualización del contrato se recibe copiando completa la nueva exportación desde `nightingale-api`; `manifest.json` conserva las huellas de verificación.
-- `contracts/api-v1/nightingale-api.md` es la especificación y guía de consulta que explica propósito, decisiones, modelo de datos, endpoints, funciones clínicas y flujos del consumidor.
+- `contracts/README.md` es el índice de procedencia del paquete. Su contenido contractual se conserva y únicamente se adaptó el enlace relativo de la guía Rust para apuntar a la copia aportada en `docs-for-desktop/`.
+- `contracts/api-v1/nightingale-api.md` es la especificación y guía de consulta para propósito, decisiones, modelo de datos y flujos base del consumidor. Conserva los recuentos y el alcance de Etapas 1–2 del corte anterior: para las 35 rutas, 38 acciones y doce proyecciones añadidas prevalecen los JSON generados. La mención narrativa histórica a `api-v1.4`, `clinicalAnalytics` o `LinkReportAttachment` no representa formas publicadas en este bundle.
 - `contracts/examples.json` conserva ejemplos ficticios comprobados en API; se copia desde la misma entrega y no contiene credenciales reales.
 - El esquema físico PostgreSQL **no vive en este repositorio**: la fuente editable es `nightingale-api/docs/database-schema.md`, conforme al propio contrato (§5.6). El borrador local `docs/database-schema.md` fue eliminado el 2026-10-29 por decisión del usuario: el escritorio no interactúa con la base de datos directamente y consume el API solo por sus contratos HTTP.
 
 ## Documentación técnica de implementación
 
-La [especificación del escritorio para API v1.3](specifications/desktop-api-v1.3.md) define el delta contractual, la actualización del consumidor y la vertical clínica objetivo. Su estado es borrador para revisión; no acredita implementación ni reemplaza los artefactos fijos del contrato.
+La [especificación del escritorio para API v1.3](specifications/desktop-api-v1.3.md) define el delta contractual, la actualización del consumidor y la vertical clínica objetivo de Etapas 1–3. Su estado es borrador para revisión; no acredita implementación ni reemplaza los artefactos fijos del contrato. La implementación actual cubre Etapas 1–2 con ocho permisos y nueve proyectores clínicos; el nuevo corte exige actualizar modelos, permisos y proyectores antes de afirmar compatibilidad completa.
 
 Las guías de módulos viven en [technical/components/](technical/components/):
 [cuenta](technical/components/account.md),

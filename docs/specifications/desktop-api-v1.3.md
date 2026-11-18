@@ -1,45 +1,61 @@
 # Especificación del escritorio para Nightingale API v1.3
 
-**Versión:** 0.1  
-**Fecha:** 2026-11-16  
-**Estado:** Borrador para revisión del usuario  
-**Ámbito:** Alineación del consumidor Rust/SQLite con `api-v1.3` e incorporación de las etapas clínicas 1 y 2 al escritorio  
+**Versión:** 0.2
+**Fecha:** 2026-11-18
+**Estado:** Borrador para revisión del usuario
+**Ámbito:** Alineación documental del consumidor Rust/SQLite con el nuevo corte de `api-v1.3` e incorporación de las Etapas clínicas 1–3 al objetivo del escritorio
 **Contrato remoto:** `contractVersion=1`, revisión de modelos `api-v1.3`
 
-## 1. Propósito
+## 1. Propósito y estado
 
-Este documento define el comportamiento objetivo del repositorio `nightingale` para consumir la revisión `api-v1.3` de Nightingale API. Comprende dos resultados relacionados, pero activables de forma independiente:
+Este documento define el comportamiento objetivo del repositorio `nightingale` para consumir el corte 2026-11-18 de Nightingale API. Comprende tres resultados relacionados, pero activables de forma independiente mediante planes posteriores:
 
-1. Actualizar el consumidor administrativo y transversal existente desde la copia anterior `api-v1.1`, conservando los recorridos ya implementados.
-2. Incorporar al escritorio una vertical clínica local-first para las etapas clínicas 1 y 2 del servidor, con acceso por sección, persistencia SQLite, operaciones offline, proyecciones, sincronización, IPC y pruebas.
+1. Actualizar el consumidor administrativo y transversal desde el corte contractual anterior, conservando los recorridos ya implementados.
+2. Conservar y hacer compatible con el nuevo bundle la vertical clínica local-first de Etapas 1 y 2.
+3. Incorporar Etapa 3 al objetivo del escritorio: medicación declarada, planes de cuidados, informes/resultados con adjuntos, plantillas y registros de especialidad, odontología y analítica individual.
 
-La especificación sirve como fuente para revisar alcance, derivar planes de implementación y comprobar entregas. No acredita que el comportamiento objetivo ya exista, no autoriza por sí sola una tarea de desarrollo y no sustituye la revisión de cada plan derivado.
+La especificación sirve como fuente para revisar alcance, derivar planes y comprobar entregas. No acredita implementación, no autoriza por sí sola desarrollo y no sustituye la revisión de cada plan derivado.
+
+### 1.1 Estado que no debe confundirse
+
+- El servidor publica las Etapas 1–3 en este bundle. Su checkpoint C12 de Etapa 3 sigue pendiente de aceptación del usuario.
+- El escritorio implementa Etapas 1 y 2 contra el corte anterior, con ocho permisos y nueve proyectores clínicos. Sus pruebas usan datos ficticios, SQLite y servidores sintéticos; la matriz real con API/OIDC sigue pendiente.
+- Etapa 3 no está implementada en Rust, SQLite, IPC o React. Este documento no declara nuevas migraciones, modelos, comandos o pantallas como existentes.
+- El consumidor actual no puede considerarse compatible con todo el nuevo alcance por conservar el mismo `modelRevision`. Debe actualizarse antes de activar las nuevas secciones.
+- La actualización contractual y documental no cambia código ni la configuración actual de `includeClinical`.
 
 ## 2. Lenguaje normativo
 
-- **Deberá:** requisito obligatorio para declarar esta especificación implementada.
+- **Deberá:** requisito obligatorio para declarar implementada la parte correspondiente de esta especificación.
 - **No deberá:** prohibición obligatoria.
 - **Debería:** recomendación que solo podrá omitirse con una razón documentada en el plan afectado.
 - **Podrá:** alternativa permitida que no cambia el resultado requerido.
-- **Pendiente:** decisión que no puede darse por resuelta mediante implementación.
+- **Pendiente:** decisión que no puede darse por resuelta mediante documentación o implementación.
+- **Actual:** comportamiento existente en el escritorio, con la evidencia y los límites indicados.
+- **Objetivo:** comportamiento aprobado para una entrega posterior, todavía no acreditado.
 
-Las formas HTTP, los nombres de acciones, los campos, los enumerados y las reglas del servidor son obligatorios desde el contrato importado. Los nombres de componentes y vistas locales de este documento fijan responsabilidades del escritorio; no reproducen el esquema PostgreSQL del servidor.
+Las formas HTTP, nombres de acciones, campos, enumerados y reglas del servidor son obligatorios desde el contrato importado. Los nombres de componentes y vistas locales fijan responsabilidades del escritorio; no reproducen el esquema PostgreSQL del servidor ni reservan migraciones.
 
 ## 3. Fuentes y precedencia
 
 ### 3.1 Fuente contractual fija
 
-La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-11-16 y este origen verificable:
+La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-11-18 y este origen verificable:
 
 | Dato | Valor fijado |
 |---|---|
+| Paquete aportado | `nightingale-api@117dc6803fed57c760bdf04822fe48849e37cf21` |
 | `contractVersion` | `1` |
 | `modelRevision` | `api-v1.3` |
-| `sourceHead` | `de3bbcbcca3f3d26a6ac27e071d8f226630f7eb3` |
-| `sourceSha256` | `a575a52c4f692a24cdf526ecdbd3310fc05c4b9f6b99c416c2294d0e7968fddd` |
-| Rutas OpenAPI | 78 |
-| Esquemas HTTP | 127 |
-| Acciones de escritura por lote | 66 |
+| `sourceHead` del manifiesto | `8b72ccce2dc0c9fa6164f893e0d7a62434e16e80` |
+| `sourceSha256` | `851b35fba95ee84dfe86044d0de3408c955e892cb67fd9ea6fb72efee80cf659` |
+| Rutas OpenAPI | 113 |
+| Esquemas HTTP | 176 |
+| Acciones de escritura por lote | 104 |
+| Secciones de `ClinicalPermissions` | 12 |
+| Proyecciones de sincronización | 37 |
+
+El commit del paquete incluye cierres documentales posteriores a la generación; `sourceHead` identifica la generación de los artefactos. No se usarán como si fueran el mismo identificador. Como la revisión no cambió respecto del corte anterior, los consumidores deberán fijar también origen y huellas.
 
 Los artefactos normativos son:
 
@@ -51,57 +67,71 @@ Los artefactos normativos son:
 - [Manifiesto](../contracts/api-v1/manifest.json) para huellas y origen.
 - [Ejemplos ficticios](../contracts/examples.json) para casos comprobados por el propietario del contrato.
 
-Estos artefactos no se editarán en el escritorio. Una actualización llegará como exportación completa desde `nightingale-api`. El plan de consumo fijará revisión o huella y comprobará el manifiesto antes de cambiar modelos.
+Estos artefactos no se editarán en el escritorio. Una actualización llegará como exportación completa desde `nightingale-api`. El plan de consumo fijará revisión, origen y huellas antes de cambiar modelos.
 
-### 3.2 Fuentes del escritorio
+### 3.2 Advertencias sobre narrativa de origen
+
+La guía portable incluida conserva recuentos y alcance de Etapas 1–2. Es una copia fija útil para el consumo base, pero no describe todo este bundle. Para formas y disponibilidad actual prevalecen los JSON.
+
+La narrativa histórica de `docs-for-desktop/docs/api-v1.md` también contiene diseño anterior con una futura `api-v1.4`, `clinicalAnalytics` y `LinkReportAttachment`. Esas formas no están publicadas en este corte y no se utilizarán. Las plantillas se consultan bajo la ruta de cuenta indicada por OpenAPI, no bajo una ruta de paciente supuesta por texto anterior.
+
+### 3.3 Fuentes del escritorio
 
 - [Plan Maestro de Desarrollo](../master-plan.md).
 - [Arquitectura técnica](../technical-architecture.md).
 - [ADR del motor transversal](../decisions/desktop-core-engine.md).
 - [Guía de sincronización](../technical/components/sync.md).
-- Guías de [pacientes](../technical/components/patients.md), [agenda](../technical/components/scheduling.md) y [citas](../technical/components/appointments.md).
+- Guías de [identidad](../technical/components/identity.md), [cuenta](../technical/components/account.md) y [registro clínico](../technical/components/clinical-records.md).
 - [Plan Maestro de Diseño e Interfaz](../design-master-plan.md).
 
-### 3.3 Reglas de precedencia
+### 3.4 Reglas de precedencia
 
 1. Para transporte, autorización y aceptación remota prevalecen el contrato fijo y los artefactos generados.
 2. Para operación local, propiedad de componentes y presentación prevalecen las decisiones vigentes del escritorio.
-3. Esta especificación define el objetivo nuevo del consumidor `api-v1.3`; no crea otra fuente de rutas o modelos remotos.
-4. La SRS, el Plan Maestro y el Plan de Diseño todavía contienen exclusiones clínicas anteriores. El usuario seleccionó expresamente el alcance **API v1.3 completa, incluida la vertical clínica**, para esta especificación. Antes de implementarla deberán alinearse esas fuentes generales con esta decisión; no se mantendrá una divergencia implícita.
+3. Esta especificación define el objetivo del consumidor; no crea otra fuente de rutas o modelos remotos.
+4. El usuario aprobó el 2026-11-18 adoptar Etapas 1–3 como objetivo documentado. Las fuentes generales se alinearán con esa decisión sin borrar el historial.
 5. Si una forma nueva del servidor exige cambiar este documento, primero se recibirá la exportación completa y después se revisará el impacto en el escritorio.
+6. Los planes históricos conservan su alcance y evidencia. Este documento no reabre ni amplía retroactivamente sus tareas.
 
-## 4. Delta contractual desde `api-v1.1`
+## 4. Delta contractual del corte 2026-11-18
 
-La comparación se realiza entre la copia fija anterior del escritorio y la revisión `api-v1.3`. No se presupone una copia local independiente de `api-v1.2`.
+La comparación estructural se realizó entre la copia fija anterior del escritorio y el nuevo paquete. No se retiraron rutas, acciones, esquemas ni modelos de estado anteriores.
 
-| Aspecto | `api-v1.1` | `api-v1.3` | Obligación del escritorio |
+| Aspecto | Corte 2026-11-16 | Corte 2026-11-18 | Obligación del escritorio |
 |---|---:|---:|---|
-| Versión del contrato remoto | 1 | 1 | Conservar envoltorio y compatibilidad de contrato. |
-| Revisión de modelos | `api-v1.1` | `api-v1.3` | Actualizar validación de capturas, fixtures y metadatos. |
-| Rutas OpenAPI | 46 | 78 | Incorporar las 32 rutas clínicas y de permisos; ninguna ruta anterior fue retirada. |
-| Esquemas HTTP | 70 | 127 | Incorporar los 57 esquemas nuevos y los cambios de alcance. |
-| Acciones por lote | 42 | 66 | Conservar las 42 anteriores y añadir 24. |
-| Acciones online | 10 | 11 | Añadir `SetMemberClinicalPermissions` como online-only. |
-| `AccessResponse` | Sin permisos clínicos | `clinicalPermissions` requerido | Persistir y aplicar ocho niveles independientes. |
-| `SnapshotRequest` | Ventana de citas | Añade `includeClinical=false` | Mantener `false` hasta completar el consumidor clínico. |
-| `SnapshotResponse` | Sin secciones clínicas | Añade `clinicalSections` | Conservar el alcance efectivo de la captura. |
-| `OperationState` | Estados administrativos | Añade permisos y estados clínicos | Deserializar también resultados de acciones clínicas y de permisos. |
-| Proyecciones | 16 tipos | 25 tipos | Añadir nueve tipos clínicos; `MemberClinicalPermissionsResponse` es estado de operación, no otra proyección `membership`. |
+| Versión del contrato remoto | 1 | 1 | Conservar envoltorio y compatibilidad. |
+| Revisión de modelos | `api-v1.3` | `api-v1.3` | Fijar también origen y huellas. |
+| Rutas OpenAPI | 78 | 113 | Incorporar 35 lecturas de Etapa 3. |
+| Esquemas HTTP | 127 | 176 | Incorporar 49 esquemas nuevos y cambios de alcance. |
+| Acciones por lote | 66 | 104 | Conservar las anteriores y añadir 38. |
+| Acciones online-only | 11 | 11 | No cambia el catálogo online. |
+| `ClinicalPermissions` | 8 campos | 12 campos | Añadir cuatro niveles; no añadir `clinicalAnalytics`. |
+| `ClinicalSection` | 8 valores | 12 valores | Ampliar captura, cursores y recibos. |
+| Proyecciones | 25 tipos | 37 tipos | Añadir doce estados de Etapa 3. |
+| Adjuntos | Sin modelo | Metadatos y contenido dirigido | No transportar bytes en snapshot/delta. |
+| Analítica individual | No disponible | Series y crecimiento | Consultas online con permiso `measurements`. |
 
-No se eliminaron rutas, acciones, modelos o proyecciones anteriores. Los payloads de las 42 acciones administrativas existentes no cambiaron en la comparación estructural. Esto no elimina la obligación de ejecutar las regresiones del consumidor contra la nueva exportación.
+Las 42 acciones administrativas y las 24 acciones clínicas/de permisos anteriores permanecen en el catálogo. Esto no elimina la obligación de ejecutar regresiones cuando se actualice el consumidor.
+
+### 4.1 Delta histórico hasta el corte anterior
+
+El corte 2026-11-16 había avanzado desde `api-v1.1` a `api-v1.3`: 46→78 rutas, 70→127 esquemas, 42→66 acciones, diez→once acciones online y 16→25 proyecciones. Incorporó las Etapas 1 y 2, `clinicalPermissions`, `includeClinical`, `clinicalSections` y `SetMemberClinicalPermissions`.
+
+Ese delta queda como antecedente. La comparación normativa de esta versión es la tabla del corte 2026-11-18.
 
 ## 5. Alcance funcional objetivo
 
 ### 5.1 Alineación transversal incluida
 
-- Fijar la revisión `api-v1.3` en capturas, modelos de transporte, ejemplos y pruebas.
-- Consumir `clinicalPermissions` dentro del acceso efectivo de cuenta.
-- Soportar los nuevos valores de `OperationState` sin confundir estado de recibo con proyección sincronizable.
+- Fijar revisión, origen y huellas en capturas, modelos de transporte, ejemplos y pruebas.
+- Consumir doce niveles dentro del acceso efectivo de cuenta.
+- Soportar los nuevos valores de `OperationState` sin confundir recibo con proyección.
 - Seleccionar explícitamente el alcance clínico de capturas y cursores.
-- Conservar el comportamiento administrativo existente de cuentas, pacientes, contactos, servicios, agenda y citas.
-- Incorporar la gestión online de permisos clínicos del asistente por parte del propietario.
+- Conservar el comportamiento administrativo existente.
+- Mantener `SetMemberClinicalPermissions` como operación online del propietario.
+- Autorizar antes de leer recibos, incluidos recibos clínicos históricos sin sección, que se deniegan sin adivinar su alcance.
 
-### 5.2 Vertical clínica incluida
+### 5.2 Etapas 1 y 2 incluidas
 
 - Perfil clínico y sexo al nacer.
 - Condiciones y alergias/intolerancias, con revisión de información por sección.
@@ -111,25 +141,34 @@ No se eliminaron rutas, acciones, modelos o proyecciones anteriores. Los payload
 - Vacunas.
 - Antecedentes personales, familiares y otros.
 - Historial clínico integrado por referencias.
-- Historias por versión y cambios de fecha de nacimiento mediante las rutas contratadas.
-- Lectura y escritura local permitida, sincronización y recuperación ante conflictos o pérdida de respuesta.
+- Historias por versión y cambios de nacimiento mediante rutas contratadas.
 
-### 5.3 Exclusiones
+### 5.3 Etapa 3 incluida
+
+- Medicación declarada, con fuente, periodo y revisión profesional.
+- Planes de cuidados con objetivos, acciones y revisiones.
+- Informes diagnósticos, resultados estructurados y adjuntos privados.
+- Plantillas y registros de especialidad con versión aplicada.
+- Hallazgos y actuaciones de odontología.
+- Series individuales de mediciones y crecimiento con referencias OMS y límites explicados.
+
+### 5.4 Exclusiones
 
 Esta especificación no incorpora:
 
-- Medicación, prescripción o récipes.
-- Planes de cuidados.
-- Laboratorio, imágenes, adjuntos o archivos médicos.
-- Plantillas clínicas, catálogo de especialidades o codificación clínica automática.
-- IMC, percentiles, curvas OMS, umbrales diagnósticos o alertas clínicas.
-- Recomendaciones automatizadas, decisiones clínicas o analítica clínica.
-- Micrositios, accesos del paciente, solicitudes o cualquier contrato del Patient Hub.
-- Mensajería, WhatsApp, n8n, lista de espera o analítica operativa.
+- Prescripción, récipes, órdenes de diagnóstico, PDF o QR.
+- Consumo, dispensación, administración o adherencia de medicación inferidos.
+- Diagnósticos, recomendaciones o decisiones clínicas automatizadas.
+- Interacciones, dosis recomendadas, alertas clínicas o toxicidad.
+- Extracción automática de resultados o integración con laboratorios.
+- Conformidad o intercambio general FHIR.
+- Suscripciones, facturación, pagos o seguros.
+- Micrositios, accesos del paciente o cualquier contrato del Patient Hub.
+- Mensajería, WhatsApp, n8n, lista de espera o analítica operativa/poblacional.
 - Gestión pública de clínicas o nuevas funciones administrativas de varias sedes.
 - Datos reales, despliegue de producción, saturación o acreditación de seguridad operativa.
 
-Las entidades clínicas no se publicarán en el Hub, mensajes, búsquedas públicas, analítica o recursos de terceros.
+Las entidades clínicas no se publicarán en Hub, mensajes, búsquedas públicas, analítica general o recursos de terceros. La analítica individual contratada no abre esas superficies.
 
 ## 6. Arquitectura y propiedad del escritorio
 
@@ -137,208 +176,258 @@ Las entidades clínicas no se publicarán en el Hub, mensajes, búsquedas públi
 
 | Componente | Responsabilidad objetivo | Límite |
 |---|---|---|
-| `identity` | Conservar la última autorización válida, `allowedActions`, `clinicalPermissions`, versión de membresía y `permissionEpoch`. | No concede permisos por rol ni aplica defaults remotos por cuenta propia. |
+| `identity` | Conservar última autorización válida, `allowedActions`, doce `clinicalPermissions`, versión de membresía y `permissionEpoch`. | No concede permisos por rol ni aplica defaults remotos por cuenta propia. |
+| `account` | Lectura y cambio online de permisos de asistentes por el propietario. | No registra `SetMemberClinicalPermissions` en Outbox. |
 | `sync` | Transporte, Outbox, recibos, capturas, delta, cursores, SSE y composición atómica de proyectores. | No decide reglas clínicas ni filtra contenido por conjetura. |
-| `patients` | Identidad y datos administrativos del paciente, documentos y contactos. | No almacena contenido clínico en sus vistas administrativas. |
+| `patients` | Identidad y datos administrativos, documentos y contactos. | No almacena contenido clínico en vistas administrativas. |
 | `appointments` | Ciclo administrativo de citas e historia. | Completar una cita no crea una atención clínica. |
-| `clinical_records` | Dominio clínico, casos de uso, vistas aceptadas, intenciones, consultas, proyecciones y comandos de las ocho secciones. | No posee ficha administrativa, citas, permisos de cuenta ni aceptación remota. |
-| React | Presentar las secciones permitidas, formularios y resultados mediante clientes Tauri tipados. | No decide permisos, versiones, validez clínica, última visita ni transiciones. |
+| `clinical_records` | Dominio, casos de uso, vistas aceptadas, intenciones, consultas, proyecciones y comandos de las doce secciones. | No posee ficha administrativa, citas, permisos de cuenta ni aceptación remota. |
+| React | Presentar secciones permitidas, formularios y resultados mediante clientes Tauri tipados. | No decide permisos, versiones, validez clínica ni transiciones. |
 
-Se creará un componente `clinical_records` cohesivo para evitar que las relaciones entre atenciones, notas, mediciones, vacunas y antecedentes obliguen a compartir tablas entre componentes. Sus límites internos podrán separar módulos por sección, pero tendrán un único propietario de persistencia y proyección.
+Se conservará un componente `clinical_records` cohesivo. Sus límites internos podrán separar módulos por bloque, pero tendrán un único propietario de persistencia y proyección. Esta especificación no exige reproducir los componentes internos de API.
 
 ### 6.2 Independencia de hechos administrativos y clínicos
 
-- Una cita y una atención son entidades distintas.
-- Una atención podrá existir sin cita y una cita podrá tener varias atenciones.
-- `CompleteAppointment` y `MarkAppointmentNoShow` no crearán atenciones.
-- Cancelar una cita no invalidará una atención ya registrada.
+- Una cita y una atención son entidades distintas; una atención podrá existir sin cita y una cita podrá tener varias.
+- `CompleteAppointment` y `MarkAppointmentNoShow` no crearán atenciones; cancelar una cita no invalidará una atención.
 - Una nota no creará condición, atención, diagnóstico, tratamiento o última visita.
 - Un antecedente familiar no se convertirá en condición del paciente.
-- Una vacuna no creará alergias automáticamente.
+- Medicación declarada no será prescripción, consumo ni adherencia.
+- Completar una acción no evaluará un objetivo; cargar un adjunto no acreditará un informe ni extraerá resultados.
+- Una plantilla no rellenará hallazgos normales, respuestas o hechos ausentes.
 - Ningún texto libre se interpretará para producir codificación, recomendación o efecto clínico automático.
 
-### 6.3 Datos locales requeridos
+### 6.3 Datos locales actuales y objetivo
 
-El componente mantendrá vistas aceptadas separadas de intenciones locales. Como mínimo, el diseño lógico incluirá:
+La implementación actual mantiene nueve vistas aceptadas y `clinical_local` para Etapas 1–2. Esas tablas y su migración no cambian por esta especificación.
 
-| Vista o registro local | Contenido |
+El objetivo de Etapa 3 requerirá, mediante un plan y migración aprobados, vistas separadas para:
+
+| Grupo local objetivo | Contenido |
 |---|---|
-| `clinical_profile_view` | Perfil actual por paciente, incluida la representación ausente con versión 0 cuando corresponda. |
-| `clinical_condition_view` | Condiciones actuales y estado de validez. |
-| `clinical_section_review_view` | Revisión por `{patientId,section}` para condiciones y alergias. |
-| `clinical_allergy_view` | Alergias/intolerancias actuales y estado de validez. |
-| `clinical_encounter_view` | Atenciones válidas o anuladas recibidas por delta. |
-| `clinical_note_view` | Notas actuales y vínculo opcional con atención. |
-| `clinical_measurement_view` | Series actuales de mediciones por paciente y tipo. |
-| `clinical_immunization_view` | Vacunas actuales, fuente, precisión y vínculo con atención. |
-| `clinical_antecedent_view` | Antecedentes actuales, categoría y relación declarada. |
-| `clinical_local` | Intenciones provisionales, acción, entidad, base, dependencias y payload contractual. |
+| Medicación declarada | Estado vigente, fuente, fechas, revisión y validez. |
+| Planes | Plan, objetivos, acciones y revisiones como estados relacionados, no un agregado genérico sin tipos. |
+| Informes | Informe, resultados vigentes y metadatos permitidos de adjuntos. |
+| Adjuntos | Metadatos y huella; nunca bytes dentro de snapshot/delta. |
+| Especialidad | Plantilla, registro y `templateVersion` aplicada. |
+| Odontología | Hallazgo y actuación con pieza, superficie, tipos y estados contratados. |
+| Intenciones | Acción, entidad, base, dependencias y payload contractual exacto; para adjuntos incluye los bytes requeridos por la operación. |
 
 Todas las filas tendrán ámbito de cuenta, usuario y dispositivo. Las vistas aceptadas no tendrán cascadas que eliminen intenciones. `remove` y `reset` retirarán únicamente vistas del ámbito indicado y conservarán Outbox, conflictos, rechazos y recibos.
 
-El identificador de migración se reservará en el plan de implementación después de comprobar las migraciones existentes; esta especificación no reasigna números históricos.
+Los nombres físicos y el identificador de migración se decidirán después de comprobar las migraciones existentes. Ninguna tabla de esta sección se considera creada.
 
 ## 7. Acceso y permisos clínicos
 
 ### 7.1 Modelo efectivo
 
-`AccessResponse.clinicalPermissions` contiene ocho niveles independientes:
+`ClinicalPermissions` contiene doce campos. Cada nivel será `none`, `read` o `read_write`:
 
-| Sección de permiso | `ClinicalSection` de captura | Cobertura |
+| Campo de permiso | `ClinicalSection` | Cobertura |
 |---|---|---|
 | `clinicalProfile` | `profile` | Perfil y cambios de nacimiento. |
 | `conditions` | `conditions` | Condiciones y revisión de su sección. |
 | `allergies` | `allergies` | Alergias y revisión de su sección. |
 | `encounters` | `encounters` | Atenciones y última visita. |
 | `notes` | `notes` | Notas. |
-| `measurements` | `measurements` | Mediciones y resumen. |
+| `measurements` | `measurements` | Mediciones, resumen, series y crecimiento. |
 | `immunizations` | `immunizations` | Vacunas. |
 | `antecedents` | `antecedents` | Antecedentes. |
+| `declaredMedications` | `declared_medications` | Medicación declarada. |
+| `carePlans` | `care_plans` | Planes, objetivos, acciones y revisiones. |
+| `diagnosticReports` | `diagnostic_reports` | Informes, resultados, metadatos y bytes de adjuntos. |
+| `specialtyTemplates` | `specialty_templates` | Plantillas, registros y odontología. |
 
-Cada nivel será `none`, `read` o `read_write`:
+No existe `clinicalAnalytics` en el contrato generado. Las dos consultas de analítica usan `measurements`.
 
-- `none`: no permitirá lecturas locales o remotas, historias, resúmenes, captura, delta, resultados ni contenido clínico de esa sección.
-- `read`: permitirá lecturas e historias; no creará escrituras ni recuperará resultados de escritura de esa sección.
+- `none`: no permitirá lecturas locales o remotas, historias, resúmenes, captura, delta, resultados, derivados ni contenido de esa sección.
+- `read`: permitirá lecturas e historias y, para adjuntos, descarga autorizada; no creará escrituras ni recuperará resultados de escritura.
 - `read_write`: permitirá lectura, intenciones y recuperación autorizada de resultados.
 
-El propietario tiene acceso completo. El contrato establece `read_write` como default para asistentes existentes y nuevos, y para clientes antiguos que omitan las cinco secciones de Etapa 2. El escritorio no calculará esos defaults: consumirá el acceso efectivo ya resuelto por API. Tampoco deducirá permiso clínico desde `owner`, `assistant` o `allowedActions`.
+El propietario tiene acceso completo. Los doce campos del esquema admiten default `read_write` para compatibilidad de payloads que omitan secciones. El escritorio no calculará esos defaults: consumirá el acceso efectivo resuelto por API y no deducirá permiso desde `owner`, `assistant` o `allowedActions`.
 
 ### 7.2 Trabajo offline
 
-- La última versión válida de permisos regirá la lectura y escritura local permitida.
-- Una sección que cambia a `none` dejará de mostrarse cuando el dispositivo reciba esa autorización; no se conservará una excepción local para seguir leyéndola.
+- La última versión válida regirá lectura y escritura local permitida.
+- Una sección que cambia a `none` dejará de mostrarse cuando el dispositivo reciba esa autorización.
 - Una intención creada con `read_write` podrá ser rechazada si al aceptarla el permiso vigente es `read` o `none`.
 - El escritorio conservará la intención rechazada para revisión autorizada, sin atribuirla a otra persona ni exponer su contenido a quien ya no tenga permiso.
 - La fecha del cliente no acredita permiso anterior ni orden de commit.
 
-### 7.3 Administración de permisos
+### 7.3 Administración y recuperación de resultados
 
 `SetMemberClinicalPermissions`:
 
 - Será exclusiva del propietario y online-only.
-- No se registrará como intención offline.
-- Usará la versión de membresía esperada y el payload `ClinicalPermissionsPayload` exacto.
+- Usará UUID del miembro, versión de membresía y `ClinicalPermissionsPayload` exacto.
 - Actualizará versión de membresía y `permissionEpoch` cuando API la acepte.
 - Exigirá nueva captura porque cambia el alcance firmado del cursor.
-- Podrá cerrar el SSE del alcance anterior; el cliente no reutilizará ese cursor como si conservara permisos.
+- Podrá cerrar el SSE del alcance anterior.
 
-La lectura administrativa usa `GET A/members/{user_id}/clinical-permissions`. Su respuesta `MemberClinicalPermissionsResponse` también podrá aparecer como `OperationState`; no se creará una proyección `membership` adicional ni se confundirá con `AccessResponse` propio.
+La lectura administrativa usa `GET A/members/{user_id}/clinical-permissions`. `MemberClinicalPermissionsResponse` también podrá aparecer como `OperationState`; no será otra proyección `membership`.
+
+La autorización precederá a duplicados y consulta de resultados. Un recibo de acción clínica histórica sin sección se denegará antes de leer el resultado; no se reutilizará `operationId` para eludir una revocación ni se inventará una sección para recuperarlo.
 
 ## 8. Operaciones y catálogo clínico
 
-Todas las escrituras clínicas, salvo la administración online de permisos, podrán registrarse localmente con el permiso vigente. Usarán UUIDv7 del cliente, `expectedVersion=0` al crear y una versión positiva o base local encadenada al modificar.
+Todas las escrituras clínicas, salvo la administración online de permisos, podrán registrarse localmente con el permiso vigente una vez implementado su consumidor. Usarán UUIDv7 del cliente, `expectedVersion=0` al crear y una versión positiva o base local encadenada al modificar.
 
-| Área | Acciones nuevas | Clave y regla de versión |
-|---|---|---|
-| Permisos | `SetMemberClinicalPermissions` | UUID de usuario miembro; propietario, online, versión de membresía. |
-| Perfil | `SetPatientSexAtBirth` | UUID de paciente; versión de perfil, inicial 0 si está ausente. |
-| Condiciones | `CreatePatientCondition`, `UpdatePatientCondition`, `InvalidatePatientCondition` | UUID de condición; creación, patch o anulación terminal. |
-| Revisión | `SetPatientClinicalSectionReview` | UUID de paciente; `section=conditions|allergies`; versión de revisión. La proyección sí usa `{patientId,section}`. |
-| Alergias | `CreatePatientAllergyIntolerance`, `UpdatePatientAllergyIntolerance`, `InvalidatePatientAllergyIntolerance` | UUID de alergia; creación, patch o anulación terminal. |
-| Atenciones | `CreatePatientEncounter`, `UpdatePatientEncounter`, `InvalidatePatientEncounter` | UUID de atención; sin ciclo de cierre o firma. |
-| Notas | `CreatePatientNote`, `UpdatePatientNote`, `InvalidatePatientNote` | UUID de nota; cuerpo obligatorio al crear. |
-| Mediciones | `RecordPatientMeasurement`, `CorrectPatientMeasurement`, `InvalidatePatientMeasurement` | UUID de toma; nueva toma y corrección son operaciones distintas. |
-| Vacunas | `RecordPatientImmunization`, `UpdatePatientImmunization`, `InvalidatePatientImmunization` | UUID de vacuna; fuente y precisión conservadas. |
-| Antecedentes | `CreatePatientAntecedent`, `UpdatePatientAntecedent`, `InvalidatePatientAntecedent` | UUID de antecedente; relato sin efectos automáticos. |
+### 8.1 Etapas 1 y 2
 
-Los 24 payloads se validarán contra `accepted-operations.schema.json` y contra `payloadModels` de `capabilities.json`. No se aceptarán campos desconocidos, acciones renombradas ni un payload clínico genérico.
+| Área | Acciones |
+|---|---|
+| Permisos | `SetMemberClinicalPermissions` |
+| Perfil | `SetPatientSexAtBirth` |
+| Condiciones | `CreatePatientCondition`, `UpdatePatientCondition`, `InvalidatePatientCondition` |
+| Revisión | `SetPatientClinicalSectionReview` |
+| Alergias | `CreatePatientAllergyIntolerance`, `UpdatePatientAllergyIntolerance`, `InvalidatePatientAllergyIntolerance` |
+| Atenciones | `CreatePatientEncounter`, `UpdatePatientEncounter`, `InvalidatePatientEncounter` |
+| Notas | `CreatePatientNote`, `UpdatePatientNote`, `InvalidatePatientNote` |
+| Mediciones | `RecordPatientMeasurement`, `CorrectPatientMeasurement`, `InvalidatePatientMeasurement` |
+| Vacunas | `RecordPatientImmunization`, `UpdatePatientImmunization`, `InvalidatePatientImmunization` |
+| Antecedentes | `CreatePatientAntecedent`, `UpdatePatientAntecedent`, `InvalidatePatientAntecedent` |
 
-### 8.1 Patches, correcciones y anulaciones
+### 8.2 Medicación declarada
 
+`DeclarePatientMedication`, `UpdatePatientDeclaredMedication`, `ReviewPatientDeclaredMedication`, `InvalidatePatientDeclaredMedication`.
+
+La revisión será una acción propia y conservará la fuente; no se implementará como un patch genérico ni como prescripción.
+
+### 8.3 Planes de cuidados
+
+- Plan: `CreatePatientCarePlan`, `UpdatePatientCarePlan`, `InvalidatePatientCarePlan`.
+- Objetivos: `AddCarePlanGoal`, `UpdateCarePlanGoal`, `EvaluateCarePlanGoal`, `InvalidateCarePlanGoal`.
+- Acciones: `AddCarePlanAction`, `UpdateCarePlanAction`, `CompleteCarePlanAction`, `InvalidateCarePlanAction`.
+- Revisiones: `AddCarePlanReview`, `InvalidateCarePlanReview`.
+
+### 8.4 Informes, resultados y adjuntos
+
+- Informes: `CreateDiagnosticReport`, `UpdateDiagnosticReport`, `CorrectDiagnosticReport`.
+- Resultados: `AddDiagnosticReportResult`, `UpdateDiagnosticReportResult`, `InvalidateDiagnosticReportResult`.
+- Adjuntos: `UploadReportAttachment`, `InvalidateReportAttachment`.
+
+`CorrectDiagnosticReport` exige `correctionReason`. No se sustituirá por `UpdateDiagnosticReport` ni se inventará un campo `results` ausente del payload generado. La corrección conservará historia y distinguirá la versión corregida y sus resultados vigentes.
+
+`UploadReportAttachment` usa `patientId`, `fileName`, `contentType`, `byteSize`, `sha256`, `contentBase64` y `reportId` opcional según el esquema. La operación no figura como online-only; el futuro Outbox deberá conservar exactamente esos datos y sus límites, sin afirmar que el consumidor actual ya los soporta.
+
+No existe `LinkReportAttachment` en el catálogo publicado.
+
+### 8.5 Plantillas, registros y odontología
+
+- Plantillas: `CreateSpecialtyTemplate`, `UpdateSpecialtyTemplate`, `RetireSpecialtyTemplate`.
+- Registros: `CaptureSpecialtyRecord`, `UpdateSpecialtyRecord`, `InvalidateSpecialtyRecord`.
+- Hallazgos: `RecordDentalFinding`, `UpdateDentalFinding`, `ResolveDentalFinding`, `InvalidateDentalFinding`.
+- Actuaciones: `AddDentalTreatment`, `UpdateDentalTreatment`, `InvalidateDentalTreatment`.
+
+### 8.6 Reglas comunes de operaciones
+
+- Los payloads se validarán contra `accepted-operations.schema.json` y `payloadModels` de `capabilities.json`.
+- No se aceptarán campos desconocidos, acciones renombradas ni un payload clínico genérico.
 - Un patch tendrá al menos un campo; ausencia conserva y `null` solo retira valores anulables.
-- Un cambio sin diferencia producirá `NO_CHANGES`, sin nueva versión ni intención local redundante.
-- `correctionReason` será opcional donde el modelo lo admita; no se exigirá un motivo que el contrato no requiere.
-- `refuted` no equivaldrá a `entered-in-error`.
+- Un cambio sin diferencia producirá `NO_CHANGES`, sin nueva versión ni intención redundante.
 - La anulación por error será terminal y conservará historia en API.
-- Corregir una medición conservará el mismo ID y añadirá versión; registrar otra toma usará un ID nuevo.
-- No se convertirá una corrección en una segunda medición vigente.
-
-### 8.2 Dependencias e idempotencia
-
 - Las referencias provisionales encadenables se declararán en `dependsOn`, hasta ocho IDs, sin duplicados ni ciclos.
-- Una vacuna `administered_here` que dependa de una atención local conservará esa dependencia.
-- Una nota, medición, vacuna o antecedente vinculado a una atención provisional conservará la dependencia correspondiente.
-- La clave idempotente seguirá siendo `(accountId, actorUserId, operationId)`.
-- Ante timeout, caída o respuesta perdida se consultará o reintentará exactamente la misma operación.
-- Reutilizar el ID con otro payload, acción, versión, dependencia o tiempo local producirá `IDEMPOTENCY_CONFLICT`.
-- Un duplicado no eludirá permisos clínicos vigentes ni convertirá un rechazo previo en éxito.
+- La clave idempotente será `(accountId, actorUserId, operationId)`.
+- Ante respuesta perdida se consultará o reintentará exactamente la misma operación.
+- Reutilizar el ID con otro contenido producirá `IDEMPOTENCY_CONFLICT`; un duplicado no eludirá permisos vigentes.
 - `RESULT_EXPIRED` exigirá revisar el estado actual antes de crear otra intención.
 
-## 9. Reglas funcionales clínicas
+## 9. Reglas funcionales de Etapas 1 y 2
 
-### 9.1 Perfil y datos de referencia
+### 9.1 Perfil, condiciones y alergias
 
-- `sexAtBirth` será opcional y conservará su fuente; no se inferirá de nombre, documento o género.
-- La edad se calculará desde el nacimiento y la fecha del hecho; no será un campo editable.
-- Un perfil ausente devolverá versión 0 sin crear una escritura remota.
-- Las fechas históricas aceptarán `YYYY`, `YYYY-MM` o `YYYY-MM-DD` y conservarán su precisión. No se completará un mes o día ficticio.
-- Los cambios de nacimiento se consultarán por su ruta y permiso; no se inventará una proyección sincronizable para `PatientBirthDateChangeResponse`.
+- `sexAtBirth` será opcional y conservará su fuente; no se inferirá.
+- La edad se calculará desde nacimiento y fecha del hecho; no será editable.
+- Un perfil ausente devolverá versión 0 sin crear escritura remota.
+- Las fechas históricas aceptarán `YYYY`, `YYYY-MM` o `YYYY-MM-DD` donde el modelo lo admita y conservarán precisión.
+- Condiciones y alergias usarán texto libre, fuente, estado clínico y verificación separados.
+- Lista vacía no significará «sin condiciones» o «sin alergias».
+- Las revisiones distinguirán `not_recorded`, `not_asked`, `unknown`, `none_known` y `has_entries`.
+- `refuted` no equivaldrá a `entered-in-error`.
 
-### 9.2 Condiciones, alergias y revisión de información
-
-- Condiciones y alergias usarán texto libre, fuente, estado clínico y estado de verificación separados.
-- Una lista vacía no significará «sin condiciones» o «sin alergias».
-- La revisión distinguirá `not_recorded`, `not_asked`, `unknown`, `none_known` y `has_entries`.
-- El cliente solo enviará los valores permitidos por `SetPatientClinicalSectionReviewPayload`; `not_recorded` y las derivaciones del servidor no se fabricarán como una acción distinta.
-- Crear el primer registro pertinente derivará `has_entries`; retirar el último derivará `unknown`.
-- Las listas excluirán `entered-in-error` salvo filtro explícito autorizado.
-
-### 9.3 Atenciones y última visita
+### 9.2 Atenciones, notas y antecedentes
 
 - Registrar una atención afirmará que ocurrió; no existirán estados de planificación, firma o cierre.
-- `attendingProfessionalId` será obligatorio al crear. Cita, asistente, contenido clínico y tiempos adicionales respetarán la nulabilidad del esquema.
-- `capturedAtLocal` será evidencia de captura y no sustituirá `occurredAt` ni permisos.
+- `attendingProfessionalId` será obligatorio al crear.
 - La última visita será el `occurredAt` de la última atención válida de esa cuenta/paciente.
-- La consulta local derivará última visita únicamente de atenciones aceptadas válidas disponibles y separará cualquier intención provisional. No la presentará como la respuesta remota vigente si hay operaciones sin resolver.
-- `GET .../last-visit` será la consulta remota autorizada cuando se requiera el estado compartido actual.
-
-### 9.4 Notas y antecedentes
-
 - Una nota podrá existir sin atención y su cuerpo será obligatorio al crear.
-- Las ediciones conservarán historia sin exigir motivo adicional.
-- Los antecedentes usarán `personal`, `family` u `other`.
-- `family` exigirá `relatedPersonDescription`; ese relato no se atribuirá como condición del paciente.
+- Los antecedentes usarán `personal`, `family` u `other`; `family` exigirá `relatedPersonDescription`.
 
-### 9.5 Mediciones
+### 9.3 Mediciones y vacunas
 
-| `kind` | Forma | Unidad fija | Rango técnico de captura |
-|---|---|---|---|
-| `weight` | `value` | `kg` | 0,01–1000 |
-| `temperature` | `value` | `Cel` | 20–45 |
-| `oxygen_saturation` | `value` | `%` | 0–100 |
-| `heart_rate` | `value` | `/min` | 1–300 |
-| `blood_pressure` | `systolicValue` y/o `diastolicValue` | `mm[Hg]` | 20–300 por componente presente |
+- Se conservarán los cinco tipos y unidades existentes: peso, temperatura, saturación, frecuencia cardíaca y presión arterial.
+- Nueva toma usará ID nuevo; corrección conservará ID y añadirá versión.
+- Las series se ordenarán por `measuredAt`; el resumen seleccionará la última toma válida por tipo.
+- Los rangos serán límites técnicos de captura, no umbrales clínicos ni alertas.
+- `administered_here` exigirá atención válida de la misma ficha; una vacuna declarada no acreditará administración actual.
 
-- Para presión, al menos un componente será obligatorio y `value` será nulo.
-- Para los demás tipos, `value` será obligatorio y ambos componentes de presión serán nulos.
-- No se admitirán unidades alternativas ni se inventará cero para un dato ausente.
-- Las series se ordenarán por `measuredAt`, no por fecha de carga.
-- El resumen seleccionará la última toma válida por tipo.
-- `ageYears`, `ageAsOf` y `patientVersion` se derivarán del nacimiento en la fecha local de la toma; sin nacimiento, la edad será nula.
-- Los rangos son límites técnicos de captura, no umbrales clínicos ni alertas. No se calculará IMC ni percentil.
+### 9.4 Historial e historias
 
-### 9.6 Vacunas
+- El historial integrado devolverá referencias, no contenido completo.
+- La consulta local compondrá referencias solo de secciones legibles y filtrará antes de contar y paginar.
+- Cada detalle volverá a autorizar su fuente.
+- `patient_clinical_timeline` no se sincronizará como entidad editable.
+- Las capturas no incluirán historias de versiones ni timeline; las historias completas se consultarán online.
 
-- `recordKind` será `administered_here`, `reported` o `unknown`.
-- `administered_here` exigirá una atención válida de la misma ficha.
-- Una declaración histórica no acreditará administración actual.
-- Producto, dosis, lote, vía, sitio, lugar y administrador serán opcionales según el esquema.
-- No se exigirá catálogo externo, calendario, recomendación o aviso.
+## 10. Reglas funcionales de Etapa 3
 
-### 9.7 Historial integrado e historias por versión
+### 10.1 Medicación declarada
 
-- El historial integrado devolverá referencias, tiempos, precisión, versión y estado; no incluirá cuerpo, sustancia, nombre ni valores.
-- La consulta local compondrá referencias solo de las secciones legibles y aplicará ese filtro antes de contar y paginar.
-- El detalle se obtendrá de su fuente y volverá a autorizar esa sección.
-- `patient_clinical_timeline` es una proyección interna del servidor: no se sincronizará como entidad ni se editará.
-- Las capturas no incluyen historias de versiones ni timeline. Las historias completas se consultarán online mediante las rutas `/history` contratadas.
-- El modo offline mostrará el estado actual descargado y las operaciones locales separadas; no afirmará disponer de una historia completa que no fue descargada.
+- Nombre en texto libre, sin catálogo farmacológico.
+- Fuente obligatoria: `patient`, `caregiver`, `other_professional` o `document`.
+- Periodo con precisión parcial cuando se admita; dosis, frecuencia, prescriptor y vía no se inventarán.
+- Revisar conservará fuente y registrará revisor del contexto.
+- No se crearán relaciones obligatorias con receta ni inferencias de consumo, adherencia o interacción.
 
-## 10. Capturas, delta, cursores y SSE
+### 10.2 Planes de cuidados
 
-### 10.1 Activación segura del alcance clínico
+- Un plan podrá ser preventivo: `conditionId` será opcional.
+- Usará `active`, `suspended`, `closed` y `cancelled`; cerrado y cancelado serán terminales.
+- Objetivos narrativos o medibles conservarán referencia, resultado esperado, unidad, plazo y medición relacionada cuando existan.
+- `EvaluateCarePlanGoal` será independiente de actualizar el objetivo y de completar acciones.
+- Las acciones podrán vincularse a un objetivo del mismo plan.
+- Las revisiones registrarán lo comunicado y no crearán otros hechos por deducción.
 
-Mientras falte cualquier modelo, proyector, protección de permiso o prueba requerida por esta especificación:
+### 10.3 Informes, resultados y adjuntos
+
+- Informes con fuente, fechas parciales, `reportKind=laboratory|imaging|pathology|other` y `reportStatus=preliminary|final`.
+- Resultados `numeric` o `text`; numérico exigirá unidad y la referencia procederá del informe.
+- Corregir un informe será distinto de editarlo y conservará historia y relación de resultados vigentes.
+- Adjuntos privados con metadatos, tamaño y SHA-256; subir un archivo no acreditará su contenido.
+- No habrá extracción automática, normalidad por defecto ni URL pública o `storageKey` expuesta.
+
+### 10.4 Plantillas y registros
+
+- La especialidad publicada es `dentistry`.
+- Una plantilla tendrá campos tipados y versionados; una actualización publicará otra versión.
+- Cada registro conservará `templateVersion`; una nueva versión no reescribirá registros anteriores ni rellenará campos ausentes.
+- Retirar una plantilla no borrará versiones ni registros.
+- No se creará un editor libre ni un almacén JSON clínico genérico fuera de los modelos contratados.
+
+### 10.5 Odontología
+
+- Piezas FDI de dos dígitos, cuadrantes 1–4 permanentes y 5–8 temporales, con dientes válidos por cuadrante.
+- Superficie nula o uno de los valores contratados: `vestibular`, `palatina`, `lingual`, `mesial`, `distal`, `oclusal`, `incisal`, `cervical`.
+- Hallazgos `healthy`, `caries`, `missing`, `filling`, `crown`, `fracture`, `other`, con nota opcional.
+- Actuaciones `cleaning`, `filling`, `crown`, `extraction`, `other`, con estados `planned`/`performed`.
+- Una actuación `performed` exigirá fecha y quedará vinculada a su hallazgo.
+- Resolver conservará historia y no creará otros estados clínicos por deducción.
+
+### 10.6 Series y crecimiento
+
+- `/analytics/series` usará tomas válidas ordenadas por fecha del hecho; una corrección sustituirá el punto vigente sin duplicarlo.
+- `/analytics/growth` calculará edad en cada medición y seleccionará la referencia OMS aplicable por indicador, sexo, edad y método.
+- Los indicadores objetivo son peso/edad, talla o longitud/edad, peso/talla o longitud e IMC/edad, dentro de la cobertura disponible.
+- Percentil y puntuación z serán derivados identificados, no sustitutos de la medición ni diagnóstico.
+- Fuera de rango, dato insuficiente o referencia inaplicable devolverá `limitExplanation`; no se extrapolará ni inventará una curva.
+- Cambio de nacimiento o corrección recalculará en consulta; los derivados no se persistirán como hechos clínicos.
+- El dataset OMS completo no está incorporado. El servidor usa fixtures oficiales verificados y esa limitación se mantendrá visible.
+
+## 11. Capturas, delta, cursores y SSE
+
+### 11.1 Activación segura
+
+Mientras falte cualquier modelo, permiso, proyector o prueba requerida por el alcance seleccionado:
 
 ```json
 {
@@ -346,227 +435,243 @@ Mientras falte cualquier modelo, proyector, protección de permiso o prueba requ
 }
 ```
 
-El consumidor administrativo podrá actualizarse a `api-v1.3` con ese valor sin descargar datos clínicos. No se activará `includeClinical=true` como consecuencia de actualizar la revisión o añadir rutas.
+El consumidor administrativo podrá actualizarse al nuevo bundle con ese valor sin descargar clínica. No se activará `includeClinical=true` por actualizar la revisión o copiar rutas.
 
-Una vez completa la vertical, la captura clínica usará `includeClinical=true` y conservará `clinicalSections` devueltas por API. La activación se hará por configuración controlada del consumidor, no por inferir permisos desde la interfaz.
+La implementación actual usa `includeClinical=true` para el alcance anterior. Esto no acredita compatibilidad con el nuevo bundle: el plan de consumo deberá revisar esa activación antes de interoperar con las nuevas secciones.
 
-### 10.2 Contenido de la captura
+Una vez completo el alcance seleccionado, la captura usará `includeClinical=true` y conservará `clinicalSections` devueltas por API. La activación será configuración controlada, no inferencia desde la interfaz.
 
-- La captura incluirá solo secciones legibles y registrará su conjunto efectivo.
-- Los hechos clínicos no se filtrarán por la ventana de citas.
-- Incluirá atenciones válidas, versiones actuales válidas de notas/antecedentes, todas las tomas válidas, vacunas válidas y datos de referencia clínica.
-- No incluirá entradas `entered-in-error`, historias de versiones, timeline ni adjuntos.
-- Vista y `baseCursor` se instalarán juntos en una transacción SQLite, conservando Outbox e intenciones.
+### 11.2 Contenido de captura
+
+- Solo secciones legibles y conjunto efectivo registrado.
+- Los hechos clínicos no se filtrarán por ventana de citas.
+- Etapas 1–2 conservan su contenido vigente y tomas válidas.
+- Etapa 3 añade medicación vigente, planes con objetivos/acciones/revisiones, informes con resultados vigentes, metadatos permitidos de adjuntos, plantillas/registros y odontología.
+- No incluirá historias completas, timeline, bytes de adjuntos ni analítica derivada.
+- Vista y `baseCursor` se instalarán juntos en SQLite, conservando Outbox e intenciones.
 - No se mezclarán páginas o generaciones de capturas distintas.
-- La captura seguirá teniendo un TTL de 15 minutos y cada página revalidará acceso y época.
 
-### 10.3 Delta
+### 11.3 Nuevas proyecciones
 
-Las nueve proyecciones clínicas se mapearán explícitamente:
+El bundle pasa de 25 a 37 proyecciones. Los doce modelos de estado añadidos son:
 
-| `entityType` | Modelo de `state` | Vista local propietaria |
-|---|---|---|
-| `patient_clinical_profile` | `ClinicalProfileResponse` | `clinical_profile_view` |
-| `patient_condition` | `PatientConditionResponse` | `clinical_condition_view` |
-| `patient_clinical_section_review` | `ClinicalSectionReviewResponse` | `clinical_section_review_view` |
-| `patient_allergy_intolerance` | `PatientAllergyIntoleranceResponse` | `clinical_allergy_view` |
-| `clinical_encounter` | `PatientEncounterResponse` | `clinical_encounter_view` |
-| `patient_note` | `PatientNoteResponse` | `clinical_note_view` |
-| `patient_measurement` | `PatientMeasurementResponse` | `clinical_measurement_view` |
-| `patient_immunization` | `PatientImmunizationResponse` | `clinical_immunization_view` |
-| `patient_antecedent` | `PatientAntecedentResponse` | `clinical_antecedent_view` |
+| Bloque | Modelos de estado |
+|---|---|
+| Medicación | `DeclaredMedicationResponse` |
+| Planes | `CarePlanResponse`, `CarePlanGoalResponse`, `CarePlanActionResponse`, `CarePlanReviewResponse` |
+| Informes | `DiagnosticReportResponse`, `DiagnosticReportResultResponse`, `ReportAttachmentResponse` |
+| Especialidad | `SpecialtyTemplateResponse`, `SpecialtyRecordResponse` |
+| Odontología | `DentalFindingResponse`, `DentalTreatmentResponse` |
 
-- Cada `entityType` seleccionará su modelo; no se inferirá por campos opcionales.
-- Los nueve tipos nuevos se añadirán al adaptador de transporte y a `DesktopProjector` mediante el proyector clínico.
-- Cada grupo se aplicará completo y en la misma transacción que Inbox, vistas y cursor de la página.
-- Los grupos vacíos con `hasMore=true` avanzarán el cursor sin inventar contenido.
-- `upsert` instalará el estado recibido; `remove` retirará la vista sin borrar intenciones ni historia remota.
-- Una corrección publicará la versión actual; una anulación publicará `entered-in-error`.
-- Una entrada anulada dejará de aparecer en listas ordinarias y desaparecerá de una captura posterior, sin borrar su historia funcional en API.
-- Un cambio de permisos, secciones, ventana o época exigirá otra captura. El cursor HMAC liga esos ámbitos y no se reescribirá localmente.
+Cada `entityType` seleccionará su modelo; no se inferirá por campos opcionales. El plan de implementación fijará la correspondencia exacta `entityType`→modelo→vista usando el contrato y las proyecciones reales, sin derivar entidades de tablas PostgreSQL.
 
-### 10.4 SSE
+- Cada grupo se aplicará completo y en la misma transacción que Inbox, vistas y cursor.
+- Grupos vacíos con `hasMore=true` avanzarán sin inventar contenido.
+- `upsert` instalará estado; `remove` retirará vista sin borrar intenciones ni historia remota.
+- Correcciones publicarán versión actual y anulaciones `entered-in-error`.
+- Cambios de permisos, secciones, ventana o época exigirán otra captura.
 
-- `changes_available` solo despertará una descarga desde el último cursor aplicado.
-- El cursor del aviso no se instalará como cursor aplicado ni permitirá saltar al head.
+### 11.4 SSE
+
+- `changes_available` solo despertará descarga desde el último cursor aplicado.
+- El cursor del aviso no se instalará ni permitirá saltar al head.
 - `access_revoked` detendrá el acceso afectado y conservará intenciones.
-- Una caída de SSE no bloqueará lecturas locales ni se compensará creando operaciones nuevas.
+- Una caída de SSE no bloqueará lecturas locales ni creará operaciones nuevas.
 
-## 11. Conciliación local
+## 12. Consultas remotas y adjuntos
 
-- El estado aceptado, el provisional local, el recibo remoto y la vista visible permanecerán separados.
+Las rutas corrientes se consumirán cuando se necesite estado compartido actual, historia completa o detalle no descargado. Toda llamada:
+
+- Usará token de dispositivo fuera de React.
+- Revalidará cuenta, paciente, sección y permiso en servidor.
+- No mantendrá un mutex SQLite durante HTTP.
+- Conservará la última vista local si falla, marcada con cobertura/antigüedad cuando sea relevante.
+- No sustituirá captura+delta para reconstruir SQLite.
+
+Las historias usan sus rutas `/history`. Las plantillas se consultan bajo `A/specialty-templates`, con detalle e historia; los demás recursos siguen las rutas de OpenAPI.
+
+Los bytes se descargarán mediante `GET A/patients/{patient_id}/report-attachments/{attachment_id}/content`:
+
+- Exigirán `diagnosticReports` con lectura vigente y reautorización antes de entregar contenido.
+- No viajarán en snapshot, delta, SSE ni resultados de otra entidad.
+- No se esperará URL pública, firmada o `storageKey` en el modelo.
+- El plan de implementación definirá almacenamiento local, límites, borrado y revocación sin afirmar borrado remoto de copias ya obtenidas.
+
+Series y crecimiento serán consultas online. La falta de red no producirá curvas o resultados derivados fingidos; solo se mostrarán datos previamente obtenidos si un plan decide conservarlos con su procedencia y antigüedad.
+
+## 13. Conciliación local
+
+- Estado aceptado, provisional local, recibo remoto y vista visible permanecerán separados.
 - Cada escritura local y su Outbox se confirmarán en una transacción `IMMEDIATE`.
-- La base será una versión aceptada positiva o la última operación local encadenada; el perfil inicial usará versión 0.
-- Un provisional se retirará solo cuando exista recibo aceptado y la vista aceptada correspondiente alcance la versión confirmada.
-- Un recibo `accepted` sin delta no se presentará como vista completamente actualizada.
+- La base será versión aceptada positiva o última operación local encadenada; perfil inicial usa versión 0.
+- Un provisional se retirará solo con recibo aceptado y vista aceptada en la versión confirmada.
+- Un recibo `accepted` sin delta no se presentará como vista actualizada.
 - Versiones antiguas no retrocederán vistas aceptadas.
 - Conflictos y rechazos conservarán ID, contenido, base y dependencias para revisión.
 - Una corrección autorizada creará otra intención explícita; un resultado desconocido nunca se resolverá creando otra operación equivalente.
-- Las operaciones con contenido clínico solo se mostrarán en «Por revisar» a usuarios con permiso suficiente sobre esa sección. Diagnóstico no expondrá sus payloads.
+- Las operaciones con contenido clínico solo se mostrarán en «Por revisar» a usuarios con permiso suficiente. Diagnóstico no expondrá payloads ni bytes.
 
-## 12. Consultas remotas e IPC
+## 14. IPC, privacidad y presentación
 
-### 12.1 Consultas remotas
-
-Las rutas clínicas se consumirán cuando se necesite estado compartido actual, historia completa o un detalle no descargado. Toda llamada:
-
-- Usará el token de dispositivo fuera de React.
-- Revalidará cuenta, paciente, sección y permiso en servidor.
-- No se convertirá en una escritura o captura por deducción.
-- No mantendrá un mutex SQLite durante HTTP.
-- Conservará la última vista local si falla, marcada con su cobertura/antigüedad cuando sea relevante.
-
-Las listas corrientes no se usarán como sustituto de captura+delta para reconstruir SQLite.
-
-### 12.2 Comandos Tauri
-
-Cada caso de uso tendrá un comando específico y un permiso Tauri explícito. No existirá un comando genérico para ejecutar acciones arbitrarias, SQL o envoltorios remotos libres.
+Cada caso de uso tendrá un comando Tauri específico y permiso explícito. No existirá comando genérico para acciones arbitrarias, SQL o envoltorios remotos libres.
 
 Los DTO:
 
 - Usarán camelCase y `deny_unknown_fields`.
 - Derivarán cuenta, actor y dispositivo de la sesión Rust.
-- Representarán ausencia, `null` y valor de forma inequívoca.
-- Usarán base aceptada o local sin permitir versiones ambiguas.
+- Representarán ausencia, `null` y valor sin ambigüedad.
 - No incluirán tokens, `permissionEpoch`, huellas, SQL ni estado remoto crudo.
-- Aplicarán el permiso de sección antes de devolver datos, totales, referencias o errores que revelen contenido.
+- Aplicarán permiso antes de devolver datos, totales, referencias o errores que revelen contenido.
 
-React no recibirá secciones con nivel `none`; con `read` presentará solo lectura y con `read_write` las acciones permitidas. Ocultar un botón no sustituirá la comprobación Rust ni la revalidación de API.
+React no recibirá secciones con nivel `none`; con `read` presentará solo lectura y con `read_write` acciones permitidas. Ocultar un botón no sustituirá Rust ni API.
 
-## 13. Privacidad, auditoría y presentación
-
-- Los datos clínicos tendrán la misma protección de ámbito cuenta/usuario/dispositivo que el resto del escritorio y controles adicionales por sección.
-- Logs, métricas, diagnóstico y errores no incluirán notas, motivos, sustancias, valores, texto libre, filtros sensibles, cuerpos o cursores.
-- La auditoría remota se regirá por API: lecturas y escrituras clínicas dejan evidencia sin contenido clínico. Si API no puede persistir esa evidencia, no entrega los datos.
-- La interfaz no mostrará payloads clínicos en el centro técnico de sincronización.
-- La sincronización normal permanecerá invisible. Los problemas que exijan intervención aparecerán en contexto y «Por revisar», con acceso restringido por sección.
-- Un dato no descargado se distinguirá de un dato inexistente; una sección sin permiso no se presentará como sección vacía.
+- Logs, métricas, diagnóstico y errores no incluirán texto clínico, medicación, resultados, valores, filtros sensibles, cuerpos, bytes o cursores.
+- La sincronización normal permanecerá invisible; problemas aparecerán en contexto y «Por revisar», restringidos por sección.
+- Un dato no descargado se distinguirá de inexistente; una sección sin permiso no se presentará como vacía.
 - «Guardado» confirmará persistencia local, no aceptación remota ni validez clínica compartida.
-- Los datos clínicos no se incluirán en mensajes, Hub, micrositios, contenido público, recursos de terceros o analítica.
-- Antes de datos reales deberán estar resueltos cifrado de SQLite, custodia de claves, bloqueo, copias seguras y tratamiento de revocación. Esta especificación usa únicamente datos ficticios para su verificación inicial.
+- Los datos clínicos no se incluirán en mensajes, Hub, micrositios, contenido público, terceros o analítica general.
+- Antes de datos reales deberán resolverse cifrado, claves, bloqueo, copias seguras y revocación. La verificación inicial usará datos ficticios.
 
-## 14. Errores y recuperación
+## 15. Errores y recuperación
 
 | Respuesta o situación | Comportamiento requerido |
 |---|---|
-| `AUTHENTICATION_REQUIRED` | Revisar credencial/dispositivo; conservar IDs y contenido de operaciones. |
-| `PERMISSION_DENIED` | Detener el acceso afectado; no reintentar como si fuera temporal; conservar intención para revisión autorizada. |
-| `NOT_FOUND` | Tratarlo como inexistente o no visible; no inferir existencia ni probar IDs para enumerar pacientes. |
-| `VERSION_CONFLICT` | Leer estado autorizado actual y conservar la intención para revisión; no forzar escritura. |
-| `IDEMPOTENCY_CONFLICT` | Revisar el registro local; el mismo ID tiene contenido distinto. |
-| `INVALID_STATE_TRANSITION` / `NO_CHANGES` | Revisar acción y estado; no insistir para crear otra versión. |
-| `DEPENDENCY_FAILED` | Revisar la dependencia; no bloquear operaciones independientes. |
-| `CURSOR_EXPIRED` | Nueva captura con el alcance vigente, conservando Outbox e intenciones. |
-| `SNAPSHOT_EXPIRED` / `SNAPSHOT_SCOPE_CHANGED` | Descartar el derivado y capturar de nuevo; no mezclar alcances. |
-| `RESULT_EXPIRED` | Revisar estado actual antes de cualquier intención nueva. |
+| `AUTHENTICATION_REQUIRED` | Revisar credencial/dispositivo; conservar IDs y contenido. |
+| `PERMISSION_DENIED` | Detener acceso afectado; no reintentar como temporal; conservar intención. |
+| `NOT_FOUND` | Tratar como inexistente o no visible; no enumerar objetos. |
+| `VERSION_CONFLICT` | Leer estado actual y conservar intención para revisión. |
+| `IDEMPOTENCY_CONFLICT` | Revisar registro local; el mismo ID tiene contenido distinto. |
+| `INVALID_STATE_TRANSITION` / `NO_CHANGES` | Revisar acción y estado; no insistir. |
+| `DEPENDENCY_FAILED` | Revisar dependencia; no bloquear operaciones independientes. |
+| `CURSOR_EXPIRED` | Nueva captura con alcance vigente, conservando Outbox. |
+| `SNAPSHOT_EXPIRED` / `SNAPSHOT_SCOPE_CHANGED` | Descartar derivado y capturar de nuevo. |
+| `RESULT_EXPIRED` | Revisar estado actual antes de otra intención. |
 | HTTP 413/422 | Corregir tamaño o estructura; un payload inválido puede ser rechazo individual con HTTP 200. |
-| 503 / `retryable_failure` | Consultar o reintentar la misma identidad al recuperar la dependencia. |
-| Reinicio con envío desconocido | Recuperar el resultado original antes de cualquier reintento; no crear otro ID. |
+| 503 / `retryable_failure` | Consultar o reintentar la misma identidad al recuperar dependencia. |
+| Reinicio con envío desconocido | Recuperar resultado original antes de reintentar; no crear otro ID. |
 
-## 15. Criterios de aceptación
+## 16. Criterios de aceptación
 
-La implementación de esta especificación solo se declarará completa cuando las comprobaciones aplicables tengan evidencia en el entorno indicado. Las pruebas del servidor no sustituyen las del escritorio; loopback no sustituye API real; una prueba real de Citas no se hereda como prueba clínica.
+La implementación solo se declarará completa cuando las comprobaciones aplicables tengan evidencia en el entorno indicado. Las pruebas del servidor no sustituyen las del escritorio; loopback no sustituye API real.
 
-### 15.1 Contrato y regresión
+Los IDs usados por planes de Etapas 1–2 se conservan. Los criterios nuevos se añaden sin renumerarlos.
 
-| ID | Comprobación requerida |
-|---|---|
-| C01 | Manifiesto, cinco huellas, `contractVersion=1`, `modelRevision=api-v1.3` y origen fijado son validados por las pruebas del consumidor. |
-| C02 | Las 42 acciones administrativas anteriores mantienen fixtures y regresiones; las 24 nuevas coinciden con `payloadModels` y el esquema aceptado. |
-| C03 | Los 25 `entityType` seleccionan modelos exactos; campos desconocidos y estados incorrectos se rechazan de forma controlada. |
-| C04 | `AccessResponse`, `OperationState`, `SnapshotRequest` y `SnapshotResponse` soportan los campos nuevos sin perder compatibilidad administrativa. |
-| C05 | La calidad y las pruebas estándar del workspace pasan sobre la entrega final; los cambios de fixtures no alteran el bundle importado. |
-
-### 15.2 Permisos y privacidad
+### 16.1 Contrato y regresión
 
 | ID | Comprobación requerida |
 |---|---|
-| P01 | `none` impide lectura, historias, totales, captura, delta, resultados y detalle de la sección, sin filtrar contenido en React. |
+| C01 | Manifiesto, cinco huellas, contrato 1, revisión y origen fijado son validados por pruebas del consumidor. |
+| C02 | Las 42 acciones administrativas y 24 clínicas/de permisos anteriores mantienen fixtures y regresiones. |
+| C03 | Los 25 `entityType` anteriores seleccionan modelos exactos; campos desconocidos y estados incorrectos se rechazan. |
+| C04 | `AccessResponse`, `OperationState`, `SnapshotRequest` y `SnapshotResponse` soportan los campos nuevos sin perder compatibilidad. |
+| C05 | La calidad y pruebas estándar del workspace pasan sobre la entrega correspondiente sin alterar el bundle. |
+| C06 | Las 38 acciones nuevas coinciden con `payloadModels` y esquema aceptado; no existen `LinkReportAttachment` ni `clinicalAnalytics`. |
+| C07 | Las 37 proyecciones seleccionan modelos exactos, incluidos metadatos de adjuntos sin bytes. |
+| C08 | El bundle valida 113 rutas, 176 esquemas, 104 acciones, doce permisos y origen/huellas del nuevo corte. |
+
+### 16.2 Permisos y privacidad
+
+| ID | Comprobación requerida |
+|---|---|
+| P01 | `none` impide lectura, historias, totales, captura, delta, resultados y detalle sin filtrar en React. |
 | P02 | `read` permite lecturas e historias, pero bloquea escrituras y recuperación de resultados de escritura. |
-| P03 | `read_write` permite el ciclo completo autorizado y API vuelve a validarlo al aceptar. |
-| P04 | Cambiar una sección incrementa membresía/época, cierra o invalida el alcance anterior y exige captura nueva sin mezclar generaciones. |
-| P05 | `SetMemberClinicalPermissions` solo funciona online como propietario; no existe recorrido offline ni auto-restauración. |
-| P06 | Historial integrado filtra fuentes antes de total/página y cada detalle vuelve a autorizar; no hay filtrado posterior en la interfaz. |
-| P07 | Logs, auditoría local visible, diagnóstico y «Por revisar» no revelan contenido clínico a actores sin permiso. |
+| P03 | `read_write` permite ciclo autorizado y API vuelve a validar. |
+| P04 | Cambiar una sección incrementa membresía/época, invalida alcance anterior y exige captura nueva. |
+| P05 | `SetMemberClinicalPermissions` solo funciona online como propietario. |
+| P06 | Historial integrado filtra fuentes antes de total/página y cada detalle vuelve a autorizar. |
+| P07 | Logs, diagnóstico y «Por revisar» no revelan contenido clínico a actores sin permiso. |
+| P08 | Las cuatro secciones nuevas aplican `none/read/read_write` en Rust, captura, delta, recibos, IPC y presentación. |
+| P09 | Adjuntos exigen lectura vigente antes de metadatos o bytes; no hay descarga por URL/ID sin autorización. |
+| P10 | Series y crecimiento usan `measurements`; un recibo clínico histórico sin sección se deniega antes de leer resultado. |
 
-### 15.3 Reglas clínicas
-
-| ID | Comprobación requerida |
-|---|---|
-| F01 | Perfil ausente usa versión 0; sexo/fuente no se infieren y edad no se persiste como campo editable. |
-| F02 | Fechas parciales conservan precisión; no se inventan mes o día. |
-| F03 | Lista vacía, `none_known`, `unknown`, `refuted` y `entered-in-error` conservan significados distintos; altas/retiradas derivan revisión según API. |
-| F04 | Una atención puede existir sin cita y una cita admite varias; completar/cancelar/ausentar cita no crea ni invalida atención. |
-| F05 | Nota y antecedente no crean condición, última visita ni otros hechos; antecedente familiar conserva persona relacionada. |
-| F06 | Nueva medición usa ID nuevo; corrección conserva ID y añade versión; serie y resumen usan `measuredAt` y validez. |
-| F07 | Los cinco tipos y unidades validan componentes/rangos técnicos sin producir alertas, IMC o percentiles. |
-| F08 | `administered_here` exige atención válida de la misma ficha; `reported` no la finge; no se crean alergias automáticas. |
-| F09 | Historial integrado devuelve referencias sin contenido y las historias online no se confunden con el estado actual disponible offline. |
-
-### 15.4 Offline y sincronización
+### 16.3 Reglas clínicas
 
 | ID | Comprobación requerida |
 |---|---|
-| S01 | Con consumidor clínico incompleto, `includeClinical=false` no descarga entidades clínicas y la administración sigue funcionando. |
-| S02 | Con la vertical completa, `includeClinical=true` instala solo `clinicalSections` legibles, fuera de la ventana de citas y sin historias/timeline. |
-| S03 | Captura/base y página/cursor se confirman atómicamente; reinicio a mitad no mezcla generaciones ni borra Outbox. |
-| S04 | Grupos completos, duplicados, grupos vacíos, `remove`, correcciones y anulaciones se procesan sin retroceder versiones. |
-| S05 | Escritura local+Outbox sobrevive sin red y tras reinicio; provisionales se retiran solo con recibo aceptado+vista confirmada. |
-| S06 | Respuesta perdida tras commit remoto recupera el mismo resultado sin duplicar efectos; reutilizar ID con otro contenido falla. |
-| S07 | Dos dispositivos que editan la misma entidad producen conflicto conservado; ningún último escritor gana sobrescribe contenido clínico. |
-| S08 | Revocación, cursor/captura vencidos, alcance cambiado y SSE caído conservan trabajo y fuerzan la recuperación contractual. |
-| S09 | Las dependencias de atención provisional con nota/medición/vacuna/antecedente se conservan y respetan el límite de ocho. |
+| F01 | Perfil ausente usa versión 0; sexo/fuente no se infieren y edad no es editable. |
+| F02 | Fechas parciales conservan precisión. |
+| F03 | Lista vacía, `none_known`, `unknown`, `refuted` y `entered-in-error` conservan significados distintos. |
+| F04 | Atención puede existir sin cita y cita admite varias; acciones de cita no crean ni invalidan atención. |
+| F05 | Nota y antecedente no crean condición, última visita ni otros hechos. |
+| F06 | Nueva medición usa ID nuevo; corrección conserva ID y añade versión. |
+| F07 | Los cinco tipos y unidades validan rangos técnicos sin alertas. |
+| F08 | `administered_here` exige atención válida; `reported` no la finge. |
+| F09 | Historial devuelve referencias y las historias online no se confunden con estado offline. |
+| F10 | Medicación conserva fuente/precisión/revisión y no crea prescripción, consumo o adherencia. |
+| F11 | Plan preventivo es válido; completar acción no evalúa objetivo; cierre/cancelación son terminales. |
+| F12 | Informe corregido conserva historia y resultados vigentes sin duplicados; motivo y payload siguen esquema. |
+| F13 | Adjunto conserva metadatos/huella y bytes solo por su vía; subir no extrae ni acredita contenido. |
+| F14 | Nueva plantilla no reescribe registros anteriores ni rellena campos ausentes. |
+| F15 | Odontología valida FDI, superficies, tipos, duplicados, resolución y fecha de actuación realizada. |
+| F16 | Series no duplican correcciones; crecimiento identifica referencia/límites y no extrapola ni diagnostica. |
 
-### 15.5 Integración real de desarrollo
+### 16.4 Offline y sincronización
 
 | ID | Comprobación requerida |
 |---|---|
-| R01 | Con Keycloak/PostgreSQL de desarrollo y datos ficticios, dos perfiles/dispositivos completan activación, captura clínica, escritura, aceptación, descarga y reapertura. |
-| R02 | Se comprueban al menos `none`, `read` y `read_write` contra API real, incluidos captura, delta, SSE, duplicado y recuperación de resultado. |
-| R03 | Se ejecutan casos reales representativos de cada sección y sus anulaciones/correcciones; los resultados y vistas coinciden con API. |
-| R04 | Los límites que el entorno no permita forzar quedan escritos como pendientes. Ninguna prueba ignorada o entorno ausente se registra como éxito. |
+| S01 | Con consumidor clínico incompleto, `includeClinical=false` no descarga clínica y administración sigue funcionando. |
+| S02 | Con vertical completa, `includeClinical=true` instala solo secciones legibles fuera de ventana de citas y sin historias/timeline. |
+| S03 | Captura/base y página/cursor se confirman atómicamente; reinicio no mezcla generaciones ni borra Outbox. |
+| S04 | Grupos completos, duplicados, vacíos, `remove`, correcciones y anulaciones no retroceden versiones. |
+| S05 | Escritura local+Outbox sobrevive sin red y tras reinicio; provisional se retira con recibo+vista confirmada. |
+| S06 | Respuesta perdida recupera mismo resultado sin duplicar; reutilizar ID con otro contenido falla. |
+| S07 | Dos dispositivos producen conflicto conservado; ningún último escritor gana sobrescribe clínica. |
+| S08 | Revocación, cursor/captura vencidos, alcance cambiado y SSE caído fuerzan recuperación contractual. |
+| S09 | Dependencias de atención provisional se conservan y respetan límite de ocho. |
+| S10 | Los doce estados nuevos se proyectan por tipo, con metadatos de adjuntos y sin bytes/historias/analítica. |
+| S11 | Operación de adjunto conserva `contentBase64`, tamaño y SHA-256 tras reinicio y respuesta perdida sin duplicar efecto. |
+| S12 | Cambio de cualquiera de las doce secciones invalida alcance y evita mezclar vistas generacionales. |
+| S13 | Sin red no se fingen historias, descargas, series o crecimiento; cobertura local queda explícita. |
 
-La evidencia mínima incluirá comandos, resultados, revisión de calidad, pruebas de contrato, integración loopback y pruebas reales opt-in. Producción, datos reales, saturación, copias/restauración y despliegue requerirán otra aceptación.
+### 16.5 Integración real de desarrollo
 
-## 16. Condiciones de activación y entrega
+| ID | Comprobación requerida |
+|---|---|
+| R01 | Con Keycloak/PostgreSQL de desarrollo y datos ficticios, dos perfiles completan activación, captura, escritura, aceptación, descarga y reapertura. |
+| R02 | Se comprueban `none`, `read` y `read_write` contra API real, incluidos captura, delta, SSE, duplicado y recuperación. |
+| R03 | Casos reales de Etapas 1–2 y anulaciones/correcciones coinciden con API. |
+| R04 | Límites no forzables quedan pendientes; ninguna prueba ignorada o entorno ausente cuenta como éxito. |
+| R05 | Casos reales de cada bloque de Etapa 3 verifican operaciones, correcciones, permisos, sync y descarga de adjunto contra API de desarrollo. |
+| R06 | Series/crecimiento contrastan referencias y límites disponibles sin declarar dataset OMS completo; S3 real se acredita aparte o queda pendiente explícito. |
 
-La entrega podrá separar la actualización administrativa de la activación clínica, pero no declarará completa la vertical hasta que se cumplan estas condiciones:
+La evidencia mínima incluirá comandos, resultados, calidad, contratos, loopback y pruebas reales opt-in. Producción, datos reales, saturación, copias/restauración y despliegue requerirán otra aceptación.
 
-1. Fuentes generales del producto alineadas con el alcance clínico aprobado.
-2. Revisión `api-v1.3` fijada y regresiones administrativas correctas.
-3. Modelos y 24 acciones soportados contractualmente.
-4. Permisos de ocho secciones aplicados en Rust, captura, delta, resultados, IPC y presentación.
-5. Vistas, intenciones, proyectores y recuperación implementados sin pérdida de trabajo local.
-6. Historial y consultas remotas distinguidos de la vista offline disponible.
-7. Matrices de permisos, reglas, sincronización y privacidad verificadas.
-8. Pruebas reales de desarrollo ejecutadas o pendientes explícitas que impidan declarar la aceptación final.
-9. `includeClinical=true` habilitado solo después de las comprobaciones anteriores.
+## 17. Condiciones de activación y planes derivados
 
-## 17. Decisiones previas a los planes derivados
+La entrega podrá separar actualización administrativa, compatibilidad de Etapas 1–2 y activación de Etapa 3. No se declarará completo el alcance hasta que:
 
-Las formas del contrato remoto no están abiertas. Antes de implementar se deberá:
+1. Las fuentes generales estén alineadas con Etapas 1–3.
+2. Revisión, origen y huellas estén fijados y las regresiones anteriores pasen.
+3. Las 104 acciones y 37 proyecciones estén soportadas según el alcance seleccionado.
+4. Los doce permisos se apliquen en Rust, captura, delta, resultados, IPC y presentación.
+5. Vistas, intenciones, proyectores y recuperación conserven trabajo local.
+6. Historias, bytes y analítica online se distingan de la vista offline.
+7. Matrices de permisos, reglas, sincronización y privacidad estén verificadas.
+8. Las pruebas reales se ejecuten o queden pendientes explícitas que impidan aceptación final.
+9. `includeClinical=true` se habilite para el nuevo alcance solo después de esas comprobaciones.
+
+Antes de implementar se deberá:
 
 - Revisar y aprobar esta especificación.
-- Actualizar SRS, Plan Maestro, arquitectura y Plan de Diseño para retirar o delimitar las exclusiones clínicas anteriores sin borrar su historial.
-- Crear los planes pequeños y ordenados conforme al flujo del proyecto, separando al menos actualización transversal, núcleo clínico, proyecciones/sincronización, IPC/UI y verificación real.
-- Definir en cada plan migración, casos de uso Rust, datos SQLite, contratos públicos, permisos Tauri, recuperación y evidencia.
-- Mantener `includeClinical=false` en cualquier entrega intermedia que no complete todo el alcance clínico seleccionado.
-- Resolver cifrado y custodia antes de introducir datos reales.
-
-La experiencia visual detallada de las superficies clínicas se diseñará después de alinear el Plan de Diseño; esta especificación fija semántica, permisos y límites, no una composición visual inventada.
+- Crear planes pequeños y ordenados, separando actualización transversal, compatibilidad clínica, núcleo de Etapa 3, proyecciones/sincronización, adjuntos/analítica, IPC/UI y verificación real.
+- Definir en cada plan migración, casos Rust, datos SQLite, contratos públicos, permisos Tauri, recuperación y evidencia.
+- Mantener `includeClinical=false` en cualquier entrega intermedia que no complete el alcance clínico seleccionado.
+- Resolver cifrado y custodia antes de datos reales.
+- Diseñar las superficies de Etapa 3 después de alinear el Plan de Diseño; esta especificación no inventa su composición visual.
 
 ## 18. Trazabilidad resumida
 
-| Cambio API v1.3 | Secciones de esta especificación | Verificación principal |
+| Cambio del nuevo corte | Secciones | Verificación principal |
 |---|---|---|
-| Revisión y origen del bundle | §3, §4 | C01–C05 |
-| `clinicalPermissions` y acción online | §6, §7, §12 | P01–P05 |
-| 23 acciones clínicas de paciente | §8, §9 | F01–F09, S05–S09 |
-| Nuevos estados de operación | §4, §7, §8 | C02–C04, P02–P03 |
-| Nueve proyecciones clínicas | §6, §10 | C03, S02–S04 |
-| `includeClinical` y `clinicalSections` | §10, §16 | S01–S03, P04 |
-| Historial e historias clínicas | §9.7, §12 | P06, F09 |
-| Recuperación e idempotencia ampliada | §8, §11, §14 | S05–S09, R01–R04 |
-| Privacidad clínica | §7, §12, §13 | P01–P07, R02 |
+| Revisión, origen y huellas | §3, §4 | C01, C08 |
+| Doce permisos y autorización | §6, §7, §14 | P01–P10 |
+| 38 acciones de Etapa 3 | §8, §10 | C06, F10–F16 |
+| Doce proyecciones nuevas | §6, §11 | C07, S10–S13 |
+| `includeClinical` y `clinicalSections` | §11, §17 | S01–S03, P04 |
+| Informes y adjuntos | §8.4, §10.3, §12 | F12–F13, P09, S11 |
+| Plantillas y odontología | §8.5, §10.4–10.5 | F14–F15 |
+| Series y crecimiento | §10.6, §12 | F16, P10, R06 |
+| Recuperación e idempotencia | §8.6, §13, §15 | S05–S13, R01–R05 |
+| Privacidad clínica | §7, §13, §14 | P01–P10, R02 |
 
-Esta especificación termina cuando el comportamiento anterior está demostrado en el escritorio. La existencia de las rutas en API, una captura descargada o una pantalla aislada no constituye por sí sola esa evidencia.
+Esta especificación termina cuando el comportamiento objetivo está demostrado en el escritorio. La existencia de rutas en API, una captura descargada o una pantalla aislada no constituye por sí sola esa evidencia.

@@ -2,7 +2,7 @@
 
 > **Patient Hub, actualización del 2026-11-14:** el [plan maestro del Hub](../patient-hub-docs/Master-Plan.md) y sus [flujos](../patient-hub-docs/flujos-y-experiencia.md) añaden las plantillas públicas de médico y centro. S14 conserva sus reglas compatibles para una cita existente; su alcance anterior no definía el micrositio. La atribución de API propia al Hub queda sustituida por servidor completo en Nightingale API. El diseño detallado del nuevo micrositio está pendiente y pertenece al repositorio del Hub. Esta nota no modifica los valores de DESIGN.md ni aprueba implementación.
 
-> **Registro clínico, alcance del 2026-11-16:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las etapas clínicas 1 y 2 a la experiencia objetivo. Las superficies clínicas se diseñarán en sus tareas aprobadas con permisos, estados de cobertura y privacidad por sección; esta alineación no las declara diseñadas o implementadas ni modifica `design-prototype/`.
+> **Registro clínico, alcance del 2026-11-18:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 a la experiencia objetivo. Las superficies de medicación declarada, cuidados, informes/resultados, adjuntos, especialidades/odontología y analítica individual se diseñarán en sus tareas aprobadas con permisos, cobertura y privacidad por sección; esta alineación no las declara diseñadas o implementadas ni modifica `design-prototype/`.
 
 **Versión:** 0.1\
 **Fecha:** 2026-11-08\
@@ -118,7 +118,7 @@ La interfaz cubre:
 - Agenda y disponibilidad.
 - Creación y gestión de citas.
 - Datos administrativos de pacientes y contactos.
-- Registro clínico de las etapas 1 y 2, limitado por permisos de sección.
+- Registro clínico de las Etapas 1–3, limitado por permisos de sección: medicación declarada, cuidados, informes/resultados, adjuntos, especialidades/odontología y analítica individual incluidos como objetivo.
 - Solicitudes de cambio.
 - Lista de espera y ofertas.
 - Comunicaciones y respuestas.
@@ -132,7 +132,8 @@ La interfaz cubre:
 
 No se diseñarán como parte de esta versión:
 
-- Diagnósticos o recomendaciones automatizadas, imágenes clínicas, laboratorio y adjuntos.
+- Diagnósticos o recomendaciones automatizadas, extracción automática de resultados e integración con laboratorios.
+- Prescripción, récipes, órdenes de diagnóstico, PDF o QR.
 - Recomendaciones médicas automatizadas o predicción de ausencias.
 - Check-in, filas presenciales, pagos, seguros o autorizaciones.
 - Chat libre o compositor general de WhatsApp.

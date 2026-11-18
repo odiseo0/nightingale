@@ -211,6 +211,8 @@ Fuentes: [reqwest 0.12.28, `read_timeout`](https://docs.rs/reqwest/0.12.28/reqwe
 
 Las pruebas de consumidor leen la copia fija `api-v1.3`, comprueban los hashes del manifiesto, referencias, rutas consumidas, envoltorio, estados remotos y SSE. Sus fixtures estructurales detectan deriva sin red externa ni credenciales; no reemplazan la validación completa de negocio, fechas o zonas de API. Nunca se editan los artefactos importados para hacer pasar una prueba.
 
+El corte 2026-11-18 contiene 113 rutas, 176 esquemas, 104 acciones, doce permisos y 37 proyecciones, con `sourceHead=8b72ccce2dc0c9fa6164f893e0d7a62434e16e80`. La actualización documental validó esas formas y huellas sin cambiar código. Las pruebas Rust y sus fixtures conservan referencias al corte anterior y deberán actualizarse en el plan de consumo; no se ejecutaron como acreditación del nuevo bundle ni se modificaron para simular compatibilidad con Etapa 3.
+
 La matriz local usa dos archivos SQLite, perfiles y almacenes secretos falsos aislados. Activa dos dispositivos y ejerce una operación `RegisterPatient` sintética como sonda, sin implementar el componente Pacientes. Cubre indisponibilidad, commit remoto con respuesta perdida, GET tras reapertura, duplicado, descarga en ambos perfiles, conflicto, revocación, cursor/captura vencidos y SSE caído. Comprueba un solo efecto remoto y conservación de intenciones. La matriz externa descrita abajo pasó el 2026-11-02; sus fallos controlados y límites se registran por separado.
 
 La prueba optativa siguiente usa los adaptadores Rust reales contra una API local. Requiere el retorno OIDC y, si corresponde, el PEM indicados arriba:

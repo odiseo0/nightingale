@@ -11,7 +11,11 @@ Entradas nativas:
 
 El estado de la intención y el estado remoto son distintos. `accepted` de un recibo no mueve cursor ni sustituye la proyección. `remove` solo retira la vista. Repetir un grupo no proyecta otra vez. La captura y `baseCursor`, o la página y `nextCursor`, se confirman juntos.
 
-Desde T29, `SnapshotRecovery::rebuild` solicita `includeClinical=true` y conserva `clinicalSections`. Cursores administrativos o sin ese alcance exigen captura nueva. Los nueve tipos clínicos se proyectan mediante `ClinicalProjector`; la activación no mezcla generaciones ni borra intenciones.
+Desde T29, `SnapshotRecovery::rebuild` solicita `includeClinical=true` y conserva `clinicalSections` para Etapas 1–2. Cursores administrativos o sin ese alcance exigen captura nueva. Los nueve tipos clínicos actuales se proyectan mediante `ClinicalProjector`; la activación no mezcla generaciones ni borra intenciones.
+
+El bundle del 2026-11-18 pasa de 25 a 37 proyecciones totales y de nueve a 21 clínicas. Añade medicación declarada, cuatro estados de planes, informe/resultado/metadatos de adjunto, plantilla/registro y hallazgo/actuación odontológica. El consumidor deberá mapear cada `entityType` a su modelo exacto y vista propietaria antes de activar el nuevo alcance; mientras falte cobertura, la regla objetivo es `includeClinical=false`. La activación actual no acredita compatibilidad con las nuevas entidades y no se modificó código.
+
+Las capturas/deltas no contienen historias completas, bytes de adjuntos ni analítica. Los bytes se obtienen por su ruta de contenido con autorización vigente; series y crecimiento son consultas online con `measurements`. Cambios de las doce secciones o de época exigen captura nueva. Los recibos clínicos históricos sin sección se deniegan antes de leer resultados.
 
 `unknown` primero consulta su ID; un resultado temporal conocido puede reintentar POST. 404 y `RESULT_EXPIRED` requieren revisión. El modo manual retira una espera, sin cambiar ID, huella, contador o reservas vigentes. Una época nueva no reasigna operaciones antiguas.
 

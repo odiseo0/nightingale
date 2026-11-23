@@ -2,7 +2,9 @@
 
 Aplicación de escritorio para gestionar citas, reducir ausencias y mantener el registro clínico autorizado en consultas médicas. React llama a Rust mediante Tauri y Rust conserva el trabajo local en SQLite.
 
-Todavía no hay gestión de pacientes o citas, sesión, sincronización ni servicios web. No introduzcas datos reales: falta definir el cifrado y las claves.
+La aplicación actual implementa acceso OIDC/dispositivos, selección de cuenta, Outbox, capturas, delta, SSE, pacientes/contactos, servicios, agenda/disponibilidad y ciclo de citas. También incluye las Etapas clínicas 1–2 con ocho permisos y nueve proyecciones: perfil, condiciones, alergias, atenciones, notas, mediciones, vacunas y antecedentes. El trabajo permitido se guarda localmente sin red y queda pendiente de aceptación remota hasta que API lo confirme.
+
+La verificación real no es uniforme: el motor transversal y Citas tienen recorridos API/OIDC de desarrollo aceptados; Pacientes, Agenda, catálogo y la matriz clínica conservan pruebas reales pendientes. Etapa 3 y vademecum son objetivos documentados, no funciones del producto. No introduzcas datos reales: cifrado, claves, bloqueo, copias seguras, instaladores y operación de producción siguen pendientes.
 
 ## Arquitectura objetivo
 
@@ -20,9 +22,11 @@ Rust consumirá Nightingale API para los resultados del Hub y conservará una vi
 
 La [documentación del Patient Hub](patient-hub-docs/README.md), recopilada el 2026-11-14, contiene su [plan maestro](patient-hub-docs/Master-Plan.md) y [especificación técnica](patient-hub-docs/especificacion-tecnica.md). Incluye desde su primera versión las presentaciones públicas de médicos independientes y centros; no añade gestión interna completa de clínicas al escritorio ni acredita implementación del Hub.
 
-La [especificación de escritorio para API v1.3](docs/specifications/desktop-api-v1.3.md) fija la actualización administrativa y la vertical clínica objetivo de Etapas 1–3. La implementación actual cubre Etapas 1–2 contra el corte anterior; el bundle del 2026-11-18 añade cuatro permisos y doce proyecciones que todavía requieren actualización del consumidor. No se afirma compatibilidad completa con el nuevo alcance ni verificación clínica con API/OIDC real.
+La [especificación de escritorio para API v1.3](docs/specifications/desktop-api-v1.3.md) fija la actualización administrativa, la vertical clínica objetivo de Etapas 1–3 y la consulta online del vademecum. La implementación actual cubre Etapas 1–2 contra el corte anterior; el bundle del 2026-11-22 contiene 117 rutas, 205 esquemas, 104 acciones, doce permisos y 37 proyecciones. Añade cuatro lecturas de vademecum y cambios contractuales que todavía requieren actualización del consumidor. No se afirma compatibilidad completa con el nuevo alcance ni verificación clínica con API/OIDC real.
 
-Sin conexión se usarán los últimos permisos válidos; cambiarlos requiere conexión. El [ADR vigente y su diagrama](docs/decisions/transactional-sync-three-projects.md) y las especificaciones breves de [Nightingale API](docs/specifications/nightingale-api.md) y [Patient Hub](docs/specifications/nightingale-patient-hub.md) recogen el diseño. Los otros dos repositorios se crearán aparte. Son objetivos del producto; la base disponible sigue limitada al diagnóstico y los metadatos SQLite descritos arriba.
+El vademecum es un catálogo global autenticado, online y de solo lectura. No pertenece a la medicación declarada del paciente, no añade permiso clínico y no se guarda en SQLite, Outbox, capturas o delta. Su futura pantalla deberá conservar avisos médicos, fuentes, procedencia, revisión y estados de indisponibilidad.
+
+Sin conexión se usarán los últimos permisos válidos; cambiarlos requiere conexión. El [ADR vigente y su diagrama](docs/decisions/transactional-sync-three-projects.md) y las especificaciones breves de [Nightingale API](docs/specifications/nightingale-api.md) y [Patient Hub](docs/specifications/nightingale-patient-hub.md) recogen el diseño. Los tres proyectos tienen repositorios separados. Este repositorio contiene el escritorio y sus copias de consumo; no incluye servidores cloud ni la interfaz web del Hub.
 
 ## Empezar
 

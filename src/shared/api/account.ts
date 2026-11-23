@@ -41,5 +41,5 @@ export const updateAccountPolicy = (request: { expectedVersion: number; noShowGr
 export const setAccountStatus = (request: { expectedVersion: number; status: AccountStatus }) =>
   invoke<AccountMutationResult>("account_set_status", { request });
 
-export type ClinicalPermissions = Record<"clinicalProfile"|"conditions"|"allergies"|"encounters"|"notes"|"measurements"|"immunizations"|"antecedents","none"|"read"|"read_write">;
+export type ClinicalPermissions = Record<"clinicalProfile"|"conditions"|"allergies"|"encounters"|"notes"|"measurements"|"immunizations"|"antecedents"|"carePlans"|"declaredMedications"|"diagnosticReports"|"specialtyTemplates","none"|"read"|"read_write">;
 export const setMemberClinicalPermissions = (request: { userId: string; expectedMembershipVersion: number; clinicalPermissions: ClinicalPermissions }) => invoke<AccountMutationResult>("account_set_member_clinical_permissions", { request });

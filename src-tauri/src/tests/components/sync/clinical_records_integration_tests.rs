@@ -19,7 +19,7 @@ fn condition(version: i64) -> Value {
 }
 fn access() -> Value {
     let s = scope();
-    json!({"accountId":s.account_id,"userId":s.user_id,"deviceId":s.device_id,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":[],"clinicalPermissions":{"clinicalProfile":"none","conditions":"read_write","allergies":"none","encounters":"none","notes":"none","measurements":"none","immunizations":"none","antecedents":"none"}})
+    json!({"accountId":s.account_id,"userId":s.user_id,"deviceId":s.device_id,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":[],"clinicalPermissions":{"clinicalProfile":"none","conditions":"read_write","allergies":"none","encounters":"none","notes":"none","measurements":"none","immunizations":"none","antecedents":"none","carePlans":"none","declaredMedications":"none","diagnosticReports":"none","specialtyTemplates":"none"}})
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn clinical_capture_delta_and_reopen_preserve_scope_and_outbox() {
         };
         assert!(matches!(
             recovery
-                .rebuild_clinical(
+                .rebuild(
                     &credential(&config),
                     &scope(),
                     &SystemClock,

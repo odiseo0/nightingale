@@ -144,7 +144,7 @@ fn accounts(id: &str, total: u64) -> Value {
 }
 
 fn access(status: &str) -> Value {
-    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"role":"assistant","status":status,"permissionEpoch":3,"allowedActions":["RegisterPatient","UpdateAccountPolicy","RegisterAccountDevice"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read","allergies":"none","encounters":"read_write","notes":"read","measurements":"none","immunizations":"read_write","antecedents":"read"}})
+    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"role":"assistant","status":status,"permissionEpoch":3,"allowedActions":["RegisterPatient","UpdateAccountPolicy","RegisterAccountDevice"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read","allergies":"none","encounters":"read_write","notes":"read","measurements":"none","immunizations":"read_write","antecedents":"read","carePlans":"read_write","declaredMedications":"none","diagnosticReports":"read","specialtyTemplates":"read_write"}})
 }
 
 fn error(code: &str) -> Value {
@@ -243,7 +243,7 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                         .to_ascii_lowercase()
                         .contains(&format!("authorization: bearer {OIDC_TOKEN}"))
                 );
-                assert_eq!(body(request)["localSchemaVersion"], 12);
+                assert_eq!(body(request)["localSchemaVersion"], 13);
 
                 return (201, issue());
             }
@@ -307,6 +307,13 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
             (ClinicalSection::Measurements, ClinicalLevel::None),
             (ClinicalSection::Immunizations, ClinicalLevel::ReadWrite),
             (ClinicalSection::Antecedents, ClinicalLevel::Read),
+            (ClinicalSection::CarePlans, ClinicalLevel::ReadWrite),
+            (ClinicalSection::DeclaredMedications, ClinicalLevel::None),
+            (ClinicalSection::DiagnosticReports, ClinicalLevel::Read),
+            (
+                ClinicalSection::SpecialtyTemplates,
+                ClinicalLevel::ReadWrite,
+            ),
         ] {
             assert_eq!(access.clinical_level(section), expected);
         }
@@ -864,4 +871,106 @@ fn manual_c02_activation_and_local_logout() {
         );
         // Only the device ID is printed. The server device remains for manual review.
     });
+}
+
+#[test]
+fn legacy_missing_or_incomplete_clinical_access_stays_ungranted_for_twelve_sections() {
+    use crate::components::identity::domain::{
+        AccessRole, AccessStatus, AccountAccess, ClinicalPermissions,
+    };
+    use crate::components::identity::repository::{AccessStore, SqliteAccessStore};
+    use crate::shared_kernel::id::{AccountId, DeviceId, UserId};
+
+    let mut connection = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+    let account = AccountId::try_from(ACCOUNT.to_owned()).unwrap();
+    let user = UserId::try_from(USER.to_owned()).unwrap();
+    let device = DeviceId::try_from(DEVICE.to_owned()).unwrap();
+    let legacy_eight = serde_json::json!({
+        "clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write",
+        "encounters":"read_write","notes":"read_write","measurements":"read_write",
+        "immunizations":"read_write","antecedents":"read_write"
+    })
+    .to_string();
+
+    for (label, stored) in [("missing", None), ("incomplete-legacy", Some(legacy_eight))] {
+        connection
+            .execute(
+                "INSERT INTO identity_account_access (account_id,user_id,device_id,role,status,permission_epoch,allowed_actions,clinical_permissions,checked_at)
+                 VALUES (?1,?2,?3,'owner','active',1,'[]',?4,1)
+                 ON CONFLICT (account_id,user_id,device_id) DO UPDATE SET clinical_permissions=excluded.clinical_permissions",
+                rusqlite::params![ACCOUNT, USER, DEVICE, stored],
+            )
+            .unwrap();
+
+        let access = SqliteAccessStore
+            .access(&connection, &account, &user, &device)
+            .unwrap()
+            .unwrap_or_else(|| panic!("{label} access row must still load"));
+        assert_eq!(access.status, AccessStatus::Active, "{label}");
+        assert!(
+            access.clinical_permissions.is_none(),
+            "{label} access must stay ungranted"
+        );
+        for section in [
+            ClinicalSection::ClinicalProfile,
+            ClinicalSection::Conditions,
+            ClinicalSection::Allergies,
+            ClinicalSection::Encounters,
+            ClinicalSection::Notes,
+            ClinicalSection::Measurements,
+            ClinicalSection::Immunizations,
+            ClinicalSection::Antecedents,
+            ClinicalSection::CarePlans,
+            ClinicalSection::DeclaredMedications,
+            ClinicalSection::DiagnosticReports,
+            ClinicalSection::SpecialtyTemplates,
+        ] {
+            assert_eq!(
+                access.clinical_level(section),
+                ClinicalLevel::None,
+                "{label} {section:?}"
+            );
+        }
+    }
+
+    // A complete twelve-scope response grants exactly what it states.
+    let complete = AccountAccess {
+        context: serde_json::from_value(serde_json::json!({
+            "accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"permissionEpoch":2
+        }))
+        .unwrap(),
+        role: AccessRole::Owner,
+        status: AccessStatus::Active,
+        allowed_actions: vec![],
+        clinical_permissions: Some(
+            serde_json::from_value::<ClinicalPermissions>(serde_json::json!({
+                "clinicalProfile":"none","conditions":"none","allergies":"none",
+                "encounters":"none","notes":"none","measurements":"none",
+                "immunizations":"none","antecedents":"none",
+                "carePlans":"read","declaredMedications":"none",
+                "diagnosticReports":"none","specialtyTemplates":"read_write"
+            }))
+            .unwrap(),
+        ),
+        checked_at_millis: 2,
+    };
+    let tx = connection.transaction().unwrap();
+    SqliteAccessStore.save_access(&tx, &complete).unwrap();
+    tx.commit().unwrap();
+    let access = SqliteAccessStore
+        .access(&connection, &account, &user, &device)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        access.clinical_level(ClinicalSection::CarePlans),
+        ClinicalLevel::Read
+    );
+    assert_eq!(
+        access.clinical_level(ClinicalSection::SpecialtyTemplates),
+        ClinicalLevel::ReadWrite
+    );
+    assert_eq!(
+        access.clinical_level(ClinicalSection::DeclaredMedications),
+        ClinicalLevel::None
+    );
 }

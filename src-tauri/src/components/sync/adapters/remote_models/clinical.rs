@@ -2,7 +2,7 @@ use super::{ProjectionId, required_nullable};
 use crate::components::identity::domain::ClinicalPermissions;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClinicalSourceType {
     Patient,
@@ -12,7 +12,7 @@ pub enum ClinicalSourceType {
     Unknown,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SexAtBirth {
     Male,
@@ -21,7 +21,7 @@ pub enum SexAtBirth {
     Unknown,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConditionClinicalStatus {
     Active,
@@ -33,7 +33,7 @@ pub enum ConditionClinicalStatus {
     Unknown,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConditionVerificationStatus {
     Unconfirmed,
@@ -45,7 +45,7 @@ pub enum ConditionVerificationStatus {
     EnteredInError,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AllergyClinicalStatus {
     Active,
@@ -53,7 +53,7 @@ pub enum AllergyClinicalStatus {
     Resolved,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AllergyVerificationStatus {
     Unconfirmed,
@@ -64,7 +64,7 @@ pub enum AllergyVerificationStatus {
     EnteredInError,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AllergyType {
     Allergy,
@@ -72,7 +72,7 @@ pub enum AllergyType {
     Unknown,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecordStatus {
     Valid,
@@ -80,7 +80,7 @@ pub enum RecordStatus {
     EnteredInError,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InformationStatus {
     NotRecorded,
@@ -90,14 +90,14 @@ pub enum InformationStatus {
     HasEntries,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReviewSection {
     Conditions,
     Allergies,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AntecedentCategory {
     Personal,
@@ -105,7 +105,7 @@ pub enum AntecedentCategory {
     Other,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RecordKind {
     AdministeredHere,
@@ -113,7 +113,7 @@ pub enum RecordKind {
     Unknown,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MeasurementKind {
     Weight,

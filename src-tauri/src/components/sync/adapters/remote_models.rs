@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 mod clinical;
 pub use clinical::*;
 
+mod stage_three;
+pub use stage_three::*;
+
 /// UUIDv7 for a transport reference, without adding business IDs to the kernel.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -544,6 +547,18 @@ pub enum RemoteState {
     PatientMeasurement(PatientMeasurementResponse),
     PatientImmunization(PatientImmunizationResponse),
     PatientAntecedent(PatientAntecedentResponse),
+    DeclaredMedication(DeclaredMedicationResponse),
+    CarePlan(CarePlanResponse),
+    CarePlanGoal(CarePlanGoalResponse),
+    CarePlanAction(CarePlanActionResponse),
+    CarePlanReview(CarePlanReviewResponse),
+    DiagnosticReport(DiagnosticReportResponse),
+    DiagnosticReportResult(DiagnosticReportResultResponse),
+    ReportAttachment(ReportAttachmentResponse),
+    SpecialtyTemplate(SpecialtyTemplateResponse),
+    SpecialtyRecord(SpecialtyRecordResponse),
+    DentalFinding(DentalFindingResponse),
+    DentalTreatment(DentalTreatmentResponse),
 }
 
 impl RemoteState {
@@ -574,6 +589,18 @@ impl RemoteState {
             Self::PatientMeasurement(state) => state.version,
             Self::PatientImmunization(state) => state.version,
             Self::PatientAntecedent(state) => state.version,
+            Self::DeclaredMedication(state) => state.version,
+            Self::CarePlan(state) => state.version,
+            Self::CarePlanGoal(state) => state.version,
+            Self::CarePlanAction(state) => state.version,
+            Self::CarePlanReview(state) => state.version,
+            Self::DiagnosticReport(state) => state.version,
+            Self::DiagnosticReportResult(state) => state.version,
+            Self::ReportAttachment(state) => state.version,
+            Self::SpecialtyTemplate(state) => state.version,
+            Self::SpecialtyRecord(state) => state.version,
+            Self::DentalFinding(state) => state.version,
+            Self::DentalTreatment(state) => state.version,
         }
     }
 
@@ -610,6 +637,20 @@ impl RemoteState {
             Self::PatientMeasurement(state) => serde_json::json!(state.measurement_id),
             Self::PatientImmunization(state) => serde_json::json!(state.immunization_id),
             Self::PatientAntecedent(state) => serde_json::json!(state.antecedent_id),
+            Self::DeclaredMedication(state) => serde_json::json!(state.medication_id),
+            Self::CarePlan(state) => serde_json::json!(state.plan_id),
+            Self::CarePlanGoal(state) => serde_json::json!(state.goal_id),
+            Self::CarePlanAction(state) => serde_json::json!(state.action_id),
+            Self::CarePlanReview(state) => serde_json::json!(state.review_id),
+            Self::DiagnosticReport(state) => serde_json::json!(state.report_id),
+            Self::DiagnosticReportResult(state) => serde_json::json!(state.result_id),
+            Self::ReportAttachment(state) => serde_json::json!(state.attachment_id),
+            Self::SpecialtyTemplate(state) => {
+                serde_json::json!({"templateId": state.template_id, "version": state.version})
+            }
+            Self::SpecialtyRecord(state) => serde_json::json!(state.record_id),
+            Self::DentalFinding(state) => serde_json::json!(state.finding_id),
+            Self::DentalTreatment(state) => serde_json::json!(state.treatment_id),
         }
     }
 }

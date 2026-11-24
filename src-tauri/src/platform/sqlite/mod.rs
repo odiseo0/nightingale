@@ -74,6 +74,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0012_clinical_records",
         sql: include_str!("../../../migrations/0012_clinical_records.sql"),
     },
+    Migration {
+        version: 13,
+        name: "0013_clinical_stage_three",
+        sql: include_str!("../../../migrations/0013_clinical_stage_three.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -896,5 +901,190 @@ mod tests {
                 .unwrap(),
             2
         );
+    }
+    #[test]
+    fn clinical_stage_three_upgrade_from_twelve_preserves_work_and_enforces_scope() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..12]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_condition_view (account_id,user_id,device_id,entity_id,patient_id,section,state,version)
+                 VALUES ('a','u','d','e1','p1',NULL,'{}',1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_local (account_id,user_id,device_id,operation_id,entity_type,entity_id,patient_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at)
+                 VALUES ('a','u','d','o1','patient_condition','e1','p1','UpdatePatientCondition',1,NULL,'[]','{}','{}',1)",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            13
+        );
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM clinical_condition_view", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1,
+            "existing accepted views survive the upgrade"
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT patient_id, action FROM clinical_local WHERE operation_id='o1'",
+                    [],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )
+                .unwrap(),
+            ("p1".to_owned(), "UpdatePatientCondition".to_owned()),
+            "existing intentions survive the rebuild"
+        );
+
+        for table in [
+            "clinical_declared_medication_view",
+            "clinical_care_plan_view",
+            "clinical_care_plan_goal_view",
+            "clinical_care_plan_action_view",
+            "clinical_care_plan_review_view",
+            "clinical_diagnostic_report_view",
+            "clinical_diagnostic_report_result_view",
+            "clinical_report_attachment_view",
+            "clinical_specialty_template_view",
+            "clinical_specialty_record_view",
+            "clinical_dental_finding_view",
+            "clinical_dental_treatment_view",
+        ] {
+            assert!(connection.table_exists(None, table).unwrap(), "{table}");
+        }
+        assert_eq!(
+            connection
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+
+        // Account-scoped template intentions may omit the patient; versions of
+        // one template coexist under the composite key.
+        connection
+            .execute(
+                "INSERT INTO clinical_local (account_id,user_id,device_id,operation_id,entity_type,entity_id,patient_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at)
+                 VALUES ('a','u','d','o2','specialty_template','t1',NULL,'CreateSpecialtyTemplate',0,NULL,'[]','{}','{}',2)",
+                [],
+            )
+            .unwrap();
+        for (template_version, version) in [(1, 1), (2, 2)] {
+            connection
+                .execute(
+                    "INSERT INTO clinical_specialty_template_view (account_id,user_id,device_id,template_id,template_version,state,version)
+                     VALUES ('a','u','d','t1',?1,'{}',?2)",
+                    rusqlite::params![template_version, version],
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT count(*) FROM clinical_specialty_template_view WHERE template_id='t1'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap(),
+            2,
+            "retired template versions are retained"
+        );
+
+        // Patient-owned operations still require a real patient ID.
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO clinical_local (account_id,user_id,device_id,operation_id,entity_type,entity_id,patient_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at)
+                     VALUES ('a','u','d','o3','care_plan','e2',NULL,'CreatePatientCarePlan',0,NULL,'[]','{}','{}',3)",
+                    [],
+                )
+                .is_err(),
+            "patient-owned intentions must keep a patient"
+        );
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO clinical_specialty_template_view (account_id,user_id,device_id,template_id,template_version,state,version)
+                     VALUES ('a','u','d','t1',0,'{}',0)",
+                    [],
+                )
+                .is_err(),
+            "versions must be positive"
+        );
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO clinical_care_plan_view (account_id,user_id,device_id,entity_id,patient_id,state,version)
+                     VALUES ('a','u','d','e2','p1','not json',1)",
+                    [],
+                )
+                .is_err(),
+            "states must be JSON objects"
+        );
+        drop(connection);
+
+        // Reopen is idempotent and snapshot replacement tables keep their rows.
+        let before = fs::read(&path).unwrap();
+        let connection = open(&path).unwrap();
+        assert_eq!(connection.total_changes(), 0);
+        drop(connection);
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn failed_clinical_stage_three_migration_rolls_back_completely() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..12]).unwrap();
+        drop(connection);
+
+        let mut migrations = MIGRATIONS.to_vec();
+        let broken_sql = format!(
+            "{}
+INVALID SQL;",
+            MIGRATIONS[12].sql
+        );
+        migrations[12].sql = &broken_sql;
+        let mut connection = Connection::open(&path).unwrap();
+        assert!(migrate(&mut connection, &migrations).is_err());
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            12
+        );
+        assert!(
+            !connection
+                .table_exists(None, "clinical_care_plan_view")
+                .unwrap()
+        );
+        // The rebuilt table kept its old shape and content rules.
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO clinical_local (account_id,user_id,device_id,operation_id,entity_type,entity_id,patient_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at)
+                     VALUES ('a','u','d','o9','specialty_template','t1',NULL,'CreateSpecialtyTemplate',0,NULL,'[]','{}','{}',9)",
+                    [],
+                )
+                .is_err(),
+            "pre-upgrade table still requires patient_id"
+        );
+        drop(connection);
+        assert!(open(&path).is_ok());
     }
 }

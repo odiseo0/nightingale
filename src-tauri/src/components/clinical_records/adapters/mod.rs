@@ -1,5 +1,9 @@
 pub mod inbound;
+pub mod inbound_care;
+pub mod inbound_dentistry;
 pub mod inbound_online;
+pub mod inbound_reports;
+pub mod inbound_specialty;
 pub mod online;
 pub mod outbound;
 pub mod projector;

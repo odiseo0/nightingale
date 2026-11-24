@@ -35,6 +35,10 @@ pub enum ClinicalSection {
     Measurements,
     Immunizations,
     Antecedents,
+    CarePlans,
+    DeclaredMedications,
+    DiagnosticReports,
+    SpecialtyTemplates,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +52,10 @@ pub struct ClinicalPermissions {
     pub measurements: ClinicalLevel,
     pub immunizations: ClinicalLevel,
     pub antecedents: ClinicalLevel,
+    pub care_plans: ClinicalLevel,
+    pub declared_medications: ClinicalLevel,
+    pub diagnostic_reports: ClinicalLevel,
+    pub specialty_templates: ClinicalLevel,
 }
 
 impl ClinicalPermissions {
@@ -61,6 +69,10 @@ impl ClinicalPermissions {
             ClinicalSection::Measurements => self.measurements,
             ClinicalSection::Immunizations => self.immunizations,
             ClinicalSection::Antecedents => self.antecedents,
+            ClinicalSection::CarePlans => self.care_plans,
+            ClinicalSection::DeclaredMedications => self.declared_medications,
+            ClinicalSection::DiagnosticReports => self.diagnostic_reports,
+            ClinicalSection::SpecialtyTemplates => self.specialty_templates,
         }
     }
 }

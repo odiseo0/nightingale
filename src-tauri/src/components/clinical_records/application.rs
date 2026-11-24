@@ -24,6 +24,10 @@ pub enum Section {
     Measurements,
     Immunizations,
     Antecedents,
+    CarePlans,
+    DeclaredMedications,
+    DiagnosticReports,
+    SpecialtyTemplates,
 }
 
 impl Section {
@@ -37,6 +41,10 @@ impl Section {
             Self::Measurements => ClinicalSection::Measurements,
             Self::Immunizations => ClinicalSection::Immunizations,
             Self::Antecedents => ClinicalSection::Antecedents,
+            Self::CarePlans => ClinicalSection::CarePlans,
+            Self::DeclaredMedications => ClinicalSection::DeclaredMedications,
+            Self::DiagnosticReports => ClinicalSection::DiagnosticReports,
+            Self::SpecialtyTemplates => ClinicalSection::SpecialtyTemplates,
         }
     }
 
@@ -50,6 +58,12 @@ impl Section {
             Self::Measurements => "clinical_measurement_view",
             Self::Immunizations => "clinical_immunization_view",
             Self::Antecedents => "clinical_antecedent_view",
+            Self::CarePlans => "clinical_care_plan_view",
+            Self::DeclaredMedications => "clinical_declared_medication_view",
+            Self::DiagnosticReports => "clinical_diagnostic_report_view",
+            // The templates section spans account-scoped templates, patient
+            // records, and dentistry; generic per-patient reads use records.
+            Self::SpecialtyTemplates => "clinical_specialty_record_view",
         }
     }
 }
@@ -109,7 +123,9 @@ pub struct Mutation {
     pub entity_type: String,
     /// Remote entityKey; for reviews it stays the patient UUID.
     pub entity_id: String,
-    pub patient_id: String,
+    /// `None` only for account-scoped template intentions; the SQLite check
+    /// keeps patient-owned actions requiring a real patient ID.
+    pub patient_id: Option<String>,
     /// Review identity: when set, the edit base resolves on the review view
     /// keyed {patient, section} instead of on `section`'s own view.
     pub review: Option<ReviewSection>,
@@ -163,6 +179,13 @@ impl ClinicalRecords<'_> {
             .collect())
     }
 
+    /// Account-scoped template listing, retired versions included.
+    pub fn templates(&self) -> Result<Vec<(String, i64)>> {
+        self.authorize(Section::SpecialtyTemplates, ClinicalLevel::Read)?;
+
+        super::adapters::outbound::list_templates(self.connection, &self.access.context)
+    }
+
     pub fn mutate(
         &mut self,
         mutation: Mutation,
@@ -173,16 +196,47 @@ impl ClinicalRecords<'_> {
         if !mutation.payload.is_object()
             || !mutation.draft.is_object()
             || mutation.entity_id.is_empty()
-            || mutation.patient_id.is_empty()
         {
             return Err(ClinicalError::validation());
         }
 
-        let current = if let Some(section) = mutation.review {
+        // Account-scoped template intentions carry no patient; every
+        // patient-owned action still requires a real patient ID.
+        let account_scoped = mutation.patient_id.is_none();
+        if account_scoped != (mutation.entity_type == "specialty_template") {
+            return Err(ClinicalError::validation());
+        }
+
+        if mutation
+            .patient_id
+            .as_ref()
+            .is_some_and(|patient_id| patient_id.is_empty())
+        {
+            return Err(ClinicalError::validation());
+        }
+
+        let current = if mutation.entity_type == "specialty_template" {
+            read_template(self.connection, &self.access.context, &mutation.entity_id)?
+        } else if let Some(view) =
+            super::adapters::outbound::stage_three_view(&mutation.entity_type)
+        {
+            // Stage 3 entities resolve on their own view, including children
+            // (goals, actions, reviews, results, treatments).
+            read_entity_kind(
+                self.connection,
+                &self.access.context,
+                view.table,
+                view.entity_type,
+                &mutation.entity_id,
+            )?
+        } else if let Some(section) = mutation.review {
             read_review(
                 self.connection,
                 &self.access.context,
-                &mutation.patient_id,
+                mutation
+                    .patient_id
+                    .as_deref()
+                    .ok_or_else(ClinicalError::validation)?,
                 section,
             )?
         } else {
@@ -415,6 +469,21 @@ pub(crate) fn review_key(section: ReviewSection) -> &'static str {
     }
 }
 
+/// Reads one account-scoped template across its composite versions: the
+/// accepted state is the newest stored version, and local intentions chain on
+/// the template ID, so edits resolve against the latest known base.
+pub(crate) fn read_template(
+    connection: &Connection,
+    scope: &OperationContext,
+    template_id: &str,
+) -> Result<EntityView> {
+    let accepted = super::adapters::outbound::latest_template(connection, scope, template_id)?;
+    let intents =
+        super::adapters::outbound::intents(connection, scope, "specialty_template", template_id)?;
+
+    entity_view(connection, scope, accepted, intents)
+}
+
 fn entity_view(
     connection: &Connection,
     scope: &OperationContext,
@@ -498,6 +567,10 @@ pub(crate) fn entity_type(section: Section) -> &'static str {
         Section::Measurements => "patient_measurement",
         Section::Immunizations => "patient_immunization",
         Section::Antecedents => "patient_antecedent",
+        Section::CarePlans => "care_plan",
+        Section::DeclaredMedications => "declared_medication",
+        Section::DiagnosticReports => "diagnostic_report",
+        Section::SpecialtyTemplates => "specialty_record",
     }
 }
 

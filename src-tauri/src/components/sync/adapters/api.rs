@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 // These contract fields are required even when their value is null.
 // https://serde.rs/field-attrs.html#deserialize_with
-pub(super) fn required_nullable<'de, D, T>(
+pub(crate) fn required_nullable<'de, D, T>(
     deserializer: D,
 ) -> std::result::Result<Option<T>, D::Error>
 where

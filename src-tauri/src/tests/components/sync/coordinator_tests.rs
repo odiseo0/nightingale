@@ -708,7 +708,9 @@ fn manual_t13_cycle_with_development_api() {
 fn expired_cursor_after_pending_release_starts_one_fresh_capture_in_same_cycle() {
     tauri::async_runtime::block_on(async {
         let db = Database::new();
-        db.data.lock().unwrap().execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,1,?4,?5,?6,?7,0,?8)",rusqlite::params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),"019a1234-0000-7000-8000-000000000500","old-base",serde_json::to_string(&cursor("base").window).unwrap(),"2026-10-30T23:00:00Z",i64::MAX]).unwrap();
+        let mut pending_window = cursor("base").window.clone();
+        pending_window["includeClinical"] = json!(true);
+        db.data.lock().unwrap().execute("INSERT INTO sync_snapshot_recovery (account_id,user_id,device_id,permission_epoch,snapshot_id,base_cursor,window,expires_at,item_count,next_page) VALUES (?1,?2,?3,1,?4,?5,?6,?7,0,?8)",rusqlite::params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),"019a1234-0000-7000-8000-000000000500","old-base",serde_json::to_string(&pending_window).unwrap(),"2026-10-30T23:00:00Z",i64::MAX]).unwrap();
         let mut created = false;
         let api = TestApi::new(14, move |request| {
             if request.contains("/access ") {

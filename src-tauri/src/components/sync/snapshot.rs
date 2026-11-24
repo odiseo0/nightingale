@@ -55,6 +55,10 @@ pub enum ClinicalSection {
     Measurements,
     Immunizations,
     Antecedents,
+    CarePlans,
+    DeclaredMedications,
+    DiagnosticReports,
+    SpecialtyTemplates,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -272,29 +276,15 @@ impl SnapshotRecovery<'_> {
 
     /// Resumes one durable snapshot. Restart discards only staging.
     /// API checks expiration on pages and on the final metadata read.
+    ///
+    /// Stage 3 consumers are not complete yet: production requests the
+    /// administrative scope only. T34 flips this to the full clinical scope
+    /// once every Stage 3 consumer exists.
+    /// Production activation (T34): all Stage 3 consumers exist, so the
+    /// production scope requests the complete twelve-section clinical scope.
+    /// The recovery check below still replaces a scope whose include flag or
+    /// section list does not match the request.
     pub async fn rebuild(
-        &self,
-        credential: &DeviceCredential,
-        scope: &OperationContext,
-        clock: &impl Clock,
-        mode: SnapshotMode,
-        projector: &impl RemoteProjector,
-    ) -> Result<SnapshotOutcome, DispatchFailure> {
-        self.rebuild_scoped(
-            credential,
-            scope,
-            clock,
-            mode,
-            projector,
-            SnapshotRequest {
-                include_clinical: true,
-            },
-        )
-        .await
-    }
-
-    #[cfg(test)]
-    pub async fn rebuild_clinical(
         &self,
         credential: &DeviceCredential,
         scope: &OperationContext,

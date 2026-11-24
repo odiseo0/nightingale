@@ -70,17 +70,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "de3bbcbcca3f3d26a6ac27e071d8f226630f7eb3"
+        "6bf5dbfc8de399670d8d7b59f4569bbd4e4094db"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "a575a52c4f692a24cdf526ecdbd3310fc05c4b9f6b99c416c2294d0e7968fddd"
+        "bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        66
+        104
     );
 
     for action in administrative_actions {
@@ -1160,8 +1160,686 @@ fn clinical_projection_models_keys_and_member_operation_state_match_fixed_schema
 
     let member: crate::components::sync::adapters::remote_models::MemberClinicalPermissionsResponse = serde_json::from_value(json!({
         "userId":patient,
-        "clinicalPermissions":{"clinicalProfile":"none","conditions":"read","allergies":"read_write","encounters":"none","notes":"read","measurements":"read_write","immunizations":"none","antecedents":"read"},
+        "clinicalPermissions":{"clinicalProfile":"none","conditions":"read","allergies":"read_write","encounters":"none","notes":"read","measurements":"read_write","immunizations":"none","antecedents":"read","carePlans":"read","declaredMedications":"none","diagnosticReports":"read_write","specialtyTemplates":"none"},
         "membershipVersion":2
     })).unwrap();
     assert_eq!(member.membership_version, 2);
+    use crate::components::identity::domain::{
+        ClinicalLevel, ClinicalPermissions, ClinicalSection,
+    };
+    fn level(permissions: &ClinicalPermissions, section: ClinicalSection) -> &'static str {
+        match permissions.level(section) {
+            ClinicalLevel::None => "none",
+            ClinicalLevel::Read => "read",
+            ClinicalLevel::ReadWrite => "read_write",
+        }
+    }
+    let permissions = member.clinical_permissions;
+    assert_eq!(level(&permissions, ClinicalSection::CarePlans), "read");
+    assert_eq!(
+        level(&permissions, ClinicalSection::DeclaredMedications),
+        "none"
+    );
+    assert_eq!(
+        level(&permissions, ClinicalSection::DiagnosticReports),
+        "read_write"
+    );
+    assert_eq!(
+        level(&permissions, ClinicalSection::SpecialtyTemplates),
+        "none"
+    );
+    // Missing scopes are rejected instead of defaulted locally, and no
+    // clinicalAnalytics scope exists to be granted or inferred.
+    let mut partial = serde_json::to_value(&permissions).unwrap();
+    partial.as_object_mut().unwrap().remove("carePlans");
+    assert!(serde_json::from_value::<ClinicalPermissions>(partial).is_err());
+    let mut unknown = serde_json::to_value(&permissions).unwrap();
+    unknown["clinicalAnalytics"] = json!("read");
+    assert!(serde_json::from_value::<ClinicalPermissions>(unknown).is_err());
+}
+
+#[test]
+fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/accepted-operations.schema.json"
+    ))
+    .unwrap();
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let plan = "019a1234-0000-7000-8000-000000000020";
+    let goal = "019a1234-0000-7000-8000-000000000021";
+    let report = "019a1234-0000-7000-8000-000000000030";
+    let result = "019a1234-0000-7000-8000-000000000031";
+    let result_b = "019a1234-0000-7000-8000-000000000032";
+    let template = "019a1234-0000-7000-8000-000000000040";
+    let finding = "019a1234-0000-7000-8000-000000000050";
+    let sha256 = "b1f44d6c8a3e4f2a9c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6071";
+    let fixtures = [
+        // Declared medication: source and partial periods are preserved; review
+        // is its own action with an empty payload.
+        (
+            "DeclarePatientMedication",
+            0,
+            json!({"medicationName":"Synthetic medication","sourceType":"patient","patientId":patient,"startDate":"2026-11","doseDescription":"Synthetic dose"}),
+        ),
+        (
+            "UpdatePatientDeclaredMedication",
+            1,
+            json!({"medicationName":"Synthetic medication updated","sourceType":"caregiver","correctionReason":"Synthetic correction"}),
+        ),
+        ("ReviewPatientDeclaredMedication", 1, json!({})),
+        (
+            "InvalidatePatientDeclaredMedication",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Care plans: preventive plan without condition/encounter.
+        (
+            "CreatePatientCarePlan",
+            0,
+            json!({"title":"Synthetic plan","patientId":patient,"purpose":"Synthetic purpose","startDate":"2026-11-20"}),
+        ),
+        (
+            "UpdatePatientCarePlan",
+            1,
+            json!({"planStatus":"suspended","statusReason":"Synthetic suspension"}),
+        ),
+        (
+            "InvalidatePatientCarePlan",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Goals: measurable fields stay distinct; evaluation is its own action.
+        (
+            "AddCarePlanGoal",
+            0,
+            json!({"description":"Synthetic goal","goalKind":"measurable","planId":plan,"patientId":patient,"measurementKind":"weight","targetValue":70,"unit":"kg","expectedResult":"Synthetic expectation","dueDate":"2027-02"}),
+        ),
+        (
+            "UpdateCarePlanGoal",
+            1,
+            json!({"description":"Synthetic goal updated","targetValue":70.5}),
+        ),
+        (
+            "EvaluateCarePlanGoal",
+            1,
+            json!({"evaluationStatus":"achieved","note":"Synthetic evaluation"}),
+        ),
+        (
+            "InvalidateCarePlanGoal",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Actions: goal link stays within the same plan/patient.
+        (
+            "AddCarePlanAction",
+            0,
+            json!({"description":"Synthetic action","planId":plan,"patientId":patient,"goalId":goal,"dueDate":"2026-12-01"}),
+        ),
+        (
+            "UpdateCarePlanAction",
+            1,
+            json!({"description":"Synthetic action updated","dueDate":"2026-12-15"}),
+        ),
+        (
+            "CompleteCarePlanAction",
+            1,
+            json!({"completionNote":"Synthetic completion"}),
+        ),
+        (
+            "InvalidateCarePlanAction",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Reviews record communicated facts only.
+        (
+            "AddCarePlanReview",
+            0,
+            json!({"planId":plan,"patientId":patient,"summary":"Synthetic summary","findings":"Synthetic findings","reviewedAt":"2026-11-20T12:00:00Z","nextReviewDate":"2027-02-10"}),
+        ),
+        (
+            "InvalidateCarePlanReview",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Reports and results: correction carries the complete current result
+        // set with unique result IDs.
+        (
+            "CreateDiagnosticReport",
+            0,
+            json!({"sourceName":"Synthetic laboratory","sourceType":"external_document","reportKind":"laboratory","reportStatus":"preliminary","patientId":patient,"sampleDate":"2026-11-10","issuedDate":"2026-11-15","clinicalSummary":"Synthetic summary"}),
+        ),
+        (
+            "UpdateDiagnosticReport",
+            1,
+            json!({"reportStatus":"final","correctionReason":"Synthetic update"}),
+        ),
+        (
+            "CorrectDiagnosticReport",
+            1,
+            json!({"correctionReason":"Synthetic correction","results":[{"resultId":result,"analyteName":"Synthetic analyte","resultKind":"numeric","value":5,"unit":"mmol/L","referenceLow":4,"referenceHigh":6},{"resultId":result_b,"analyteName":"Synthetic text","resultKind":"text","textValue":"Synthetic text result"}]}),
+        ),
+        (
+            "AddDiagnosticReportResult",
+            0,
+            json!({"analyteName":"Synthetic analyte","resultKind":"numeric","value":0,"unit":"mg/dL","referenceText":"Synthetic reference","reportId":report,"patientId":patient}),
+        ),
+        (
+            "UpdateDiagnosticReportResult",
+            1,
+            json!({"value":0.5,"correctionReason":"Synthetic correction"}),
+        ),
+        (
+            "InvalidateDiagnosticReportResult",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Attachments: exact contractual payload with lowercase SHA-256 and
+        // base64 content; reportId links the report when present.
+        (
+            "UploadReportAttachment",
+            0,
+            json!({"patientId":patient,"reportId":report,"fileName":"synthetic.txt","contentType":"text/plain","byteSize":11,"sha256":sha256,"contentBase64":"U3ludGhldGljIQ=="}),
+        ),
+        (
+            "InvalidateReportAttachment",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Specialty templates: typed ordered fields; no invented templateVersion.
+        (
+            "CreateSpecialtyTemplate",
+            0,
+            json!({"name":"Synthetic template","specialty":"dentistry","changeNote":"Initial synthetic version","fields":[{"fieldKey":"notes","label":"Synthetic notes","fieldKind":"text","displayOrder":1,"required":true},{"fieldKey":"count","label":"Synthetic count","fieldKind":"number","displayOrder":2,"required":false}]}),
+        ),
+        (
+            "UpdateSpecialtyTemplate",
+            1,
+            json!({"name":"Synthetic template v2","changeNote":"Synthetic change","fields":[{"fieldKey":"notes","label":"Synthetic notes","fieldKind":"text","displayOrder":1,"required":true},{"fieldKey":"count","label":"Synthetic count","fieldKind":"number","displayOrder":2,"required":false},{"fieldKey":"active","label":"Synthetic flag","fieldKind":"boolean","displayOrder":3,"required":false}]}),
+        ),
+        ("RetireSpecialtyTemplate", 1, json!({})),
+        // Specialty records: values validated against the selected template;
+        // the payload never carries templateVersion.
+        (
+            "CaptureSpecialtyRecord",
+            0,
+            json!({"templateId":template,"patientId":patient,"recordedAt":"2026-11-20T12:00:00Z","values":[{"fieldKey":"notes","valueText":"Synthetic value"},{"fieldKey":"count","valueNumber":0},{"fieldKey":"active","valueBoolean":false},{"fieldKey":"when","valueDate":"2026-11"}]}),
+        ),
+        (
+            "UpdateSpecialtyRecord",
+            1,
+            json!({"values":[{"fieldKey":"notes","valueText":"Synthetic value updated"}],"correctionReason":"Synthetic correction"}),
+        ),
+        (
+            "InvalidateSpecialtyRecord",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        // Dentistry: permanent FDI 26 with surface; resolve stays distinct from
+        // entered-in-error.
+        (
+            "RecordDentalFinding",
+            0,
+            json!({"toothFdi":26,"findingKind":"caries","surface":"oclusal","patientId":patient,"recordedDate":"2026-11-20","note":"Synthetic finding"}),
+        ),
+        (
+            "UpdateDentalFinding",
+            1,
+            json!({"toothFdi":26,"findingKind":"filling","correctionReason":"Synthetic correction"}),
+        ),
+        ("ResolveDentalFinding", 1, json!({})),
+        (
+            "InvalidateDentalFinding",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+        (
+            "AddDentalTreatment",
+            0,
+            json!({"treatmentKind":"filling","findingId":finding,"patientId":patient,"note":"Synthetic treatment"}),
+        ),
+        (
+            "UpdateDentalTreatment",
+            1,
+            json!({"treatmentStatus":"performed","performedDate":"2026-11-21","note":"Synthetic note"}),
+        ),
+        (
+            "InvalidateDentalTreatment",
+            1,
+            json!({"correctionReason":"Synthetic invalidation"}),
+        ),
+    ];
+    assert_eq!(fixtures.len(), 38);
+
+    let mut actions = std::collections::BTreeSet::new();
+    for (index, (action, expected_version, payload)) in fixtures.into_iter().enumerate() {
+        assert!(actions.insert(action.to_owned()));
+        assert!(
+            capabilities["operationCatalog"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action))
+        );
+        let model = capabilities["payloadModels"][action].as_str().unwrap();
+        assert_eq!(
+            model.rsplit('.').next().unwrap(),
+            schema["$defs"][model.rsplit('.').next().unwrap()]["title"]
+                .as_str()
+                .unwrap()
+        );
+        let operation = json!({
+            "operationId":format!("019a1234-0000-7000-8000-{:012}", index + 200),
+            "contractVersion":1,
+            "action":action,
+            "entityKey":patient,
+            "expectedVersion":expected_version,
+            "payload":payload,
+            "dependsOn":[]
+        });
+        check(&schema, &schema, &operation, action).unwrap();
+        let envelope: OperationEnvelope = serde_json::from_value(operation.clone()).unwrap();
+        assert_eq!(serde_json::to_value(envelope).unwrap(), operation);
+        assert!(
+            !capabilities["onlineOnlyActions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action)),
+            "{action} must stay offline-capable"
+        );
+        let mut invalid = operation.clone();
+        invalid["payload"]["unexpected"] = json!(true);
+        assert!(
+            check(&schema, &schema, &invalid, action).is_err(),
+            "{action} must reject unknown payload fields"
+        );
+    }
+
+    // The catalog stays exactly partitioned: 42 administrative + 24 previous
+    // clinical/permission + 38 Stage 3 actions.
+    let administrative: [&str; 42] = [
+        "UpdateAccountDetails",
+        "UpdateAccountPolicy",
+        "SetAccountStatus",
+        "CreateInvitation",
+        "RevokeInvitation",
+        "SetMembershipStatus",
+        "RegisterAccountDevice",
+        "RevokeAccountDevice",
+        "RestoreAccountDevice",
+        "UpdateProfessionalProfile",
+        "RegisterPatient",
+        "UpdatePatientProfile",
+        "SetPatientCompletion",
+        "SetPatientProfileStatus",
+        "AddPatientIdentifier",
+        "CreateContactPerson",
+        "UpdateContactPerson",
+        "SetContactPersonStatus",
+        "CreatePatientContactRelationship",
+        "UpdatePatientContactRelationship",
+        "SetPatientContactRelationshipStatus",
+        "CreateService",
+        "UpdateService",
+        "SetServiceStatus",
+        "OfferService",
+        "UpdateServiceOffer",
+        "SetServiceOfferStatus",
+        "CreateScheduleRule",
+        "UpdateScheduleRule",
+        "SetScheduleRuleStatus",
+        "CreateScheduleException",
+        "UpdateScheduleException",
+        "SetScheduleExceptionStatus",
+        "CreateScheduleBlock",
+        "UpdateScheduleBlock",
+        "SetScheduleBlockStatus",
+        "CreateAppointment",
+        "ConfirmAppointment",
+        "RescheduleAppointment",
+        "CancelAppointment",
+        "CompleteAppointment",
+        "MarkAppointmentNoShow",
+    ];
+    let previous_clinical: [&str; 24] = [
+        "SetMemberClinicalPermissions",
+        "SetPatientSexAtBirth",
+        "CreatePatientCondition",
+        "UpdatePatientCondition",
+        "InvalidatePatientCondition",
+        "SetPatientClinicalSectionReview",
+        "CreatePatientAllergyIntolerance",
+        "UpdatePatientAllergyIntolerance",
+        "InvalidatePatientAllergyIntolerance",
+        "CreatePatientEncounter",
+        "UpdatePatientEncounter",
+        "InvalidatePatientEncounter",
+        "CreatePatientNote",
+        "UpdatePatientNote",
+        "InvalidatePatientNote",
+        "RecordPatientMeasurement",
+        "CorrectPatientMeasurement",
+        "InvalidatePatientMeasurement",
+        "RecordPatientImmunization",
+        "UpdatePatientImmunization",
+        "InvalidatePatientImmunization",
+        "CreatePatientAntecedent",
+        "UpdatePatientAntecedent",
+        "InvalidatePatientAntecedent",
+    ];
+    for action in administrative.into_iter().chain(previous_clinical) {
+        assert!(
+            actions.insert(action.to_owned()),
+            "{action} overlaps Stage 3"
+        );
+    }
+    assert_eq!(
+        actions.len(),
+        capabilities["operationCatalog"].as_array().unwrap().len(),
+        "catalog must partition into 42 + 24 + 38 actions"
+    );
+}
+
+#[test]
+fn stage3_projection_models_and_changed_response_fields_match_fixed_schema() {
+    let root = contract();
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let entity = "019a1234-0000-7000-8000-000000000011";
+    let plan = "019a1234-0000-7000-8000-000000000020";
+    let user = "019a1234-0000-7000-8000-000000000001";
+    let template = "019a1234-0000-7000-8000-000000000040";
+    let sha256 = "b1f44d6c8a3e4f2a9c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6071";
+    let created = "2026-11-16T12:00:00Z";
+    let fixtures = [
+        (
+            "declared_medication",
+            "DeclaredMedicationResponse",
+            json!({"medicationId":entity,"patientId":patient,"medicationName":"Synthetic medication","sourceType":"caregiver","encounterId":null,"reviewStatus":"reviewed","reviewedAt":"2026-11-20T12:00:00Z","reviewedByUserId":user,"recordStatus":"valid","correctionReason":null,"startDate":"2026-11","endDate":null,"doseDescription":null,"frequencyDescription":null,"routeDescription":null,"prescriberName":null,"capturedAtLocal":"2026-11-20T09:00:00-04:00","createdAt":created,"updatedAt":created,"version":2}),
+        ),
+        (
+            "care_plan",
+            "CarePlanResponse",
+            json!({"planId":plan,"patientId":patient,"title":"Synthetic plan","encounterId":null,"conditionId":null,"planStatus":"active","statusReason":null,"purpose":"Synthetic purpose","startDate":"2026-11-20","expectedEndDate":null,"capturedAtLocal":null,"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "care_plan_goal",
+            "CarePlanGoalResponse",
+            json!({"goalId":entity,"planId":plan,"patientId":patient,"description":"Synthetic goal","goalKind":"measurable","evaluationStatus":"pending","evaluatedAt":null,"evaluatedByUserId":null,"evaluationNote":null,"measurementKind":"weight","targetValue":"0","unit":"kg","expectedResult":null,"referenceDescription":null,"dueDate":null,"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "care_plan_action",
+            "CarePlanActionResponse",
+            json!({"actionId":entity,"planId":plan,"goalId":null,"patientId":patient,"description":"Synthetic action","completionStatus":"not_completed","completedAt":null,"completionNote":null,"dueDate":"2026-12-01","responsibleUserId":null,"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "care_plan_review",
+            "CarePlanReviewResponse",
+            json!({"reviewId":entity,"planId":plan,"patientId":patient,"reviewedAt":"2026-11-20T12:00:00Z","summary":"Synthetic summary","findings":"Synthetic findings","nextReviewDate":null,"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "diagnostic_report",
+            "DiagnosticReportResponse",
+            json!({"reportId":entity,"patientId":patient,"sourceName":"Synthetic laboratory","sourceType":"external_document","attachmentId":null,"reportKind":"laboratory","reportStatus":"final","encounterId":null,"sampleDate":"2026-11-10","issuedDate":"2026-11-15","clinicalSummary":"Synthetic summary","capturedAtLocal":null,"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "diagnostic_report_result",
+            "DiagnosticReportResultResponse",
+            json!({"resultId":entity,"reportId":entity,"patientId":patient,"analyteName":"Synthetic analyte","resultKind":"numeric","value":"0","unit":"mg/dL","referenceLow":null,"referenceHigh":null,"referenceText":null,"textValue":null,"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "report_attachment",
+            "ReportAttachmentResponse",
+            json!({"attachmentId":entity,"patientId":patient,"reportId":null,"fileName":"synthetic.txt","contentType":"text/plain","byteSize":11,"sha256":sha256,"uploadedAt":created,"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "specialty_template",
+            "SpecialtyTemplateResponse",
+            json!({"templateId":template,"name":"Synthetic template","specialty":"dentistry","templateStatus":"active","changeNote":"Initial synthetic version","version":1,"fields":[{"fieldKey":"notes","label":"Synthetic notes","fieldKind":"text","displayOrder":1,"required":true,"options":null}],"createdAt":created,"updatedAt":created}),
+        ),
+        (
+            "specialty_record",
+            "SpecialtyRecordResponse",
+            json!({"recordId":entity,"patientId":patient,"encounterId":null,"templateId":template,"templateVersion":1,"recordedAt":"2026-11-20T12:00:00Z","values":[{"fieldKey":"count","valueNumber":"0","valueText":null,"valueBoolean":null,"valueDate":null}],"recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "dental_finding",
+            "DentalFindingResponse",
+            json!({"findingId":entity,"patientId":patient,"toothFdi":55,"findingKind":"caries","surface":null,"findingStatus":"active","encounterId":null,"recordedDate":"2026-11-20","capturedAtLocal":null,"note":"Synthetic finding","recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+        (
+            "dental_treatment",
+            "DentalTreatmentResponse",
+            json!({"treatmentId":entity,"findingId":entity,"patientId":patient,"treatmentKind":"filling","treatmentStatus":"performed","performedDate":"2026-11-21","note":"Synthetic treatment","recordStatus":"valid","correctionReason":null,"createdAt":created,"updatedAt":created,"version":1}),
+        ),
+    ];
+    assert_eq!(fixtures.len(), 12);
+
+    for (entity_type, model, state) in fixtures {
+        let schema = &root["components"]["schemas"][model];
+        check(&root, schema, &state, model).unwrap();
+        for required in schema["required"].as_array().unwrap() {
+            let field = required.as_str().unwrap();
+            assert!(
+                state.get(field).is_some(),
+                "{model}.{field} must appear in the fixture"
+            );
+            let mut missing = state.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(
+                check(&root, schema, &missing, model).is_err(),
+                "{model}.{field} must remain required"
+            );
+        }
+        let mut extra = state.clone();
+        extra["unexpected"] = json!(true);
+        assert!(
+            check(&root, schema, &extra, model).is_err(),
+            "{model} must reject unknown fields"
+        );
+        // Typed transport coverage: the entityType tag selects the model, the
+        // key matches the frozen identity, and required/extra fields hold.
+        let envelope = |value: Value| json!({"entityType":entity_type,"state":value});
+        let parsed: RemoteState = serde_json::from_value(envelope(state.clone())).unwrap();
+        assert_eq!(
+            parsed.version(),
+            state["version"].as_i64().unwrap(),
+            "{model}"
+        );
+        if entity_type == "specialty_template" {
+            assert_eq!(
+                parsed.key(),
+                json!({"templateId":template,"version":1}),
+                "template composite key"
+            );
+        } else {
+            assert!(parsed.key().is_string(), "{model} key");
+        }
+        for required in schema["required"].as_array().unwrap() {
+            let mut missing = state.clone();
+            missing
+                .as_object_mut()
+                .unwrap()
+                .remove(required.as_str().unwrap());
+            assert!(
+                serde_json::from_value::<RemoteState>(envelope(missing)).is_err(),
+                "{model}.{} must stay required",
+                required.as_str().unwrap()
+            );
+        }
+        let mut extra = state.clone();
+        extra["unexpected"] = json!(true);
+        assert!(
+            serde_json::from_value::<RemoteState>(envelope(extra)).is_err(),
+            "{model} must reject unknown fields"
+        );
+        match &parsed {
+            RemoteState::CarePlanGoal(goal) => {
+                // Zero, false, absence, and null stay distinguishable.
+                assert_eq!(goal.target_value.as_deref(), Some("0"));
+                assert_eq!(goal.evaluation_note, None);
+                assert!(goal.evaluated_at.is_none());
+            }
+            RemoteState::SpecialtyRecord(record) => {
+                assert_eq!(record.values[0].value_number.as_deref(), Some("0"));
+                assert!(record.values[0].value_boolean.is_none());
+                assert_eq!(record.template_version, 1);
+            }
+            RemoteState::DiagnosticReportResult(result) => {
+                assert_eq!(result.value.as_deref(), Some("0"));
+            }
+            RemoteState::ReportAttachment(attachment) => {
+                // patientId is required and never null; reportId is nullable.
+                assert!(attachment.report_id.is_none());
+            }
+            _ => {}
+        }
+    }
+
+    // Changed response semantics stay distinguishable in the fixed schema.
+    let goal_schema = &root["components"]["schemas"]["CarePlanGoalResponse"];
+    assert!(
+        goal_schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("evaluationNote")),
+        "evaluationNote is required and nullable"
+    );
+    let attachment_schema = &root["components"]["schemas"]["ReportAttachmentResponse"];
+    assert!(
+        attachment_schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("patientId")),
+        "attachment patientId is required"
+    );
+    assert_eq!(
+        attachment_schema["properties"]["patientId"]["type"],
+        json!("string"),
+        "attachment patientId is never null"
+    );
+    assert!(
+        attachment_schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("reportId")),
+        "attachment reportId is required and nullable"
+    );
+    let template_schema = &root["components"]["schemas"]["SpecialtyTemplateResponse"];
+    for field in ["templateId", "version"] {
+        assert!(
+            template_schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(field)),
+            "template composite key needs {field}"
+        );
+    }
+    let record_schema = &root["components"]["schemas"]["SpecialtyRecordResponse"];
+    assert!(
+        record_schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("templateVersion")),
+        "record carries its immutable applied templateVersion"
+    );
+
+    // Online analytics shapes: series paginates independently of total; growth
+    // keeps decimal-string values and optional references.
+    let series_schema = &root["components"]["schemas"]["SeriesResponse"];
+    let series = json!({"patientId":patient,"measurementKind":"weight","points":[{"measurementKind":"weight","measuredAt":"2026-11-01T08:00:00Z","unit":"kg","value":"0","systolicValue":null,"diastolicValue":null,"sourceMeasurementId":entity,"sourceVersion":1}],"total":2});
+    check(&root, series_schema, &series, "SeriesResponse").unwrap();
+    assert_ne!(
+        series["points"].as_array().unwrap().len() as i64,
+        series["total"].as_i64().unwrap(),
+        "total must be independent of the returned page"
+    );
+    let pressure_schema = &root["components"]["schemas"]["SeriesPointResponse"];
+    let pressure = json!({"measurementKind":"blood_pressure","measuredAt":"2026-11-01T08:00:00Z","unit":"mmHg","value":null,"systolicValue":"110","diastolicValue":"70","sourceMeasurementId":entity,"sourceVersion":2});
+    check(&root, pressure_schema, &pressure, "SeriesPointResponse").unwrap();
+    let growth_schema = &root["components"]["schemas"]["GrowthResponse"];
+    let growth = json!({"patientId":patient,"indicator":"weight_for_age","referenceVersion":"Synthetic reference","points":[{"measuredAt":"2026-11-01T08:00:00Z","value":"3.250","ageMonths":2,"sourceMeasurementId":entity,"sourceVersion":1,"zScore":null,"limitExplanation":null}]});
+    check(&root, growth_schema, &growth, "GrowthResponse").unwrap();
+    let indicator = &root["paths"]["/v1/accounts/{account_id}/patients/{patient_id}/analytics/growth"]
+        ["get"]["parameters"];
+    let indicators: Vec<&str> = indicator
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == json!("indicator"))
+        .unwrap()["schema"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        indicators,
+        [
+            "weight_for_age",
+            "length_height_for_age",
+            "weight_for_length",
+            "bmi_for_age"
+        ]
+    );
+    let series_route = &root["paths"]["/v1/accounts/{account_id}/patients/{patient_id}/analytics/series"]
+        ["get"]["parameters"];
+    let names: Vec<&str> = series_route
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"kind") && names.contains(&"page") && names.contains(&"shows"));
+
+    // The attachment content success body is intentionally unpinned in OpenAPI;
+    // T03/T21 must determine the real body and content type with loopback.
+    let content = &root["paths"]["/v1/accounts/{account_id}/patients/{patient_id}/report-attachments/{attachment_id}/content"]
+        ["get"]["responses"]["200"]["content"];
+    assert!(content.get("application/json").is_some());
+    assert!(
+        content["application/json"]["schema"]
+            .as_object()
+            .unwrap()
+            .is_empty(),
+        "OpenAPI leaves the attachment content 200 schema empty"
+    );
+
+    // Twelve permissions with exact levels and no invented analytics scope.
+    let public_models: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/public-models.schema.json"
+    ))
+    .unwrap();
+    let permissions = public_models["$defs"]["ClinicalPermissions"]["properties"]
+        .as_object()
+        .unwrap();
+    let expected = [
+        "allergies",
+        "antecedents",
+        "carePlans",
+        "clinicalProfile",
+        "conditions",
+        "declaredMedications",
+        "diagnosticReports",
+        "encounters",
+        "immunizations",
+        "measurements",
+        "notes",
+        "specialtyTemplates",
+    ];
+    let actual: Vec<&str> = permissions.keys().map(String::as_str).collect();
+    assert_eq!(actual.len(), 12);
+    for field in expected {
+        assert!(
+            permissions.contains_key(field),
+            "missing permission {field}"
+        );
+        assert_eq!(permissions[field]["$ref"], json!("#/$defs/ClinicalLevel"));
+    }
+    assert!(!permissions.contains_key("clinicalAnalytics"));
+    assert_eq!(
+        public_models["$defs"]["ClinicalLevel"]["enum"],
+        json!(["none", "read", "read_write"])
+    );
 }

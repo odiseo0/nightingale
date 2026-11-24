@@ -259,7 +259,7 @@ fn upgrade_from_eight_keeps_scheduling_data() {
         connection
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        12
+        13
     );
     assert!(
         connection
@@ -511,7 +511,7 @@ fn migration_nine_to_ten_keeps_scheduling_and_reopens() {
         connection
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        12
+        13
     );
     for table in [
         "appointment_view",

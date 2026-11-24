@@ -39,6 +39,18 @@ pub enum EntityType {
     PatientMeasurement,
     PatientImmunization,
     PatientAntecedent,
+    DeclaredMedication,
+    CarePlan,
+    CarePlanGoal,
+    CarePlanAction,
+    CarePlanReview,
+    DiagnosticReport,
+    DiagnosticReportResult,
+    ReportAttachment,
+    SpecialtyTemplate,
+    SpecialtyRecord,
+    DentalFinding,
+    DentalTreatment,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -139,6 +151,18 @@ impl EntityType {
             Self::PatientMeasurement => "patient_measurement",
             Self::PatientImmunization => "patient_immunization",
             Self::PatientAntecedent => "patient_antecedent",
+            Self::DeclaredMedication => "declared_medication",
+            Self::CarePlan => "care_plan",
+            Self::CarePlanGoal => "care_plan_goal",
+            Self::CarePlanAction => "care_plan_action",
+            Self::CarePlanReview => "care_plan_review",
+            Self::DiagnosticReport => "diagnostic_report",
+            Self::DiagnosticReportResult => "diagnostic_report_result",
+            Self::ReportAttachment => "report_attachment",
+            Self::SpecialtyTemplate => "specialty_template",
+            Self::SpecialtyRecord => "specialty_record",
+            Self::DentalFinding => "dental_finding",
+            Self::DentalTreatment => "dental_treatment",
         }
     }
 
@@ -146,6 +170,27 @@ impl EntityType {
         let fields: &[&str] = match self {
             Self::PatientContact => &["patientId", "contactPersonId"],
             Self::ServiceOffer => &["professionalId", "serviceId"],
+            Self::SpecialtyTemplate => {
+                // Account-scoped composite identity {templateId, version}.
+                let object = key.as_object().ok_or_else(invalid)?;
+
+                if object.len() != 2
+                    || object
+                        .get("version")
+                        .and_then(Value::as_i64)
+                        .is_none_or(|version| version < 1)
+                {
+                    return Err(invalid());
+                }
+
+                return canonical_uuid_v7(
+                    object
+                        .get("templateId")
+                        .and_then(Value::as_str)
+                        .ok_or_else(invalid)?,
+                )
+                .map(|_| ());
+            }
             Self::PatientClinicalSectionReview => {
                 let object = key.as_object().ok_or_else(invalid)?;
 

@@ -13,6 +13,36 @@ pub struct ClinicalOnline<'a> {
     pub access: &'a AccountAccess,
 }
 
+impl super::super::analytics::MeasurementKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Weight => "weight",
+            Self::Temperature => "temperature",
+            Self::OxygenSaturation => "oxygen_saturation",
+            Self::HeartRate => "heart_rate",
+            Self::BloodPressure => "blood_pressure",
+        }
+    }
+}
+
+impl super::super::analytics::GrowthIndicator {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::WeightForAge => "weight_for_age",
+            Self::LengthHeightForAge => "length_height_for_age",
+            Self::WeightForLength => "weight_for_length",
+            Self::BmiForAge => "bmi_for_age",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CareChildKind {
+    Goal,
+    Action,
+    Review,
+}
+
 impl ClinicalOnline<'_> {
     fn authorize(&self, section: Section) -> APIResult<()> {
         if self.access.status == AccessStatus::Active
@@ -38,6 +68,18 @@ impl ClinicalOnline<'_> {
                 }
                 Section::Antecedents => {
                     crate::components::identity::domain::ClinicalSection::Antecedents
+                }
+                Section::CarePlans => {
+                    crate::components::identity::domain::ClinicalSection::CarePlans
+                }
+                Section::DeclaredMedications => {
+                    crate::components::identity::domain::ClinicalSection::DeclaredMedications
+                }
+                Section::DiagnosticReports => {
+                    crate::components::identity::domain::ClinicalSection::DiagnosticReports
+                }
+                Section::SpecialtyTemplates => {
+                    crate::components::identity::domain::ClinicalSection::SpecialtyTemplates
                 }
             }) != ClinicalLevel::None
         {
@@ -95,6 +137,21 @@ impl ClinicalOnline<'_> {
             (Section::Immunizations, Some(id)) => format!("immunizations/{}", Self::id(id)?),
             (Section::Antecedents, Some(id)) => format!("antecedents/{}", Self::id(id)?),
             (Section::Profile, Some(_)) => return Err(APIFailure::local(APICode::ValidationError)),
+            (Section::CarePlans, None) => "care-plans".into(),
+            (Section::DeclaredMedications, None) => "declared-medications".into(),
+            (Section::DiagnosticReports, None) => "diagnostic-reports".into(),
+            (Section::CarePlans, Some(id)) => format!("care-plans/{}", Self::id(id)?),
+            (Section::DeclaredMedications, Some(id)) => {
+                format!("declared-medications/{}", Self::id(id)?)
+            }
+            (Section::DiagnosticReports, Some(id)) => {
+                format!("diagnostic-reports/{}", Self::id(id)?)
+            }
+            // Templates are account-scoped and dentistry/records use their own
+            // online routes; the generic patient detail path does not apply.
+            (Section::SpecialtyTemplates, _) => {
+                return Err(APIFailure::local(APICode::ValidationError));
+            }
         };
         self.get(section, format!("{patient}/{resource}")).await
     }
@@ -112,6 +169,10 @@ impl ClinicalOnline<'_> {
             Section::Measurements => "measurements",
             Section::Immunizations => "immunizations",
             Section::Antecedents => "antecedents",
+            Section::CarePlans => "care-plans",
+            Section::DeclaredMedications => "declared-medications",
+            Section::DiagnosticReports => "diagnostic-reports",
+            Section::SpecialtyTemplates => return Err(APIFailure::local(APICode::ValidationError)),
         };
         let path = if section == Section::Profile {
             format!("{patient}/{prefix}/history")
@@ -120,6 +181,725 @@ impl ClinicalOnline<'_> {
         };
 
         self.get(section, path).await
+    }
+
+    /// Online declared-medication list with the documented filters and
+    /// pagination. History stays on its own `/history` route (see `history`).
+    pub async fn declared_medication_list(
+        &self,
+        patient: &str,
+        record_status: Option<serde_json::Value>,
+        review_status: Option<serde_json::Value>,
+        source_type: Option<serde_json::Value>,
+        page: i64,
+        shows: i64,
+    ) -> APIResult<Value> {
+        self.authorize(Section::DeclaredMedications)?;
+        let patient = Self::id(patient)?;
+        if page < 1 || !(1..=500).contains(&shows) {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        let mut query = vec![("page", page.to_string()), ("shows", shows.to_string())];
+        for (name, value) in [
+            ("recordStatus", record_status),
+            ("reviewStatus", review_status),
+            ("sourceType", source_type),
+        ] {
+            if let Some(value) = value {
+                query.push((
+                    name,
+                    value
+                        .as_str()
+                        .ok_or_else(|| APIFailure::local(APICode::ValidationError))?
+                        .to_owned(),
+                ));
+            }
+        }
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/declared-medications",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &query
+                    .iter()
+                    .map(|(name, value)| (*name, value.as_str()))
+                    .collect::<Vec<_>>(),
+            )
+            .await?
+            .value)
+    }
+
+    /// Care child resource: goals, actions, or reviews under one plan.
+    fn care_path(child: CareChildKind) -> &'static str {
+        match child {
+            CareChildKind::Goal => "goals",
+            CareChildKind::Action => "actions",
+            CareChildKind::Review => "reviews",
+        }
+    }
+
+    fn validate_page(page: i64, shows: i64) -> APIResult<()> {
+        if page < 1 || !(1..=500).contains(&shows) {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        Ok(())
+    }
+
+    /// All twelve care GET routes: plan list/detail/history and the nested
+    /// goal/action/review list/detail/history routes.
+    pub async fn care_plan_list(&self, patient: &str, page: i64, shows: i64) -> APIResult<Value> {
+        self.authorize(Section::CarePlans)?;
+        let patient = Self::id(patient)?;
+        Self::validate_page(page, shows)?;
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/care-plans",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &[
+                    ("page", page.to_string().as_str()),
+                    ("shows", shows.to_string().as_str()),
+                ],
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn care_plan_detail(&self, patient: &str, plan: &str) -> APIResult<Value> {
+        self.authorize(Section::CarePlans)?;
+        let patient = Self::id(patient)?;
+        let plan = Self::id(plan)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/care-plans/{plan}",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    async fn care_child_get(
+        &self,
+        patient: &str,
+        plan: &str,
+        child: CareChildKind,
+        suffix: &str,
+    ) -> APIResult<Value> {
+        self.authorize(Section::CarePlans)?;
+        let patient = Self::id(patient)?;
+        let plan = Self::id(plan)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/care-plans/{plan}/{}{suffix}",
+                    self.access.context.account_id.as_str(),
+                    Self::care_path(child),
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn care_plan_history(&self, patient: &str, plan: &str) -> APIResult<Value> {
+        self.authorize(Section::CarePlans)?;
+        let patient = Self::id(patient)?;
+        let plan = Self::id(plan)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/care-plans/{plan}/history",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn care_child_list(
+        &self,
+        patient: &str,
+        plan: &str,
+        child: CareChildKind,
+        page: i64,
+        shows: i64,
+    ) -> APIResult<Value> {
+        self.authorize(Section::CarePlans)?;
+        let patient = Self::id(patient)?;
+        let plan = Self::id(plan)?;
+        Self::validate_page(page, shows)?;
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/care-plans/{plan}/{}",
+                    self.access.context.account_id.as_str(),
+                    Self::care_path(child),
+                ),
+                Some(self.token),
+                None,
+                &[
+                    ("page", page.to_string().as_str()),
+                    ("shows", shows.to_string().as_str()),
+                ],
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn care_child_detail(
+        &self,
+        patient: &str,
+        plan: &str,
+        child: CareChildKind,
+        id: &str,
+    ) -> APIResult<Value> {
+        let id = Self::id(id)?;
+        self.care_child_get(patient, plan, child, &format!("/{id}"))
+            .await
+    }
+
+    pub async fn care_child_history(
+        &self,
+        patient: &str,
+        plan: &str,
+        child: CareChildKind,
+        id: &str,
+    ) -> APIResult<Value> {
+        let id = Self::id(id)?;
+        self.care_child_get(patient, plan, child, &format!("/{id}/history"))
+            .await
+    }
+
+    /// Report metadata routes. Content bytes use the bounded explicit path in
+    /// `download_attachment_content`, never the JSON pipeline.
+    pub async fn diagnostic_report_list(
+        &self,
+        patient: &str,
+        page: i64,
+        shows: i64,
+    ) -> APIResult<Value> {
+        self.authorize(Section::DiagnosticReports)?;
+        let patient = Self::id(patient)?;
+        Self::validate_page(page, shows)?;
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/diagnostic-reports",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &[
+                    ("page", page.to_string().as_str()),
+                    ("shows", shows.to_string().as_str()),
+                ],
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn report_results(
+        &self,
+        patient: &str,
+        report: &str,
+        page: i64,
+        shows: i64,
+    ) -> APIResult<Value> {
+        self.authorize(Section::DiagnosticReports)?;
+        let patient = Self::id(patient)?;
+        let report = Self::id(report)?;
+        Self::validate_page(page, shows)?;
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/diagnostic-reports/{report}/results",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &[
+                    ("page", page.to_string().as_str()),
+                    ("shows", shows.to_string().as_str()),
+                ],
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn attachment_metadata(&self, patient: &str, attachment: &str) -> APIResult<Value> {
+        self.authorize(Section::DiagnosticReports)?;
+        let patient = Self::id(patient)?;
+        let attachment = Self::id(attachment)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/report-attachments/{attachment}",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    /// Bounded, reauthorized attachment download. The caller verifies length
+    /// and hash against accepted metadata; redirects are never followed.
+    pub async fn download_attachment_content(
+        &self,
+        patient: &str,
+        attachment: &str,
+    ) -> APIResult<crate::platform::http::AttachmentContent> {
+        self.authorize(Section::DiagnosticReports)?;
+        let patient = Self::id(patient)?;
+        let attachment = Self::id(attachment)?;
+
+        Ok(self
+            .http
+            .attachment_content(
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/report-attachments/{attachment}/content",
+                    self.access.context.account_id.as_str()
+                ),
+                self.token,
+            )
+            .await?
+            .value)
+    }
+
+    /// Account-scoped specialty template routes (no patient segment) plus the
+    /// patient-scoped record routes; all six contract paths reauthorize the
+    /// `specialtyTemplates` section on every call.
+    pub async fn specialty_template_list(
+        &self,
+        page: i64,
+        shows: i64,
+        template_status: Option<Value>,
+    ) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        Self::validate_page(page, shows)?;
+        let mut query = vec![("page", page.to_string()), ("shows", shows.to_string())];
+        if let Some(status) = template_status {
+            query.push((
+                "templateStatus",
+                status
+                    .as_str()
+                    .ok_or_else(|| APIFailure::local(APICode::ValidationError))?
+                    .to_owned(),
+            ));
+        }
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/specialty-templates",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &query
+                    .iter()
+                    .map(|(name, value)| (*name, value.as_str()))
+                    .collect::<Vec<_>>(),
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn specialty_template_detail(&self, template: &str) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let template = Self::id(template)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/specialty-templates/{template}",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn specialty_template_history(&self, template: &str) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let template = Self::id(template)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/specialty-templates/{template}/history",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn specialty_record_list(
+        &self,
+        patient: &str,
+        page: i64,
+        shows: i64,
+        template_id: Option<&str>,
+    ) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        Self::validate_page(page, shows)?;
+        let mut query = vec![("page", page.to_string()), ("shows", shows.to_string())];
+        if let Some(template) = template_id {
+            query.push(("templateId", Self::id(template)?.to_owned()));
+        }
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/specialty-records",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &query
+                    .iter()
+                    .map(|(name, value)| (*name, value.as_str()))
+                    .collect::<Vec<_>>(),
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn specialty_record_detail(&self, patient: &str, record: &str) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        let record = Self::id(record)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/specialty-records/{record}",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn specialty_record_history(&self, patient: &str, record: &str) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        let record = Self::id(record)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/specialty-records/{record}/history",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    /// Dental finding routes: documented filters, nested treatment lists, and
+    /// treatment detail/history on their own paths. All six contract routes
+    /// reauthorize the `specialtyTemplates` section on every call.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn dental_finding_list(
+        &self,
+        patient: &str,
+        page: i64,
+        shows: i64,
+        tooth_fdi: Option<i64>,
+        finding_kind: Option<Value>,
+        finding_status: Option<Value>,
+        record_status: Option<Value>,
+    ) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        Self::validate_page(page, shows)?;
+        let mut query = vec![("page", page.to_string()), ("shows", shows.to_string())];
+        if let Some(tooth) = tooth_fdi {
+            if !crate::components::clinical_records::dentistry::valid_tooth_fdi(tooth) {
+                return Err(APIFailure::local(APICode::ValidationError));
+            }
+            query.push(("toothFdi", tooth.to_string()));
+        }
+        for (name, value) in [
+            ("findingKind", finding_kind),
+            ("findingStatus", finding_status),
+            ("recordStatus", record_status),
+        ] {
+            if let Some(value) = value {
+                query.push((
+                    name,
+                    value
+                        .as_str()
+                        .ok_or_else(|| APIFailure::local(APICode::ValidationError))?
+                        .to_owned(),
+                ));
+            }
+        }
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/dental-findings",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &query
+                    .iter()
+                    .map(|(name, value)| (*name, value.as_str()))
+                    .collect::<Vec<_>>(),
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn dental_finding_detail(&self, patient: &str, finding: &str) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        let finding = Self::id(finding)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/dental-findings/{finding}",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn dental_finding_history(&self, patient: &str, finding: &str) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        let finding = Self::id(finding)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/dental-findings/{finding}/history",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn dental_treatment_list(
+        &self,
+        patient: &str,
+        finding: &str,
+        page: i64,
+        shows: i64,
+    ) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        let finding = Self::id(finding)?;
+        Self::validate_page(page, shows)?;
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/dental-findings/{finding}/treatments",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &[
+                    ("page", page.to_string().as_str()),
+                    ("shows", shows.to_string().as_str()),
+                ],
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn dental_treatment_detail(
+        &self,
+        patient: &str,
+        treatment: &str,
+    ) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        let treatment = Self::id(treatment)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/dental-treatments/{treatment}",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    pub async fn dental_treatment_history(
+        &self,
+        patient: &str,
+        treatment: &str,
+    ) -> APIResult<Value> {
+        self.authorize(Section::SpecialtyTemplates)?;
+        let patient = Self::id(patient)?;
+        let treatment = Self::id(treatment)?;
+
+        Ok(self
+            .http
+            .request(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/dental-treatments/{treatment}/history",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await?
+            .value)
+    }
+
+    /// Online-only individual measurement series. `points` and `total` are
+    /// independent (a page holds fewer points than the total); corrected
+    /// points replace their predecessors server-side and arrive in returned
+    /// order. Never synthesized locally.
+    pub async fn measurement_series(
+        &self,
+        patient: &str,
+        kind: super::super::analytics::MeasurementKind,
+        page: i64,
+        shows: i64,
+    ) -> APIResult<Value> {
+        self.authorize(Section::Measurements)?;
+        let patient = Self::id(patient)?;
+        Self::validate_page(page, shows)?;
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/analytics/series",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &[
+                    ("kind", kind.as_str()),
+                    ("page", page.to_string().as_str()),
+                    ("shows", shows.to_string().as_str()),
+                ],
+            )
+            .await?
+            .value)
+    }
+
+    /// Online-only individual growth. Reference data is optional per point and
+    /// per response; the desktop never derives percentiles, bands, or WHO
+    /// coverage from it.
+    pub async fn growth(
+        &self,
+        patient: &str,
+        indicator: super::super::analytics::GrowthIndicator,
+    ) -> APIResult<Value> {
+        self.authorize(Section::Measurements)?;
+        let patient = Self::id(patient)?;
+
+        Ok(self
+            .http
+            .request_with_query(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/patients/{patient}/analytics/growth",
+                    self.access.context.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &[("indicator", indicator.as_str())],
+            )
+            .await?
+            .value)
     }
 
     pub async fn review_history(&self, section: Section, patient: &str) -> APIResult<Value> {

@@ -128,9 +128,9 @@ impl AccessStore for SqliteAccessStore {
                             .map_err(storage_error)?,
                         allowed_actions: serde_json::from_str(&actions).map_err(storage_error)?,
                         clinical_permissions: clinical_permissions
-                            .map(|value| serde_json::from_str(&value))
-                            .transpose()
-                            .map_err(storage_error)?,
+                            // Incomplete legacy scopes (including pre-twelve JSON)
+                            // stay ungranted until a complete valid response.
+                            .and_then(|value| serde_json::from_str(&value).ok()),
                         checked_at_millis,
                     })
                 },

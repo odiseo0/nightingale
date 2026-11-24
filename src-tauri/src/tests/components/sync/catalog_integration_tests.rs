@@ -143,7 +143,7 @@ fn offline_dispatch_projection_conflict_remove_reopen_and_fresh_snapshot_over_ht
             if request.contains("/access ") {
                 return (
                     200,
-                    json!({"accountId":scope().account_id,"userId":scope().user_id,"deviceId":scope().device_id,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":allowed,"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}}),
+                    json!({"accountId":scope().account_id,"userId":scope().user_id,"deviceId":scope().device_id,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":allowed,"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write","carePlans":"read_write","declaredMedications":"read_write","diagnosticReports":"read_write","specialtyTemplates":"read_write"}}),
                 );
             }
             if request.contains("/sync/operations ") {

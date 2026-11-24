@@ -517,7 +517,7 @@ fn authorization_scope_epoch_schedule_and_bootstrap_are_not_relabelled() {
 
 fn access_json(status: &str, epoch: i64) -> Value {
     json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"permissionEpoch":epoch,
-        "role":"owner","status":status,"allowedActions":["RegisterPatient","UpdatePatientProfile"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}})
+        "role":"owner","status":status,"allowedActions":["RegisterPatient","UpdatePatientProfile"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write","carePlans":"read_write","declaredMedications":"read_write","diagnosticReports":"read_write","specialtyTemplates":"read_write"}})
 }
 
 fn credential(config: &APIConfig, secrets: &MemorySecretStore) -> DeviceCredential {

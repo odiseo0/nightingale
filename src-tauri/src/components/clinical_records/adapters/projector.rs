@@ -1,4 +1,7 @@
 use super::super::domain::*;
+use super::outbound::{
+    StageThreeIdentity, StageThreeView, remove_stage_three, stage_three_view, upsert_stage_three,
+};
 use crate::components::sync::adapters::remote_models as remote;
 use crate::components::sync::remote::{EntityType, RemoteChange, RemoteProjector};
 use crate::shared_kernel::{NightingaleError, Result, id::OperationContext};
@@ -302,6 +305,147 @@ fn json<T: serde::Serialize>(value: &T) -> Result<Value> {
     serde_json::to_value(value).map_err(|_| invalid())
 }
 
+/// One Stage 3 accepted row. Stage 3 verticals refine domain models later;
+/// the accepted state stored here is the typed remote response verbatim.
+struct StageThreeRow {
+    view: StageThreeView,
+    /// Patient-owned identity; `None` for account-scoped templates.
+    entity: Option<(String, String)>, // (entity_id, patient_id)
+    /// Composite template identity.
+    template: Option<(String, i64)>, // (template_id, template_version)
+    parents: Vec<(&'static str, String)>,
+    state: Value,
+    version: i64,
+}
+
+fn patient_row(
+    entity_type: &str,
+    entity_id: String,
+    patient_id: String,
+    parents: Vec<(&'static str, String)>,
+    state: Value,
+    version: i64,
+) -> Result<StageThreeRow> {
+    Ok(StageThreeRow {
+        view: stage_three_view(entity_type).ok_or_else(invalid)?,
+        entity: Some((entity_id, patient_id)),
+        template: None,
+        parents,
+        state,
+        version,
+    })
+}
+
+fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>> {
+    let row = match state {
+        remote::RemoteState::DeclaredMedication(value) => patient_row(
+            "declared_medication",
+            id(&value.medication_id),
+            id(&value.patient_id),
+            vec![],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::CarePlan(value) => patient_row(
+            "care_plan",
+            id(&value.plan_id),
+            id(&value.patient_id),
+            vec![],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::CarePlanGoal(value) => patient_row(
+            "care_plan_goal",
+            id(&value.goal_id),
+            id(&value.patient_id),
+            vec![("plan_id", id(&value.plan_id))],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::CarePlanAction(value) => patient_row(
+            "care_plan_action",
+            id(&value.action_id),
+            id(&value.patient_id),
+            vec![("plan_id", id(&value.plan_id))],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::CarePlanReview(value) => patient_row(
+            "care_plan_review",
+            id(&value.review_id),
+            id(&value.patient_id),
+            vec![("plan_id", id(&value.plan_id))],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::DiagnosticReport(value) => patient_row(
+            "diagnostic_report",
+            id(&value.report_id),
+            id(&value.patient_id),
+            vec![],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::DiagnosticReportResult(value) => patient_row(
+            "diagnostic_report_result",
+            id(&value.result_id),
+            id(&value.patient_id),
+            vec![("report_id", id(&value.report_id))],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::ReportAttachment(value) => patient_row(
+            "report_attachment",
+            id(&value.attachment_id),
+            id(&value.patient_id),
+            vec![(
+                "report_id",
+                value.report_id.as_ref().map(id).unwrap_or_default(),
+            )],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::SpecialtyTemplate(value) => StageThreeRow {
+            view: stage_three_view("specialty_template").ok_or_else(invalid)?,
+            entity: None,
+            template: Some((id(&value.template_id), value.version)),
+            parents: vec![],
+            state: json(value)?,
+            version: value.version,
+        },
+        remote::RemoteState::SpecialtyRecord(value) => patient_row(
+            "specialty_record",
+            id(&value.record_id),
+            id(&value.patient_id),
+            vec![
+                ("template_id", id(&value.template_id)),
+                ("template_version", value.template_version.to_string()),
+            ],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::DentalFinding(value) => patient_row(
+            "dental_finding",
+            id(&value.finding_id),
+            id(&value.patient_id),
+            vec![],
+            json(value)?,
+            value.version,
+        )?,
+        remote::RemoteState::DentalTreatment(value) => patient_row(
+            "dental_treatment",
+            id(&value.treatment_id),
+            id(&value.patient_id),
+            vec![("finding_id", id(&value.finding_id))],
+            json(value)?,
+            value.version,
+        )?,
+        _ => return Ok(None),
+    };
+
+    Ok(Some(row))
+}
+
 fn table(entity_type: EntityType) -> Option<&'static str> {
     match entity_type {
         EntityType::PatientClinicalProfile => Some("clinical_profile_view"),
@@ -329,6 +473,18 @@ impl RemoteProjector for ClinicalProjector {
             "clinical_measurement_view",
             "clinical_immunization_view",
             "clinical_antecedent_view",
+            "clinical_declared_medication_view",
+            "clinical_care_plan_view",
+            "clinical_care_plan_goal_view",
+            "clinical_care_plan_action_view",
+            "clinical_care_plan_review_view",
+            "clinical_diagnostic_report_view",
+            "clinical_diagnostic_report_result_view",
+            "clinical_report_attachment_view",
+            "clinical_specialty_template_view",
+            "clinical_specialty_record_view",
+            "clinical_dental_finding_view",
+            "clinical_dental_treatment_view",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE account_id=?1 AND user_id=?2 AND device_id=?3"),
@@ -352,6 +508,32 @@ impl RemoteProjector for ClinicalProjector {
     ) -> Result<()> {
         match change {
             RemoteChange::Upsert { item, state } => {
+                if let Some(row) = stage_three_row(state)? {
+                    let identity = match (&row.entity, &row.template) {
+                        (Some((entity_id, patient_id)), None) => StageThreeIdentity::PatientOwned {
+                            entity_id,
+                            patient_id,
+                        },
+                        (None, Some((template_id, template_version))) => {
+                            StageThreeIdentity::Template {
+                                template_id,
+                                template_version: *template_version,
+                            }
+                        }
+                        _ => return Err(invalid()),
+                    };
+                    return upsert_stage_three(
+                        tx,
+                        scope,
+                        row.view,
+                        identity,
+                        &row.parents,
+                        &row.state,
+                        row.version,
+                    )
+                    .map_err(|_| invalid());
+                }
+
                 if let Some((entity_id, patient_id, section, state, version)) = canonical(state)? {
                     let entity_type: EntityType =
                         serde_json::from_value(Value::String(item.entity_type.clone()))
@@ -372,6 +554,31 @@ impl RemoteProjector for ClinicalProjector {
                 }
             }
             RemoteChange::Remove { entity_type, key } => {
+                let entity_type_string = entity_type.as_str();
+
+                if let Some(view) = stage_three_view(entity_type_string) {
+                    let identity = if entity_type_string == "specialty_template" {
+                        let object = key.as_object().ok_or_else(invalid)?;
+                        StageThreeIdentity::Template {
+                            template_id: object
+                                .get("templateId")
+                                .and_then(Value::as_str)
+                                .ok_or_else(invalid)?,
+                            template_version: object
+                                .get("version")
+                                .and_then(Value::as_i64)
+                                .ok_or_else(invalid)?,
+                        }
+                    } else {
+                        StageThreeIdentity::PatientOwned {
+                            entity_id: key.as_str().ok_or_else(invalid)?,
+                            patient_id: "",
+                        }
+                    };
+
+                    return remove_stage_three(tx, scope, view, identity).map_err(|_| invalid());
+                }
+
                 if let Some(table) = table(*entity_type) {
                     if *entity_type == EntityType::PatientClinicalSectionReview {
                         let patient = key["patientId"].as_str().ok_or_else(invalid)?;

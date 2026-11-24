@@ -513,7 +513,7 @@ impl ClinicalRecords<'_> {
                 action: action.into(),
                 entity_type: entity_type(section).into(),
                 entity_id,
-                patient_id,
+                patient_id: Some(patient_id),
                 review: None,
                 depends_on,
                 base,
@@ -1107,6 +1107,9 @@ impl ClinicalRecords<'_> {
             return Err(ClinicalError::validation());
         }
 
+        // Integrated history emits only published reference types across all
+        // twelve sections; dental findings/treatments, templates, care
+        // children, results, and attachments never appear as entry types.
         let sections = [
             Section::Profile,
             Section::Conditions,
@@ -1116,6 +1119,10 @@ impl ClinicalRecords<'_> {
             Section::Measurements,
             Section::Immunizations,
             Section::Antecedents,
+            Section::CarePlans,
+            Section::DeclaredMedications,
+            Section::DiagnosticReports,
+            Section::SpecialtyTemplates,
         ];
         let mut items = Vec::new();
 
@@ -1169,6 +1176,10 @@ fn history_reference(section: Section, state: &Value) -> Result<HistoryReference
         Section::Measurements => "measurementId",
         Section::Immunizations => "immunizationId",
         Section::Antecedents => "antecedentId",
+        Section::DeclaredMedications => "medicationId",
+        Section::CarePlans => "planId",
+        Section::DiagnosticReports => "reportId",
+        Section::SpecialtyTemplates => "recordId",
     };
     let entity_id = state[id_field]
         .as_str()
@@ -1187,6 +1198,10 @@ fn history_reference(section: Section, state: &Value) -> Result<HistoryReference
         Section::Measurements => "measuredAt",
         Section::Immunizations => "occurrenceDate",
         Section::Antecedents => "occurrenceDate",
+        Section::DeclaredMedications => "startDate",
+        Section::CarePlans => "startDate",
+        Section::DiagnosticReports => "issuedDate",
+        Section::SpecialtyTemplates => "recordedAt",
     }]
     .as_str()
     .map(str::to_owned);
@@ -1211,6 +1226,10 @@ fn history_reference(section: Section, state: &Value) -> Result<HistoryReference
             Section::Measurements => "measurements",
             Section::Immunizations => "immunizations",
             Section::Antecedents => "antecedents",
+            Section::DeclaredMedications => "declared_medication",
+            Section::CarePlans => "care_plan",
+            Section::DiagnosticReports => "diagnostic_report",
+            Section::SpecialtyTemplates => "specialty_record",
         }
         .into(),
         date_precision: occurred_at.as_deref().map(|date| {

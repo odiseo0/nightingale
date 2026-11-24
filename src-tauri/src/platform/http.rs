@@ -64,6 +64,40 @@ pub struct APIResponse<T> {
     pub correlation_id: Option<OperationId>,
 }
 
+// Bounded binary payload for the explicit attachment-content route. Bytes
+// never enter snapshots, deltas, SSE, logs, or diagnostics.
+// Consumer (clinical download IPC) landed in T21; remove this allowance there.
+#[allow(dead_code)]
+#[derive(Debug)]
+pub struct AttachmentContent {
+    pub bytes: Vec<u8>,
+    // Read by the T21 download consumer and loopback probes.
+    #[allow(dead_code)]
+    pub content_type: Option<String>,
+}
+
+struct RawResponse {
+    status: reqwest::StatusCode,
+    correlation_id: Option<OperationId>,
+    content_type: Option<String>,
+    bytes: Vec<u8>,
+}
+
+fn fallback_code(status: reqwest::StatusCode) -> APICode {
+    match status.as_u16() {
+        401 => APICode::AuthenticationRequired,
+        403 => APICode::PermissionDenied,
+        404 => APICode::NotFound,
+        413 => APICode::PayloadTooLarge,
+        422 => APICode::ValidationError,
+        429 => APICode::ConnectionLimit,
+        503 => APICode::ServiceUnavailable,
+        // Redirects are never followed (Policy::none); treat them as invalid.
+        code if (300..400).contains(&code) => APICode::InvalidResponse,
+        _ => APICode::Unknown,
+    }
+}
+
 /// Shared HTTPS adapter. It owns no SQLite connection or transaction.
 pub struct APITransport {
     client: Client,
@@ -279,6 +313,123 @@ impl APITransport {
         body: Option<Vec<u8>>,
         query: &[(&str, &str)],
     ) -> APIResult<APIResponse<T>> {
+        let raw = self
+            .send_raw(method, path, token, body, query, "application/json")
+            .await?;
+        let fail = |code| APIFailure {
+            status: Some(raw.status.as_u16()),
+            code,
+            correlation_id: raw.correlation_id.clone(),
+        };
+
+        if !raw.status.is_success() {
+            let error = serde_json::from_slice::<RemoteError>(&raw.bytes).ok();
+
+            return Err(match error {
+                Some(error) => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: error.code,
+                    correlation_id: Some(error.correlation_id),
+                },
+                None => fail(fallback_code(raw.status)),
+            });
+        }
+
+        // Snapshot release returns 204. Its empty body represents unit/null.
+        let value = serde_json::from_slice(if raw.status == reqwest::StatusCode::NO_CONTENT {
+            b"null"
+        } else {
+            &raw.bytes
+        })
+        .map_err(|_| fail(APICode::InvalidResponse))?;
+
+        Ok(APIResponse {
+            value,
+            correlation_id: raw.correlation_id,
+        })
+    }
+
+    // Consumed by the T21 attachment-download IPC; loopback probes cover it.
+    #[allow(dead_code)]
+    pub(crate) async fn attachment_content(
+        &self,
+        path: &str,
+        token: &Secret,
+    ) -> APIResult<APIResponse<AttachmentContent>> {
+        let started = std::time::Instant::now();
+        let result = self.attachment_content_inner(path, token).await;
+
+        use super::observability::{Event, Kind, Outcome, emit};
+
+        let mut event = Event::new(
+            Kind::Http,
+            if result.is_ok() {
+                Outcome::Success
+            } else {
+                Outcome::Failed
+            },
+            started.elapsed(),
+        );
+
+        match &result {
+            Ok(response) => event.correlation_id = response.correlation_id.clone(),
+            Err(error) => {
+                event.correlation_id = error.correlation_id.clone();
+                event.code = Some(error.code);
+            }
+        }
+
+        emit(&event);
+
+        result
+    }
+
+    #[allow(dead_code)]
+    async fn attachment_content_inner(
+        &self,
+        path: &str,
+        token: &Secret,
+    ) -> APIResult<APIResponse<AttachmentContent>> {
+        let raw = self
+            .send_raw(Method::GET, path, Some(token), None, &[], "*/*")
+            .await?;
+        let fail = |code| APIFailure {
+            status: Some(raw.status.as_u16()),
+            code,
+            correlation_id: raw.correlation_id.clone(),
+        };
+
+        if !raw.status.is_success() {
+            let error = serde_json::from_slice::<RemoteError>(&raw.bytes).ok();
+
+            return Err(match error {
+                Some(error) => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: error.code,
+                    correlation_id: Some(error.correlation_id),
+                },
+                None => fail(fallback_code(raw.status)),
+            });
+        }
+
+        Ok(APIResponse {
+            value: AttachmentContent {
+                bytes: raw.bytes,
+                content_type: raw.content_type,
+            },
+            correlation_id: raw.correlation_id,
+        })
+    }
+
+    async fn send_raw(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&Secret>,
+        body: Option<Vec<u8>>,
+        query: &[(&str, &str)],
+        accept: &str,
+    ) -> APIResult<RawResponse> {
         let invalid = || APIFailure::local(APICode::ValidationError);
 
         if !path.starts_with("v1/") {
@@ -301,7 +452,7 @@ impl APITransport {
             // Encode opaque cursors as one value, including +, & and =.
             // https://docs.rs/reqwest/0.12.28/reqwest/struct.RequestBuilder.html#method.query
             .query(query)
-            .header(header::ACCEPT, "application/json");
+            .header(header::ACCEPT, accept);
 
         if let Some(token) = token {
             let mut value = header::HeaderValue::from_str(&format!("Bearer {}", token.expose()))
@@ -331,6 +482,11 @@ impl APITransport {
             .and_then(|value| value.to_str().ok())
             .filter(|value| canonical_uuid_v7(value).is_ok())
             .and_then(|value| OperationId::try_from(value.to_owned()).ok());
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
         let fail = |code| APIFailure {
             status: Some(status.as_u16()),
             code,
@@ -360,40 +516,11 @@ impl APITransport {
             bytes.extend_from_slice(&chunk);
         }
 
-        if !status.is_success() {
-            let error = serde_json::from_slice::<RemoteError>(&bytes).ok();
-            let fallback = match status.as_u16() {
-                401 => APICode::AuthenticationRequired,
-                403 => APICode::PermissionDenied,
-                404 => APICode::NotFound,
-                413 => APICode::PayloadTooLarge,
-                422 => APICode::ValidationError,
-                429 => APICode::ConnectionLimit,
-                503 => APICode::ServiceUnavailable,
-                _ => APICode::Unknown,
-            };
-
-            return Err(match error {
-                Some(error) => APIFailure {
-                    status: Some(status.as_u16()),
-                    code: error.code,
-                    correlation_id: Some(error.correlation_id),
-                },
-                None => fail(fallback),
-            });
-        }
-
-        // Snapshot release returns 204. Its empty body represents unit/null.
-        let value = serde_json::from_slice(if status == reqwest::StatusCode::NO_CONTENT {
-            b"null"
-        } else {
-            &bytes
-        })
-        .map_err(|_| fail(APICode::InvalidResponse))?;
-
-        Ok(APIResponse {
-            value,
+        Ok(RawResponse {
+            status,
             correlation_id,
+            content_type,
+            bytes,
         })
     }
 }
@@ -649,7 +776,7 @@ mod tests {
                     302,
                     "",
                     "Location: https://secret.example/\r\n",
-                    APICode::Unknown,
+                    APICode::InvalidResponse,
                 ),
                 (
                     200,
@@ -834,7 +961,7 @@ mod tests {
                     .finish()
                     .starts_with("GET /v1/accounts?page=2&shows=100 ")
             );
-            let server = Server::new(200,json!({"accountId":CORRELATION,"userId":CORRELATION,"deviceId":CORRELATION,"role":"owner","status":"registration_required","permissionEpoch":3,"allowedActions":["RegisterAccountDevice"],"clinicalPermissions":{"clinicalProfile":"none","conditions":"none","allergies":"none","encounters":"none","notes":"none","measurements":"none","immunizations":"none","antecedents":"none"}}).to_string(),"");
+            let server = Server::new(200,json!({"accountId":CORRELATION,"userId":CORRELATION,"deviceId":CORRELATION,"role":"owner","status":"registration_required","permissionEpoch":3,"allowedActions":["RegisterAccountDevice"],"clinicalPermissions":{"clinicalProfile":"none","conditions":"none","allergies":"none","encounters":"none","notes":"none","measurements":"none","immunizations":"none","antecedents":"none","carePlans":"none","declaredMedications":"none","diagnosticReports":"none","specialtyTemplates":"none"}}).to_string(),"");
             let client = transport(&server);
             let access = IdentityAPI(&client)
                 .access(&token, &account)
@@ -863,6 +990,144 @@ mod tests {
             assert!(server.finish().starts_with(&format!(
                 "GET /v1/accounts/{CORRELATION}/sync/operations/{CORRELATION} "
             )));
+        });
+    }
+
+    const ATTACHMENT_PATH: &str = "v1/accounts/019a1234-0000-7000-8000-000000000001/patients/019a1234-0000-7000-8000-000000000010/report-attachments/019a1234-0000-7000-8000-000000000060/content";
+
+    #[test]
+    fn attachment_content_probe_records_success_bytes_and_content_type() {
+        tauri::async_runtime::block_on(async {
+            // Probe 1: binary wire body with an explicit content type. The
+            // bytes and the declared type reach the caller verbatim.
+            let server = Server::respond(
+                200,
+                "Content-Type: application/pdf\r\nContent-Length: 18\r\nX-Correlation-ID: 019a1234-0000-7000-8000-000000000099\r\n",
+                |request| {
+                    assert!(request.starts_with(&format!("GET /{ATTACHMENT_PATH} ")));
+                    assert!(
+                        request
+                            .to_ascii_lowercase()
+                            .contains("authorization: bearer synthetic-device")
+                    );
+                    "%PDF-1.4 synthetic".to_owned()
+                },
+            );
+            let client = transport(&server);
+            let response = client
+                .attachment_content(
+                    ATTACHMENT_PATH,
+                    &Secret::new("synthetic-device".into()).unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.value.bytes, b"%PDF-1.4 synthetic");
+            assert_eq!(
+                response.value.content_type.as_deref(),
+                Some("application/pdf")
+            );
+            assert_eq!(
+                response.correlation_id,
+                Some(
+                    OperationId::try_from("019a1234-0000-7000-8000-000000000099".to_owned())
+                        .unwrap()
+                )
+            );
+            server.finish();
+
+            // Probe 2: OpenAPI declares the 200 schema as application/json
+            // with an empty model, so the wire form may be a JSON body; it is
+            // still delivered as raw bytes for the clinical layer to validate.
+            let server = Server::new(
+                200,
+                json!({"contentBase64":"U3ludGhldGljIQ=="}).to_string(),
+                "Content-Type: application/json\r\n",
+            );
+            let client = transport(&server);
+            let response = client
+                .attachment_content(
+                    ATTACHMENT_PATH,
+                    &Secret::new("synthetic-device".into()).unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.value.bytes,
+                br#"{"contentBase64":"U3ludGhldGljIQ=="}"#
+            );
+            assert_eq!(
+                response.value.content_type.as_deref(),
+                Some("application/json")
+            );
+            server.finish();
+        });
+    }
+
+    #[test]
+    fn attachment_content_probe_records_redirect_limit_and_error_behavior() {
+        tauri::async_runtime::block_on(async {
+            for (status, body, headers, expected) in [
+                (
+                    302,
+                    "",
+                    "Location: https://storage.example/synthetic\r\n",
+                    APICode::InvalidResponse,
+                ),
+                (
+                    403,
+                    &json!({"error":{"code":"PERMISSION_DENIED","message":"synthetic-secret","correlationId":CORRELATION},"correlationId":CORRELATION}).to_string(),
+                    "",
+                    APICode::PermissionDenied,
+                ),
+                (
+                    404,
+                    &json!({"error":{"code":"NOT_FOUND","message":"synthetic-secret","correlationId":CORRELATION},"correlationId":CORRELATION}).to_string(),
+                    "",
+                    APICode::NotFound,
+                ),
+                (
+                    200,
+                    "",
+                    "Content-Length: 99999999\r\n",
+                    APICode::ResponseTooLarge,
+                ),
+            ] {
+                let server = Server::new(status, body.to_string(), headers);
+                let client = transport(&server);
+                let error = client
+                    .attachment_content(
+                        ATTACHMENT_PATH,
+                        &Secret::new("synthetic-device".into()).unwrap(),
+                    )
+                    .await
+                    .err()
+                    .unwrap();
+                assert_eq!(error.code, expected, "status {status}");
+                assert!(!format!("{error:?}").contains("synthetic-secret"));
+                assert!(!format!("{error:?}").contains("storage.example"));
+                server.finish();
+            }
+
+            // Operation-size behavior: the server enforces the fixed contract
+            // ceiling with 413 and the transport maps it for uploads.
+            let server = Server::new(
+                413,
+                json!({"error":{"code":"PAYLOAD_TOO_LARGE","message":"synthetic-secret","correlationId":CORRELATION},"correlationId":CORRELATION}).to_string(),
+                "",
+            );
+            let client = transport(&server);
+            let error = SyncAPI(&client)
+                .send_operations(
+                    &Secret::new("synthetic-device".into()).unwrap(),
+                    &AccountId::try_from(CORRELATION.to_owned()).unwrap(),
+                    &[operation()],
+                )
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(error.code, APICode::PayloadTooLarge);
+            assert!(!format!("{error:?}").contains("synthetic-secret"));
+            server.finish();
         });
     }
 }

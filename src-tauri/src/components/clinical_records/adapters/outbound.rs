@@ -262,3 +262,463 @@ pub fn upsert_accepted(
 
     Ok(())
 }
+
+/// A Stage 3 accepted view. `table` and `parents` are Rust constants chosen by
+/// entity type; user input can never select them, so the formatted SQL below
+/// stays a fixed statement per view.
+#[derive(Clone, Copy)]
+pub struct StageThreeView {
+    pub table: &'static str,
+    pub entity_type: &'static str,
+    /// Stored parent columns and the camelCase payload path used to match
+    /// local intentions against the same parent.
+    pub parents: &'static [(&'static str, &'static str)],
+}
+
+/// Account-scoped templates have no patient and a composite identity; every
+/// other Stage 3 view is patient-owned and keyed by `entity_id`.
+#[derive(Clone, Copy)]
+pub enum StageThreeIdentity<'a> {
+    PatientOwned {
+        entity_id: &'a str,
+        patient_id: &'a str,
+    },
+    Template {
+        template_id: &'a str,
+        template_version: i64,
+    },
+}
+
+pub fn stage_three_view(entity_type: &str) -> Option<StageThreeView> {
+    let view = match entity_type {
+        "declared_medication" => StageThreeView {
+            table: "clinical_declared_medication_view",
+            entity_type: "declared_medication",
+            parents: &[],
+        },
+        "care_plan" => StageThreeView {
+            table: "clinical_care_plan_view",
+            entity_type: "care_plan",
+            parents: &[],
+        },
+        "care_plan_goal" => StageThreeView {
+            table: "clinical_care_plan_goal_view",
+            entity_type: "care_plan_goal",
+            parents: &[("plan_id", "planId")],
+        },
+        "care_plan_action" => StageThreeView {
+            table: "clinical_care_plan_action_view",
+            entity_type: "care_plan_action",
+            parents: &[("plan_id", "planId")],
+        },
+        "care_plan_review" => StageThreeView {
+            table: "clinical_care_plan_review_view",
+            entity_type: "care_plan_review",
+            parents: &[("plan_id", "planId")],
+        },
+        "diagnostic_report" => StageThreeView {
+            table: "clinical_diagnostic_report_view",
+            entity_type: "diagnostic_report",
+            parents: &[],
+        },
+        "diagnostic_report_result" => StageThreeView {
+            table: "clinical_diagnostic_report_result_view",
+            entity_type: "diagnostic_report_result",
+            parents: &[("report_id", "reportId")],
+        },
+        "report_attachment" => StageThreeView {
+            table: "clinical_report_attachment_view",
+            entity_type: "report_attachment",
+            parents: &[("report_id", "reportId")],
+        },
+        "specialty_template" => StageThreeView {
+            table: "clinical_specialty_template_view",
+            entity_type: "specialty_template",
+            parents: &[],
+        },
+        "specialty_record" => StageThreeView {
+            table: "clinical_specialty_record_view",
+            entity_type: "specialty_record",
+            parents: &[
+                ("template_id", "templateId"),
+                ("template_version", "templateVersion"),
+            ],
+        },
+        "dental_finding" => StageThreeView {
+            table: "clinical_dental_finding_view",
+            entity_type: "dental_finding",
+            parents: &[],
+        },
+        "dental_treatment" => StageThreeView {
+            table: "clinical_dental_treatment_view",
+            entity_type: "dental_treatment",
+            parents: &[("finding_id", "findingId")],
+        },
+        _ => return None,
+    };
+
+    Some(view)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn upsert_stage_three(
+    tx: &Transaction,
+    scope: &OperationContext,
+    view: StageThreeView,
+    identity: StageThreeIdentity,
+    parent_values: &[(&'static str, String)],
+    state: &Value,
+    version: i64,
+) -> super::super::domain::Result<()> {
+    for (column, _) in parent_values {
+        if !view.parents.iter().any(|(allowed, _)| allowed == column) {
+            return Err(storage_error(rusqlite::Error::InvalidQuery));
+        }
+    }
+
+    let (key_columns, key_values): (&str, Vec<Box<dyn rusqlite::ToSql>>) = match identity {
+        StageThreeIdentity::PatientOwned {
+            entity_id,
+            patient_id,
+        } => (
+            "entity_id, patient_id",
+            vec![
+                Box::new(entity_id.to_owned()),
+                Box::new(patient_id.to_owned()),
+            ],
+        ),
+        StageThreeIdentity::Template {
+            template_id,
+            template_version,
+        } => (
+            "template_id, template_version",
+            vec![Box::new(template_id.to_owned()), Box::new(template_version)],
+        ),
+    };
+
+    let parent_columns = parent_values
+        .iter()
+        .map(|(column, _)| *column)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let parent_placeholders = (0..parent_values.len())
+        .map(|index| format!("?{}", index + 6))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let parent_clause = if parent_columns.is_empty() {
+        String::new()
+    } else {
+        format!(", {parent_columns}")
+    };
+    let parent_values_clause = if parent_placeholders.is_empty() {
+        String::new()
+    } else {
+        format!(", {parent_placeholders}")
+    };
+    let state_placeholder = parent_values.len() + 6;
+    let version_placeholder = parent_values.len() + 7;
+
+    let sql = format!(
+        "INSERT INTO {table} (account_id,user_id,device_id,{key_columns}{parent_clause},state,version)
+         VALUES (?1,?2,?3,?4,?5{parent_values_clause},?{state_placeholder},?{version_placeholder})
+         ON CONFLICT DO UPDATE SET state=excluded.state,version=excluded.version
+         WHERE excluded.version > {table}.version",
+        table = view.table,
+    );
+
+    let mut bound: Vec<Box<dyn rusqlite::ToSql>> = vec![
+        Box::new(scope.account_id.as_str().to_owned()),
+        Box::new(scope.user_id.as_str().to_owned()),
+        Box::new(scope.device_id.as_str().to_owned()),
+    ];
+    bound.extend(key_values);
+    bound.extend(
+        parent_values
+            .iter()
+            .map(|(_, value)| Box::new(value.to_string()) as Box<dyn rusqlite::ToSql>),
+    );
+    bound.push(Box::new(
+        serde_json::to_string(state).map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?,
+    ));
+    bound.push(Box::new(version));
+    let bound: Vec<&dyn rusqlite::ToSql> = bound.iter().map(Box::as_ref).collect();
+
+    tx.execute(&sql, bound.as_slice()).map_err(storage_error)?;
+
+    Ok(())
+}
+
+fn decode_accepted(
+    row: Option<(String, i64)>,
+) -> super::super::domain::Result<Option<super::super::application::Accepted>> {
+    row.map(|(state, version)| {
+        Ok(super::super::application::Accepted {
+            state: serde_json::from_str(&state)
+                .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?,
+            version,
+        })
+    })
+    .transpose()
+}
+
+/// Account-scoped template read: composite `{templateId, version}` identity.
+pub fn accepted_template(
+    connection: &Connection,
+    scope: &OperationContext,
+    template_id: &str,
+    template_version: i64,
+) -> super::super::domain::Result<Option<super::super::application::Accepted>> {
+    let row = connection
+        .query_row(
+            "SELECT state,version FROM clinical_specialty_template_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND template_id=?4 AND template_version=?5",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                template_id,
+                template_version
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()
+        .map_err(storage_error)?;
+
+    decode_accepted(row)
+}
+
+/// Newest accepted version of one template, retired versions included.
+pub fn latest_template(
+    connection: &Connection,
+    scope: &OperationContext,
+    template_id: &str,
+) -> super::super::domain::Result<Option<super::super::application::Accepted>> {
+    let row = connection
+        .query_row(
+            "SELECT state,version FROM clinical_specialty_template_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND template_id=?4 ORDER BY template_version DESC LIMIT 1",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                template_id
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()
+        .map_err(storage_error)?;
+
+    decode_accepted(row)
+}
+
+/// Lists merged accepted + provisional IDs for a Stage 3 view. Every query
+/// filters by account/user/device first, then by patient and/or parent, so a
+/// caller can never reach another patient, account, or dynamic table.
+/// `parent` carries the camelCase payload path and the parent value.
+pub fn list_stage_three_ids(
+    connection: &Connection,
+    scope: &OperationContext,
+    view: StageThreeView,
+    patient_id: Option<&str>,
+    parent: Option<(&str, &str)>,
+) -> super::super::domain::Result<Vec<String>> {
+    let parent_column = match parent {
+        Some((payload_path, value)) => {
+            let (column, path) = view
+                .parents
+                .iter()
+                .find(|(_, allowed)| *allowed == payload_path)
+                .map(|(column, path)| (*column, *path))
+                .ok_or_else(|| storage_error(rusqlite::Error::InvalidQuery))?;
+            Some((column, path, value))
+        }
+        None => None,
+    };
+
+    let mut accepted_sql = format!(
+        "SELECT entity_id FROM {table} WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+        table = view.table
+    );
+
+    if patient_id.is_some() {
+        accepted_sql.push_str(" AND patient_id=?4");
+    }
+
+    if let Some((column, _, _)) = parent_column {
+        accepted_sql.push_str(&format!(" AND {column}=?5"));
+    }
+
+    let mut statement = connection.prepare(&accepted_sql).map_err(storage_error)?;
+    let account = scope.account_id.as_str();
+    let user = scope.user_id.as_str();
+    let device = scope.device_id.as_str();
+    let mut bound: Vec<&dyn rusqlite::ToSql> = vec![&account, &user, &device];
+    let patient_param;
+
+    if let Some(patient_id) = patient_id {
+        patient_param = patient_id;
+        bound.push(&patient_param);
+    }
+
+    let parent_param;
+
+    if let Some((_, _, value)) = parent_column {
+        parent_param = value;
+        bound.push(&parent_param);
+    }
+
+    let mut ids = statement
+        .query_map(bound.as_slice(), |row| row.get::<_, String>(0))
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)?;
+    drop(statement);
+
+    let mut local_sql = format!(
+        "SELECT DISTINCT entity_id FROM clinical_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_type=?4{}",
+        if patient_id.is_some() {
+            " AND patient_id=?5"
+        } else {
+            ""
+        }
+    );
+
+    if let Some((_, payload_path, _)) = parent_column {
+        local_sql.push_str(&format!(" AND json_extract(payload,'$.{payload_path}')=?6"));
+    }
+
+    let mut statement = connection.prepare(&local_sql).map_err(storage_error)?;
+    let mut local_bound: Vec<&dyn rusqlite::ToSql> =
+        vec![&account, &user, &device, &view.entity_type];
+    let local_patient_param;
+
+    if let Some(patient_id) = patient_id {
+        local_patient_param = patient_id;
+        local_bound.push(&local_patient_param);
+    }
+
+    let local_parent_param;
+
+    if let Some((_, _, value)) = parent_column {
+        local_parent_param = value;
+        local_bound.push(&local_parent_param);
+    }
+
+    ids.extend(
+        statement
+            .query_map(local_bound.as_slice(), |row| row.get::<_, String>(0))
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?,
+    );
+    drop(statement);
+
+    ids.sort();
+    ids.dedup();
+
+    Ok(ids)
+}
+
+/// Distinct local intention IDs for one entity type in this scope. Used for
+/// account-scoped template listing, where accepted rows key by `template_id`
+/// instead of `entity_id` and `list_stage_three_ids` does not apply.
+pub fn intent_ids(
+    connection: &Connection,
+    scope: &OperationContext,
+    entity_type: &str,
+) -> super::super::domain::Result<Vec<String>> {
+    let mut statement = connection
+        .prepare(
+            "SELECT DISTINCT entity_id FROM clinical_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_type=?4",
+        )
+        .map_err(storage_error)?;
+
+    let mut ids = statement
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                entity_type
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)?;
+    drop(statement);
+
+    ids.sort();
+    ids.dedup();
+
+    Ok(ids)
+}
+
+/// Account-scoped template listing, including retired versions: accepted rows
+/// only; provisional template intentions are listed separately by the caller.
+pub fn list_templates(
+    connection: &Connection,
+    scope: &OperationContext,
+) -> super::super::domain::Result<Vec<(String, i64)>> {
+    let mut statement = connection
+        .prepare(
+            "SELECT template_id, template_version FROM clinical_specialty_template_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY template_id, template_version",
+        )
+        .map_err(storage_error)?;
+
+    statement
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str()
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)
+}
+
+/// Removes a Stage 3 accepted row. Patient-owned views key by entity_id;
+/// templates use their composite identity. Intention rows are never touched.
+pub fn remove_stage_three(
+    tx: &Transaction,
+    scope: &OperationContext,
+    view: StageThreeView,
+    identity: StageThreeIdentity,
+) -> super::super::domain::Result<()> {
+    match identity {
+        StageThreeIdentity::PatientOwned { entity_id, .. } => {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_id=?4",
+                    table = view.table
+                ),
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    entity_id
+                ],
+            )
+            .map_err(storage_error)?;
+        }
+        StageThreeIdentity::Template {
+            template_id,
+            template_version,
+        } => {
+            tx.execute(
+                "DELETE FROM clinical_specialty_template_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND template_id=?4 AND template_version=?5",
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    template_id,
+                    template_version
+                ],
+            )
+            .map_err(storage_error)?;
+        }
+    }
+
+    Ok(())
+}

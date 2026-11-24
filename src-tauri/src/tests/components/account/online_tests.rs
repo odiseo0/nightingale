@@ -40,7 +40,7 @@ fn access() -> AccountAccess {
 }
 
 fn access_response() -> Value {
-    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":["UpdateAccountDetails","UpdateAccountPolicy","SetAccountStatus"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write"}})
+    json!({"accountId":ACCOUNT,"userId":USER,"deviceId":DEVICE,"permissionEpoch":1,"role":"owner","status":"active","allowedActions":["UpdateAccountDetails","UpdateAccountPolicy","SetAccountStatus"],"clinicalPermissions":{"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write","carePlans":"read_write","declaredMedications":"read_write","diagnosticReports":"read_write","specialtyTemplates":"read_write"}})
 }
 
 fn operation(request: &str) -> Value {
@@ -318,7 +318,7 @@ fn member_clinical_permissions_are_online_owner_scoped_to_user_without_outbox() 
             "019a1234-0000-7000-8000-000000000020".to_owned(),
         )
         .unwrap();
-        let permissions=serde_json::from_value(json!({"clinicalProfile":"read","conditions":"none","allergies":"read_write","encounters":"none","notes":"read","measurements":"none","immunizations":"read","antecedents":"none"})).unwrap();
+        let permissions=serde_json::from_value(json!({"clinicalProfile":"read","conditions":"none","allergies":"read_write","encounters":"none","notes":"read","measurements":"none","immunizations":"read","antecedents":"none","carePlans":"read","declaredMedications":"none","diagnosticReports":"read_write","specialtyTemplates":"none"})).unwrap();
         let result = application::set_member_clinical_permissions(
             &remote,
             &access,
@@ -335,10 +335,10 @@ fn member_clinical_permissions_are_online_owner_scoped_to_user_without_outbox() 
         assert_eq!(operation["entityKey"], user.as_str());
         assert_eq!(operation["expectedVersion"], 3);
         assert_eq!(operation["action"], "SetMemberClinicalPermissions");
-        assert_eq!(
-            operation["payload"]["clinicalPermissions"]["conditions"],
-            "none"
-        );
+        // The owner-only online payload carries all twelve levels.
+        let sent = &operation["payload"]["clinicalPermissions"];
+        let expected = json!({"clinicalProfile":"read","conditions":"none","allergies":"read_write","encounters":"none","notes":"read","measurements":"none","immunizations":"read","antecedents":"none","carePlans":"read","declaredMedications":"none","diagnosticReports":"read_write","specialtyTemplates":"none"});
+        assert_eq!(sent, &expected);
         let connection = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
         assert_eq!(
             connection

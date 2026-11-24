@@ -916,3 +916,133 @@ fn invalid_metadata_page_total_duplicates_and_epoch_never_replace_current_view()
         assert_eq!(db.cursor(), cursor("c+/?&= x"));
     });
 }
+
+#[test]
+fn production_scope_requests_clinical_and_twelve_sections_with_template_keys_install() {
+    tauri::async_runtime::block_on(async {
+        // Since T34 every Stage 3 consumer exists, so production requests the
+        // complete clinical scope.
+        let db = Database::new();
+        let api = TestApi::new(4, move |request| {
+            if request.contains("/access ") {
+                (200, access(1, "active"))
+            } else if request.starts_with("POST ") {
+                let body: Value =
+                    serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+                assert_eq!(body, json!({"includeClinical": true}));
+                (200, json!(snapshot(0)))
+            } else if request.starts_with("DELETE ") {
+                (204, Value::Null)
+            } else {
+                (200, json!(snapshot(0)))
+            }
+        });
+        let config = APIConfig::parse(&api.url).unwrap();
+        let http = APITransport::new(APIConfig::parse(&api.url).unwrap()).unwrap();
+        assert!(matches!(
+            SnapshotRecovery {
+                http: &http,
+                database: &db.data
+            }
+            .rebuild(
+                &credential(&config),
+                &scope(),
+                &SystemClock,
+                SnapshotMode::Resume,
+                &()
+            )
+            .await
+            .unwrap(),
+            SnapshotOutcome::Installed {
+                cleanup_pending: false
+            }
+        ));
+        api.finish();
+
+        // A complete clinical scope carries all twelve sections, and an
+        // account-scoped template installs through its composite key.
+        let db = Database::new();
+        let mut clinical = json!(snapshot(1));
+        clinical["clinicalSections"] = json!([
+            "profile",
+            "conditions",
+            "allergies",
+            "encounters",
+            "notes",
+            "measurements",
+            "immunizations",
+            "antecedents",
+            "care_plans",
+            "declared_medications",
+            "diagnostic_reports",
+            "specialty_templates"
+        ]);
+        let template_id = "019a1234-0000-7000-8000-0000000000aa";
+        let item = json!({
+            "entityType":"specialty_template",
+            "entityKey":{"templateId":template_id,"version":1},
+            "entityVersion":1,
+            "state":{
+                "templateId":template_id,"name":"Synthetic template","specialty":"dentistry",
+                "templateStatus":"active","changeNote":null,"version":1,
+                "fields":[{"fieldKey":"notes","label":"Synthetic notes","fieldKind":"text","displayOrder":1,"required":true,"options":null}],
+                "createdAt":"2026-11-16T12:00:00Z","updatedAt":"2026-11-16T12:00:00Z"
+            }
+        });
+        let api = TestApi::new(5, move |request| {
+            if request.contains("/access ") {
+                (200, access(1, "active"))
+            } else if request.starts_with("POST ") {
+                let body: Value =
+                    serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+                assert_eq!(body, json!({"includeClinical": true}));
+                (200, clinical.clone())
+            } else if request.contains("/items?") {
+                (200, json!({"items":[item.clone()],"total":1}))
+            } else if request.starts_with("DELETE ") {
+                (204, Value::Null)
+            } else {
+                (200, clinical.clone())
+            }
+        });
+        let config = APIConfig::parse(&api.url).unwrap();
+        let http = APITransport::new(APIConfig::parse(&api.url).unwrap()).unwrap();
+        assert!(matches!(
+            SnapshotRecovery {
+                http: &http,
+                database: &db.data
+            }
+            .rebuild(
+                &credential(&config),
+                &scope(),
+                &SystemClock,
+                SnapshotMode::Resume,
+                &()
+            )
+            .await
+            .unwrap(),
+            SnapshotOutcome::Installed {
+                cleanup_pending: false
+            }
+        ));
+        {
+            let c = db.data.lock().unwrap();
+            assert_eq!(count(&c, "sync_remote_items"), 1);
+            let (entity_type, entity_version): (String, i64) = c
+                .query_row(
+                    "SELECT entity_type, entity_version FROM sync_remote_items WHERE entity_key=?1",
+                    [json!({"templateId":template_id,"version":1}).to_string()],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(entity_type, "specialty_template");
+            assert_eq!(entity_version, 1);
+        }
+        let sections = db.cursor().window["clinicalSections"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(sections.len(), 12);
+        api.finish();
+    });
+}

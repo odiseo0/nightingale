@@ -2,6 +2,9 @@ use super::super::application::{
     ClinicalRecords, EditBase, EntityView, MutationOutcome, Section, local_error,
 };
 use super::super::domain::*;
+use super::super::medication::{
+    DeclaredMedicationReviewStatus, DeclaredMedicationSource, NewDeclaredMedication,
+};
 use super::super::{
     HistoryPage, LastVisit, NewAllergy, NewAntecedent, NewCondition, NewEncounter, NewImmunization,
     NewMeasurement, NewNote, ReviewInput, SexAtBirthInput,
@@ -204,6 +207,11 @@ create!(clinical_create_encounter, create_encounter, NewEncounter);
 create!(clinical_create_note, create_note, NewNote);
 create!(clinical_create_antecedent, create_antecedent, NewAntecedent);
 create!(
+    clinical_declare_medication,
+    create_declared_medication,
+    NewDeclaredMedication
+);
+create!(
     clinical_record_measurement,
     record_measurement,
     NewMeasurement
@@ -220,6 +228,10 @@ update!(clinical_update_note, update_note);
 update!(clinical_update_antecedent, update_antecedent);
 update!(clinical_correct_measurement, correct_measurement);
 update!(clinical_update_immunization, update_immunization);
+update!(
+    clinical_update_declared_medication,
+    update_declared_medication
+);
 invalidate!(clinical_invalidate_condition, invalidate_condition);
 invalidate!(clinical_invalidate_allergy, invalidate_allergy);
 invalidate!(clinical_invalidate_encounter, invalidate_encounter);
@@ -227,12 +239,63 @@ invalidate!(clinical_invalidate_note, invalidate_note);
 invalidate!(clinical_invalidate_antecedent, invalidate_antecedent);
 invalidate!(clinical_invalidate_measurement, invalidate_measurement);
 invalidate!(clinical_invalidate_immunization, invalidate_immunization);
+invalidate!(
+    clinical_invalidate_declared_medication,
+    invalidate_declared_medication
+);
 list!(clinical_list_conditions, Section::Conditions);
+list!(clinical_list_care_plans, Section::CarePlans);
 list!(clinical_list_allergies, Section::Allergies);
 list!(clinical_list_encounters, Section::Encounters);
 list!(clinical_list_notes, Section::Notes);
 list!(clinical_list_antecedents, Section::Antecedents);
 list!(clinical_list_immunizations, Section::Immunizations);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MedicationListRequest {
+    pub patient_id: String,
+    pub record_status: Option<RecordStatus>,
+    pub review_status: Option<DeclaredMedicationReviewStatus>,
+    pub source_type: Option<DeclaredMedicationSource>,
+}
+
+#[tauri::command]
+pub fn clinical_list_declared_medications(
+    connection: State<Mutex<Connection>>,
+    request: MedicationListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_declared_medications(
+            &request.patient_id,
+            request.record_status,
+            request.review_status,
+            request.source_type,
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MedicationReviewRequest {
+    pub entity_id: String,
+    pub base: BaseDto,
+}
+
+#[tauri::command]
+pub fn clinical_review_declared_medication(
+    connection: State<Mutex<Connection>>,
+    request: MedicationReviewRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.review_declared_medication(
+            &request.entity_id,
+            request.base.base()?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
 
 macro_rules! read {
     ($name:ident,$section:expr) => {
@@ -248,11 +311,16 @@ macro_rules! read {
 }
 
 read!(clinical_get_condition, Section::Conditions);
+read!(clinical_get_care_plan, Section::CarePlans);
 read!(clinical_get_allergy, Section::Allergies);
 read!(clinical_get_encounter, Section::Encounters);
 read!(clinical_get_note, Section::Notes);
 read!(clinical_get_antecedent, Section::Antecedents);
 read!(clinical_get_immunization, Section::Immunizations);
+read!(
+    clinical_get_declared_medication,
+    Section::DeclaredMedications
+);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

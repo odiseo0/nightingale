@@ -2,7 +2,7 @@
 
 > **Patient Hub, alcance del 2026-11-14:** la especificación del proyecto se reúne en [patient-hub-docs/](../patient-hub-docs/README.md). Su [plan maestro](../patient-hub-docs/Master-Plan.md) añade las presentaciones públicas de médicos y centros desde la primera versión, conserva consulta, confirmación, cancelación y solicitud de reprogramación y asigna todo su servidor a Nightingale API. Las restricciones anteriores de este documento sobre esa presentación pública y el servidor propio del Hub quedan sustituidas para el Hub; no se amplía por ello la gestión interna del escritorio ni se permite al paciente reservar o marcar ausencia.
 
-> **Registro clínico, alcance del 2026-11-18:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 con permisos por sección y operación local para los estados sincronizables. Sustituye las exclusiones generales anteriores e incluye medicación declarada, cuidados, informes/resultados con adjuntos privados, especialidades/odontología y analítica individual online. Mantiene fuera diagnósticos o decisiones automatizadas, prescripción, extracción automática e integración con laboratorios. Esta alineación no declara Etapa 3 implementada.
+> **Registro clínico y vademecum, alcance del 2026-11-22:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 con permisos por sección y operación local para los estados sincronizables. Añade el vademecum venezolano global como consulta autenticada, online y de solo lectura, sin paciente, permiso clínico, almacenamiento offline o sincronización. Mantiene fuera diagnósticos o decisiones automatizadas, prescripción, extracción automática e integración con laboratorios; consultar una monografía no genera esos efectos. Esta alineación no declara Etapa 3 o vademecum implementados en el escritorio.
 
 > Documento centrado en la visión, el alcance y las funciones esperadas del producto. Las decisiones técnicas y de implementación quedan fuera de esta versión.
 
@@ -69,6 +69,7 @@ Las listas de este documento definen el alcance esperado; no indican funciones i
 - Registro y administración de los datos básicos de pacientes.
 - Registro clínico de las Etapas 1–3 con permisos independientes por sección: datos de referencia, atenciones, notas, mediciones, vacunas, antecedentes, medicación declarada, cuidados, informes/resultados, especialidades y odontología.
 - Adjuntos clínicos privados y analítica individual de series y crecimiento como consultas online autorizadas.
+- Consulta online del vademecum venezolano global para personal autorizado, con avisos, fuentes, procedencia y revisión visibles; sin almacenamiento offline ni efectos clínicos automáticos.
 - Consulta del profesional, su especialidad, servicios y horarios previamente configurados.
 - Creación, consulta, confirmación, cancelación y reprogramación de citas.
 - Control de disponibilidad y prevención de conflictos de horario.
@@ -170,6 +171,7 @@ P05 y P06, aprobados por el usuario el 2026-10-23, separan la solicitud del esta
 - Confirmaciones, cancelaciones, reprogramaciones, asistencias y ausencias.
 - Posiciones y solicitudes de la lista de espera.
 - Comunicaciones enviadas y respuestas recibidas.
+- Productos y monografías del vademecum global solo durante consultas online autorizadas; no forman parte del estado clínico local del paciente.
 - Usuarios internos, funciones y permisos.
 
 **Información que no deberá almacenarse:** información financiera completa, contenido fuera del registro clínico contratado y de la administración de citas, o bytes de adjuntos dentro de snapshot/delta. Los informes, resultados y adjuntos privados contratados sí forman parte del objetivo; sus bytes se descargan por la ruta autorizada.
@@ -201,7 +203,7 @@ WhatsApp será la única integración externa considerada indispensable en la pr
 **Reparto de responsabilidades:**
 
 - Nightingale ejecuta la operación administrativa en Rust y conserva datos en SQLite. Sincroniza operaciones mediante Nightingale API; no accede directamente a la base cloud.
-- Nightingale Patient Hub tiene web y API propias; posee accesos, reglas del paciente y solicitudes. Usa Nightingale API para consultar y modificar el estado compartido de citas. El escritorio consume las capacidades del Hub por su servicio.
+- Nightingale Patient Hub tiene su interfaz web en un repositorio propio; Nightingale API posee todos sus accesos, reglas del paciente, solicitudes, contratos HTTP y almacenamiento de servidor. El escritorio consume esas capacidades mediante Nightingale API y conserva solo una vista local derivada, sin un segundo backend o almacén del Hub.
 - Nightingale API autoriza y acepta las operaciones compartidas. Sus módulos y workers ejecutan recordatorios, integración con n8n y analítica con los equipos apagados y fuera de las transacciones de sincronización. No conocen cambios que aún solo existen en un dispositivo desconectado.
 - Los tres proyectos tendrán repositorios separados. La API remota no sustituye los casos de uso locales ni exige conexión para guardar operaciones locales permitidas. Una operación guardada localmente puede seguir pendiente de aceptación compartida.
 

@@ -1,8 +1,8 @@
 # Documento de Arquitectura Técnica de Nightingale
 
-> **Patient Hub, actualización del 2026-11-14:** consultar la [especificación técnica del Hub](../patient-hub-docs/especificacion-tecnica.md) y su [plan maestro](../patient-hub-docs/Master-Plan.md). Todo el servidor del Hub corresponde a Nightingale API; el proyecto Hub contiene solo la interfaz, con micrositio público de médico o centro y gestión de citas existentes. Las menciones y diagramas de este documento que muestran una API o almacenamiento propios del Hub quedan como antecedentes sustituidos. Se conservan las reglas compatibles de citas y operación local; esta recopilación no cambia código ni contratos ejecutables.
+> **Patient Hub, actualización del 2026-11-22:** consultar la [especificación técnica del Hub](../patient-hub-docs/especificacion-tecnica.md) y su [plan maestro](../patient-hub-docs/Master-Plan.md). Todo el servidor del Hub corresponde a Nightingale API; el proyecto Hub contiene solo la interfaz, con micrositio público de médico o centro y gestión de citas existentes. El cuerpo y los diagramas vigentes aplican ese reparto; versiones anteriores con API o almacenamiento propios del Hub son antecedentes sustituidos. Se conservan las reglas compatibles de citas y operación local; esta recopilación no cambia código ni contratos ejecutables.
 
-> **Registro clínico, alcance del 2026-11-18:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) define la vertical clínica local-first de las Etapas 1–3. Sustituye las exclusiones generales anteriores; incorpora medicación declarada, cuidados, informes/resultados, adjuntos privados, especialidades/odontología y analítica individual online, sin diagnóstico automatizado, prescripción ni integración con laboratorios. Los datos clínicos permanecen aislados por cuenta, usuario, dispositivo y permiso de sección, fuera de mensajes, Hub y analítica general. Historias, bytes y analítica individual son consultas online.
+> **Registro clínico y vademecum, alcance del 2026-11-22:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) define la vertical clínica local-first de las Etapas 1–3 y el consumo online del vademecum. Incorpora medicación declarada, cuidados, informes/resultados, adjuntos privados, especialidades/odontología y analítica individual online, sin diagnóstico automatizado, prescripción ni integración con laboratorios. Los datos clínicos permanecen aislados por cuenta, usuario, dispositivo y permiso de sección, fuera de mensajes, Hub y analítica general. Historias, bytes y analítica individual son consultas online. El vademecum es un catálogo global separado, sin paciente, permiso clínico, SQLite, Outbox, captura o delta; sus avisos, fuentes, procedencia y revisión se conservan.
 
 **Versión:** 0.3\
 **Fecha:** 21/10/2026\
@@ -86,7 +86,7 @@ El coordinador nativo envía operaciones completas y recibe cambios de Nightinga
 
 La aceptación compartida depende de transacciones, versiones, permisos y restricciones en PostgreSQL. Las reglas nativas validan los datos que el equipo conoce; no garantizan ausencia de conflictos con cambios aún no recibidos.
 
-El Patient Hub es una excepción: su API posee las capacidades del Hub y el escritorio consume sus resultados, sin una segunda implementación de esas reglas.
+El Patient Hub es una excepción: Nightingale API posee las capacidades de servidor del Hub y el escritorio consume sus resultados, sin una segunda implementación de esas reglas.
 
 ### 4.3 La operación local debe ser inmediata
 
@@ -121,7 +121,7 @@ Nightingale separará los datos administrativos del componente `clinical_records
 | Canal inicial | WhatsApp | Confirmada |
 | Infraestructura cloud | AWS o DigitalOcean, entre otras posibles | Pendiente |
 | IA administrada | AWS Bedrock o DigitalOcean Inference | Futura e indefinida |
-| Servicios cloud | Nightingale API con Python/FastAPI, transacciones y workers; Nightingale Patient Hub con web y API propia; repositorios separados | Confirmada |
+| Servicios cloud | Nightingale API con Python/FastAPI, transacciones, workers y todas las funciones de servidor del Hub; Nightingale Patient Hub con su interfaz web; repositorios separados | Confirmada |
 | Plataformas de la base de desarrollo | Windows, macOS y Linux | Confirmada por el usuario; matriz concreta aceptada en C01 |
 
 ## 6. Vista general de la arquitectura
@@ -135,18 +135,21 @@ flowchart LR
         R <--> L["SQLite local · cifrado antes de datos reales"]
     end
     subgraph H["Nightingale Patient Hub"]
-        WEB["Web del paciente"] --> HUB["API del Hub · accesos y reglas del paciente"]
+        WEB["Interfaz web del paciente y micrositios"]
     end
     subgraph A["Nightingale API"]
         SYNC["API · autorización y transacciones"]
+        HUBSERVER["Servidor del Hub · accesos, reglas y solicitudes"]
         WORK["Módulos y workers · recordatorios y analítica"]
         SYNC --> JOB["Trabajos y eventos persistentes"]
         JOB --> WORK
     end
     R <-->|"HTTPS · operaciones y cambios"| SYNC
-    R <-->|"HTTPS · capacidades del Hub"| HUB
-    HUB <-->|"HTTPS interno autenticado · citas"| SYNC
+    R <-->|"HTTPS · capacidades del Hub"| HUBSERVER
+    WEB <-->|"HTTPS · lecturas y acciones permitidas"| HUBSERVER
+    HUBSERVER -->|"Casos y transacciones comunes"| SYNC
     SYNC <--> PG["PostgreSQL operativo · red privada"]
+    HUBSERVER <--> PG
     WORK <--> PG
     WORK <-->|"API interna autenticada"| N["n8n · herramienta externa"]
     WORK --> ANALYTICS["PostgreSQL analítico"]
@@ -196,7 +199,7 @@ Rust se encargará de:
 - Acceso a SQLite.
 - Registro de operaciones en la bandeja de sincronización.
 - Coordinación de sincronización por HTTPS con Nightingale API.
-- Consumo HTTP del Hub y de los servicios de apoyo que requiera cada función.
+- Consumo HTTP de Nightingale API para las capacidades del Hub y de los servicios de apoyo que requiera cada función.
 - Acceso local con los últimos permisos válidos, sesiones y secretos seguros.
 - Migraciones de la base local.
 - Detección de conectividad.
@@ -223,11 +226,11 @@ Se evaluará el modo WAL para permitir lecturas y escrituras concurrentes dentro
 
 ### 7.3 Nightingale API y procesos de apoyo
 
-Nightingale API es un proyecto Python/FastAPI separado, implementado en su propio repositorio: recibe operaciones completas del escritorio, autoriza cada entrada y revalida versiones, transiciones y reglas compartidas. Confirma efecto, resultado idempotente, auditoría y Change Log en una transacción PostgreSQL. No es un acceso SQL genérico ni un guardado ciego. Su contrato v1 (revisión `api-v1.3`, corte 2026-11-18) está exportado y se conserva como copia fija en `docs/contracts/`; la integración del consumidor Rust con ese contrato sigue pendiente y no está acreditada de extremo a extremo.
+Nightingale API es un proyecto Python/FastAPI separado, implementado en su propio repositorio: recibe operaciones completas del escritorio, autoriza cada entrada y revalida versiones, transiciones y reglas compartidas. Confirma efecto, resultado idempotente, auditoría y Change Log en una transacción PostgreSQL. No es un acceso SQL genérico ni un guardado ciego. Su contrato v1 (revisión `api-v1.3`, corte 2026-11-22) está exportado y se conserva como copia fija en `docs/contracts/`: 117 rutas, 205 esquemas, 104 acciones y 37 proyecciones, incluidas cuatro lecturas online de vademecum. La integración del consumidor Rust con ese contrato sigue pendiente y no está acreditada de extremo a extremo.
 
 También incluye módulos y workers para recordatorios, entregas y webhooks, integración con n8n y ETL/analítica. Los trabajos se conservan de forma duradera y se ejecutan después del commit. Una caída o entrega repetida no debe perder ni duplicar efectos. n8n es una herramienta externa que usa API interna autenticada.
 
-Nightingale Patient Hub es otro proyecto, con web y API propias. Posee enlaces, acceso y reglas del paciente y llama a Nightingale API para consultar y modificar citas. No escribe directamente en PostgreSQL operativo.
+Nightingale Patient Hub es otro proyecto, limitado a su interfaz web. Nightingale API posee enlaces, accesos, reglas del paciente, solicitudes, contratos HTTP y almacenamiento de servidor. La web llama a Nightingale API para consultar y modificar citas; ninguno escribe directamente en PostgreSQL operativo.
 
 Las operaciones locales no necesitan estos servicios. Una caída de API deja cambios pendientes; una caída del Hub afecta sus capacidades. D06, del repositorio de API, confirma OIDC externo para el personal y permisos vigentes al aceptar. Proveedor, sesiones, vínculo de dispositivos, orden concurrente de revocación y recorrido de revisión siguen pendientes; las sesiones remotas y el desbloqueo local se distinguirán.
 
@@ -240,7 +243,7 @@ PostgreSQL será la fuente central de verdad para:
 - Pacientes.
 - Servicios y horarios.
 - Citas y su historial.
-- Estado compartido de confirmaciones y referencias a resultados del Hub cuando su contrato lo requiera; accesos y solicitudes privadas pertenecen al Hub.
+- Estado compartido de confirmaciones y referencias a resultados del Hub cuando su contrato lo requiera; accesos y solicitudes privadas pertenecen a Nightingale API.
 - Lista de espera.
 - Recordatorios.
 - Entregas de mensajes.
@@ -251,7 +254,7 @@ Nightingale API será la única vía para aceptar escrituras compartidas de cita
 
 ### 7.5 Patient Hub
 
-Nightingale Patient Hub tendrá su repositorio con una web móvil y una API propia. Su backend consultará y modificará citas mediante Nightingale API, sin acceso directo al PostgreSQL operativo. Es el único propietario de sus accesos, acciones y solicitudes. El escritorio también consume esa API; su vista SQLite es derivada y conserva la versión y la última actualización recibida.
+Nightingale Patient Hub tendrá su repositorio con una web móvil y sin backend propio. Nightingale API será el único propietario de sus accesos, acciones, solicitudes, reglas y datos de servidor. El escritorio también consume esos contratos de API; su vista SQLite es derivada y conserva la versión y la última actualización recibida.
 
 El paciente accederá mediante un enlace seguro asociado con una cita existente. No podrá navegar por la agenda completa ni crear citas nuevas.
 
@@ -264,7 +267,7 @@ Permitirá:
 - Consultar el estado actual.
 - Ver instrucciones administrativas permitidas.
 
-Una solicitud de reprogramación no cambiará directamente la agenda. El médico o asistente revisará el nuevo horario desde el escritorio y coordinará el resultado con el Hub por su API. Sin conexión se puede consultar la última vista recibida, pero no declarar completada una acción que el Hub no aceptó. El contrato definirá la frontera con Citas y cualquier intención pendiente antes de implementarla.
+Una solicitud de reprogramación no cambiará directamente la agenda. El médico o asistente revisará el nuevo horario desde el escritorio y coordinará el resultado mediante Nightingale API. Sin conexión se puede consultar la última vista recibida, pero no declarar completada una acción que API no aceptó. El contrato definirá la frontera con Citas y cualquier intención pendiente antes de implementarla.
 
 ### 7.6 Servicio de recordatorios
 
@@ -322,7 +325,7 @@ Los posibles proveedores considerados son:
 
 Los posibles usos futuros incluyen interpretar respuestas abiertas de pacientes o asistir al personal con comunicaciones administrativas. El proveedor y el modelo se mantendrán abstraídos detrás de un servicio cloud propio.
 
-La aplicación de escritorio no contendrá credenciales del proveedor de IA. Ningún modelo podrá confirmar, cancelar o reprogramar una cita sin pasar por el propietario de esa capacidad: Citas nativo o la API del Hub según el contrato. No tendrá acceso directo de escritura a la base compartida.
+La aplicación de escritorio no contendrá credenciales del proveedor de IA. Ningún modelo podrá confirmar, cancelar o reprogramar una cita sin pasar por el propietario de esa capacidad: Citas nativo o Nightingale API para las capacidades del Hub según el contrato. No tendrá acceso directo de escritura a la base compartida.
 
 ## 8. Modos de operación
 
@@ -494,7 +497,7 @@ Estados iniciales propuestos:
 
 Una reprogramación conservará historial y reiniciará la confirmación cuando cambien la fecha o la hora.
 
-**Pendiente antes de implementar la solicitud:** definir su ciclo, duplicados, rechazo, retirada, resolución y conciliación de fallos. Estos hechos pertenecen al Hub; no alteran por sí solos el estado de cita. `reschedule_requested` deja de ser un estado de Citas. Una reprogramación aceptada sí invalida la confirmación anterior junto al cambio de horario en API.
+**Pendiente antes de implementar la solicitud:** definir su ciclo, duplicados, rechazo, retirada, resolución y conciliación de fallos. Estos hechos pertenecen a Nightingale API; no alteran por sí solos el estado de cita. `reschedule_requested` deja de ser un estado de Citas. Una reprogramación aceptada sí invalida la confirmación anterior junto al cambio de horario en API.
 
 ## 12. Flujos principales
 
@@ -519,7 +522,7 @@ sequenceDiagram
     R->>L: Registra resultado y conserva conflictos
 ```
 
-El guardado local no espera a la red. Las capacidades del Hub usan su API según §7.5. No se ejecutan proveedores externos dentro de la transacción de sincronización.
+El guardado local no espera a la red. Las capacidades del Hub usan los contratos de Nightingale API según §7.5. No se ejecutan proveedores externos dentro de la transacción de sincronización.
 
 ### 12.2 Crear una cita sin conexión
 
@@ -539,7 +542,7 @@ sequenceDiagram
     participant R as Coordinador Rust
     participant A as Nightingale API
     participant P as PostgreSQL privado
-    participant H as API del Patient Hub
+    participant H as Servidor del Hub en Nightingale API
     participant L as SQLite
     R->>A: Verifica sesión y envía operaciones pendientes
     A->>A: Comprueba cuenta, permisos, revocación y versiones
@@ -559,29 +562,29 @@ Las operaciones independientes no forman una transacción global del lote. API n
 ### 12.4 Confirmación desde el Patient Hub
 
 1. El paciente abre un enlace asociado con su cita.
-2. La API del Hub valida el enlace y su alcance.
-3. El backend consulta la cita mediante Nightingale API y devuelve la vista permitida.
-4. El paciente confirma y el Hub envía la acción idempotente a Nightingale API.
+2. Nightingale API valida el enlace y su alcance.
+3. El servidor del Hub en Nightingale API consulta la cita y devuelve la vista permitida a la interfaz web.
+4. El paciente confirma y la web envía la acción idempotente a Nightingale API.
 5. Nightingale API revalida autorización, versión y transición y confirma cita, auditoría y Change Log en PostgreSQL.
-6. El escritorio consulta el resultado versionado por la API del Hub y actualiza su vista local sin duplicar el efecto ya persistido en PostgreSQL.
+6. El escritorio consulta el resultado versionado en Nightingale API y actualiza su vista local sin duplicar el efecto ya persistido en PostgreSQL.
 
 Si la cita fue reprogramada, el enlace deberá mostrar la información más reciente o solicitar una nueva confirmación.
 
 ### 12.5 Cancelación desde el Patient Hub
 
 1. El paciente solicita cancelar.
-2. La API del Hub verifica el enlace y su política de cancelación y llama a Nightingale API.
+2. Nightingale API verifica el enlace y su política de cancelación.
 3. Nightingale API revalida el alcance y la transición y acepta la cancelación en PostgreSQL.
 4. La misma transacción libera el horario y conserva historial y resultado idempotente.
 5. Se registra un evento para la lista de espera; su procesamiento ocurre después del commit.
-6. El escritorio consulta la API del Hub e incorpora la cancelación aceptada; la sincronización no aplica dos veces ese mismo efecto.
+6. El escritorio consulta Nightingale API e incorpora la cancelación aceptada; la sincronización no aplica dos veces ese mismo efecto.
 
 La cancelación prevalecerá sobre modificaciones locales antiguas que aún no hayan sido sincronizadas.
 
 ### 12.6 Solicitud de reprogramación
 
 1. El paciente solicita un cambio desde el Patient Hub.
-2. El Hub valida y registra la solicitud en su almacenamiento privado sin modificar ni reservar un horario.
+2. Nightingale API valida y registra la solicitud en su almacenamiento de servidor sin modificar ni reservar un horario.
 3. El médico o asistente recibe una alerta.
 4. El personal selecciona un nuevo horario.
 5. Rust guarda el cambio local pendiente y solicita su aceptación a Nightingale API. API cambia el intervalo, invalida la confirmación anterior y conserva versión, historial, resultado idempotente y cambios en la misma transacción PostgreSQL. Si falla, conserva la reserva anterior.
@@ -637,19 +640,19 @@ P06, aprobado por el usuario el 2026-10-23, confirma interés separado y asignac
 | `schedule_block` | Bloqueo, ausencia o excepción de agenda |
 | `appointment` | Reserva actual |
 | `appointment_history` | Cambios de estado, horario y responsable |
-| `reschedule_request` | Solicitud del paciente en almacenamiento privado del Hub, pendiente de revisión |
+| `reschedule_request` | Solicitud del paciente en almacenamiento de Nightingale API, pendiente de revisión |
 | `waitlist_entry` | Interés de un paciente en un horario o servicio |
 | `waitlist_offer` | Oferta de un horario liberado |
 | `reminder_job` | Recordatorio programado y persistente |
 | `message_delivery` | Intentos, entrega y respuesta de comunicaciones |
-| `patient_access_token` | Acceso limitado en almacenamiento privado del Patient Hub; fuera del esquema operativo de API |
+| `patient_access_token` | Acceso limitado administrado por Nightingale API; su forma física queda pendiente de su contrato |
 | `sync_operation` | Operación recibida desde un dispositivo |
 | `change_log` | Cambios incrementales para sincronización |
 | `audit_event` | Acción relevante para seguridad y trazabilidad |
 
 Todas las entidades principales incluirán `practice_id` para aislar la información de cada cuenta profesional y permitir una futura evolución hacia clínicas sin rediseñar completamente el sistema.
 
-Este catálogo es conceptual, no un único esquema físico. Nightingale API posee el PostgreSQL operativo; Patient Hub posee accesos y solicitudes privadas. Su tecnología de almacenamiento queda pendiente y no habilita acceso directo a las tablas operativas.
+Este catálogo es conceptual, no un único esquema físico. Nightingale API posee el PostgreSQL operativo y los accesos y solicitudes privadas del Hub. Su tecnología de almacenamiento queda pendiente y no habilita acceso directo a las tablas operativas desde la web o el escritorio.
 
 ## 14. Contratos de integración
 
@@ -659,13 +662,12 @@ Se separan los contratos nativos de los HTTP externos. Una interfaz pública de 
 |---|---|
 | React hacia Rust | Comandos Tauri específicos y tipados; sin SQL o secretos en React |
 | Coordinador Rust hacia Nightingale API | Operaciones completas, resultados idempotentes, versiones, autorización y descarga incremental |
-| Rust y web hacia API del Patient Hub | Accesos, política del paciente, acciones y solicitudes propias del Hub |
-| Backend del Hub hacia Nightingale API | Consultas limitadas y aceptación transaccional de cambios de citas con actor y alcance verificables |
+| Rust y web hacia Nightingale API | Accesos, política del paciente, acciones y solicitudes del Hub; consultas limitadas y aceptación transaccional con actor y alcance verificables |
 | Rust hacia recordatorios | Intención, configuración y consulta de trabajos y entregas |
 | n8n hacia servicio de recordatorios | Obtención de trabajos y registro de resultados autenticados |
 | Analítica | Entrega de datos preparados por los servicios externos |
 
-Nightingale API expondrá operaciones de alto nivel, no SQL ni escritura libre sobre tablas. Posee su fuente contractual y las migraciones operativas; el Hub posee su contrato público. Las formas HTTP están acordadas y exportadas: el contrato v1 (revisión `api-v1.3`, corte 2026-11-18) se conserva como copia fija en `docs/contracts/` y es la referencia para implementar los clientes. Las especificaciones iniciales son [API](specifications/nightingale-api.md) y [Patient Hub](specifications/nightingale-patient-hub.md).
+Nightingale API expondrá operaciones de alto nivel, no SQL ni escritura libre sobre tablas. Posee su fuente contractual, las migraciones operativas y el futuro contrato público del Hub. Las formas HTTP actuales están acordadas y exportadas: el contrato v1 (revisión `api-v1.3`, corte 2026-11-22) se conserva como copia fija en `docs/contracts/` y es la referencia para implementar los clientes. Las especificaciones iniciales son [API](specifications/nightingale-api.md) y [Patient Hub](specifications/nightingale-patient-hub.md).
 
 ## 15. Diseño de recordatorios y cola
 
@@ -847,7 +849,7 @@ Componentes mínimos:
 
 - Proyecto Nightingale API: Python/FastAPI, módulos y workers.
 - PostgreSQL operativo privado, accesible solo por procesos autorizados de Nightingale API.
-- Proyecto Nightingale Patient Hub: web y API propia, sin acceso directo al esquema operativo.
+- Proyecto Nightingale Patient Hub: interfaz web sin backend propio ni acceso directo al esquema operativo; todas sus funciones de servidor se despliegan con Nightingale API.
 - Planificador de recordatorios.
 - n8n y sus workers.
 - Redis o Valkey si n8n opera en modo de cola.
@@ -927,7 +929,7 @@ Se alertará cuando:
 |---|---|
 | Interrupción de Internet | El escritorio continúa localmente y acumula cambios |
 | Interrupción eléctrica | Los servicios cloud continúan; una laptop puede operar mientras tenga batería |
-| API del Hub no disponible | Última vista conocida; sus acciones no se declaran completadas. El resto del núcleo nativo continúa |
+| Nightingale API no disponible para capacidades del Hub | Última vista conocida; sus acciones no se declaran completadas. El resto del núcleo nativo continúa |
 | Nightingale API no disponible | Guardado local y Outbox continúan; sin aceptación compartida ni nuevas acciones de citas del Hub hasta recuperar el servicio |
 | PostgreSQL temporalmente indisponible | Rust sigue operando en SQLite y conserva operaciones pendientes para reintento |
 | WhatsApp no disponible | Los recordatorios quedan pendientes y se reintentan |
@@ -1065,7 +1067,7 @@ Los objetivos numéricos de tiempo de respuesta y capacidad se definirán antes 
 | ADR-014 | La analítica utilizará ETL y un PostgreSQL separado del flujo operativo |
 | ADR-015 | La inteligencia artificial se mantiene fuera de la primera versión |
 | ADR-016 | El segmento inicial serán médicos y especialistas independientes |
-| ADR-017 | El Hub posee sus capacidades y Rust consume su API sin duplicar reglas o autoridad |
+| ADR-017 | Nightingale API posee las capacidades de servidor del Hub y Rust las consume sin duplicar reglas o autoridad |
 | ADR-018 | Sin red se conservan los últimos permisos válidos; modificarlos requiere conexión y su reconciliación no confía solo en fechas locales |
 | ADR-019 | Tres proyectos separados: Nightingale, Nightingale Patient Hub y Nightingale API; cloud no es requisito del núcleo local |
 | ADR-020 | El Hub llama a Nightingale API para guardar cambios compartidos de citas |
@@ -1101,4 +1103,4 @@ Rust ejecuta el trabajo operativo del escritorio sobre SQLite. Cada equipo puede
 
 La operación local y la aceptación compartida son distintas: una reserva pendiente no garantiza que otro equipo no haya ocupado ese intervalo. Al reconectar, API aplica permisos vigentes al aceptar; si falta permiso, rechaza sin efecto y el escritorio conserva la intención para revisión. Las fechas y versiones aportan evidencia, no autorización anterior.
 
-El Hub posee su web, API, accesos y política del paciente; el escritorio consume sus capacidades y mantiene una vista derivada. El Hub usa Nightingale API para consultar y modificar citas. Nightingale API también aloja módulos y workers de recordatorios, integración con n8n y analítica. Estos tres proyectos tienen repositorios propios; las funciones locales continúan aunque fallen los servicios cloud.
+El Hub posee su interfaz web; Nightingale API posee sus accesos, política del paciente, solicitudes y demás funciones de servidor. El escritorio consume esas capacidades y mantiene una vista derivada. Nightingale API también aloja módulos y workers de recordatorios, integración con n8n y analítica. Estos tres proyectos tienen repositorios propios; las funciones locales continúan aunque fallen los servicios cloud.

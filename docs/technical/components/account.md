@@ -13,7 +13,7 @@ El puerto público AccountViewQuery devuelve solo la vista y política aceptadas
 
 `SetMemberClinicalPermissions` exige propietario, versión de membresía y UUID del usuario como `entityKey`. Refresca acceso, no usa Outbox y sincroniza después de aceptar. La lectura remota usa `GET /members/{user_id}/clinical-permissions`.
 
-La implementación actual envía ocho secciones. El nuevo `ClinicalPermissionsPayload` admite doce campos con default remoto `read_write` para compatibilidad; el objetivo deberá cubrir las cuatro secciones nuevas sin inventar `clinicalAnalytics`. El cambio de permisos sigue siendo online, incrementa membresía/época, invalida capturas/cursores y exige captura nueva. La actualización de modelos queda pendiente del plan de consumo; no se modificó código.
+La implementación actual envía ocho secciones. El `ClinicalPermissionsPayload` del corte 2026-11-22 conserva doce campos con default remoto `read_write` para compatibilidad; el objetivo deberá cubrir las cuatro secciones nuevas sin inventar `clinicalAnalytics`. El cambio de permisos sigue siendo online, incrementa membresía/época, invalida capturas/cursores y exige captura nueva. La actualización de modelos queda pendiente del plan de consumo; no se modificó código. Las cuatro consultas de vademecum no cambian permisos ni pasan por Outbox: son lecturas online con cuenta, pertenencia y dispositivo activos.
 
 Los cambios administrativos exigen propietario y acceso activo, refrescan `/access`
 y envían una operación en memoria. La cuenta solo cambia al proyectar el estado

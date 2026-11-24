@@ -1,27 +1,116 @@
-# Contratos generados de Nightingale API
+# Contratos de Nightingale API: copia fija y actualización
 
-Origen editable: esquemas Pydantic de `src/api/*/domain` y `src.application:app`. Generador: `scripts/export_contracts.py`. Revisión: **api-v1.3**, contrato remoto **1**. No editar `api-v1/` a mano.
+Nightingale API posee la fuente editable: `src.application:app`, los esquemas Pydantic de `src/api/*/domain` y `scripts/export_contracts.py`. El escritorio conserva una copia de consumo; no mantiene una segunda definición del contrato remoto.
 
-## Generar y comprobar
+## Paquete fijado
 
-```powershell
-.\.venv\Scripts\python.exe -m scripts.export_contracts
-.\.venv\Scripts\python.exe -m scripts.export_contracts --check
-.\.venv\Scripts\python.exe -m scripts.export_contracts --output .tmp/contracts-review
-.\.venv\Scripts\python.exe test-support/contracts/check.py
-```
+| Campo | Valor |
+|---|---|
+| Corte | 2026-11-22 |
+| Contrato / revisión | `1` / `api-v1.3` |
+| API HEAD | `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db` |
+| `sourceHead` | `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db` |
+| `sourceSha256` | `bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc` |
+| Rutas / esquemas / acciones | 117 / 205 / 104 |
+| Permisos clínicos / proyecciones | 12 / 37 |
 
-`--output` permite una ruta explícita dentro del repositorio para revisar sin sustituir los artefactos publicados. El manifiesto conserva origen, revisión, HEAD y huellas de código y archivos. Los recuentos proceden del catálogo real, no de cifras fijas.
+Este corte procede de una exportación oficial del árbol actual de API e incluye el trabajo aceptado y todavía no commitado de `P-20261122-01-vademecum-read-api`. No es un release commitado. El paquete publicado en API tenía una huella de fuentes anterior y falló `--check`; la salida oficial renovada conservó idéntico contenido público y actualizó la procedencia embebida.
 
-## Contenido
+## Propiedad de los archivos
 
-- `api-v1/openapi.json`: rutas y modelos HTTP reales.
-- `api-v1/nightingale-api.md`: especificación portable y guía de consumo para el escritorio; documento fuente, no JSON generado.
-- `api-v1/public-models.schema.json`: definiciones y referencias locales.
-- `api-v1/accepted-operations.schema.json`: envoltura y payloads del catálogo actual.
+Son importaciones fijas y no se editan a mano:
+
+- `api-v1/openapi.json`: rutas y modelos HTTP.
+- `api-v1/public-models.schema.json`: modelos públicos y referencias locales.
+- `api-v1/accepted-operations.schema.json`: envoltorio y payloads por acción.
 - `api-v1/sse.schema.json`: eventos SSE.
 - `api-v1/capabilities.json`: acciones, acciones online y límites.
-- `api-v1/manifest.json`: origen, revisión y huellas.
-- `examples.json`: solicitudes ficticias comprobadas con cliente ASGI, PostgreSQL y Keycloak Test.
+- `api-v1/manifest.json`: origen, revisión, conteos y huellas.
+- `api-v1/nightingale-api.md`: guía portable importada; puede conservar narrativa histórica, subordinada a los JSON.
+- `examples.json`: ejemplos ficticios importados desde la misma entrega.
 
-La [guía Rust aportada con este paquete](../../docs-for-desktop/docs/rust-api-guide.md) explica consumo, recuperación y límites. No acredita un cliente Rust/Hub, una integración externa ni producción.
+Este `README.md` sí pertenece al escritorio: registra procedencia y el procedimiento de actualización. La [especificación de consumo](../specifications/desktop-api-v1.3.md) define el objetivo local sin crear otra fuente de rutas o modelos.
+
+## Procedimiento para cada actualización
+
+### 1. Fijar una fuente intencional y reproducible
+
+Desde la raíz de `nightingale-api`:
+
+```powershell
+git status --short --branch
+git log -1 --format="%H%n%cs%n%s"
+.\.venv\Scripts\python.exe -m scripts.export_contracts --check
+```
+
+Confirmar que el árbol contiene únicamente el estado que se quiere consumir y registrar HEAD, cambios locales relevantes y plan/procedencia. Un commit por sí solo no basta: `sourceSha256` también cubre fuentes modificadas localmente.
+
+Si `--check` falla, **no editar JSON ni copiar una mezcla de archivos**. Generar una revisión completa con un destino nuevo dentro de `.tmp`:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.export_contracts --output .tmp/contracts-review-<id>
+.\.venv\Scripts\python.exe -m scripts.export_contracts --check --output .tmp/contracts-review-<id>
+```
+
+Comparar esa salida con los artefactos publicados y con la copia anterior del escritorio. Usar solo una salida completa que supere su propio `--check`; documentar si difiere en contenido o únicamente en `x-generated`/procedencia. La actualización de los artefactos publicados en API pertenece a una tarea de ese repositorio. Eliminar el directorio temporal propio al terminar.
+
+### 2. Importar el paquete completo
+
+Copiar juntos los seis JSON generados, `manifest.json` ya incluido entre ellos, `nightingale-api.md` y `examples.json`. En una exportación normal todos proceden de `nightingale-api/contracts/`. Si fue necesario regenerar, los seis JSON proceden de la salida oficial comprobada y la guía/ejemplos del mismo árbol de API; registrar esta excepción.
+
+No copiar `docs/database-schema.md`, credenciales, datos reales ni fuentes internas de API como si fueran contratos del escritorio. No adaptar el contenido de la guía o los ejemplos durante la copia.
+
+### 3. Comprobar integridad y diff semántico
+
+Verificar:
+
+- Igualdad byte por byte origen/destino para los ocho archivos importados.
+- SHA-256 de los cinco archivos listados en `manifest.json`.
+- Referencias JSON locales resueltas.
+- Conteos reales de rutas, esquemas, acciones, permisos clínicos y proyecciones.
+- Altas, bajas y cambios de rutas, esquemas, acciones, acciones online, `payloadModels`, campos requeridos, nulabilidad, claves y enumerados.
+- Cambios de `sourceHead` y `sourceSha256`, aunque `modelRevision` no cambie.
+
+Una igualdad de recuentos no prueba compatibilidad. Registrar explícitamente los cambios de payload o respuesta y toda retirada. Los JSON generados prevalecen sobre narrativa histórica.
+
+### 4. Actualizar la documentación afectada en la misma entrega
+
+Como mínimo revisar:
+
+1. Este índice y `docs/README.md` con corte, fuente, huellas, conteos y excepciones.
+2. `AGENTS.md` y `docs/specifications/nightingale-api.md`.
+3. `docs/specifications/desktop-api-v1.3.md` con delta histórico y reglas normativas actuales.
+4. Master Plan, SRS, arquitectura y plan de diseño cuando cambie el alcance o una regla de producto.
+5. Guías de `identity`, `account`, `sync`, `clinical_records` y cualquier otro componente afectado.
+6. `docs/operations/development.md` y esta guía de mantenimiento si cambia el procedimiento.
+
+Separar siempre lo publicado por API, lo implementado en el escritorio y el objetivo pendiente. Una nueva capacidad de API no acredita consumidor, pantalla, migración o aceptación de producto. Si amplía el alcance aprobado, presentar esa decisión al usuario en vez de adoptarla silenciosamente.
+
+### 5. Actualizar la línea base contractual de pruebas
+
+En `src-tauri/src/tests/components/sync/contract_tests.rs`, actualizar intencionalmente las expectativas de:
+
+- `sourceHead`.
+- `sourceSha256`.
+- Número de acciones del catálogo.
+
+No relajar hashes, referencias, fixtures o validaciones para ocultar una incompatibilidad. Los modelos y proyectores de producto se actualizan únicamente mediante sus planes aprobados.
+
+### 6. Verificar y registrar evidencia
+
+Desde la raíz del escritorio:
+
+```powershell
+cargo test --workspace --locked tests::components::sync::contract_tests
+pnpm quality
+git diff --check
+git status --short
+```
+
+Añadir la comparación estructural/semántica, revisión de enlaces relativos y búsqueda de provenance/counts obsoletos en fuentes vigentes. Las ocurrencias históricas deben quedar etiquetadas; las copias importadas no se corrigen para eliminar narrativa antigua.
+
+Conservar el trabajo ajeno, eliminar solo temporales propios y registrar cualquier fallo no relacionado sin atribuirlo al nuevo contrato. La importación documental no ejecuta ni acredita por sí sola API/OIDC real, S3, producción o datos reales.
+
+## Alcance de este mecanismo
+
+El procedimiento hace repetible una actualización explícita; no afirma por sí solo que la copia sea la más reciente ni ejecuta vigilancia entre repositorios. Cada mantenedor debe fijar y revisar una nueva fuente. No hay watchers, servicios, dependencias ni sincronización automática en segundo plano.

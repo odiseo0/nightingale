@@ -2,7 +2,7 @@
 
 > **Patient Hub, actualización del 2026-11-14:** el [plan maestro del Hub](../patient-hub-docs/Master-Plan.md) y sus [flujos](../patient-hub-docs/flujos-y-experiencia.md) añaden las plantillas públicas de médico y centro. S14 conserva sus reglas compatibles para una cita existente; su alcance anterior no definía el micrositio. La atribución de API propia al Hub queda sustituida por servidor completo en Nightingale API. El diseño detallado del nuevo micrositio está pendiente y pertenece al repositorio del Hub. Esta nota no modifica los valores de DESIGN.md ni aprueba implementación.
 
-> **Registro clínico, alcance del 2026-11-18:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 a la experiencia objetivo. Las superficies de medicación declarada, cuidados, informes/resultados, adjuntos, especialidades/odontología y analítica individual se diseñarán en sus tareas aprobadas con permisos, cobertura y privacidad por sección; esta alineación no las declara diseñadas o implementadas ni modifica `design-prototype/`.
+> **Registro clínico y vademecum, alcance del 2026-11-22:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 y el vademecum online a la experiencia objetivo. El prototipo independiente contiene los recorridos de Etapa 3 con C01–C07 aceptados y aceptación visual final pendiente; esto no los implementa en el producto. Las superficies de vademecum todavía se diseñarán en tareas aprobadas con contexto de catálogo, avisos médicos, fuentes, procedencia, revisión y estados online. No se añade almacenamiento offline ni se modifica el prototipo con esta alineación documental.
 
 **Versión:** 0.1\
 **Fecha:** 2026-11-08\
@@ -119,6 +119,7 @@ La interfaz cubre:
 - Creación y gestión de citas.
 - Datos administrativos de pacientes y contactos.
 - Registro clínico de las Etapas 1–3, limitado por permisos de sección: medicación declarada, cuidados, informes/resultados, adjuntos, especialidades/odontología y analítica individual incluidos como objetivo.
+- Vademecum global autenticado, online y de solo lectura, con contexto, avisos, fuentes y revisión; sin caché offline ni efectos clínicos automáticos.
 - Solicitudes de cambio.
 - Lista de espera y ofertas.
 - Comunicaciones y respuestas.
@@ -146,7 +147,7 @@ No se diseñarán como parte de esta versión:
 | Proyecto | Responsabilidad de interfaz |
 |---|---|
 | Nightingale | Escritorio Tauri para personal autorizado; React presenta resultados de casos de uso Rust |
-| Patient Hub | Web móvil y API propias para pacientes; su diseño detallado pertenece a su repositorio |
+| Patient Hub | Web móvil para pacientes; su diseño detallado pertenece a su repositorio y todo su servidor pertenece a Nightingale API |
 | Nightingale API | Sin interfaz de usuario en este alcance; posee aceptación compartida y contratos |
 
 ## 5. Principios de experiencia y proceso UX

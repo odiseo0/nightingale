@@ -1,6 +1,6 @@
 # ADR: Tres proyectos y sincronización transaccional por API
 
-> **Actualización parcial del 2026-11-14:** se conservan los tres repositorios y la autoridad transaccional de Nightingale API. El reparto que daba servidor y datos propios al Hub queda sustituido por la [especificación técnica del Hub](../../patient-hub-docs/especificacion-tecnica.md): el Hub es interfaz web y todo su servidor vive en API. El [plan maestro del Hub](../../patient-hub-docs/Master-Plan.md) incluye micrositios públicos de médico y clínica. El cuerpo y el diagrama siguientes conservan el acuerdo histórico en esas partes; no restauran una API separada del Hub ni autorizan desarrollo.
+> **Actualización del 2026-11-22:** se conservan los tres repositorios y la autoridad transaccional de Nightingale API. El Hub es interfaz web y todo su servidor vive en API, conforme a la [especificación técnica del Hub](../../patient-hub-docs/especificacion-tecnica.md). El [plan maestro del Hub](../../patient-hub-docs/Master-Plan.md) incluye micrositios públicos de médico y clínica. El cuerpo y el diagrama aplican ese reparto; las versiones anteriores con servidor y datos propios del Hub quedan como historial sustituido. Esta actualización documental no autoriza desarrollo.
 
 **Estado:** Aceptada por el usuario el 2026-10-21; actualización documental, sin implementación de servicios.
 **Fecha:** 2026-10-21
@@ -17,7 +17,7 @@ Un equipo puede estar intervenido. Sus validaciones Rust y sus credenciales no p
 | Proyecto y repositorio propio | Responsabilidad |
 |---|---|
 | **Nightingale** | Escritorio Tauri, React, Rust y SQLite; operación local, Outbox, sincronización y conflictos. |
-| **Nightingale Patient Hub** | Web móvil y API propia; enlaces, acceso y reglas del paciente para citas existentes; solicitudes de reprogramación. |
+| **Nightingale Patient Hub** | Web móvil para micrositios públicos y citas existentes; consume enlaces, acceso, reglas del paciente y solicitudes implementados por Nightingale API. |
 | **Nightingale API** | Python/FastAPI; autorización remota, aceptación transaccional, sincronización y acceso privado al PostgreSQL operativo; módulos y workers de apoyo. |
 
 ```mermaid
@@ -27,18 +27,21 @@ flowchart LR
         R <--> L["SQLite local · cifrado antes de datos reales"]
     end
     subgraph H["Nightingale Patient Hub"]
-        WEB["Web del paciente"] --> HUB["API del Hub · accesos y reglas del paciente"]
+        WEB["Interfaz web del paciente y micrositios"]
     end
     subgraph A["Nightingale API"]
         SYNC["API · autorización y transacciones"]
+        HUBSERVER["Servidor del Hub · accesos y reglas del paciente"]
         WORK["Módulos y workers · recordatorios y analítica"]
         SYNC --> JOB["Trabajos y eventos persistentes"]
         JOB --> WORK
+        HUBSERVER -->|"Casos y transacciones comunes"| SYNC
     end
     R <-->|"HTTPS · operaciones y cambios"| SYNC
-    R <-->|"HTTPS · capacidades del Hub"| HUB
-    HUB <-->|"HTTPS interno autenticado · citas"| SYNC
+    R <-->|"HTTPS · capacidades del Hub"| HUBSERVER
+    WEB <-->|"HTTPS · lecturas y acciones permitidas"| HUBSERVER
     SYNC <--> PG["PostgreSQL operativo · red privada"]
+    HUBSERVER <--> PG
     WORK <--> PG
     WORK <-->|"API interna autenticada"| N["n8n · herramienta externa"]
     WORK --> ANALYTICS["PostgreSQL analítico"]
@@ -56,9 +59,9 @@ Los lotes son pequeños y devuelven resultados por operación; las dependencias 
 
 ### Patient Hub
 
-El Hub valida enlaces, alcance y reglas propias del paciente. Consulta el estado de citas y envía sus acciones a Nightingale API mediante un contrato interno autenticado. API vuelve a comprobar el alcance y las reglas compartidas; una identidad de servicio no concede acceso general a todas las cuentas.
+Nightingale API valida enlaces, alcance y reglas del paciente. La interfaz web del Hub consulta el estado de citas y envía sus acciones a Nightingale API, que aplica el alcance y las reglas compartidas. No existe una identidad de servicio o backend separado del Hub con acceso general a las cuentas.
 
-Solo Nightingale API acepta escrituras compartidas de citas. El Hub conserva la propiedad de sus accesos y solicitudes; no recibe credenciales del PostgreSQL operativo. Su almacenamiento privado se concretará en su plan. Una solicitud de reprogramación no reserva un horario. Los reintentos y la consulta de resultados resuelven respuestas perdidas sin afirmar una aceptación que no se conoce.
+Solo Nightingale API acepta escrituras compartidas de citas y posee los accesos y solicitudes del Hub; la web no recibe credenciales del PostgreSQL operativo. El mecanismo de acceso y su almacenamiento se concretarán en el plan de API. Una solicitud de reprogramación no reserva un horario. Los reintentos y la consulta de resultados resuelven respuestas perdidas sin afirmar una aceptación que no se conoce.
 
 ### Seguridad, rendimiento y trabajo de apoyo
 
@@ -71,7 +74,7 @@ Solo Nightingale API acepta escrituras compartidas de citas. El Hub conserva la 
 
 ## Contratos y documentación
 
-Nightingale API posee el contrato de aceptación/descarga y las migraciones del PostgreSQL operativo. El Hub posee su contrato público y sus datos privados. Ambos acuerdan el contrato interno y la invalidación de confirmaciones al reprogramar; no mantienen dos versiones independientes de las reglas compartidas.
+Nightingale API posee el contrato de aceptación/descarga, las migraciones del PostgreSQL operativo, el contrato público del Hub y sus datos privados. Las reglas compartidas y la invalidación de confirmaciones al reprogramar se aplican en las mismas transacciones de API; no se mantienen dos versiones independientes en dos servidores.
 
 La [referencia de API](../specifications/nightingale-api.md) identifica la fuente que ya se mantiene en el repositorio de Nightingale API. La [especificación inicial del Patient Hub](../specifications/nightingale-patient-hub.md) sigue como consulta hasta el traslado explícito a su repositorio. No se crean ahora repositorios, servicios ni contratos ejecutables.
 
@@ -79,7 +82,7 @@ La [referencia de API](../specifications/nightingale-api.md) identifica la fuent
 
 El usuario aprueba estos criterios y se reserva cambiarlos antes o durante la implementación. No cierran las reglas de detalle ni autorizan implementar las etapas pendientes:
 
-- **P05:** el Hub conserva la solicitud de reprogramación separada del estado de cita. Pedir un cambio conserva estado, horario y confirmación; `reschedule_requested` deja de ser un estado de Citas. Una reprogramación aceptada cambia horario e invalida confirmación en la misma transacción de API. El ciclo de solicitud, duplicados, retirada, rechazo y conciliación siguen pendientes.
+- **P05:** Nightingale API conserva la solicitud de reprogramación separada del estado de cita. Pedir un cambio conserva estado, horario y confirmación; `reschedule_requested` deja de ser un estado de Citas. Una reprogramación aceptada cambia horario e invalida confirmación en la misma transacción de API. El ciclo de solicitud, duplicados, retirada, rechazo y conciliación siguen pendientes.
 - **P06:** la respuesta a una oferta de lista de espera expresa interés; el personal autorizado pide a API asignar el horario. API comprueba oferta, permisos, disponibilidad y versiones al reservar. Sin personal conectado no se adjudica por la sola respuesta; no se amplían las acciones públicas del Hub. Canal, prioridad, vencimiento y casos tardíos siguen pendientes.
 
 Estos criterios sustituyen la propuesta de DAT §11 de usar la solicitud como estado de cita y la lectura de SRS §9 que equipara respuesta a oferta con asignación. Se conservan los identificadores P05/P06 de su registro inicial en API para seguir las revisiones.
@@ -93,7 +96,7 @@ Estos criterios sustituyen la propuesta de DAT §11 de usar la solicitud como es
 
 ## Pendientes
 
-Proveedor OIDC y sesiones concretas, vínculo de dispositivos, orden concurrente de aceptación/revocación y recorrido de revisión, claves SQLite, almacenamiento privado del Hub, orden confirmado y retención del Change Log, contratos HTTP exactos, proveedor cloud, cola, métricas de aceptación, RPO/RTO y retención. OIDC externo y permisos vigentes al aceptar ya están confirmados por D06. Las especificaciones fijan límites; no acreditan su seguridad ni rendimiento por ejecución.
+Proveedor OIDC y sesiones concretas, vínculo de dispositivos, orden concurrente de aceptación/revocación y recorrido de revisión, claves SQLite, acceso y almacenamiento del Hub en Nightingale API, orden confirmado y retención del Change Log, contratos HTTP exactos del Hub, proveedor cloud, cola, métricas de aceptación, RPO/RTO y retención. OIDC externo y permisos vigentes al aceptar ya están confirmados por D06. Las especificaciones fijan límites; no acreditan su seguridad ni rendimiento por ejecución.
 
 ## Fuentes técnicas
 

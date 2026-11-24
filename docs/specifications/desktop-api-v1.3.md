@@ -1,26 +1,28 @@
 # Especificación del escritorio para Nightingale API v1.3
 
-**Versión:** 0.2
-**Fecha:** 2026-11-18
+**Versión:** 0.3
+**Fecha:** 2026-11-22
 **Estado:** Borrador para revisión del usuario
-**Ámbito:** Alineación documental del consumidor Rust/SQLite con el nuevo corte de `api-v1.3` e incorporación de las Etapas clínicas 1–3 al objetivo del escritorio
+**Ámbito:** Alineación documental del consumidor Rust/SQLite con el corte actual de `api-v1.3`, incorporación de las Etapas clínicas 1–3 y consulta online del vademecum al objetivo del escritorio
 **Contrato remoto:** `contractVersion=1`, revisión de modelos `api-v1.3`
 
 ## 1. Propósito y estado
 
-Este documento define el comportamiento objetivo del repositorio `nightingale` para consumir el corte 2026-11-18 de Nightingale API. Comprende tres resultados relacionados, pero activables de forma independiente mediante planes posteriores:
+Este documento define el comportamiento objetivo del repositorio `nightingale` para consumir el corte 2026-11-22 de Nightingale API. Comprende cuatro resultados relacionados, pero activables de forma independiente mediante planes posteriores:
 
 1. Actualizar el consumidor administrativo y transversal desde el corte contractual anterior, conservando los recorridos ya implementados.
 2. Conservar y hacer compatible con el nuevo bundle la vertical clínica local-first de Etapas 1 y 2.
 3. Incorporar Etapa 3 al objetivo del escritorio: medicación declarada, planes de cuidados, informes/resultados con adjuntos, plantillas y registros de especialidad, odontología y analítica individual.
+4. Incorporar el vademecum venezolano global como consulta online de solo lectura, separado de la medicación declarada por paciente y sin almacenamiento offline ni sincronización.
 
 La especificación sirve como fuente para revisar alcance, derivar planes y comprobar entregas. No acredita implementación, no autoriza por sí sola desarrollo y no sustituye la revisión de cada plan derivado.
 
 ### 1.1 Estado que no debe confundirse
 
-- El servidor publica las Etapas 1–3 en este bundle. Su checkpoint C12 de Etapa 3 sigue pendiente de aceptación del usuario.
+- El servidor publica las Etapas 1–3 en este bundle. Su checkpoint C12 de Etapa 3 fue aceptado el 2026-11-18; esa aceptación pertenece al servidor y no al consumidor.
 - El escritorio implementa Etapas 1 y 2 contra el corte anterior, con ocho permisos y nueve proyectores clínicos. Sus pruebas usan datos ficticios, SQLite y servidores sintéticos; la matriz real con API/OIDC sigue pendiente.
 - Etapa 3 no está implementada en Rust, SQLite, IPC o React. Este documento no declara nuevas migraciones, modelos, comandos o pantallas como existentes.
+- El vademecum está implementado y aceptado localmente en API para este corte, pero no tiene consumidor Rust, pantalla React, caché local o proyección de sincronización en el escritorio.
 - El consumidor actual no puede considerarse compatible con todo el nuevo alcance por conservar el mismo `modelRevision`. Debe actualizarse antes de activar las nuevas secciones.
 - La actualización contractual y documental no cambia código ni la configuración actual de `includeClinical`.
 
@@ -40,22 +42,23 @@ Las formas HTTP, nombres de acciones, campos, enumerados y reglas del servidor s
 
 ### 3.1 Fuente contractual fija
 
-La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-11-18 y este origen verificable:
+La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-11-22 y este origen verificable:
 
 | Dato | Valor fijado |
 |---|---|
-| Paquete aportado | `nightingale-api@117dc6803fed57c760bdf04822fe48849e37cf21` |
+| Fuente | Árbol de `nightingale-api` en HEAD `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, incluido el trabajo aceptado y todavía no commitado de `P-20261122-01-vademecum-read-api` |
+| Generación | Exportación oficial completa desde las fuentes actuales mediante `scripts/export_contracts.py`; no es una publicación commitada de API |
 | `contractVersion` | `1` |
 | `modelRevision` | `api-v1.3` |
-| `sourceHead` del manifiesto | `8b72ccce2dc0c9fa6164f893e0d7a62434e16e80` |
-| `sourceSha256` | `851b35fba95ee84dfe86044d0de3408c955e892cb67fd9ea6fb72efee80cf659` |
-| Rutas OpenAPI | 113 |
-| Esquemas HTTP | 176 |
+| `sourceHead` del manifiesto | `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db` |
+| `sourceSha256` | `bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc` |
+| Rutas OpenAPI | 117 |
+| Esquemas HTTP | 205 |
 | Acciones de escritura por lote | 104 |
 | Secciones de `ClinicalPermissions` | 12 |
 | Proyecciones de sincronización | 37 |
 
-El commit del paquete incluye cierres documentales posteriores a la generación; `sourceHead` identifica la generación de los artefactos. No se usarán como si fueran el mismo identificador. Como la revisión no cambió respecto del corte anterior, los consumidores deberán fijar también origen y huellas.
+El paquete publicado en API conservaba una huella de fuentes anterior y no superó `--check` al inicio de esta importación. La nueva exportación oficial produjo contenido público idéntico y actualizó únicamente la procedencia embebida; el escritorio fija esa salida comprobada. La guía portable y los ejemplos proceden del mismo árbol. No se afirmará que este corte sea un release o commit de API. Como la revisión no cambió respecto del corte anterior, los consumidores deberán fijar también origen y huellas.
 
 Los artefactos normativos son:
 
@@ -93,31 +96,33 @@ La narrativa histórica de `docs-for-desktop/docs/api-v1.md` también contiene d
 5. Si una forma nueva del servidor exige cambiar este documento, primero se recibirá la exportación completa y después se revisará el impacto en el escritorio.
 6. Los planes históricos conservan su alcance y evidencia. Este documento no reabre ni amplía retroactivamente sus tareas.
 
-## 4. Delta contractual del corte 2026-11-18
+## 4. Delta contractual del corte 2026-11-22
 
-La comparación estructural se realizó entre la copia fija anterior del escritorio y el nuevo paquete. No se retiraron rutas, acciones, esquemas ni modelos de estado anteriores.
+La comparación estructural se realizó entre la copia fija del escritorio del 2026-11-18 y la exportación oficial actual. No se retiraron rutas, acciones, esquemas ni modelos de estado anteriores.
 
-| Aspecto | Corte 2026-11-16 | Corte 2026-11-18 | Obligación del escritorio |
+| Aspecto | Corte 2026-11-18 | Corte 2026-11-22 | Obligación del escritorio |
 |---|---:|---:|---|
 | Versión del contrato remoto | 1 | 1 | Conservar envoltorio y compatibilidad. |
 | Revisión de modelos | `api-v1.3` | `api-v1.3` | Fijar también origen y huellas. |
-| Rutas OpenAPI | 78 | 113 | Incorporar 35 lecturas de Etapa 3. |
-| Esquemas HTTP | 127 | 176 | Incorporar 49 esquemas nuevos y cambios de alcance. |
-| Acciones por lote | 66 | 104 | Conservar las anteriores y añadir 38. |
-| Acciones online-only | 11 | 11 | No cambia el catálogo online. |
-| `ClinicalPermissions` | 8 campos | 12 campos | Añadir cuatro niveles; no añadir `clinicalAnalytics`. |
-| `ClinicalSection` | 8 valores | 12 valores | Ampliar captura, cursores y recibos. |
-| Proyecciones | 25 tipos | 37 tipos | Añadir doce estados de Etapa 3. |
-| Adjuntos | Sin modelo | Metadatos y contenido dirigido | No transportar bytes en snapshot/delta. |
-| Analítica individual | No disponible | Series y crecimiento | Consultas online con permiso `measurements`. |
-
-Las 42 acciones administrativas y las 24 acciones clínicas/de permisos anteriores permanecen en el catálogo. Esto no elimina la obligación de ejecutar regresiones cuando se actualice el consumidor.
+| Rutas OpenAPI | 113 | 117 | Incorporar cuatro lecturas online de vademecum. |
+| Esquemas HTTP | 176 | 205 | Incorporar 29 esquemas de vademecum y cambios de modelos existentes. |
+| Acciones por lote | 104 | 104 | Conservar el catálogo y actualizar `CorrectDiagnosticReport`. |
+| Acciones online-only | 11 | 11 | No cambia el catálogo de operaciones por lote. |
+| `ClinicalPermissions` | 12 campos | 12 campos | No añadir permiso de vademecum ni `clinicalAnalytics`. |
+| Proyecciones | 37 tipos | 37 tipos | Actualizar modelos de respuesta sin añadir vademecum a sync. |
+| Informes | Corrección con motivo | Corrección con motivo y conjunto vigente completo de resultados | Sustituir resultados en una aceptación; el payload anterior ya no es válido. |
+| Cuidados | Evaluación sin estado de nota | `evaluationNote` requerido y anulable en estado/historia | Conservar la nota enviada por `EvaluateCarePlanGoal`. |
+| Adjuntos | Sin `patientId` en la respuesta | `patientId` requerido | Validar el vínculo por ficha y proyectar el modelo completo. |
+| Series | `points` sin total | `total` requerido y parámetros `page`/`shows` | Aplicar paginación y conservar el total filtrado. |
+| Vademecum | No disponible | Cuatro GET autenticados, online y de solo lectura | Mostrar contexto, advertencias, fuentes y revisión sin inferencias clínicas. |
 
 ### 4.1 Delta histórico hasta el corte anterior
 
+El corte 2026-11-18 avanzó desde el 2026-11-16: 78→113 rutas, 127→176 esquemas, 66→104 acciones, ocho→doce permisos y 25→37 proyecciones. Incorporó las 35 lecturas y 38 acciones de Etapa 3, adjuntos y analítica individual.
+
 El corte 2026-11-16 había avanzado desde `api-v1.1` a `api-v1.3`: 46→78 rutas, 70→127 esquemas, 42→66 acciones, diez→once acciones online y 16→25 proyecciones. Incorporó las Etapas 1 y 2, `clinicalPermissions`, `includeClinical`, `clinicalSections` y `SetMemberClinicalPermissions`.
 
-Ese delta queda como antecedente. La comparación normativa de esta versión es la tabla del corte 2026-11-18.
+Estos deltas quedan como antecedentes. La comparación normativa de esta versión es la tabla del corte 2026-11-22.
 
 ## 5. Alcance funcional objetivo
 
@@ -152,7 +157,18 @@ Ese delta queda como antecedente. La comparación normativa de esta versión es 
 - Hallazgos y actuaciones de odontología.
 - Series individuales de mediciones y crecimiento con referencias OMS y límites explicados.
 
-### 5.4 Exclusiones
+### 5.4 Vademecum global incluido
+
+- Productos vigentes y monografías del registro venezolano publicados por el release activo de API.
+- Búsqueda acotada por nombres, alias, registro, principio activo, identificadores canónicos e ingredientes/ATC según OpenAPI.
+- Contexto de catálogo con versión de esquema, fecha de corte, aviso médico y huella de fuente.
+- Fuentes, procedencia, revisión y calidad de vínculos/resolución visibles; el contenido pendiente no se presentará como aprobado.
+- Consulta autenticada online para propietario y asistente activos, sin permiso clínico adicional y sin datos de pacientes.
+- Sin caché offline, Outbox, capturas, delta, escrituras, flujo de revisión o acceso público en esta versión.
+
+El vademecum es contenido de referencia global. No se convertirá en medicación declarada, prescripción, recomendación, interacción o alerta para un paciente por el solo hecho de consultarlo.
+
+### 5.5 Exclusiones
 
 Esta especificación no incorpora:
 
@@ -183,6 +199,7 @@ Las entidades clínicas no se publicarán en Hub, mensajes, búsquedas públicas
 | `appointments` | Ciclo administrativo de citas e historia. | Completar una cita no crea una atención clínica. |
 | `clinical_records` | Dominio, casos de uso, vistas aceptadas, intenciones, consultas, proyecciones y comandos de las doce secciones. | No posee ficha administrativa, citas, permisos de cuenta ni aceptación remota. |
 | React | Presentar secciones permitidas, formularios y resultados mediante clientes Tauri tipados. | No decide permisos, versiones, validez clínica ni transiciones. |
+| Consumidor de vademecum por asignar en su plan | Consultas HTTP online, contexto del catálogo y presentación de productos/monografías mediante un adaptador Rust tipado. | No pertenece a `clinical_records`, no almacena contenido local ni crea hechos clínicos; este documento no crea un componente vacío. |
 
 Se conservará un componente `clinical_records` cohesivo. Sus límites internos podrán separar módulos por bloque, pero tendrán un único propietario de persistencia y proyección. Esta especificación no exige reproducir los componentes internos de API.
 
@@ -217,6 +234,8 @@ Todas las filas tendrán ámbito de cuenta, usuario y dispositivo. Las vistas ac
 
 Los nombres físicos y el identificador de migración se decidirán después de comprobar las migraciones existentes. Ninguna tabla de esta sección se considera creada.
 
+El vademecum no añade tablas, metadatos de cursor ni contenido a `clinical_local`. Su contrato es online y no ofrece sincronización; cualquier caché futura requeriría una decisión y un contrato nuevos, no una convención local implícita.
+
 ## 7. Acceso y permisos clínicos
 
 ### 7.1 Modelo efectivo
@@ -238,7 +257,7 @@ Los nombres físicos y el identificador de migración se decidirán después de 
 | `diagnosticReports` | `diagnostic_reports` | Informes, resultados, metadatos y bytes de adjuntos. |
 | `specialtyTemplates` | `specialty_templates` | Plantillas, registros y odontología. |
 
-No existe `clinicalAnalytics` en el contrato generado. Las dos consultas de analítica usan `measurements`.
+No existe `clinicalAnalytics` en el contrato generado. Las dos consultas de analítica usan `measurements`. El vademecum no añade una decimotercera sección: su acceso común exige usuario, pertenencia, cuenta y dispositivo activos, sin consultar permisos clínicos ni datos de pacientes.
 
 - `none`: no permitirá lecturas locales o remotas, historias, resúmenes, captura, delta, resultados, derivados ni contenido de esa sección.
 - `read`: permitirá lecturas e historias y, para adjuntos, descarga autorizada; no creará escrituras ni recuperará resultados de escritura.
@@ -306,9 +325,9 @@ La revisión será una acción propia y conservará la fuente; no se implementar
 - Resultados: `AddDiagnosticReportResult`, `UpdateDiagnosticReportResult`, `InvalidateDiagnosticReportResult`.
 - Adjuntos: `UploadReportAttachment`, `InvalidateReportAttachment`.
 
-`CorrectDiagnosticReport` exige `correctionReason`. No se sustituirá por `UpdateDiagnosticReport` ni se inventará un campo `results` ausente del payload generado. La corrección conservará historia y distinguirá la versión corregida y sus resultados vigentes.
+`CorrectDiagnosticReport` exige `correctionReason` y `results`, el conjunto vigente completo con `resultId` y contenido tipado por elemento. No se sustituirá por `UpdateDiagnosticReport`. La aceptación versiona informe y resultados juntos, conserva los resultados sin cambios, crea los nuevos y anula los omitidos; el payload anterior sin `results` recibe `VALIDATION_ERROR`.
 
-`UploadReportAttachment` usa `patientId`, `fileName`, `contentType`, `byteSize`, `sha256`, `contentBase64` y `reportId` opcional según el esquema. La operación no figura como online-only; el futuro Outbox deberá conservar exactamente esos datos y sus límites, sin afirmar que el consumidor actual ya los soporta.
+`UploadReportAttachment` usa `patientId`, `fileName`, `contentType`, `byteSize`, `sha256`, `contentBase64` y `reportId` opcional según el esquema. Cuando `reportId` está presente, vincula el adjunto y versiona el informe de la misma ficha en la misma aceptación. `ReportAttachmentResponse` incluye `patientId` requerido y `reportId` anulable. La operación no figura como online-only; el futuro Outbox deberá conservar exactamente esos datos y sus límites, sin afirmar que el consumidor actual ya los soporta.
 
 No existe `LinkReportAttachment` en el catálogo publicado.
 
@@ -324,6 +343,8 @@ No existe `LinkReportAttachment` en el catálogo publicado.
 - Los payloads se validarán contra `accepted-operations.schema.json` y `payloadModels` de `capabilities.json`.
 - No se aceptarán campos desconocidos, acciones renombradas ni un payload clínico genérico.
 - Un patch tendrá al menos un campo; ausencia conserva y `null` solo retira valores anulables.
+- En altas y acciones completas, la huella normaliza los campos opcionales ausentes según el contrato. En parches `Update…` y `CorrectPatientMeasurement`, conserva los campos presentes: omisión y `null` difieren cuando la escritura les da efectos distintos.
+- Un recibo antiguo de `CorrectPatientMeasurement` cuya huella histórica coincida recupera `duplicate` para cualquiera de las variantes ambiguas, sin repetir efectos; no se reconstruirá el payload antiguo ni se aplicará esa ambigüedad a recibos nuevos.
 - Un cambio sin diferencia producirá `NO_CHANGES`, sin nueva versión ni intención redundante.
 - La anulación por error será terminal y conservará historia en API.
 - Las referencias provisionales encadenables se declararán en `dependsOn`, hasta ocho IDs, sin duplicados ni ciclos.
@@ -384,7 +405,7 @@ No existe `LinkReportAttachment` en el catálogo publicado.
 - Un plan podrá ser preventivo: `conditionId` será opcional.
 - Usará `active`, `suspended`, `closed` y `cancelled`; cerrado y cancelado serán terminales.
 - Objetivos narrativos o medibles conservarán referencia, resultado esperado, unidad, plazo y medición relacionada cuando existan.
-- `EvaluateCarePlanGoal` será independiente de actualizar el objetivo y de completar acciones.
+- `EvaluateCarePlanGoal` será independiente de actualizar el objetivo y de completar acciones. Su `note` opcional se conservará como `evaluationNote` requerido y anulable en la respuesta, la historia y la captura.
 - Las acciones podrán vincularse a un objetivo del mismo plan.
 - Las revisiones registrarán lo comunicado y no crearán otros hechos por deducción.
 
@@ -415,7 +436,7 @@ No existe `LinkReportAttachment` en el catálogo publicado.
 
 ### 10.6 Series y crecimiento
 
-- `/analytics/series` usará tomas válidas ordenadas por fecha del hecho; una corrección sustituirá el punto vigente sin duplicarlo.
+- `/analytics/series` usará tomas válidas ordenadas por fecha del hecho; una corrección sustituirá el punto vigente sin duplicarlo. Aceptará `page`/`shows` y devolverá `total` además de `points`; filtrado, total y página seguirán el contrato común.
 - `/analytics/growth` calculará edad en cada medición y seleccionará la referencia OMS aplicable por indicador, sexo, edad y método.
 - Los indicadores objetivo son peso/edad, talla o longitud/edad, peso/talla o longitud e IMC/edad, dentro de la cobertura disponible.
 - Percentil y puntuación z serán derivados identificados, no sustitutos de la medición ni diagnóstico.
@@ -447,7 +468,8 @@ Una vez completo el alcance seleccionado, la captura usará `includeClinical=tru
 - Los hechos clínicos no se filtrarán por ventana de citas.
 - Etapas 1–2 conservan su contenido vigente y tomas válidas.
 - Etapa 3 añade medicación vigente, planes con objetivos/acciones/revisiones, informes con resultados vigentes, metadatos permitidos de adjuntos, plantillas/registros y odontología.
-- No incluirá historias completas, timeline, bytes de adjuntos ni analítica derivada.
+- Cada plantilla requerida aparecerá con `entityKey={templateId,version}`, incluidas versiones retiradas necesarias para interpretar registros vigentes; una versión nueva no sustituirá la definición histórica aplicada.
+- No incluirá historias completas, timeline, bytes de adjuntos, analítica derivada ni contenido del vademecum.
 - Vista y `baseCursor` se instalarán juntos en SQLite, conservando Outbox e intenciones.
 - No se mezclarán páginas o generaciones de capturas distintas.
 
@@ -498,6 +520,27 @@ Los bytes se descargarán mediante `GET A/patients/{patient_id}/report-attachmen
 - El plan de implementación definirá almacenamiento local, límites, borrado y revocación sin afirmar borrado remoto de copias ya obtenidas.
 
 Series y crecimiento serán consultas online. La falta de red no producirá curvas o resultados derivados fingidos; solo se mostrarán datos previamente obtenidos si un plan decide conservarlos con su procedencia y antigüedad.
+
+### 12.1 Vademecum online
+
+`A` equivale a `/v1/accounts/{account_id}`. El futuro consumidor usará exactamente estas cuatro rutas:
+
+| Ruta | Resultado y consulta |
+|---|---|
+| `GET A/vademecum/products` | Página de productos; `q`, `monographId`, `page` y `shows`. |
+| `GET A/vademecum/products/{registration_number}` | Producto por registro exacto dentro del release activo; el parámetro admite registros con `/` según OpenAPI. |
+| `GET A/vademecum/monographs` | Página de monografías; `q`, `page` y `shows`. |
+| `GET A/vademecum/monographs/{monograph_id}` | Monografía completa por ID textual exacto. |
+
+Todas exigirán token API, usuario y pertenencia activos, cuenta activa y dispositivo registrado activo. Owner y assistant tendrán el mismo acceso; no habrá permiso clínico, paciente o acceso público. La autorización precederá a la existencia del catálogo y sus objetos.
+
+- Los listados usarán `items`/`total`, `page` desde 1 y `shows=100`, máximo 500, con orden y filtros de OpenAPI.
+- Toda respuesta incluirá `schemaVersion`, `registryCutoffDate`, `medicalNotice` y `sourceSha256`; productos y monografías conservarán fuentes, procedencia, revisión y resolución contratadas.
+- El contenido pendiente de revisión se mostrará con esa condición. Las referencias extranjeras no se presentarán como registros venezolanos.
+- Un objeto ausente devolverá 404 después de autorizar. Un catálogo sin release activo devolverá 503 controlado, no una página vacía; parámetros desconocidos o inválidos devolverán 422.
+- Sin red o ante fallo se conservará el contexto de navegación y se mostrará indisponibilidad explícita. No se fabricarán resultados desde medicación local ni se presentará contenido antiguo sin una caché aprobada, que este contrato no define.
+- No se buscará en mecanismo, posología, seguridad u otro texto clínico fuera de los campos contratados; tampoco se expondrá administración cruda de la fuente.
+- La presentación no generará diagnóstico, dosis, interacción, alerta, prescripción, consumo ni adherencia para un paciente.
 
 ## 13. Conciliación local
 
@@ -567,7 +610,8 @@ Los IDs usados por planes de Etapas 1–2 se conservan. Los criterios nuevos se 
 | C05 | La calidad y pruebas estándar del workspace pasan sobre la entrega correspondiente sin alterar el bundle. |
 | C06 | Las 38 acciones nuevas coinciden con `payloadModels` y esquema aceptado; no existen `LinkReportAttachment` ni `clinicalAnalytics`. |
 | C07 | Las 37 proyecciones seleccionan modelos exactos, incluidos metadatos de adjuntos sin bytes. |
-| C08 | El bundle valida 113 rutas, 176 esquemas, 104 acciones, doce permisos y origen/huellas del nuevo corte. |
+| C08 | El bundle valida 117 rutas, 205 esquemas, 104 acciones, doce permisos y origen/huellas del nuevo corte. |
+| C09 | `CorrectDiagnosticReport` exige resultados completos; estado/historia conservan `evaluationNote`, adjuntos incluyen `patientId`, series incluyen `total`/paginación y plantillas usan claves `{templateId,version}`. |
 
 ### 16.2 Permisos y privacidad
 
@@ -634,11 +678,21 @@ Los IDs usados por planes de Etapas 1–2 se conservan. Los criterios nuevos se 
 | R05 | Casos reales de cada bloque de Etapa 3 verifican operaciones, correcciones, permisos, sync y descarga de adjunto contra API de desarrollo. |
 | R06 | Series/crecimiento contrastan referencias y límites disponibles sin declarar dataset OMS completo; S3 real se acredita aparte o queda pendiente explícito. |
 
+### 16.6 Vademecum online
+
+| ID | Comprobación requerida |
+|---|---|
+| V01 | Las cuatro rutas usan modelos OpenAPI exactos, autorización común de personal, búsqueda, filtros, orden y paginación; no existe permiso clínico nuevo. |
+| V02 | Producto/monografía muestran contexto, aviso médico, corte, fuentes, procedencia, revisión y calidad de vínculo sin presentar contenido pendiente como aprobado. |
+| V03 | 404, 422, 503 y falta de red tienen estados explícitos; ausencia de release no se presenta como catálogo vacío y no se inventa contenido offline. |
+| V04 | No hay tablas, Outbox, captura, delta o caché local de vademecum; consultar no crea medicación, prescripción, alerta u otro hecho clínico. |
+| V05 | El recorrido búsqueda→producto→monografía se comprueba contra API/OIDC de desarrollo antes de declarar integración real. |
+
 La evidencia mínima incluirá comandos, resultados, calidad, contratos, loopback y pruebas reales opt-in. Producción, datos reales, saturación, copias/restauración y despliegue requerirán otra aceptación.
 
 ## 17. Condiciones de activación y planes derivados
 
-La entrega podrá separar actualización administrativa, compatibilidad de Etapas 1–2 y activación de Etapa 3. No se declarará completo el alcance hasta que:
+La entrega podrá separar actualización administrativa, compatibilidad de Etapas 1–2, activación de Etapa 3 y consumo online de vademecum. No se declarará completo el alcance hasta que:
 
 1. Las fuentes generales estén alineadas con Etapas 1–3.
 2. Revisión, origen y huellas estén fijados y las regresiones anteriores pasen.
@@ -649,11 +703,12 @@ La entrega podrá separar actualización administrativa, compatibilidad de Etapa
 7. Matrices de permisos, reglas, sincronización y privacidad estén verificadas.
 8. Las pruebas reales se ejecuten o queden pendientes explícitas que impidan aceptación final.
 9. `includeClinical=true` se habilite para el nuevo alcance solo después de esas comprobaciones.
+10. Vademecum tenga su propio plan de adaptador HTTP, comandos, presentación y verificación online, sin reutilizar la activación clínica ni añadir persistencia local.
 
 Antes de implementar se deberá:
 
 - Revisar y aprobar esta especificación.
-- Crear planes pequeños y ordenados, separando actualización transversal, compatibilidad clínica, núcleo de Etapa 3, proyecciones/sincronización, adjuntos/analítica, IPC/UI y verificación real.
+- Crear planes pequeños y ordenados, separando actualización transversal, compatibilidad clínica, núcleo de Etapa 3, proyecciones/sincronización, adjuntos/analítica, vademecum online, IPC/UI y verificación real.
 - Definir en cada plan migración, casos Rust, datos SQLite, contratos públicos, permisos Tauri, recuperación y evidencia.
 - Mantener `includeClinical=false` en cualquier entrega intermedia que no complete el alcance clínico seleccionado.
 - Resolver cifrado y custodia antes de datos reales.
@@ -664,6 +719,8 @@ Antes de implementar se deberá:
 | Cambio del nuevo corte | Secciones | Verificación principal |
 |---|---|---|
 | Revisión, origen y huellas | §3, §4 | C01, C08 |
+| Correcciones y modelos actualizados | §4, §8, §10–§12 | C09 |
+| Vademecum online | §5.4, §6, §12.1 | V01–V05 |
 | Doce permisos y autorización | §6, §7, §14 | P01–P10 |
 | 38 acciones de Etapa 3 | §8, §10 | C06, F10–F16 |
 | Doce proyecciones nuevas | §6, §11 | C07, S10–S13 |

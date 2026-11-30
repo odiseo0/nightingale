@@ -44,7 +44,7 @@ La carpeta [contracts/](contracts/) conserva la copia de consulta del contrato v
 
 ## Documentación técnica de implementación
 
-La [especificación del escritorio para API v1.3](specifications/desktop-api-v1.3.md) define el delta contractual, la actualización del consumidor, la vertical clínica objetivo de Etapas 1–3 y las consultas online de vademecum. Su estado es borrador para revisión; no acredita implementación ni reemplaza los artefactos fijos del contrato. La implementación actual cubre Etapas 1–2 con ocho permisos y nueve proyectores clínicos; el nuevo corte exige actualizar modelos, permisos, proyectores y adaptadores antes de afirmar compatibilidad completa. C12 de Etapa 3 fue aceptado en API el 2026-11-18. El vademecum está aceptado localmente en API, pero no tiene consumidor de escritorio ni revisión profesional acreditada.
+La [especificación del escritorio para API v1.3](specifications/desktop-api-v1.3.md) define el delta contractual, la actualización del consumidor, la vertical clínica objetivo de Etapas 1–3 y las consultas online de vademecum. Su estado es borrador para revisión; no acredita implementación ni reemplaza los artefactos fijos del contrato. La implementación actual cubre Etapas 1–2 con ocho permisos y nueve proyectores clínicos; el nuevo corte exige actualizar modelos, permisos, proyectores y adaptadores antes de afirmar compatibilidad completa. C12 de Etapa 3 fue aceptado en API el 2026-11-18. El vademecum está aceptado localmente en API y ya tiene consumidor de escritorio online y de solo lectura (ver la [guía del componente](technical/components/vademecum.md)); su verificación real contra API/OIDC con release activo sigue pendiente y no tiene revisión profesional acreditada.
 
 Las guías de módulos viven en [technical/components/](technical/components/):
 [cuenta](technical/components/account.md),
@@ -56,6 +56,7 @@ Las guías de módulos viven en [technical/components/](technical/components/):
 [citas y historia](technical/components/appointments.md),
 [pacientes](technical/components/patients.md),
 [registro clínico](technical/components/clinical-records.md),
+[vademecum online](technical/components/vademecum.md),
 [plataforma](technical/components/platform.md) y
 [núcleo compartido](technical/components/shared-kernel.md).
 El [catálogo de datos de referencia](technical/reference-data.md) documenta las

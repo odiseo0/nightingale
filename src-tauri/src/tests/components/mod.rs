@@ -6,3 +6,4 @@ pub(crate) mod patients;
 pub(crate) mod scheduling;
 pub(crate) mod services;
 pub(crate) mod sync;
+pub(crate) mod vademecum;

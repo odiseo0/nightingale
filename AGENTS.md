@@ -6,6 +6,8 @@ Nightingale helps doctors and specialists manage appointments, contact patients,
 
 ## Source of truth
 
+[Open Design](./design-reference/open-design/prototype-v2/index.html) is the approved visual reference for Agenda, Pacientes including the clinical record, and all seven Configuración sections. DESIGN.md, DESIGN-RULES.md, and design-system/ cover details the reference leaves open. The design-prototype/ folder is historical. Product permissions, persistence and API rules continue to apply.
+
 The [Master Plan](./docs/master-plan.md) is the project source of truth.
 
 The [Patient Hub Master Plan](./patient-hub-docs/Master-Plan.md) is the source for the Hub scope agreed on 2026-11-14. Its [documentation index](./patient-hub-docs/README.md) replaces the initial Hub specification. The Hub includes public sites for independent doctors and clinics in its first version; this does not add full clinic management to the desktop.

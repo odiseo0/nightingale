@@ -525,6 +525,26 @@ impl APITransport {
     }
 }
 
+// Encode one caller-provided value as a single URL path segment so '/', '%',
+// '?', '#', spaces and Unicode stay data and cannot change origin or path
+// semantics. Literal dot segments are rejected instead of encoded because URL
+// parsers normalize them even when their dots are percent-encoded.
+// Source: https://docs.rs/url/2.5.8/url/struct.Url.html#method.path_segments_mut
+pub(crate) fn encode_path_segment(segment: &str) -> APIResult<String> {
+    let invalid = || APIFailure::local(APICode::ValidationError);
+
+    if segment.is_empty() || segment == "." || segment == ".." {
+        return Err(invalid());
+    }
+
+    let mut url = reqwest::Url::parse("https://segment.invalid/").map_err(|_| invalid())?;
+    url.path_segments_mut()
+        .map_err(|_| invalid())?
+        .push(segment);
+
+    Ok(url.path().trim_start_matches('/').to_owned())
+}
+
 fn development_certificate(
     path: Option<&std::ffi::OsStr>,
     development: bool,
@@ -993,8 +1013,66 @@ mod tests {
         });
     }
 
-    const ATTACHMENT_PATH: &str = "v1/accounts/019a1234-0000-7000-8000-000000000001/patients/019a1234-0000-7000-8000-000000000010/report-attachments/019a1234-0000-7000-8000-000000000060/content";
+    #[test]
+    fn path_segment_encoding_keeps_reserved_characters_as_data() {
+        for (raw, encoded) in [
+            ("A/B", "A%2FB"),
+            ("100%", "100%25"),
+            ("a+b", "a+b"),
+            ("a?b", "a%3Fb"),
+            ("a#b", "a%23b"),
+            ("a b", "a%20b"),
+            ("José", "Jos%C3%A9"),
+            ("..x", "..x"),
+            ("a..", "a.."),
+        ] {
+            assert_eq!(encode_path_segment(raw).unwrap(), encoded);
+        }
 
+        for raw in ["", ".", ".."] {
+            let error = encode_path_segment(raw).unwrap_err();
+            assert_eq!(error.code, APICode::ValidationError);
+        }
+    }
+
+    #[test]
+    fn encoded_detail_paths_and_list_queries_reach_the_wire_unchanged() {
+        tauri::async_runtime::block_on(async {
+            let server = Server::new(200, "{}".into(), "");
+            let client = transport(&server);
+            let path = format!(
+                "v1/accounts/{CORRELATION}/vademecum/products/{}",
+                encode_path_segment("A/B 100%?#+ñ").unwrap()
+            );
+            client
+                .request::<Value>(Method::GET, &path, None, None)
+                .await
+                .unwrap();
+            let request = server.finish();
+            assert!(request.starts_with(&format!(
+                "GET /v1/accounts/{CORRELATION}/vademecum/products/A%2FB%20100%25%3F%23+%C3%B1 "
+            )));
+
+            let server = Server::new(200, "{}".into(), "");
+            let client = transport(&server);
+            client
+                .request_with_query::<Value>(
+                    Method::GET,
+                    &format!("v1/accounts/{CORRELATION}/vademecum/products"),
+                    None,
+                    None,
+                    &[("q", "a&b=c d+ñ"), ("page", "1"), ("shows", "100")],
+                )
+                .await
+                .unwrap();
+            let request = server.finish();
+            assert!(request.starts_with(&format!(
+                "GET /v1/accounts/{CORRELATION}/vademecum/products?q=a%26b%3Dc+d%2B%C3%B1&page=1&shows=100 "
+            )));
+        });
+    }
+
+    const ATTACHMENT_PATH: &str = "v1/accounts/019a1234-0000-7000-8000-000000000001/patients/019a1234-0000-7000-8000-000000000010/report-attachments/019a1234-0000-7000-8000-000000000060/content";
     #[test]
     fn attachment_content_probe_records_success_bytes_and_content_type() {
         tauri::async_runtime::block_on(async {

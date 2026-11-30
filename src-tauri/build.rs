@@ -214,6 +214,10 @@ fn main() {
             "clinical_get_remote_measurement_summary",
             "clinical_get_remote_clinical_history",
             "account_set_member_clinical_permissions",
+            "vademecum_list_products",
+            "vademecum_get_product",
+            "vademecum_list_monographs",
+            "vademecum_get_monograph",
         ]),
     ))
     .expect("failed to build Tauri application")

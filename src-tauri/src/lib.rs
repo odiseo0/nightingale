@@ -250,6 +250,10 @@ pub fn run() {
             components::clinical_records::adapters::inbound_online::clinical_get_measurement_series,
             components::clinical_records::adapters::inbound_online::clinical_get_growth,
             components::account::adapters::inbound::account_set_member_clinical_permissions,
+            components::vademecum::adapters::inbound::vademecum_list_products,
+            components::vademecum::adapters::inbound::vademecum_get_product,
+            components::vademecum::adapters::inbound::vademecum_list_monographs,
+            components::vademecum::adapters::inbound::vademecum_get_monograph,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

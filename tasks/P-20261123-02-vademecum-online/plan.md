@@ -1,6 +1,6 @@
 # P-20261123-02-vademecum-online: Implement the online vademecum reader and IPC
 
-**Status:** Draft  
+**Status:** Approved (2026-11-24)
 **Created:** 2026-11-23  
 **Task list:** [todo.md](todo.md)  
 **Contract:** Nightingale API `contractVersion=1`, model revision `api-v1.3`, cut 2026-11-22  

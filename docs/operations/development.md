@@ -6,6 +6,8 @@ Prueba real de Pacientes (opt-in, requiere Nightingale API y OIDC de desarrollo 
 
 Prueba real de Agenda y Disponibilidad (opt-in, mismo entorno; la guía del componente es [docs/technical/components/scheduling.md](../technical/components/scheduling.md)): `$env:NIGHTINGALE_API_BASE_URL = "<url>"; cargo test --workspace --locked -- --ignored tests::components::scheduling::development_tests`. Prueba real de Citas (opt-in, mismo entorno; la guía del componente es [docs/technical/components/appointments.md](../technical/components/appointments.md)): `$env:NIGHTINGALE_API_BASE_URL = "<url>"; cargo test --workspace --locked -- --ignored tests::components::appointments::development_tests`. Si no se ejecuta, el límite queda explícito y el plan permanece abierto sin verificación externa declarada.
 
+La prueba real del [vademecum online](../technical/components/vademecum.md) (búsqueda → producto → monografía contra API/OIDC de desarrollo con release de catálogo activo) aún no existe como prueba opt-in; queda como entrega pendiente de su plan y el loopback no la sustituye.
+
 **Revisión documental del 2026-10-23:** alineación de permisos, sin cambiar las rutas del escritorio ni repetir sus comprobaciones de ejecución.
 
 ## Límites de esta base y de las integraciones futuras
@@ -154,6 +156,7 @@ cargo test --workspace --locked tests::components::sync::download_tests
 cargo test --workspace --locked tests::components::sync::snapshot_tests
 cargo test --workspace --locked tests::components::scheduling
 cargo test --workspace --locked tests::components::appointments
+cargo test --workspace --locked tests::components::vademecum
 cargo test --workspace --locked tests::components::sync::contract_tests
 cargo test --workspace --locked scheduling_integration_tests
 cargo test --workspace --locked appointments_integration_tests

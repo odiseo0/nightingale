@@ -58,10 +58,11 @@
       "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
 
     /* Geometría */
-    --radius-control: 6px;
+    --radius-control: 8px;
     --radius-card: 8px;
     --radius-panel: 12px;
     --space-unit: 8px;
+    --workspace-gutter: clamp(1rem, 3vw, 2.5rem);
 
     /* Profundidad */
     --shadow-card: 0 1px 3px rgba(17, 24, 39, 0.04),
@@ -102,7 +103,7 @@
   }
   a:hover { color: var(--color-accent-hover); }
 
-  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
@@ -125,25 +126,38 @@
 }
 
 .app-sidebar {
-  width: 216px;
+  width: 14rem;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 24px 16px;
+  padding: 24px 16px 16px;
   background: var(--color-surface-secondary);
   border-right: 1px solid var(--color-border);
 }
 
 .app-brand {
   font-family: var(--font-display);
-  font-size: 20px;
+  font-size: 1.125rem;
   font-weight: 600;
   letter-spacing: -0.24px;
   color: var(--color-text-primary);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  margin-inline-start: 8px;
+}
+
+.app-brand-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 1.25rem;
 }
 
 .app-nav {
@@ -156,6 +170,23 @@
   margin-top: auto;
   padding-top: 16px;
   border-top: 1px solid var(--color-border-subtle);
+}
+
+.app-practice-name,
+.app-account-role {
+  padding-inline: 8px;
+  color: var(--color-text-tertiary);
+  font-size: .75rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.app-practice-name {
+  margin-block: 8px -8px;
+}
+
+.nav-link--settings {
+  margin-block-start: 20px;
 }
 
 .nav-caption {
@@ -172,10 +203,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  min-block-size: 40px;
+  padding: 8px 10px;
   border-radius: var(--radius-control);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 1rem;
+  font-weight: 600;
   color: var(--color-text-secondary);
   background: transparent;
   border: 0;
@@ -185,6 +217,10 @@
 .nav-link:hover {
   background: var(--color-surface-interaction);
   color: var(--color-text-primary);
+}
+
+.nav-link > svg {
+  flex: none;
 }
 
 .nav-link[aria-current="page"] {
@@ -204,15 +240,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 24px;
-  background: var(--color-bg);
+  padding: 8px var(--workspace-gutter);
+  background: var(--color-surface-elevated);
   border-bottom: 1px solid var(--color-border);
-  min-height: 52px;
+  min-height: 60px;
 }
 
 .topbar-context {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -231,7 +268,7 @@
 .app-content {
   flex: 1;
   min-width: 0;
-  padding: 24px;
+  padding: 28px var(--workspace-gutter) 48px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -253,46 +290,115 @@
   top: 8px;
 }
 
-.menu-toggle {
+.phone-create,
+.phone-profile {
   display: none;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-elevated);
-  color: var(--color-text-secondary);
-  cursor: pointer;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 62rem) {
   .app-sidebar {
+    width: 11rem;
+  }
+}
+
+@media (max-width: 44rem) {
+  .app-shell {
+    flex-direction: column;
+  }
+
+  .app-sidebar {
+    width: 100%;
+    position: relative;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .app-brand {
+    margin-inline-start: 0;
+  }
+
+  .app-practice-name,
+  .app-nav--utilities,
+  .nav-link--settings,
+  .nav-link--wide {
+    display: none;
+  }
+
+  .app-sidebar > .app-nav:not(.app-nav--utilities) {
     position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 10;
-    transform: translateX(-100%);
-    transition: transform 0.15s;
+    z-index: 3;
+    inset-inline: 12px;
+    inset-block-end: max(8px, env(safe-area-inset-bottom, 0px));
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--color-border);
+    border-radius: 22px;
+    background: var(--color-surface-elevated);
+    box-shadow: var(--shadow-card);
+  }
+
+  .app-sidebar > .app-nav > .nav-link,
+  .phone-create > .btn {
+    min-block-size: 52px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    font-size: .75rem;
+  }
+
+  .nav-link--patients {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .phone-create,
+  .phone-profile {
+    display: grid;
+    position: relative;
+  }
+
+  .phone-create {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .phone-links {
+    position: absolute;
+    z-index: 4;
+    inset-inline-end: 0;
+    inset-block-start: calc(100% + 4px);
+    min-inline-size: 11rem;
+    padding: 4px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface-elevated);
     box-shadow: var(--shadow-dialog);
   }
 
-  .app-sidebar[data-open="true"] {
-    transform: translateX(0);
+  .phone-create .phone-links {
+    inset-inline: 50% auto;
+    translate: -50% 0;
+    inset-block: auto calc(100% + 8px);
   }
 
-  .menu-toggle {
-    display: inline-flex;
+  .app-content {
+    padding-block-end: calc(5rem + env(safe-area-inset-bottom, 0px));
   }
 }
-
 /* ---- Controles ---- */
 
 .btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 6px 14px;
+  min-height: 40px;
+  padding: 7px 12px;
   border-radius: var(--radius-control);
   border: 1px solid var(--color-border);
   background: var(--color-surface-elevated);

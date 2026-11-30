@@ -10,3 +10,4 @@ pub mod scheduling;
 pub mod services;
 pub mod storage;
 pub mod sync;
+pub mod vademecum;

@@ -216,6 +216,10 @@
     "allow-clinical-get-remote-dental-treatment-history",
     "allow-clinical-get-measurement-series",
     "allow-clinical-get-growth",
-    "allow-account-set-member-clinical-permissions"
+    "allow-account-set-member-clinical-permissions",
+    "allow-vademecum-list-products",
+    "allow-vademecum-get-product",
+    "allow-vademecum-list-monographs",
+    "allow-vademecum-get-monograph"
 ]
 }

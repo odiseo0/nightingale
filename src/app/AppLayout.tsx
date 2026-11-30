@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { CalendarBlank, Gear, List, MagnifyingGlass, Question, Users, ArrowsClockwise, SignIn, X } from "@phosphor-icons/react";
+import { CalendarBlank, CaretDown, Gear, MagnifyingGlass, Plus, Question, Users, ArrowsClockwise, SignIn } from "@phosphor-icons/react";
 import CommandPalette from "../features/search/CommandPalette";
 import Modal from "../components/primitives/Modal";
-import { getAccountView, type AccountView } from "../shared/api/account";
+import { getAccountView, type AccountScreen } from "../shared/api/account";
 import { getCoreStatus } from "../shared/api/identity";
+import { listCatalog } from "../shared/api/services";
 
 const TITLES: [RegExp, string][] = [
   [/^\/agenda/, "Agenda"],
@@ -31,7 +32,8 @@ function titleFor(pathname: string): string {
 
 export default function AppLayout() {
   const location = useLocation();
-  const [account, setAccount] = useState<AccountView | null>(null);
+  const [accountScreen, setAccountScreen] = useState<AccountScreen | null>(null);
+  const account = accountScreen?.account;
   /* Por revisar solo cuenta asuntos que exigen una decisión: conflicto,
    * rechazo o revisión requerida. El proceso normal sigue invisible. */
   const [attentionCount, setAttentionCount] = useState(0);
@@ -39,8 +41,10 @@ export default function AppLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuToggleRef = useRef<HTMLButtonElement>(null);
+  const [phoneMenu, setPhoneMenu] = useState<"create" | "profile" | null>(null);
+  const [bookableAccount, setBookableAccount] = useState<string | null>(null);
+  const createTriggerRef = useRef<HTMLButtonElement>(null);
+  const profileTriggerRef = useRef<HTMLButtonElement>(null);
   const [zone, setZone] = useState("UTC");
 
   useEffect(() => {
@@ -48,10 +52,14 @@ export default function AppLayout() {
     getAccountView()
       .then((screen) => {
         if (cancelled) return;
-        setAccount(screen.account);
+        setAccountScreen(screen);
         if (screen.account) setZone(screen.account.timeZone);
       })
-      .catch(() => { /* contexto de cuenta no disponible */ });
+      .catch(() => {
+        if (cancelled) return;
+        setAccountScreen(null);
+        setZone("UTC");
+      });
     return () => { cancelled = true; };
   }, [location.pathname]);
 
@@ -85,85 +93,127 @@ export default function AppLayout() {
   }, [location.pathname]);
 
   useEffect(() => {
-    setMenuOpen(false);
-  }, [location.pathname]);
+    setPhoneMenu(null);
+  }, [location.key]);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (phoneMenu !== "create" || !account) return;
+    let cancelled = false;
+    void listCatalog().then(({ offers, professionals }) => {
+      if (cancelled) return;
+      const activeProfessionals = new Set(professionals
+        .filter(({ accepted }) => accepted?.status === "active")
+        .map(({ accepted }) => accepted?.professionalId));
+      const canBook = offers.some(({ accepted }) => accepted?.status === "active"
+        && accepted.serviceStatus === "active"
+        && activeProfessionals.has(accepted.professionalId));
+      setBookableAccount(canBook ? account.accountId : null);
+    }).catch(() => {
+      if (!cancelled) setBookableAccount(null);
+    });
+    return () => { cancelled = true; };
+  }, [phoneMenu, account]);
+
+  useEffect(() => {
+    if (!phoneMenu) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setMenuOpen(false);
-        menuToggleRef.current?.focus();
+        setPhoneMenu(null);
+        (phoneMenu === "create" ? createTriggerRef : profileTriggerRef).current?.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen]);
+  }, [phoneMenu]);
 
   const title = titleFor(location.pathname);
-  const accountLine = account
-    ? `${account.displayName} · ${account.locationName}`.trim()
-    : "Sin cuenta activa";
+  const accountLine = account?.displayName || "Sin cuenta activa";
+  const roleLabel = accountScreen?.viewerRole === "owner" ? "Titular" : "Asistente";
 
   return (
     <div className="app-shell">
       <a href="#contenido" className="skip-link">
         Ir al contenido
       </a>
-      <button
-        ref={menuToggleRef}
-        type="button"
-        className="menu-toggle"
-        aria-expanded={menuOpen}
-        aria-controls="navegacion-principal"
-        aria-label={menuOpen ? "Cerrar navegación" : "Abrir navegación"}
-        onClick={() => setMenuOpen((open) => !open)}
-      >
-        {menuOpen ? <X size={20} /> : <List size={20} />}
-      </button>
-
-      <aside className="app-sidebar" data-open={menuOpen} id="navegacion-principal">
-        <div className="app-brand">Nightingale</div>
+      <aside className="app-sidebar">
+        <NavLink to="/agenda" className="app-brand" aria-label="Nightingale">
+          <span className="app-brand-mark" aria-hidden="true">N</span>
+          Nightingale
+        </NavLink>
+        <p className="app-practice-name">{accountLine}</p>
+        <div className="phone-profile">
+          <button ref={profileTriggerRef} type="button" className="btn btn--subtle"
+            aria-expanded={phoneMenu === "profile"} aria-controls="phone-profile-links"
+            onClick={() => setPhoneMenu(phoneMenu === "profile" ? null : "profile")}>
+            Perfil <CaretDown size={16} aria-hidden="true" />
+          </button>
+          <div className="phone-links" id="phone-profile-links" hidden={phoneMenu !== "profile"}>
+            <p className="app-account-role">{accountLine}{account && signedIn ? ` · ${roleLabel}` : ""}</p>
+            <NavLink to="/configuracion" className="nav-link" onClick={() => setPhoneMenu(null)}>Configuración</NavLink>
+            <NavLink to="/acceso" className="nav-link" onClick={() => setPhoneMenu(null)}>Acceso</NavLink>
+            {attentionCount > 0 && <NavLink to="/cambios" className="nav-link" onClick={() => setPhoneMenu(null)}>Por revisar</NavLink>}
+            <button type="button" className="nav-link" onClick={() => { setPhoneMenu(null); setHelpOpen(true); }}>Ayuda</button>
+          </div>
+        </div>
         <nav className="app-nav" aria-label="Navegación principal">
-          <p className="nav-caption">Trabajo diario</p>
           <NavLink to="/agenda" className="nav-link">
             <CalendarBlank size={18} aria-hidden="true" />
             Agenda
           </NavLink>
           {!signedIn && (
-            <NavLink to="/acceso" className="nav-link">
+            <NavLink to="/acceso" className="nav-link nav-link--wide">
               <SignIn size={18} aria-hidden="true" />
               Acceso
             </NavLink>
           )}
-          <NavLink to="/pacientes" className="nav-link">
-            <Users size={18} aria-hidden="true" />
-            Pacientes
-          </NavLink>
           {attentionCount > 0 && (
-            <NavLink to="/cambios" className="nav-link">
+            <NavLink to="/cambios" className="nav-link nav-link--wide">
               <ArrowsClockwise size={18} aria-hidden="true" />
               Por revisar
             </NavLink>
           )}
+          {account?.status === "active" && signedIn && (
+            <div className="phone-create">
+              <button ref={createTriggerRef} type="button" className="btn btn--subtle"
+                aria-expanded={phoneMenu === "create"} aria-controls="phone-create-links"
+                onClick={() => {
+                  setBookableAccount(null);
+                  setPhoneMenu(phoneMenu === "create" ? null : "create");
+                }}>
+                <Plus size={18} aria-hidden="true" /> Crear
+              </button>
+              <div className="phone-links" id="phone-create-links" hidden={phoneMenu !== "create"}>
+                {bookableAccount === account.accountId
+                  ? <NavLink to="/cita/nueva" className="nav-link" onClick={() => setPhoneMenu(null)}>Nueva cita</NavLink>
+                  : <button type="button" className="nav-link" disabled>Nueva cita</button>}
+                <NavLink to="/pacientes/nueva" className="nav-link" onClick={() => setPhoneMenu(null)}>Nuevo paciente</NavLink>
+              </div>
+            </div>
+          )}
+          <NavLink to="/pacientes" className="nav-link nav-link--patients">
+            <Users size={18} aria-hidden="true" />
+            Pacientes
+          </NavLink>
+          <NavLink to="/configuracion" className="nav-link nav-link--settings">
+            <Gear size={18} aria-hidden="true" />
+            Configuración
+          </NavLink>
         </nav>
         <nav className="app-nav app-nav--utilities" aria-label="Utilidades">
           <button type="button" className="nav-link" style={{ border: 0, background: "transparent", cursor: "pointer", fontFamily: "var(--font-sans)" }} onClick={() => setHelpOpen(true)}>
             <Question size={18} aria-hidden="true" />
             Ayuda
           </button>
-          <NavLink to="/configuracion/cuenta" className="nav-link">
-            <Gear size={18} aria-hidden="true" />
-            Configuración
-          </NavLink>
+          {account && signedIn && <p className="app-account-role">{roleLabel}</p>}
         </nav>
       </aside>
 
       <div className="app-main">
         <header className="app-topbar">
           <div className="topbar-context">
+            <span className="topbar-subtitle">Consulta</span>
+            <span className="topbar-subtitle" aria-hidden="true">/</span>
             <span className="topbar-title">{title}</span>
-            <span className="topbar-subtitle">{accountLine}</span>
           </div>
           <div className="toolbar" style={{ gap: 8 }}>
             <button

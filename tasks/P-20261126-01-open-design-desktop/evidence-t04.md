@@ -1,0 +1,9 @@
+# T04 · Windows shell comparison
+
+- The Windows debug executable built successfully with pnpm build:desktop and opened at the standard 800 × 600 content size. The webview served the application from tauri.localhost with the configured self-only font policy. The build emitted local Montserrat and Mulish WOFF2 files. Phosphor rendered navigation and toolbar icons as inline SVG.
+- The desktop showed the existing fictional Core-Engine account. The WebView used a temporary profile. Tauri resolved its app data path independently of the APPDATA override, so the launch did not prove native data isolation. No booking or account actions ran. The test window was closed.
+- Compared with the canonical preview at 800 × 600. The reference uses an 11rem sidebar at this width. The tested build still used 14rem. Added the 62rem intermediate-width rule and aligned the navigation row dimensions. The updated build still needs a runtime check.
+- Verified a visible keyboard focus ring on the skip link, the primary button style, and the selected navigation surface. The desktop test day had no appointments. Row density and status labels require a comparable populated fixture when Agenda presentation is verified.
+- The old navigation hierarchy, breadcrumb and Agenda layout remain visibly different. T05 covers navigation and identity. T07–T09 cover Agenda views.
+- Rebuilt and reopened the executable with the corrected breakpoint. The 800 × 600 shell used the reference 11rem sidebar and 40px navigation rows. The narrower layout exposed flex shrink on the brand mark and the Configuración icon. The CSS now keeps their declared widths. This last correction needs a fresh visual check.
+- Final Windows debug build passed after the flex sizing change. At 800 × 600 the 32px mark and the Configuración icon displayed at full size next to their labels. The UI suite passed again (102 tests). The populated Agenda row and status comparison remains assigned to T07–T09 and T43.

@@ -1,5 +1,7 @@
 # Plan Maestro de Diseño e Interfaz de Nightingale
 
+> [Open Design](../design-reference/open-design/prototype-v2/index.html) es la referencia visual aprobada para Agenda, Pacientes, incluido el registro clínico, y las siete secciones de Configuración. Las reglas generales y el catálogo completan los detalles que Open Design deja abiertos. El prototipo en design-prototype/ es histórico. Rigen los permisos, la persistencia y los contratos vigentes.
+
 > **Patient Hub, actualización del 2026-11-14:** el [plan maestro del Hub](../patient-hub-docs/Master-Plan.md) y sus [flujos](../patient-hub-docs/flujos-y-experiencia.md) añaden las plantillas públicas de médico y centro. S14 conserva sus reglas compatibles para una cita existente; su alcance anterior no definía el micrositio. La atribución de API propia al Hub queda sustituida por servidor completo en Nightingale API. El diseño detallado del nuevo micrositio está pendiente y pertenece al repositorio del Hub. Esta nota no modifica los valores de DESIGN.md ni aprueba implementación.
 
 > **Registro clínico y vademecum, alcance del 2026-11-22:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 y el vademecum online a la experiencia objetivo. El prototipo independiente contiene los recorridos de Etapa 3 con C01–C07 aceptados y aceptación visual final pendiente; esto no los implementa en el producto. Las superficies de vademecum todavía se diseñarán en tareas aprobadas con contexto de catálogo, avisos médicos, fuentes, procedencia, revisión y estados online. No se añade almacenamiento offline ni se modifica el prototipo con esta alineación documental.
@@ -19,7 +21,7 @@ El plan [P-20261109-22](../tasks/P-20261109-22-interface-refresh/plan.md) fija e
 - «Cita guardada» o «Cambios guardados» confirma persistencia local. No promete reserva compartida, mensaje enviado ni horario liberado. El resultado desconocido conserva la misma intención e impide duplicarla.
 - Las direcciones de lectura terminan en ciudad y estado, sin país ni separadores vacíos. País almacenado/editable y país emisor de documentos se conservan.
 - Ocultar columna y filtro Profesional solo para el dueño con un único profesional disponible. Asistentes y cuentas con varios profesionales lo conservan. No inferir rol por canManage ni quitar professionalId.
-- Conservar Servicio y su dato actual; no añadir motivo de visita.
+- Conservar Servicio e incluir Motivo de la cita como campo opcional según Open Design. Habilitarlo cuando el contrato y la persistencia admitan el dato y sus permisos.
 - Tomar de Linear, Attio y Twenty navegación, barras compactas, tablas, filtros, paneles y formularios. Conservar azul propio, Phosphor y alcance de Nightingale.
 - Semana parte de 96 px/hora y al menos 160 px/día, con desplazamiento propio, horas/cabeceras identificables y eventos sin taparse. La muestra se revisa antes de llevar las medidas al producto.
 
@@ -92,7 +94,7 @@ Reglas de precedencia:
 4. Las reglas generales de diseño de producto proceden de DR.
 5. Este documento organiza su aplicación a superficies, recorridos y frontend.
 6. UX se aplicará en todo trabajo de interfaz, sin convertir ejemplos en requisitos arbitrarios.
-7. El código y el prototipo son fuentes secundarias. Si divergen de una intención aprobada, deberá corregirse la implementación o actualizarse formalmente la intención.
+7. Open Design tiene precedencia visual en las tres áreas aprobadas. El código y el prototipo histórico sirven como evidencia secundaria.
 8. Ante una contradicción no resuelta, el trabajo afectado deberá detenerse hasta actualizar la fuente correspondiente.
 
 La revisión histórica SF contiene referencias anteriores a Inter y pesos 510/590. DS las sustituye: Montserrat, Mulish y pesos 400/500/600 son las reglas actuales. DP conserva Inter como evidencia histórica y no deberá usarse para restablecer esa tipografía.

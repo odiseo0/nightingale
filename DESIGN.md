@@ -1,5 +1,7 @@
 # HealthTech Design System — Light Mode
 
+> [Open Design](design-reference/open-design/prototype-v2/index.html) es la referencia visual aprobada para Agenda, Pacientes, incluido el registro clínico, y las siete secciones de Configuración. Las reglas generales y el catálogo completan los detalles que Open Design deja abiertos. El prototipo en design-prototype/ es histórico. Rigen los permisos, la persistencia y los contratos vigentes.
+
 > **Category:** HealthTech / Digital Health  
 > **Design direction:** Light-mode-first, clinical clarity without a hospital aesthetic, precise minimalism, cool off-whites, blue accent.  
 > **Foundation:** The typographic rhythm, spacing, component geometry, and restraint of the supplied Linear-inspired design system.  
@@ -15,7 +17,7 @@ El plan [P-20261109-22](tasks/P-20261109-22-interface-refresh/plan.md) fija esta
 - «Cita guardada» o «Cambios guardados» confirma persistencia local. No promete reserva compartida, mensaje enviado ni horario liberado. El resultado desconocido conserva la misma intención e impide duplicarla.
 - Las direcciones de lectura terminan en ciudad y estado, sin país ni separadores vacíos. País almacenado/editable y país emisor de documentos se conservan.
 - Ocultar columna y filtro Profesional solo para el dueño con un único profesional disponible. Asistentes y cuentas con varios profesionales lo conservan. No inferir rol por canManage ni quitar professionalId.
-- Conservar Servicio y su dato actual; no añadir motivo de visita.
+- Conservar Servicio e incluir Motivo de la cita como campo opcional según Open Design. Habilitarlo cuando el contrato y la persistencia admitan el dato y sus permisos.
 - Tomar de Linear, Attio y Twenty navegación, barras compactas, tablas, filtros, paneles y formularios. Conservar azul propio, Phosphor y alcance de Nightingale.
 - Semana parte de 96 px/hora y al menos 160 px/día, con desplazamiento propio, horas/cabeceras identificables y eventos sin taparse. La muestra se revisa antes de llevar las medidas al producto.
 

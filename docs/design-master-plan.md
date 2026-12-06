@@ -136,7 +136,7 @@ La interfaz cubre:
 No se diseñarán como parte de esta versión:
 
 - Diagnósticos o recomendaciones automatizadas, extracción automática de resultados e integración con laboratorios.
-- Prescripción, récipes, órdenes de diagnóstico, PDF o QR.
+- Firma electrónica/digital, envío electrónico a farmacias o laboratorios (los récipes y órdenes de diagnóstico imprimibles con firma manuscrita en papel se incorporaron al alcance objetivo el 2026-12-06, pendientes de contrato API y plan de interfaz propio).
 - Recomendaciones médicas automatizadas o predicción de ausencias.
 - Check-in, filas presenciales, pagos, seguros o autorizaciones.
 - Chat libre o compositor general de WhatsApp.

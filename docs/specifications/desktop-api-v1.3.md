@@ -168,11 +168,17 @@ Estos deltas quedan como antecedentes. La comparación normativa de esta versió
 
 El vademecum es contenido de referencia global. No se convertirá en medicación declarada, prescripción, recomendación, interacción o alerta para un paciente por el solo hecho de consultarlo.
 
+### 5.4.1 Documentos clínicos incluidos (alcance aprobado el 2026-12-06)
+
+- Récipes (con copia para farmacia y copia con posología para el paciente) y órdenes de diagnóstico imprimibles con espacio para firma y sello manuscritos sobre papel.
+- Instantáneas inmutables al emitir, numeración legible por tipo, sustitución/anulación sin borrado, PDF privado recuperable y código QR de verificación mínima sin contenido clínico público.
+- Sujetos al contrato oficial que publique Nightingale API (`P-20261117-04-clinical-documents`) y a un plan de implementación propio en escritorio bajo permisos explícitos de documento/profesional (sin heredar emisión de `notes` ni convertir récipes en medicación declarada).
+
 ### 5.5 Exclusiones
 
 Esta especificación no incorpora:
 
-- Prescripción, récipes, órdenes de diagnóstico, PDF o QR.
+- Firma electrónica/digital, envío electrónico a farmacias o redes de prescripción, y conversión automática de récipes en medicación declarada.
 - Consumo, dispensación, administración o adherencia de medicación inferidos.
 - Diagnósticos, recomendaciones o decisiones clínicas automatizadas.
 - Interacciones, dosis recomendadas, alertas clínicas o toxicidad.

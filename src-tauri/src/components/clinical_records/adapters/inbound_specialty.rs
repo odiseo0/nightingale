@@ -45,6 +45,15 @@ pub fn clinical_list_specialty_templates(
 }
 
 #[tauri::command]
+pub fn clinical_list_specialty_template_versions(
+    connection: State<Mutex<Connection>>,
+) -> std::result::Result<Vec<serde_json::Value>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_specialty_template_versions()
+    })
+}
+
+#[tauri::command]
 pub fn clinical_get_specialty_template(
     connection: State<Mutex<Connection>>,
     request: EntityRequest,

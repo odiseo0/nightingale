@@ -1,53 +1,118 @@
-import { useRef, useState } from "react";
-import { CircleNotch, Prohibit, CheckCircle, XCircle, UserCheck } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
+import { CircleNotch, DotsThree } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
-  cancelAppointment, completeAppointment, confirmAppointment, markNoShow,
-  type AppointmentState, type EntityRow, visibleOf,
+  cancelAppointment,
+  completeAppointment,
+  confirmAppointment,
+  markNoShow,
+  visibleOf,
+  type AppointmentState,
+  type EntityRow,
 } from "../../shared/api/appointments";
-import { baseOf, formatDateFull, formatTime, formatTimeEnd, mutationErrorMessage } from "./presentation";
+import { computeAppointmentActions } from "./appointment-helpers";
+import {
+  baseOf,
+  formatDateFull,
+  formatTime,
+  formatTimeEnd,
+  mutationErrorMessage,
+} from "./presentation";
 
 interface Props {
   row: EntityRow<AppointmentState>;
   zone: string;
   noShowGraceMinutes: number;
   patientLabel: string;
+  canReadEncounters: boolean;
+  canWriteEncounters: boolean;
+  hasLinkedEncounter: boolean;
+  onReschedule: () => void;
+  onOpenClinical: (mode: "view" | "record") => void;
   onMutated: (message: string) => void;
   onError: (message: string) => void;
 }
 
-type DialogKind = "cancel" | "complete" | "no_show" | null;
+type DialogKind = "cancel" | "no_show" | null;
 
-/** Acciones del personal sobre el ciclo de vida de la cita (S03). Rust decide
- * transición, momento y margen; la UI solo ofrece acciones válidas según el
- * estado conocido y aplica fricción proporcional. */
+/** Acciones de ciclo de vida (Open Design + comandos versionados de Rust). */
 export default function LifecycleActions({
-  row, zone, noShowGraceMinutes, patientLabel, onMutated, onError,
+  row,
+  zone,
+  noShowGraceMinutes,
+  patientLabel,
+  canReadEncounters,
+  canWriteEncounters,
+  hasLinkedEncounter,
+  onReschedule,
+  onOpenClinical,
+  onMutated,
+  onError,
 }: Props) {
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [reason, setReason] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const busyRef = useRef(false);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
+  const safeCancelBtnRef = useRef<HTMLButtonElement>(null);
 
   const state = visibleOf(row);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setMenuOpen(false);
+      }
+    }
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
   if (!state) return null;
 
-  const now = Date.now();
-  const start = Date.parse(state.startsAt);
-  const reachedStart = now >= start;
-  const reachedGrace = now >= start + noShowGraceMinutes * 60_000;
+  const actions = computeAppointmentActions({
+    status: state.status,
+    startsAt: state.startsAt,
+    noShowGraceMinutes,
+    nowMs: Date.now(),
+    canReadEncounters,
+    canWriteEncounters,
+    hasLinkedEncounter,
+  });
+
+  if (
+    actions.secondaryActions.length === 0 &&
+    actions.clinicalAction === null &&
+    actions.primaryAdmin === null
+  ) {
+    return null;
+  }
+
   const base = baseOf(row);
+  const busy = busyAction !== null;
 
   async function run(action: string, work: () => Promise<unknown>) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusyAction(action);
+    setMenuOpen(false);
     try {
       await work();
       setDialog(null);
       setReason("");
-      /* Confirma solo la persistencia local conocida; no promete liberación,
-       * aceptación compartida ni envío de mensajes. */
       onMutated("Cita guardada.");
     } catch (error: unknown) {
       onError(mutationErrorMessage(error));
@@ -57,123 +122,223 @@ export default function LifecycleActions({
     }
   }
 
-  const busy = busyAction !== null;
-  const confirmLabel = busyAction === "confirm" ? "Confirmando…" : "Confirmar";
-  const dialogTexts: Record<Exclude<DialogKind, null>, { title: string; body: string; confirm: string; action: string }> = {
-    cancel: {
-      title: "Cancelar cita",
-      body: `Vas a cancelar la cita de ${patientLabel} del ${formatDateFull(zone, state.startsAt)} a las ${formatTime(zone, state.startsAt)}. La historia se conserva; el horario solo se libera cuando se acepte la cancelación y podrá ofrecerse a otra persona.`,
-      confirm: "Confirmar cancelación",
-      action: "Cancelación",
-    },
-    complete: {
-      title: "Registrar atención",
-      body: `Se registrará la atención de ${patientLabel} en la cita de ${formatDateFull(zone, state.startsAt)} ${formatTime(zone, state.startsAt)}–${formatTimeEnd(zone, state.endsAt)}. Es un estado terminal: la cita quedará atendida.`,
-      confirm: "Registrar atención",
-      action: "Atención",
-    },
-    no_show: {
-      title: "Registrar ausencia",
-      body: `Se registrará la ausencia de ${patientLabel} en la cita de ${formatDateFull(zone, state.startsAt)} ${formatTime(zone, state.startsAt)}. La ausencia se determina después del inicio más el margen de ${noShowGraceMinutes} min; es una acción explícita del personal, nunca automática.`,
-      confirm: "Registrar ausencia",
-      action: "Ausencia",
-    },
-  };
+  const timeRangeLabel = `${formatTime(zone, state.startsAt)} – ${formatTimeEnd(zone, state.endsAt)}`;
+  const dateLabel = formatDateFull(zone, state.startsAt);
 
   return (
-    <section aria-label="Acciones de la cita" style={{ display: "grid", gap: 10 }}>
-      <div className="toolbar" role="group" aria-label="Acciones disponibles">
-        {state.status === "scheduled" && (
+    <>
+      <div className="appointment-detail-actions">
+        {actions.secondaryActions.length > 0 && (
+          <div className="action-menu-wrap" ref={menuWrapRef}>
+            <button
+              type="button"
+              className="btn btn--subtle"
+              disabled={busy}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              <DotsThree size={18} aria-hidden="true" />
+              Más acciones
+            </button>
+            {menuOpen && (
+              <div className="action-menu" role="menu" aria-label="Más acciones para la cita">
+                {actions.secondaryActions.includes("reschedule") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="action-menu-option"
+                    disabled={busy}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onReschedule();
+                    }}
+                  >
+                    Reprogramar
+                  </button>
+                )}
+                {actions.secondaryActions.includes("attend") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="action-menu-option"
+                    disabled={busy}
+                    onClick={() =>
+                      void run("attend", () =>
+                        completeAppointment({ appointmentId: state.appointmentId, base }),
+                      )
+                    }
+                  >
+                    Marcar como atendida
+                  </button>
+                )}
+                {actions.secondaryActions.includes("no_show") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="action-menu-option"
+                    disabled={busy}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setDialog("no_show");
+                    }}
+                  >
+                    Marcar como inasistencia
+                  </button>
+                )}
+                {actions.secondaryActions.includes("cancel") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="action-menu-option danger"
+                    disabled={busy}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setDialog("cancel");
+                    }}
+                  >
+                    Cancelar cita
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {actions.clinicalAction && (
+          <button
+            type="button"
+            className={`btn${actions.primaryAdmin ? "" : " btn--primary"}`}
+            disabled={busy}
+            onClick={() => onOpenClinical(actions.clinicalAction!)}
+          >
+            {actions.clinicalAction === "view" ? "Ver atención clínica" : "Registrar atención"}
+          </button>
+        )}
+
+        {actions.primaryAdmin === "confirm" && (
           <button
             type="button"
             className="btn btn--primary"
             disabled={busy}
-            onClick={() => void run("confirm", () => confirmAppointment(state.appointmentId, base))}
+            onClick={() =>
+              void run("confirm", () => confirmAppointment(state.appointmentId, base))
+            }
           >
-            {busyAction === "confirm" ? <CircleNotch size={16} aria-hidden="true" /> : <CheckCircle size={16} aria-hidden="true" />}
-            {confirmLabel}
+            {busyAction === "confirm" ? (
+              <>
+                <CircleNotch size={16} aria-hidden="true" />
+                Confirmando…
+              </>
+            ) : (
+              "Confirmar cita"
+            )}
           </button>
         )}
-        {(state.status === "scheduled" || state.status === "confirmed") && (
-          <>
-            <button type="button" className="btn" disabled={busy || !reachedStart} onClick={() => setDialog("complete")}>
-              <UserCheck size={16} aria-hidden="true" />
-              Registrar atención
-            </button>
-            <button type="button" className="btn" disabled={busy || !reachedGrace} onClick={() => setDialog("no_show")}>
-              <XCircle size={16} aria-hidden="true" />
-              Registrar ausencia
-            </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => setDialog("cancel")}>
-              <Prohibit size={16} aria-hidden="true" />
-              Cancelar
-            </button>
-          </>
+
+        {actions.primaryAdmin === "attend" && (
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={() =>
+              void run("attend", () =>
+                completeAppointment({ appointmentId: state.appointmentId, base }),
+              )
+            }
+          >
+            {busyAction === "attend" ? (
+              <>
+                <CircleNotch size={16} aria-hidden="true" />
+                Guardando…
+              </>
+            ) : (
+              "Marcar como atendida"
+            )}
+          </button>
         )}
       </div>
 
-      {!reachedStart && (state.status === "scheduled" || state.status === "confirmed") && (
-        <p className="muted" style={{ fontSize: 13 }}>
-          La atención se puede registrar al alcanzar el inicio de la cita; la ausencia, tras el
-          inicio más el margen de {noShowGraceMinutes} min.
-        </p>
-      )}
-
-      {state.status === "cancelled" || state.status === "completed" || state.status === "no_show" ? (
-        <p className="muted">
-          {state.status === "cancelled" ? "Cancelada" : state.status === "completed" ? "Atendida" : "Ausencia"}
-          {" "}es un estado terminal: la cita admite consulta e historia, sin más acciones.
-        </p>
-      ) : null}
-
       <Modal
         open={dialog !== null}
-        onClose={() => { setDialog(null); setReason(""); }}
+        onClose={() => {
+          if (busy) return;
+          setDialog(null);
+          setReason("");
+        }}
         alert
-        labelledBy="accion-titulo"
+        title={dialog === "cancel" ? "¿Cancelar esta cita?" : "¿Registrar inasistencia?"}
+        initialFocusRef={safeCancelBtnRef}
+        maxWidth={480}
       >
         {dialog && (
-          <>
-            <h2 id="accion-titulo" style={{ fontSize: 20 }}>{dialogTexts[dialog].title}</h2>
-            <p className="muted">{dialogTexts[dialog].body}</p>
-            <label className="field-label">
-              Motivo (opcional)
+          <div className="od-stack">
+            <p>
+              <strong>{patientLabel}</strong> · {dateLabel}, <span className="tabular">{timeRangeLabel}</span>
+            </p>
+            <p className="muted">
+              {dialog === "cancel"
+                ? "La cita quedará en el historial y el horario volverá a estar disponible."
+                : "La cita quedará como «Ausencia» en el historial. El horario seguirá ocupado."}
+            </p>
+
+            <label className="field-label" htmlFor="lifecycle-reason">
+              <span>Motivo (opcional)</span>
               <input
+                id="lifecycle-reason"
                 type="text"
                 className="input-text"
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
               />
             </label>
-            <div className="toolbar">
+
+            <div className="form-actions">
               <button
+                ref={safeCancelBtnRef}
                 type="button"
-                className="btn btn--primary"
+                className="btn"
                 disabled={busy}
                 onClick={() => {
-                  const withReason = reason.trim() ? { changeReason: reason.trim() } : {};
+                  setDialog(null);
+                  setReason("");
+                }}
+              >
+                {dialog === "cancel" ? "Conservar cita" : "Volver a la cita"}
+              </button>
+              <button
+                type="button"
+                className={dialog === "cancel" ? "btn btn--danger" : "btn btn--primary"}
+                disabled={busy}
+                onClick={() => {
+                  const trimmed = reason.trim();
+                  const withReason = trimmed ? { changeReason: trimmed } : {};
                   if (dialog === "cancel") {
-                    void run(dialogTexts.cancel.action, () =>
-                      cancelAppointment({ appointmentId: state.appointmentId, base, ...withReason }));
-                  } else if (dialog === "complete") {
-                    void run(dialogTexts.complete.action, () =>
-                      completeAppointment({ appointmentId: state.appointmentId, base, ...withReason }));
+                    void run("cancel", () =>
+                      cancelAppointment({ appointmentId: state.appointmentId, base, ...withReason }),
+                    );
                   } else {
-                    void run(dialogTexts.no_show.action, () =>
-                      markNoShow({ appointmentId: state.appointmentId, base, ...withReason }));
+                    void run("no_show", () =>
+                      markNoShow({ appointmentId: state.appointmentId, base, ...withReason }),
+                    );
                   }
                 }}
               >
-                {busy ? <CircleNotch size={16} aria-hidden="true" /> : null}
-                {dialogTexts[dialog].confirm}
-              </button>
-              <button type="button" className="btn" disabled={busy} onClick={() => { setDialog(null); setReason(""); }}>
-                {dialog === "cancel" ? "Conservar cita" : "Volver"}
+                {busy ? (
+                  <>
+                    <CircleNotch size={16} aria-hidden="true" />
+                    Guardando…
+                  </>
+                ) : dialog === "cancel" ? (
+                  "Cancelar cita"
+                ) : (
+                  "Registrar inasistencia"
+                )}
               </button>
             </div>
-          </>
+          </div>
         )}
       </Modal>
-    </section>
+    </>
   );
 }

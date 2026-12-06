@@ -1,0 +1,406 @@
+import { FormEvent, useState } from "react";
+import { ArrowRight, CaretLeft, CaretRight, CircleNotch, CloudArrowDown } from "@phosphor-icons/react";
+import {
+  getRemoteClinicalHistory,
+  type ClinicalPermissions,
+  type HistoryPage,
+  type HistoryReference,
+} from "../../shared/api/clinical";
+import { clinicalErrorMessage } from "./presentation";
+import {
+  canReadChartSection,
+  filterHistoryReferences,
+  formatClinicalKnownDate,
+  HISTORY_SOURCE_LABELS,
+  type ChartSectionId,
+} from "./record-helpers";
+
+interface Props {
+  patientId: string;
+  zone: string;
+  permissions: ClinicalPermissions;
+  localHistory: HistoryPage | null;
+  localError: string | null;
+  onOpenReference: (targetSection: ChartSectionId, entityId: string) => void;
+}
+
+const HISTORY_PAGE_SIZE = 6;
+
+function statusLabelForReference(status: string): { label: string; tone: "neutral" | "amber" } {
+  if (status === "entered-in-error") return { label: "Anulada por error", tone: "neutral" };
+  if (status === "confirmed" || status === "valid") return { label: "Vigente", tone: "neutral" };
+  if (status === "refuted") return { label: "Descartada", tone: "neutral" };
+  return { label: status, tone: "amber" };
+}
+
+/** T20 · Historial clínico con filtros, cobertura local explícita y consulta remota bajo demanda. */
+export default function ClinicalHistoryPanel({
+  patientId,
+  zone,
+  permissions,
+  localHistory,
+  localError,
+  onOpenReference,
+}: Props) {
+  const [queryInput, setQueryInput] = useState("");
+  const [sourceInput, setSourceInput] = useState("all");
+  const [fromInput, setFromInput] = useState("");
+  const [toInput, setToInput] = useState("");
+
+  const [applied, setApplied] = useState({
+    query: "",
+    sourceSection: "all",
+    from: "",
+    to: "",
+  });
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  const [remoteItems, setRemoteItems] = useState<HistoryReference[] | null>(null);
+  const [remoteLoading, setRemoteLoading] = useState(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+
+  const readableSourceOptions = Object.entries(HISTORY_SOURCE_LABELS).filter(([, meta]) =>
+    canReadChartSection(permissions, meta.targetSection),
+  );
+
+  const activeItems = remoteItems ?? localHistory?.items ?? [];
+  const filtered = filterHistoryReferences(activeItems, applied);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / HISTORY_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const visibleRows = filtered.slice(
+    (safePage - 1) * HISTORY_PAGE_SIZE,
+    safePage * HISTORY_PAGE_SIZE,
+  );
+
+  const keyOf = (item: HistoryReference) => `${item.sourceSection}:${item.entityId}`;
+  const selected = visibleRows.find((item) => keyOf(item) === selectedKey) ?? null;
+
+  function applyFilters(event: FormEvent) {
+    event.preventDefault();
+    if (fromInput && toInput && fromInput > toInput) {
+      setRangeError("La fecha final debe ser igual o posterior a la inicial.");
+      return;
+    }
+    setRangeError(null);
+    setApplied({
+      query: queryInput.trim(),
+      sourceSection: sourceInput,
+      from: fromInput,
+      to: toInput,
+    });
+    setPage(1);
+  }
+
+  function clearFilters() {
+    setQueryInput("");
+    setSourceInput("all");
+    setFromInput("");
+    setToInput("");
+    setRangeError(null);
+    setApplied({ query: "", sourceSection: "all", from: "", to: "" });
+    setPage(1);
+  }
+
+  async function loadRemoteHistory() {
+    if (remoteLoading) return;
+    setRemoteLoading(true);
+    setRemoteError(null);
+    try {
+      const response = (await getRemoteClinicalHistory(patientId)) as
+        | { items?: HistoryReference[] }
+        | HistoryReference[];
+      const items = Array.isArray(response) ? response : response.items ?? [];
+      setRemoteItems(items);
+      setPage(1);
+      setSelectedKey(null);
+    } catch (error: unknown) {
+      setRemoteError(clinicalErrorMessage(error));
+    } finally {
+      setRemoteLoading(false);
+    }
+  }
+
+  const hasFilters =
+    Boolean(applied.query) ||
+    Boolean(applied.from) ||
+    Boolean(applied.to) ||
+    applied.sourceSection !== "all";
+
+  return (
+    <section className="clinical-history card" aria-labelledby="clinical-section-title">
+      <div className="clinical-history-head">
+        <div>
+          <h2 id="clinical-section-title" tabIndex={-1}>
+            Historial clínico
+          </h2>
+          <p className="small muted">
+            {remoteItems !== null
+              ? "Historial remoto completo consultado en línea."
+              : "Estado actual local, no una historia completa."}
+          </p>
+        </div>
+        <div className="group">
+          {remoteItems !== null && (
+            <button
+              type="button"
+              className="btn btn--subtle small-button"
+              onClick={() => {
+                setRemoteItems(null);
+                setRemoteError(null);
+                setPage(1);
+                setSelectedKey(null);
+              }}
+            >
+              Ver cobertura local
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn small-button"
+            disabled={remoteLoading}
+            onClick={() => void loadRemoteHistory()}
+          >
+            {remoteLoading ? (
+              <CircleNotch size={14} aria-hidden="true" />
+            ) : (
+              <CloudArrowDown size={14} aria-hidden="true" />
+            )}
+            {remoteLoading ? "Consultando…" : "Consultar historial completo en línea"}
+          </button>
+        </div>
+      </div>
+
+      {localError && remoteItems === null && (
+        <p className="notice" role="alert">
+          {localError}
+        </p>
+      )}
+      {remoteError && (
+        <p className="notice" role="alert">
+          {remoteError}
+        </p>
+      )}
+
+      <form className="chart-date-filter" onSubmit={applyFilters}>
+        <label className="field field--search">
+          <span>Buscar en el historial</span>
+          <input
+            type="search"
+            name="query"
+            value={queryInput}
+            onChange={(e) => setQueryInput(e.target.value)}
+            placeholder="Tipo de registro o fecha"
+            maxLength={160}
+          />
+        </label>
+
+        <label className="field">
+          <span>Tipo de registro</span>
+          <select
+            name="filter"
+            value={sourceInput}
+            onChange={(e) => setSourceInput(e.target.value)}
+          >
+            <option value="all">Todos</option>
+            {readableSourceOptions.map(([key, meta]) => (
+              <option key={key} value={key}>
+                {meta.plural}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="field">
+          <span>Desde</span>
+          <input
+            type="date"
+            name="from"
+            value={fromInput}
+            onChange={(e) => setFromInput(e.target.value)}
+          />
+        </label>
+
+        <label className="field">
+          <span>Hasta</span>
+          <input
+            type="date"
+            name="to"
+            value={toInput}
+            onChange={(e) => setToInput(e.target.value)}
+          />
+        </label>
+
+        <div className="chart-date-actions">
+          <button type="submit" className="btn small-button">
+            Aplicar filtros
+          </button>
+          {hasFilters && (
+            <button
+              type="button"
+              className="btn btn--subtle small-button"
+              onClick={clearFilters}
+            >
+              Limpiar filtros
+            </button>
+          )}
+        </div>
+
+        {rangeError && (
+          <p className="field-error small" role="alert">
+            {rangeError}
+          </p>
+        )}
+      </form>
+
+      {hasFilters && (
+        <p className="clinical-history-count small muted" role="status">
+          {filtered.length} {filtered.length === 1 ? "registro" : "registros"}
+        </p>
+      )}
+
+      {visibleRows.length === 0 ? (
+        <p className="clinical-empty muted">
+          {applied.query
+            ? "No hay registros que coincidan con la búsqueda y los filtros."
+            : applied.from || applied.to
+              ? "Sin registros en el intervalo seleccionado."
+              : applied.sourceSection !== "all"
+                ? "Aún no hay registros de este tipo."
+                : "No hay referencias en las secciones legibles."}
+        </p>
+      ) : (
+        <div className={`clinical-history-body${selected ? " has-detail" : ""}`}>
+          <div className="clinical-history-list">
+            <ol>
+              {visibleRows.map((item) => {
+                const meta = HISTORY_SOURCE_LABELS[item.sourceSection];
+                const key = keyOf(item);
+                const isSelected = selected !== null && keyOf(selected) === key;
+                return (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      className="btn clinical-history-item"
+                      aria-pressed={isSelected}
+                      aria-controls="clinical-detail"
+                      onClick={() => setSelectedKey(key)}
+                    >
+                      <span className="clinical-history-row">
+                        <strong>{meta?.label ?? item.sourceSection}</strong>
+                        <span className="small muted">
+                          <time dateTime={item.occurredAt ?? undefined}>
+                            {formatClinicalKnownDate(item.occurredAt, zone)}
+                          </time>
+                          {` · v${item.version}`}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+
+            {totalPages > 1 && (
+              <nav
+                id="clinical-pager"
+                className="directory-pager"
+                aria-label="Páginas del registro clínico"
+              >
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <CaretLeft size={14} aria-hidden="true" />
+                  Anterior
+                </button>
+                <span className="small muted">
+                  Página {safePage} de {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Siguiente
+                  <CaretRight size={14} aria-hidden="true" />
+                </button>
+              </nav>
+            )}
+          </div>
+
+          {selected && (
+            <div className="chart-history-detail">
+              <button
+                type="button"
+                className="btn btn--subtle small-button"
+                onClick={() => setSelectedKey(null)}
+              >
+                Cerrar detalle
+              </button>
+              <article
+                id="clinical-detail"
+                className="clinical-detail"
+                aria-labelledby="clinical-detail-title"
+              >
+                <p className="small muted">
+                  {HISTORY_SOURCE_LABELS[selected.sourceSection]?.label ??
+                    selected.sourceSection}{" "}
+                  · {formatClinicalKnownDate(selected.occurredAt, zone)}
+                </p>
+                <h3 id="clinical-detail-title" tabIndex={-1}>
+                  {HISTORY_SOURCE_LABELS[selected.sourceSection]?.plural ??
+                    selected.sourceSection}
+                </h3>
+                <dl className="clinical-entry-fields">
+                  <div>
+                    <dt>Versión</dt>
+                    <dd>v{selected.version}</dd>
+                  </div>
+                  <div>
+                    <dt>Estado</dt>
+                    <dd>
+                      <span
+                        className="badge"
+                        data-tone={statusLabelForReference(selected.recordStatus).tone}
+                      >
+                        {statusLabelForReference(selected.recordStatus).label}
+                      </span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Cobertura</dt>
+                    <dd>
+                      {remoteItems !== null
+                        ? "Historial completo en línea"
+                        : "Estado actual local"}
+                    </dd>
+                  </div>
+                </dl>
+                {HISTORY_SOURCE_LABELS[selected.sourceSection] && (
+                  <button
+                    type="button"
+                    className="btn small-button clinical-context-link"
+                    onClick={() =>
+                      onOpenReference(
+                        HISTORY_SOURCE_LABELS[selected.sourceSection].targetSection,
+                        selected.entityId,
+                      )
+                    }
+                  >
+                    Abrir registro
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </article>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

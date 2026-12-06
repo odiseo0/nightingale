@@ -122,6 +122,7 @@ fn confirm_accepts_a_clean_accepted_base() {
         status: "scheduled".into(),
         confirmed_at: None,
         snapshots: snapshots(),
+        booking_reason: None,
         created_at: None,
         updated_at: None,
         version: 1,

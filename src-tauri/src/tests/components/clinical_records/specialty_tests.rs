@@ -652,3 +652,42 @@ fn specialty_online_routes_cover_all_six_contract_paths() {
         );
     });
 }
+
+#[test]
+fn specialty_template_versions_preserves_historical_definitions_and_enforces_access() {
+    let db = Database::new();
+    let template_id = "019a1234-0000-7000-8000-000000000077";
+    seed_accepted_template(
+        &db,
+        template_id,
+        "Odontología inicial",
+        "active",
+        1,
+        json!([{"fieldKey":"notes","label":"Motivo v1","fieldKind":"text","displayOrder":1,"required":true}]),
+    );
+    seed_accepted_template(
+        &db,
+        template_id,
+        "Odontología actualizada",
+        "retired",
+        2,
+        json!([{"fieldKey":"notes","label":"Motivo v2","fieldKind":"text","displayOrder":1,"required":true}]),
+    );
+
+    let versions = with_records(&access(), &db, |records| {
+        records.list_specialty_template_versions().unwrap()
+    });
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0]["version"], 1);
+    assert_eq!(versions[0]["fields"][0]["label"], "Motivo v1");
+    assert_eq!(versions[1]["version"], 2);
+    assert_eq!(versions[1]["templateStatus"], "retired");
+    assert_eq!(versions[1]["fields"][0]["label"], "Motivo v2");
+
+    let mut denied = access();
+    denied.clinical_permissions = None;
+    let err = with_records(&denied, &db, |records| {
+        records.list_specialty_template_versions().unwrap_err()
+    });
+    assert_eq!(err.code, "PERMISSION_DENIED");
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useBlocker, useNavigate, useParams } from "react-router-dom";
+import { useBlocker, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleNotch, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import { getAccountView } from "../../shared/api/account";
@@ -30,8 +30,8 @@ type Phase = "loading" | "ready" | "no-session";
 export default function PatientEditorPage() {
   const navigate = useNavigate();
   const { patientId: editPatientId } = useParams<{ patientId: string }>();
-  const [routeSearch] = useState(() => new URLSearchParams(window.location.hash.split("?")[1] ?? ""));
-  const fromAppointment = routeSearch.get("desde") === "cita";
+  const [searchParams] = useSearchParams();
+  const fromAppointment = searchParams.get("desde") === "cita";
   const editMode = Boolean(editPatientId);
   const [phase, setPhase] = useState<Phase>("loading");
   const [zone, setZone] = useState("UTC");
@@ -353,7 +353,9 @@ export default function PatientEditorPage() {
       savedRef.current = true;
       sessionStorage.setItem(
         fromAppointment ? "cita:mensaje" : MESSAGE_KEY,
-        "Paciente guardado en este equipo.",
+        fromAppointment
+          ? "Paciente registrado y seleccionado."
+          : "Paciente guardado en este equipo.",
       );
       if (fromAppointment && patientId) {
         navigate(`/cita/nueva?paciente=${patientId}`);
@@ -398,6 +400,11 @@ export default function PatientEditorPage() {
           <p className="muted">La ficha se guarda en este equipo.</p>
         </div>
         <div className="toolbar">
+          {fromAppointment && !editMode && (
+            <button type="button" className="btn" onClick={() => navigate("/cita/nueva")}>
+              Volver a la cita
+            </button>
+          )}
           {editMode && profileRow && (
             <button type="button" className="btn" onClick={() => navigate(`/paciente/${editPatientId}`)}>
               Volver a la ficha
@@ -672,7 +679,7 @@ export default function PatientEditorPage() {
                   />
                 </label>
               </div>
-              <p className="muted" style={{ fontSize: 13 }}>
+              <p className="small muted">
                 El vínculo se marca como responsable; la vigencia a la fecha de cada cita
                 la comprueba el sistema.
               </p>
@@ -682,7 +689,7 @@ export default function PatientEditorPage() {
 
         <div className="editor-summary">
           <section className="detail-panel" aria-labelledby="resumen-registro" style={{ width: "100%" }}>
-            <h2 id="resumen-registro" style={{ fontSize: 20 }}>Resumen</h2>
+            <h2 id="resumen-registro">Resumen</h2>
             <dl className="fact-grid">
               <div>
                 <dt>Nombre</dt>
@@ -750,9 +757,17 @@ export default function PatientEditorPage() {
               </div>
             )}
             <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? <><CircleNotch size={16} aria-hidden="true" /> Guardando…</> : (editMode ? "Guardar cambios" : "Guardar paciente")}
+              {saving ? (
+                <><CircleNotch size={16} aria-hidden="true" /> Guardando…</>
+              ) : editMode ? (
+                "Guardar cambios"
+              ) : fromAppointment ? (
+                "Registrar y seleccionar"
+              ) : (
+                "Guardar paciente"
+              )}
             </button>
-            <p className="muted" style={{ fontSize: 13 }}>
+            <p className="small muted">
               Guardar conserva la ficha en este equipo; no confirma aceptación compartida.
               Las coincidencias de nombre o teléfono no fusionan personas.
             </p>
@@ -761,7 +776,7 @@ export default function PatientEditorPage() {
       </form>
 
       <Modal open={blocker.state === "blocked"} onClose={() => blocker.reset?.()} alert labelledBy="descartar-registro">
-        <h2 id="descartar-registro" style={{ fontSize: 20 }}>Cambios sin guardar</h2>
+        <h2 id="descartar-registro">Cambios sin guardar</h2>
         <p className="muted">Si sales ahora, el registro no se guardará y los cambios se perderán.</p>
         <div className="toolbar">
           <button type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>

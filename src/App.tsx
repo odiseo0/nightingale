@@ -18,6 +18,9 @@ import PatientRecordPage from "./features/patients/PatientRecordPage";
 import ClinicalRecordPage from "./features/clinical/ClinicalRecordPage";
 import ClinicalEditorPage from "./features/clinical/ClinicalEditorPage";
 import TeamClinicalSettingsPage from "./features/settings/TeamClinicalSettingsPage";
+import ClinicalTemplateSettingsPage from "./features/settings/ClinicalTemplateSettingsPage";
+import CommunicationsSettingsPage from "./features/settings/CommunicationsSettingsPage";
+import DevicesSettingsPage from "./features/settings/DevicesSettingsPage";
 import "./App.css";
 
 // createHashRouter (data router) habilita la API oficial de bloqueo de
@@ -50,7 +53,10 @@ const router = createHashRouter([
           { path: "cuenta", element: <AccountSettingsPage /> },
           { path: "servicios", element: <ServicesPage /> },
           { path: "horarios", element: <ScheduleSettingsPage /> },
+          { path: "comunicaciones", element: <CommunicationsSettingsPage /> },
           { path: "permisos-clinicos", element: <TeamClinicalSettingsPage /> },
+          { path: "dispositivos", element: <DevicesSettingsPage /> },
+          { path: "plantillas", element: <ClinicalTemplateSettingsPage /> },
         ],
       },
       { path: "/desarrollo", element: <DevelopmentPage /> },

@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { CircleNotch, Question } from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
 import { getCoreStatus } from "../../shared/api/identity";
 import type { ReviewSummary } from "../../shared/api/sync";
-import { getAppointment, type AppointmentState, type EntityRow } from "../../shared/api/appointments";
-import { formatDateTime, formatTime, formatTimeEnd } from "../appointments/presentation";
+import {
+  getAppointment,
+  getBookingContext,
+  visibleOf,
+  type AppointmentState,
+  type BookingContext,
+  type EntityRow,
+} from "../../shared/api/appointments";
+import ConflictReviewModal from "../appointments/ConflictReviewModal";
+import { formatDateTime, formatTime, formatTimeEnd, patientNameOf } from "../appointments/presentation";
 import { actionLabel, entityLabel, needsIntervention, reviewRoute } from "./presentation";
 
 type Phase = "loading" | "ready" | "no-session" | "error";
@@ -16,17 +24,28 @@ type Phase = "loading" | "ready" | "no-session" | "error";
  * Los enlaces usan las claves de entidad de la revisión, sin barridos por
  * fechas. */
 export default function SyncReviewPage() {
+  const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>("loading");
   const [reviews, setReviews] = useState<ReviewSummary[]>([]);
   const [appointmentRows, setAppointmentRows] = useState<Map<string, EntityRow<AppointmentState>>>(new Map());
+  const [context, setContext] = useState<BookingContext | null>(null);
+  const [activeConflict, setActiveConflict] = useState<{
+    row: EntityRow<AppointmentState>;
+    route: string;
+  } | null>(null);
   const [zone, setZone] = useState("UTC");
   const generation = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
-    getAccountView()
-      .then((screen) => { if (!cancelled && screen.account) setZone(screen.account.timeZone); })
-      .catch(() => { /* zona por defecto */ });
+    Promise.all([
+      getAccountView().catch(() => null),
+      getBookingContext().catch(() => null),
+    ]).then(([screen, booking]) => {
+      if (cancelled) return;
+      if (screen?.account) setZone(screen.account.timeZone);
+      if (booking) setContext(booking);
+    });
     return () => { cancelled = true; };
   }, []);
 
@@ -128,18 +147,18 @@ export default function SyncReviewPage() {
                   {" · "}{entityLabel[review.entityType] ?? review.entityType}
                   {" · "}{actionLabel[review.action] ?? review.action}
                 </p>
-                {review.code && <p className="muted" style={{ fontSize: 13 }}>Referencia: {review.code}</p>}
-                <p className="muted" style={{ fontSize: 13 }}>
+                {review.code && <p className="small muted">Referencia: {review.code}</p>}
+                <p className="small muted">
                   Registrado el {formatDateTime(zone, new Date(review.createdAtMillis).toISOString())}.
                 </p>
                 {review.status === "conflict" && (
-                  <p className="muted" style={{ fontSize: 13 }}>
+                  <p className="small muted">
                     Tu propuesta se conserva en este equipo y no se eligió nada por ti.
                     Compara con el estado compartido y decide con las acciones disponibles.
                   </p>
                 )}
                 {review.status === "rejected" && (
-                  <p className="muted" style={{ fontSize: 13 }}>
+                  <p className="small muted">
                     La intención se conserva en este equipo. Revisa el acceso o modifica la
                     propuesta; los permisos vigentes vuelven a comprobarse al aceptar.
                   </p>
@@ -166,9 +185,18 @@ export default function SyncReviewPage() {
                   {route ? (
                     <>
                       <Link className="btn" to={route}>Ver {entityLabel[review.entityType] ?? "detalle"}</Link>
+                      {route.startsWith("/cita/") && row && (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => setActiveConflict({ row, route })}
+                        >
+                          Revisar horario
+                        </button>
+                      )}
                       {route.startsWith("/cita/") && (
                         <Link className="btn btn--primary" to={`${route}/reprogramar`}>
-                          Elegir otra hora
+                          Elegir otro horario
                         </Link>
                       )}
                     </>
@@ -185,10 +213,32 @@ export default function SyncReviewPage() {
         </ul>
       )}
 
-      <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
+      <p className="small muted">
         No hay «forzar guardado» ni «último cambio gana»: la resolución usa los comandos existentes
-        (por ejemplo, elegir otra hora) y la aceptación vuelve a comprobar reglas y permisos.
+        (por ejemplo, elegir otro horario) y la aceptación vuelve a comprobar reglas y permisos.
       </p>
+
+      <ConflictReviewModal
+        open={activeConflict !== null}
+        onClose={() => setActiveConflict(null)}
+        row={activeConflict?.row ?? null}
+        patientName={
+          activeConflict && visibleOf(activeConflict.row)
+            ? patientNameOf(context, visibleOf(activeConflict.row)!.patientId)
+            : "Paciente"
+        }
+        zone={zone}
+        onKeptAccepted={() => {
+          setActiveConflict(null);
+          void load();
+        }}
+        onChooseAnotherTime={() => {
+          if (!activeConflict) return;
+          const target = `${activeConflict.route}/reprogramar`;
+          setActiveConflict(null);
+          navigate(target);
+        }}
+      />
     </>
   );
 }

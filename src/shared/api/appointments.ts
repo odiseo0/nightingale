@@ -53,6 +53,7 @@ export interface AppointmentState {
   locationState: string;
   locationCity: string;
   timeZone: string;
+  bookingReason?: string | null;
 }
 
 export interface AppointmentError {
@@ -82,6 +83,7 @@ export interface CreateAppointmentRequest {
   professionalId: string;
   serviceId: string;
   responsibleContactId?: string;
+  bookingReason?: string;
   startsAt: string;
   endsAt: string;
 }
@@ -116,8 +118,33 @@ export const cancelAppointment = (request: LifecycleAppointmentRequest) =>
 export const completeAppointment = (request: LifecycleAppointmentRequest) =>
   invoke<LocalMutationResult>("appointments_complete_appointment", { request });
 
+export interface DiscardConflictResult {
+  appointmentId: string;
+  discardedOperationIds: string[];
+  restoredAcceptedVersion: number | null;
+}
+
+export interface ResolveConflictRescheduleRequest {
+  appointmentId: string;
+  acceptedVersion: number;
+  startsAt: string;
+  endsAt: string;
+}
+
 export const markNoShow = (request: LifecycleAppointmentRequest) =>
   invoke<LocalMutationResult>("appointments_mark_no_show", { request });
+
+export const discardAppointmentConflict = (appointmentId: string) =>
+  invoke<DiscardConflictResult>("appointments_discard_conflict", {
+    request: { appointmentId },
+  });
+
+export const resolveAppointmentConflictReschedule = (
+  request: ResolveConflictRescheduleRequest,
+) =>
+  invoke<LocalMutationResult>("appointments_resolve_conflict_reschedule", {
+    request,
+  });
 
 // ---- Queries ----
 

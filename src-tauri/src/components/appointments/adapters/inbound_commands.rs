@@ -1,8 +1,8 @@
 //! Specific local commands for appointment lifecycle writes.
 //! React cannot supply an account scope, an operation envelope or SQL.
 use super::super::application::{
-    AppointmentMutation, AppointmentRepository, CreateAppointmentInput, EditBase,
-    LocalMutationResult,
+    AppointmentMutation, AppointmentRepository, CreateAppointmentInput, DiscardConflictResult,
+    EditBase, LocalMutationResult,
 };
 use super::super::domain::{AppointmentId, AppointmentsError, ChangeReason, MinuteInstant};
 use super::outbound::SqliteAppointmentRepository;
@@ -71,6 +71,8 @@ pub struct CreateAppointmentRequest {
     pub service_id: String,
     #[serde(default)]
     pub responsible_contact_id: Option<String>,
+    #[serde(default)]
+    pub booking_reason: Option<String>,
     pub starts_at: String,
     pub ends_at: String,
 }
@@ -84,6 +86,7 @@ impl TryFrom<CreateAppointmentRequest> for CreateAppointmentInput {
             professional_id: value.professional_id,
             service_id: value.service_id,
             responsible_contact_id: value.responsible_contact_id,
+            booking_reason: value.booking_reason,
             starts_at: value.starts_at,
             ends_at: value.ends_at,
         })
@@ -113,6 +116,21 @@ pub struct LifecycleAppointmentRequest {
     pub base: EditBaseRequest,
     #[serde(default)]
     pub change_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DiscardConflictRequest {
+    pub appointment_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResolveConflictRescheduleRequest {
+    pub appointment_id: String,
+    pub accepted_version: i64,
+    pub starts_at: String,
+    pub ends_at: String,
 }
 
 fn appointment_id(value: &str) -> super::super::application::AppResult<AppointmentId> {
@@ -285,4 +303,48 @@ pub fn appointments_mark_no_show(
     request: LifecycleAppointmentRequest,
 ) -> super::super::application::AppResult<LocalMutationResult> {
     mark_no_show(&mut *connection.lock().map_err(|_| locked())?, request)
+}
+
+pub(crate) fn discard_conflict(
+    connection: &mut Connection,
+    request: DiscardConflictRequest,
+) -> super::super::application::AppResult<DiscardConflictResult> {
+    let appointment = appointment_id(&request.appointment_id)?;
+    run(connection, |repo, access| {
+        repo.discard_conflict(access, appointment)
+    })
+}
+
+pub(crate) fn resolve_conflict_reschedule(
+    connection: &mut Connection,
+    request: ResolveConflictRescheduleRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    let appointment = appointment_id(&request.appointment_id)?;
+    let interval = interval_of(&request.starts_at, &request.ends_at)?;
+    run(connection, |repo, access| {
+        repo.resolve_conflict_reschedule(
+            access,
+            appointment,
+            request.accepted_version,
+            interval,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn appointments_discard_conflict(
+    connection: State<Mutex<Connection>>,
+    request: DiscardConflictRequest,
+) -> super::super::application::AppResult<DiscardConflictResult> {
+    discard_conflict(&mut *connection.lock().map_err(|_| locked())?, request)
+}
+
+#[tauri::command]
+pub fn appointments_resolve_conflict_reschedule(
+    connection: State<Mutex<Connection>>,
+    request: ResolveConflictRescheduleRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    resolve_conflict_reschedule(&mut *connection.lock().map_err(|_| locked())?, request)
 }

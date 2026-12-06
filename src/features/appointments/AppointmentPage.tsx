@@ -1,22 +1,31 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "@phosphor-icons/react";
+import { getAccountView } from "../../shared/api/account";
 import { getBookingContext, type BookingContext } from "../../shared/api/appointments";
 import AppointmentDetail from "./AppointmentDetail";
+import { showsProfessionalColumn } from "./presentation";
 
-/** Superficie propia del detalle (S03) para ventanas estrechas o acceso
- * directo a /cita/:appointmentId. Conserva fecha y filtros de la agenda. */
+/** Superficie propia del detalle (/cita/:appointmentId) para enlaces directos. */
 export default function AppointmentPage() {
   const { appointmentId } = useParams<{ appointmentId: string }>();
   const navigate = useNavigate();
   const [context, setContext] = useState<BookingContext | null>(null);
+  const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    getBookingContext()
-      .then((data) => { if (!cancelled) setContext(data); })
-      .catch(() => { /* contexto no disponible: el detalle usa la zona de la cita */ });
-    return () => { cancelled = true; };
+    Promise.all([
+      getBookingContext().catch(() => null),
+      getAccountView().catch(() => null),
+    ]).then(([data, account]) => {
+      if (cancelled) return;
+      if (data) setContext(data);
+      setViewerRole(account?.viewerRole ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (!appointmentId) {
@@ -30,9 +39,15 @@ export default function AppointmentPage() {
     );
   }
 
+  const activeProfessionals = (context?.professionals ?? [])
+    .map((p) => p.accepted ?? p.provisional)
+    .filter((p) => p !== null && (!("status" in p) || p.status === "active")).length;
+  const showProfessional = showsProfessionalColumn(viewerRole, activeProfessionals);
+
   return (
     <>
-      <div>
+      <div className="page-header">
+        <h1 className="page-heading">Detalle de la cita</h1>
         <button
           type="button"
           className="btn btn--subtle"
@@ -42,9 +57,13 @@ export default function AppointmentPage() {
           Volver a la agenda
         </button>
       </div>
-      <div style={{ width: "100%" }}>
-        <AppointmentDetail appointmentId={appointmentId} context={context} />
-      </div>
+      <section className="panel">
+        <AppointmentDetail
+          appointmentId={appointmentId}
+          context={context}
+          showProfessional={showProfessional}
+        />
+      </section>
     </>
   );
 }

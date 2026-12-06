@@ -213,6 +213,7 @@ pub struct AppointmentRecord {
     pub status: String,
     pub confirmed_at: Option<String>,
     pub snapshots: Snapshots,
+    pub booking_reason: Option<String>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
     pub version: i64,
@@ -309,9 +310,13 @@ pub fn read_appointments(
     connection: &Connection,
     scope: &OperationContext,
 ) -> rusqlite::Result<Vec<AppointmentRecord>> {
-    let mut query = connection.prepare(&format!(
-        "SELECT appointment_id,patient_id,professional_id,service_id,responsible_contact_id,starts_at,ends_at,status,confirmed_at,{SNAPSHOT_COLUMNS},created_at,updated_at,version FROM appointment_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY appointment_id"
-    ))?;
+    let mut query = connection.prepare(
+        "SELECT a.appointment_id,a.patient_id,a.professional_id,a.service_id,a.responsible_contact_id,a.starts_at,a.ends_at,a.status,a.confirmed_at,a.service_name_snapshot,a.offered_duration_minutes_snapshot,a.professional_name_snapshot,a.location_name_snapshot,a.location_address_snapshot,a.location_country_snapshot,a.location_state_snapshot,a.location_city_snapshot,a.time_zone_snapshot,r.booking_reason,a.created_at,a.updated_at,a.version \
+         FROM appointment_view a \
+         LEFT JOIN appointment_booking_reason_view r \
+           ON r.account_id=a.account_id AND r.user_id=a.user_id AND r.device_id=a.device_id AND r.appointment_id=a.appointment_id \
+         WHERE a.account_id=?1 AND a.user_id=?2 AND a.device_id=?3 ORDER BY a.appointment_id",
+    )?;
     query
         .query_map(
             params![
@@ -331,9 +336,10 @@ pub fn read_appointments(
                     status: row.get(7)?,
                     confirmed_at: row.get(8)?,
                     snapshots: snapshots_from(row, 9)?,
-                    created_at: row.get(18)?,
-                    updated_at: row.get(19)?,
-                    version: row.get(20)?,
+                    booking_reason: row.get(18)?,
+                    created_at: row.get(19)?,
+                    updated_at: row.get(20)?,
+                    version: row.get(21)?,
                 })
             },
         )?
@@ -509,6 +515,7 @@ fn state_of(record: &AppointmentRecord) -> AppointmentState {
         location_state: record.snapshots.location_state.clone(),
         location_city: record.snapshots.location_city.clone(),
         time_zone: record.snapshots.time_zone.clone(),
+        booking_reason: record.booking_reason.clone(),
     }
 }
 
@@ -806,6 +813,15 @@ impl SqliteAppointmentRepository<'_> {
             ));
         }
 
+        if input.booking_reason.is_some()
+            && access.role != crate::components::identity::domain::AccessRole::Owner
+        {
+            return Err(super::super::domain::AppointmentsError::new(
+                "PERMISSION_DENIED",
+                "solo el titular puede registrar el motivo de la cita",
+            ));
+        }
+
         let scope = access.context.clone();
         let interval = input.interval()?;
 
@@ -1032,6 +1048,358 @@ impl SqliteAppointmentRepository<'_> {
             clock,
         )
     }
+
+    /// Discards conflicted/rejected local intentions for one appointment and
+    /// restores the accepted view cleanly in a single transaction.
+    pub fn discard_conflict(
+        &mut self,
+        access: &AccountAccess,
+        appointment: super::super::domain::AppointmentId,
+    ) -> super::super::application::AppResult<super::super::application::DiscardConflictResult>
+    {
+        use super::super::application as app;
+
+        app::require_active(access)?;
+        let scope = access.context.clone();
+
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        current_access(&tx, access)?;
+
+        let to_discard = conflicted_local_operations(&tx, &scope, appointment.as_str())?;
+        let discarded_operation_ids: Vec<String> = to_discard
+            .iter()
+            .map(|change| change.operation_id.clone())
+            .collect();
+
+        delete_local_operations(&tx, &scope, &discarded_operation_ids)?;
+
+        let restored_accepted_version = read_appointments(&tx, &scope)
+            .map_err(storage_error)?
+            .into_iter()
+            .find(|record| record.appointment_id == appointment.as_str())
+            .map(|record| record.version);
+
+        tx.commit().map_err(storage_error)?;
+
+        Ok(app::DiscardConflictResult {
+            appointment_id: appointment.as_str().to_owned(),
+            discarded_operation_ids,
+            restored_accepted_version,
+        })
+    }
+
+    /// Atomically discards a conflicted/rejected local proposal and records a
+    /// fresh RescheduleAppointment anchored to the accepted version.
+    pub fn resolve_conflict_reschedule(
+        &mut self,
+        access: &AccountAccess,
+        appointment: super::super::domain::AppointmentId,
+        accepted_version: i64,
+        interval: super::super::domain::AppointmentInterval,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> super::super::application::AppResult<LocalMutationResult> {
+        use super::super::application as app;
+        use super::super::domain::{AppointmentStatus, AppointmentTransition, AppointmentsError};
+        use jiff::Timestamp;
+
+        app::require_active(access)?;
+
+        if !access.allows_offline("RescheduleAppointment") {
+            return Err(AppointmentsError::new(
+                "PERMISSION_DENIED",
+                "la acción RescheduleAppointment no está permitida para este acceso",
+            ));
+        }
+
+        let scope = access.context.clone();
+        let accepted = read_appointments(self.connection, &scope)
+            .map_err(storage_error)?
+            .into_iter()
+            .find(|record| record.appointment_id == appointment.as_str())
+            .ok_or_else(|| AppointmentsError::new("NOT_FOUND", "cita aceptada no disponible"))?;
+
+        if accepted.version != accepted_version || accepted_version <= 0 {
+            return Err(AppointmentsError::new(
+                "VERSION_CONFLICT",
+                "la versión aceptada cambió; consulte la cita",
+            ));
+        }
+
+        let accepted_status = AppointmentStatus::try_from(accepted.status.as_str())?;
+        super::super::domain::apply_transition(
+            AppointmentTransition::Reschedule,
+            Some(accepted_status),
+        )?;
+
+        let accepted_starts = Timestamp::from_str(&accepted.starts_at)
+            .map_err(|_| AppointmentsError::internal("inicio aceptado inválido"))?;
+        let accepted_ends = Timestamp::from_str(&accepted.ends_at)
+            .map_err(|_| AppointmentsError::internal("fin aceptado inválido"))?;
+        let accepted_duration = accepted_starts
+            .until(accepted_ends)
+            .map_or(0, |d| d.get_seconds() / 60);
+        if interval.duration_minutes() != accepted_duration {
+            return Err(AppointmentsError::validation(
+                "la reprogramación conserva la duración real de la cita",
+            ));
+        }
+        if interval.starts_at.timestamp() == accepted_starts
+            && interval.ends_at.timestamp() == accepted_ends
+        {
+            return Err(AppointmentsError::new(
+                "NO_CHANGES",
+                "el cambio no modifica el horario vigente",
+            ));
+        }
+
+        // Check local availability before opening the write transaction.
+        let request = crate::components::scheduling::application::AvailabilityRequest {
+            professional_id: accepted.professional_id.clone(),
+            service_id: accepted.service_id.clone(),
+            from: interval.starts_at.timestamp(),
+            until: interval.ends_at.timestamp(),
+            duration_minutes: Some(interval.duration_minutes()),
+            exclude_appointment_id: Some(appointment.as_str().into()),
+        };
+        let known = SqliteScheduleOccupancyQuery {
+            connection: &*self.connection,
+            scope: &scope,
+        }
+        .list_occupancy(&accepted.professional_id, request.from, request.until)
+        .map_err(AppointmentsError::from)?;
+        let known = crate::components::scheduling::adapters::outbound::KnownOccupancy(
+            known
+                .into_iter()
+                .map(|occupancy| (accepted.professional_id.clone(), occupancy))
+                .collect(),
+        );
+        let evaluation =
+            crate::components::scheduling::adapters::outbound::SqliteSchedulingRepository {
+                connection: &mut *self.connection,
+            }
+            .local_availability(
+                access,
+                &request,
+                &known,
+                &crate::components::sync::adapters::control::SqliteSyncControlStore,
+            )
+            .map_err(|error| AppointmentsError::new(&error.code, &error.message))?;
+
+        if evaluation.coverage == "insufficient_coverage" {
+            return Err(AppointmentsError::new(
+                "INSUFFICIENT_COVERAGE",
+                "la ventana de ocupación descargada no cubre el intervalo; sincronice antes de reprogramar",
+            ));
+        }
+
+        let start_str = interval.starts_at.timestamp().to_string();
+        let end_str = interval.ends_at.timestamp().to_string();
+        let fits = evaluation
+            .intervals
+            .iter()
+            .any(|available| available.starts_at <= start_str && end_str <= available.ends_at);
+        if !fits {
+            return Err(AppointmentsError::new(
+                "SLOT_UNAVAILABLE",
+                "el intervalo queda fuera del horario disponible o dentro de una ocupación",
+            ));
+        }
+
+        let mut next_state = state_of(&accepted);
+        next_state.starts_at = start_str.clone();
+        next_state.ends_at = end_str.clone();
+        next_state.status = "scheduled".into();
+        next_state.confirmed_at = None;
+        let draft_val = serde_json::to_value(&next_state)
+            .map_err(|_| AppointmentsError::internal("borrador de cita inválido"))?;
+        let draft = serde_json::to_string(&draft_val)
+            .map_err(|_| AppointmentsError::internal("borrador de cita inválido"))?;
+        let payload = serde_json::json!({
+            "startsAt": start_str,
+            "endsAt": end_str,
+        });
+        let payload_text = serde_json::to_string(&payload)
+            .map_err(|_| AppointmentsError::internal("payload de cita inválido"))?;
+
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        current_access(&tx, access)?;
+
+        let to_discard = conflicted_local_operations(&tx, &scope, appointment.as_str())?;
+        let discarded_ids: Vec<String> =
+            to_discard.iter().map(|c| c.operation_id.clone()).collect();
+        delete_local_operations(&tx, &scope, &discarded_ids)?;
+
+        let now = clock
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|value| i64::try_from(value.as_millis()).ok())
+            .ok_or_else(|| AppointmentsError::internal("reloj local inválido"))?;
+        let key = serde_json::json!(appointment.as_str());
+        let operation_id = record_operation(
+            &tx,
+            &SqliteOperationStore,
+            ids,
+            clock,
+            NewOperation {
+                context: scope.clone(),
+                depends_on: vec![],
+                action: "RescheduleAppointment".into(),
+                entity_type: "appointment".into(),
+                entity_key: key.clone(),
+                expected_version: accepted.version,
+                payload,
+                occurred_at_local: None,
+            },
+        )
+        .map_err(|_| AppointmentsError::internal("no se pudo registrar la operación"))?;
+
+        insert_local_change(
+            &tx,
+            &scope,
+            &LocalChange {
+                operation_id: operation_id.to_string(),
+                appointment_id: appointment.as_str().to_owned(),
+                action: "RescheduleAppointment".into(),
+                expected_version: accepted.version,
+                base_operation_id: None,
+                depends_on: "[]".into(),
+                payload: payload_text,
+                draft,
+                created_at: now,
+            },
+        )
+        .map_err(storage_error)?;
+
+        tx.commit().map_err(storage_error)?;
+
+        Ok(LocalMutationResult {
+            operation_id: operation_id.to_string(),
+            entity_type: "appointment".into(),
+            entity_key: key,
+            expected_version: accepted.version,
+            depends_on: vec![],
+            provisional: draft_val,
+            provisional_operation_id: operation_id.to_string(),
+        })
+    }
+}
+
+fn conflicted_local_operations(
+    tx: &Transaction,
+    scope: &OperationContext,
+    appointment_id: &str,
+) -> super::super::application::AppResult<Vec<LocalChange>> {
+    use super::super::domain::AppointmentsError;
+    use std::collections::HashSet;
+
+    let mut changes: Vec<LocalChange> = read_local_changes(tx, scope)
+        .map_err(storage_error)?
+        .into_iter()
+        .filter(|change| change.appointment_id == appointment_id)
+        .collect();
+    changes.sort_by(|a, b| {
+        (a.expected_version, &a.operation_id).cmp(&(b.expected_version, &b.operation_id))
+    });
+
+    let mut conflict_idx: Option<usize> = None;
+    for (idx, change) in changes.iter().enumerate() {
+        let view = operation_view(tx, scope, change)?;
+        if matches!(
+            view.status.as_str(),
+            "conflict" | "rejected" | "review_required"
+        ) {
+            conflict_idx = Some(idx);
+            break;
+        }
+    }
+
+    let Some(start_idx) = conflict_idx else {
+        return Err(AppointmentsError::invalid_state(
+            "la cita no tiene conflictos pendientes de resolución",
+        ));
+    };
+
+    let selected: Vec<LocalChange> = changes.into_iter().skip(start_idx).collect();
+    let discarded_set: HashSet<&str> = selected.iter().map(|c| c.operation_id.as_str()).collect();
+    let appt_key_json = serde_json::json!(appointment_id).to_string();
+
+    let mut query = tx
+        .prepare(
+            "SELECT entity_type, entity_key, depends_on FROM sync_outbox \
+             WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+        )
+        .map_err(storage_error)?;
+    let rows = query
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str()
+            ],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .map_err(storage_error)?;
+
+    for item in rows {
+        let (entity_type, entity_key, depends_on_raw) = item.map_err(storage_error)?;
+        if entity_type == "appointment" && entity_key == appt_key_json {
+            continue;
+        }
+        let deps: Vec<String> = serde_json::from_str(&depends_on_raw).unwrap_or_default();
+        if deps.iter().any(|dep| discarded_set.contains(dep.as_str())) {
+            return Err(AppointmentsError::new(
+                "DEPENDENCY_FAILED",
+                "otra entidad depende de esta operación en conflicto",
+            ));
+        }
+    }
+
+    Ok(selected)
+}
+
+fn delete_local_operations(
+    tx: &Transaction,
+    scope: &OperationContext,
+    operation_ids: &[String],
+) -> super::super::application::AppResult<()> {
+    for op_id in operation_ids {
+        tx.execute(
+            "DELETE FROM appointment_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                op_id
+            ],
+        )
+        .map_err(storage_error)?;
+        tx.execute(
+            "DELETE FROM sync_outbox WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                op_id
+            ],
+        )
+        .map_err(storage_error)?;
+    }
+
+    Ok(())
 }
 
 impl SqliteAppointmentRepository<'_> {

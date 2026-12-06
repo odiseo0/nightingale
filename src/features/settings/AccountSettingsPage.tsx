@@ -4,8 +4,9 @@ import { CircleNotch, Lock } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   getAccountView, getPreferences, setPreference, updateAccountDetails, updateAccountPolicy,
-  type AccountScreen, type AccountView,
+  type AccountScreen, type AccountView, type HourFormat,
 } from "../../shared/api/account";
+import { setDisplayHourFormat } from "../appointments/presentation";
 
 /** S12 · Cuenta: datos compartidos (canal remoto) y preferencias del
  * dispositivo (canal local), separados. Solo tema claro implementado. */
@@ -15,6 +16,7 @@ export default function AccountSettingsPage() {
   const [form, setForm] = useState<Record<string, string>>({});
   const [grace, setGrace] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const [hourFormat, setHourFormat] = useState<HourFormat>("24");
   const [saving, setSaving] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -27,6 +29,8 @@ export default function AccountSettingsPage() {
       const [view, preferences] = await Promise.all([getAccountView(), getPreferences()]);
       setScreen(view);
       setShowInactive(preferences.servicesShowInactive);
+      setHourFormat(preferences.hourFormat);
+      setDisplayHourFormat(preferences.hourFormat);
       const account = view.account;
       if (account) {
         setForm({
@@ -113,6 +117,20 @@ export default function AccountSettingsPage() {
     } catch {
       setNotice("No se pudo guardar la preferencia local.");
       setShowInactive(!value);
+    }
+  }
+
+  async function changeHourFormat(value: HourFormat) {
+    const previous = hourFormat;
+    setHourFormat(value);
+    setDisplayHourFormat(value);
+    try {
+      await setPreference({ key: "hourFormat", value });
+      setNotice("Formato de hora guardado en este dispositivo (no requiere conexión).");
+    } catch {
+      setHourFormat(previous);
+      setDisplayHourFormat(previous);
+      setNotice("No se pudo guardar el formato de hora local.");
     }
   }
 
@@ -230,6 +248,17 @@ export default function AccountSettingsPage() {
           />
           Mostrar servicios inactivos en el catálogo
         </label>
+        <div className="field">
+          <label htmlFor="account-hour-format">Formato de hora en este dispositivo</label>
+          <select
+            id="account-hour-format"
+            value={hourFormat}
+            onChange={(event) => void changeHourFormat(event.target.value as HourFormat)}
+          >
+            <option value="24">24 horas</option>
+            <option value="12">12 horas</option>
+          </select>
+        </div>
         <div>
           <p style={{ fontWeight: 600 }}>Tema</p>
           <p className="muted" style={{ fontSize: 14 }}>

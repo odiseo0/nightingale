@@ -1,29 +1,869 @@
-import { useCallback,useEffect,useState } from "react";
-import { Link,useParams } from "react-router-dom";
-import { ArrowLeft,CircleNotch,Plus } from "@phosphor-icons/react";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  CalendarBlank,
+  ChartBar,
+  CheckCircle,
+  CircleNotch,
+  ClockCounterClockwise,
+  ListBullets,
+  NotePencil,
+  PencilSimple,
+  Plus,
+  ShieldWarning,
+  Tray,
+  Users,
+} from "@phosphor-icons/react";
+import { avatarToneFor, initialsFor } from "../../app/navigation";
+import { getAccountView } from "../../shared/api/account";
+import {
+  listAppointments,
+  type AppointmentState,
+  type EntityRow as AppointmentRow,
+} from "../../shared/api/appointments";
 import * as api from "../../shared/api/clinical";
-import { canReadSection,canWriteSection,clinicalErrorMessage,sectionLabels,type ClinicalSectionKey } from "./presentation";
+import {
+  getPatient,
+  listPatientIdentifiers,
+  visibleOf as visiblePatientOf,
+  type IdentifierState,
+  type ProfileState,
+} from "../../shared/api/patients";
+import ClinicalBackgroundSection from "./ClinicalBackgroundSection";
+import ClinicalCarePlansSection from "./ClinicalCarePlansSection";
+import ClinicalDentalSection from "./ClinicalDentalSection";
+import ClinicalDiagnosticReportsSection from "./ClinicalDiagnosticReportsSection";
+import ClinicalHistoryPanel from "./ClinicalHistoryPanel";
+import ClinicalMeasurementsSection from "./ClinicalMeasurementsSection";
+import ClinicalMedicationsSection from "./ClinicalMedicationsSection";
+import ClinicalOverviewPanel from "./ClinicalOverviewPanel";
+import ClinicalPediatricSection from "./ClinicalPediatricSection";
+import ClinicalProfileSection from "./ClinicalProfileSection";
+import ClinicalRiskSection from "./ClinicalRiskSection";
+import ClinicalSpecialtySection from "./ClinicalSpecialtySection";
+import ClinicalVisitsSection from "./ClinicalVisitsSection";
+import {
+  findPediatricEncounters,
+  isInfantEligibleForFirstPediatricVisit,
+} from "./pediatric-helpers";
+import {
+  canReadSection,
+  clinicalErrorMessage,
+} from "./presentation";
+import {
+  canWriteChartSection,
+  CHART_SECTION_LABELS,
+  clinicalIdentityLine,
+  hasAnyClinicalRead,
+  resolveRequestedSection,
+  visibleChartSectionGroups,
+  type ChartGlyph,
+  type ChartSectionId,
+} from "./record-helpers";
 
-const listCommands:Partial<Record<ClinicalSectionKey,(id:string)=>Promise<api.EntityView<unknown>[]>>>={conditions:api.listConditions,allergies:api.listAllergies,encounters:api.listEncounters,notes:api.listNotes,antecedents:api.listAntecedents,immunizations:api.listImmunizations};
-type LoadState="loading"|"ready"|"error";
+type LoadState = "loading" | "ready" | "error";
 
-export default function ClinicalRecordPage(){
- const {patientId=""}=useParams();const [permissions,setPermissions]=useState<api.ClinicalPermissions|null>(null);const [rows,setRows]=useState<Partial<Record<ClinicalSectionKey,api.EntityView<unknown>[]>>>({});const [errors,setErrors]=useState<Partial<Record<ClinicalSectionKey,string>>>({});const [state,setState]=useState<LoadState>("loading");const [summary,setSummary]=useState<Record<string,unknown>[]>([]);const [lastVisit,setLastVisit]=useState<{acceptedAt:string|null;provisionalAt:string|null}|null>(null);const [history,setHistory]=useState<{items:Record<string,unknown>[];total:number;coverage:string}|null>(null);
- const load=useCallback(async()=>{if(!patientId)return;setState("loading");try{const access=await api.getClinicalAccess();setPermissions(access.clinicalPermissions);const nextRows:typeof rows={};const nextErrors:typeof errors={};for(const [key,command] of Object.entries(listCommands) as [ClinicalSectionKey,(id:string)=>Promise<api.EntityView<unknown>[]>][]){if(!canReadSection(access.clinicalPermissions[key]))continue;try{nextRows[key]=await command(patientId);}catch(error){nextErrors[key]=clinicalErrorMessage(error);}}
-  if(canReadSection(access.clinicalPermissions.clinicalProfile)){try{const profile=await api.getClinicalProfile(patientId,new Date().toISOString().slice(0,10));nextRows.clinicalProfile=[{accepted:{state:profile as unknown,version:(profile as {version:number}).version},provisional:null,operations:[]}];}catch(error){nextErrors.clinicalProfile=clinicalErrorMessage(error);}}
-  if(canReadSection(access.clinicalPermissions.measurements)){try{setSummary(await api.getMeasurementSummary(patientId) as Record<string,unknown>[]);}catch(error){nextErrors.measurements=clinicalErrorMessage(error);}}
-  if(canReadSection(access.clinicalPermissions.encounters)){try{setLastVisit(await api.getLastVisit(patientId) as {acceptedAt:string|null;provisionalAt:string|null});}catch(error){nextErrors.encounters=clinicalErrorMessage(error);}}
-  setHistory(await api.getClinicalHistory({patientId,page:1,shows:20}) as {items:Record<string,unknown>[];total:number;coverage:string});setRows(nextRows);setErrors(nextErrors);setState("ready");}catch(error){setErrors({clinicalProfile:clinicalErrorMessage(error)});setState("error");}},[patientId]);
- useEffect(()=>{void load();},[load]);
- if(!patientId)return <div className="state-block" role="alert">Paciente no válido.</div>;
- return <><div className="page-header"><div><h1 className="page-heading">Registro clínico</h1><p className="muted">Estado disponible en este equipo</p></div><div className="toolbar"><Link className="btn" to={`/paciente/${patientId}`}><ArrowLeft size={16}/>Volver a la ficha</Link></div></div>
- {state==="loading"&&<p className="muted" role="status"><CircleNotch size={16}/> Cargando secciones clínicas…</p>}
- {state==="error"&&<div className="notice" role="alert">{errors.clinicalProfile}<button className="btn" onClick={()=>void load()}>Reintentar</button></div>}
- {permissions&&state==="ready"&&<div style={{display:"grid",gap:16}}>{(Object.keys(sectionLabels) as ClinicalSectionKey[]).filter(key=>canReadSection(permissions[key])).map(key=><section className="card" style={{padding:16}} key={key} aria-labelledby={`clinical-${key}`}><div className="page-header"><h2 id={`clinical-${key}`} style={{fontSize:18}}>{sectionLabels[key]}</h2>{canWriteSection(permissions[key])&&<Link className="btn" to={`/paciente/${patientId}/clinica/${key}/nuevo`}><Plus size={16}/>Añadir</Link>}</div>{errors[key]&&<p className="notice" role="alert">{errors[key]}</p>}{key==="measurements"?<ClinicalValues items={summary}/>:<ClinicalRows patientId={patientId} section={key} rows={rows[key]??[]} writable={canWriteSection(permissions[key])}/>}</section>)}
- {lastVisit&&<section className="card" style={{padding:16}}><h2 style={{fontSize:18}}>Última visita</h2><p>{lastVisit.acceptedAt??"Sin atención aceptada disponible"}</p>{lastVisit.provisionalAt&&<p className="muted">Atención provisional: {lastVisit.provisionalAt}</p>}</section>}
- {history&&<section className="card" style={{padding:16}}><h2 style={{fontSize:18}}>Historial disponible</h2><p className="muted">Estado actual local, no una historia completa.</p>{history.items.length===0?<p>No hay referencias en las secciones legibles.</p>:<ul>{history.items.map((item,index)=><li key={`${String(item.entityId)}-${index}`}>{String(item.sourceSection)} · {String(item.occurredAt??"Sin fecha")} · v{String(item.version)}</li>)}</ul>}</section>}
- </div>}</>;
+function renderSectionGlyph(glyph: ChartGlyph) {
+  const props = { size: 16, "aria-hidden": true as const };
+  switch (glyph) {
+    case "clock":
+      return <ClockCounterClockwise {...props} />;
+    case "people":
+      return <Users {...props} />;
+    case "shield":
+      return <ShieldWarning {...props} />;
+    case "inbox":
+      return <Tray {...props} />;
+    case "check":
+      return <CheckCircle {...props} />;
+    case "calendar":
+      return <CalendarBlank {...props} />;
+    case "edit":
+      return <NotePencil {...props} />;
+    case "chart":
+      return <ChartBar {...props} />;
+    default:
+      return <ListBullets {...props} />;
+  }
 }
 
-function ClinicalRows({patientId,section,rows,writable}:{patientId:string;section:ClinicalSectionKey;rows:api.EntityView<unknown>[];writable:boolean}){const visible=rows.map(row=>({row,state:api.visibleClinical(row)})).filter(item=>item.state!==null);if(!visible.length)return <p className="muted">No hay datos clínicos descargados o guardados en esta sección.</p>;return <ul style={{paddingLeft:20}}>{visible.map(({row,state},index)=>{const value=state as Record<string,unknown>;const id=String(value[`${section==="allergies"?"allergy":section==="encounters"?"encounter":section==="notes"?"note":section==="antecedents"?"antecedent":section==="immunizations"?"immunization":"condition"}Id`]??value.patientId??index);return <li key={id} style={{marginBottom:8}}>{String(value.name??value.substance??value.body??value.content??value.vaccineName??value.reason??value.occurredAt??value.sexAtBirth??"Registro clínico")} {row.provisional&&<span className="badge">Guardado localmente</span>} {writable&&<Link className="btn" to={`/paciente/${patientId}/clinica/${section}/${id}/editar`} state={{row}}>Editar</Link>}</li>;})}</ul>}
-function ClinicalValues({items}:{items:Record<string,unknown>[]}){if(!items.length)return <p className="muted">No hay mediciones válidas disponibles.</p>;return <ul>{items.map((item,index)=><li key={index}>{String(item.kind)}: {String(item.value??`${String(item.systolicValue??"")}/${String(item.diastolicValue??"")}`)} {String(item.unit)} · {String(item.measuredAt)}</li>)}</ul>}
+function fullPatientName(profile: ProfileState | null): string {
+  return profile?.fullName?.trim() || "Paciente";
+}
+
+/** T19–T21 · Ficha clínica del paciente con navegación agrupada y permisos independientes por sección. */
+export default function ClinicalRecordPage() {
+  const { patientId = "" } = useParams<{ patientId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [fatalError, setFatalError] = useState<string | null>(null);
+  const [zone, setZone] = useState("UTC");
+  const [role, setRole] = useState<string>("owner");
+
+  const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
+  const [identifiers, setIdentifiers] = useState<IdentifierState[]>([]);
+  const [permissions, setPermissions] = useState<api.ClinicalPermissions | null>(null);
+
+  const [clinicalProfile, setClinicalProfile] = useState<api.ClinicalProfileState | null>(null);
+  const [clinicalProfileView, setClinicalProfileView] =
+    useState<api.EntityView<api.ClinicalProfileState> | null>(null);
+  const [conditions, setConditions] = useState<api.EntityView<api.ConditionState>[]>([]);
+  const [allergies, setAllergies] = useState<api.EntityView<api.AllergyState>[]>([]);
+  const [conditionReview, setConditionReview] = useState<api.SectionReviewView | null>(null);
+  const [allergyReview, setAllergyReview] = useState<api.SectionReviewView | null>(null);
+
+  const [encounters, setEncounters] = useState<api.EntityView<api.EncounterState>[]>([]);
+  const [notes, setNotes] = useState<api.EntityView<api.NoteState>[]>([]);
+  const [antecedents, setAntecedents] = useState<api.EntityView<api.AntecedentState>[]>([]);
+  const [immunizations, setImmunizations] = useState<api.EntityView<api.ImmunizationState>[]>([]);
+  const [measurements, setMeasurements] = useState<api.EntityView<api.MeasurementState>[]>([]);
+  const [declaredMedications, setDeclaredMedications] = useState<
+    api.EntityView<api.DeclaredMedicationState>[]
+  >([]);
+  const [carePlans, setCarePlans] = useState<api.EntityView<api.CarePlanState>[]>([]);
+  const [diagnosticReports, setDiagnosticReports] = useState<
+    api.EntityView<api.DiagnosticReportState>[]
+  >([]);
+  const [specialtyTemplates, setSpecialtyTemplates] = useState<
+    api.EntityView<api.SpecialtyTemplateState>[]
+  >([]);
+  const [specialtyTemplateVersions, setSpecialtyTemplateVersions] = useState<
+    api.SpecialtyTemplateState[]
+  >([]);
+  const [specialtyRecords, setSpecialtyRecords] = useState<
+    api.EntityView<api.SpecialtyRecordState>[]
+  >([]);
+  const [dentalFindings, setDentalFindings] = useState<
+    api.EntityView<api.DentalFindingState>[]
+  >([]);
+  const [appointments, setAppointments] = useState<AppointmentRow<AppointmentState>[]>([]);
+  const [lastVisit, setLastVisit] = useState<api.LastVisitState | null>(null);
+  const [measurementsSummary, setMeasurementsSummary] = useState<api.MeasurementState[]>([]);
+  const [history, setHistory] = useState<api.HistoryPage | null>(null);
+  const [sectionErrors, setSectionErrors] = useState<Partial<Record<ChartSectionId, string>>>({});
+  const [historyOrigin, setHistoryOrigin] = useState(false);
+
+  const resetAllPatientState = useCallback(() => {
+    setPatientProfile(null);
+    setIdentifiers([]);
+    setPermissions(null);
+    setClinicalProfile(null);
+    setClinicalProfileView(null);
+    setConditions([]);
+    setAllergies([]);
+    setConditionReview(null);
+    setAllergyReview(null);
+    setEncounters([]);
+    setNotes([]);
+    setAntecedents([]);
+    setImmunizations([]);
+    setMeasurements([]);
+    setDeclaredMedications([]);
+    setCarePlans([]);
+    setDiagnosticReports([]);
+    setSpecialtyTemplates([]);
+    setSpecialtyTemplateVersions([]);
+    setSpecialtyRecords([]);
+    setDentalFindings([]);
+    setAppointments([]);
+    setLastVisit(null);
+    setMeasurementsSummary([]);
+    setHistory(null);
+    setSectionErrors({});
+    setHistoryOrigin(false);
+  }, []);
+
+  const loadClinicalRecord = useCallback(async () => {
+    if (!patientId) return;
+    setLoadState("loading");
+    setFatalError(null);
+
+    try {
+      const [accountRes, patientRes, idsRes, accessRes, apptsRes] = await Promise.all([
+        getAccountView().catch(() => null),
+        getPatient(patientId),
+        listPatientIdentifiers(patientId).catch(() => []),
+        api.getClinicalAccess(),
+        listAppointments({
+          from: "2000-01-01T00:00:00Z",
+          until: "2100-01-01T00:00:00Z",
+          patientId,
+          page: 1,
+          shows: 50,
+        }).catch(() => ({ items: [] })),
+      ]);
+      setAppointments(apptsRes.items);
+
+      if (accountRes?.account) {
+        setZone(accountRes.account.timeZone);
+      }
+      if (accountRes?.viewerRole) {
+        setRole(accountRes.viewerRole);
+      }
+
+      const visiblePatient = visiblePatientOf(patientRes);
+      setPatientProfile(visiblePatient);
+      setIdentifiers(
+        idsRes
+          .map((row) => visiblePatientOf(row))
+          .filter(
+            (doc): doc is IdentifierState =>
+              doc !== null && doc.verificationStatus !== "invalidated",
+          ),
+      );
+
+      const perms = accessRes.clinicalPermissions;
+      setPermissions(perms);
+
+      if (!hasAnyClinicalRead(perms)) {
+        setLoadState("ready");
+        return;
+      }
+
+      const nextErrors: Partial<Record<ChartSectionId, string>> = {};
+      const todayIso = new Date().toISOString().slice(0, 10);
+
+      if (canReadSection(perms.clinicalProfile)) {
+        try {
+          const [prof, profView] = await Promise.all([
+            api.getClinicalProfile(patientId, todayIso) as Promise<api.ClinicalProfileState>,
+            api.getClinicalProfileView(patientId).catch(() => null),
+          ]);
+          setClinicalProfile(prof);
+          setClinicalProfileView(profView);
+        } catch (err: unknown) {
+          nextErrors.clinicalProfile = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.conditions)) {
+        try {
+          const [condRows, condRev] = await Promise.all([
+            api.listConditions(patientId) as Promise<api.EntityView<api.ConditionState>[]>,
+            api.getSectionReview(patientId, "conditions"),
+          ]);
+          setConditions(condRows);
+          setConditionReview(condRev);
+        } catch (err: unknown) {
+          nextErrors.conditions = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.allergies)) {
+        try {
+          const [allergyRows, allergyRev] = await Promise.all([
+            api.listAllergies(patientId) as Promise<api.EntityView<api.AllergyState>[]>,
+            api.getSectionReview(patientId, "allergies"),
+          ]);
+          setAllergies(allergyRows);
+          setAllergyReview(allergyRev);
+        } catch (err: unknown) {
+          nextErrors.allergies = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.encounters)) {
+        try {
+          const [encRows, last] = await Promise.all([
+            api.listEncounters(patientId) as Promise<api.EntityView<api.EncounterState>[]>,
+            api.getLastVisit(patientId) as Promise<api.LastVisitState>,
+          ]);
+          setEncounters(encRows);
+          setLastVisit(last);
+        } catch (err: unknown) {
+          nextErrors.encounters = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.measurements)) {
+        try {
+          const [summary, measViews] = await Promise.all([
+            api.getMeasurementSummary(patientId) as Promise<api.MeasurementState[]>,
+            api.listMeasurementViews(patientId).catch(() => []),
+          ]);
+          setMeasurementsSummary(summary);
+          setMeasurements(measViews);
+        } catch (err: unknown) {
+          nextErrors.measurements = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.notes)) {
+        try {
+          const noteRows = (await api.listNotes(patientId)) as api.EntityView<api.NoteState>[];
+          setNotes(noteRows);
+        } catch (err: unknown) {
+          nextErrors.notes = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.antecedents)) {
+        try {
+          const antRows = (await api.listAntecedents(
+            patientId,
+          )) as api.EntityView<api.AntecedentState>[];
+          setAntecedents(antRows);
+        } catch (err: unknown) {
+          nextErrors.antecedents = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.immunizations)) {
+        try {
+          const immRows = (await api.listImmunizations(
+            patientId,
+          )) as api.EntityView<api.ImmunizationState>[];
+          setImmunizations(immRows);
+        } catch (err: unknown) {
+          nextErrors.immunizations = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.declaredMedications)) {
+        try {
+          const medRows = (await api.listDeclaredMedications(
+            patientId,
+          )) as api.EntityView<api.DeclaredMedicationState>[];
+          setDeclaredMedications(medRows);
+        } catch (err: unknown) {
+          nextErrors.declaredMedications = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.carePlans)) {
+        try {
+          const planRows = (await api.listCarePlans(
+            patientId,
+          )) as api.EntityView<api.CarePlanState>[];
+          setCarePlans(planRows);
+        } catch (err: unknown) {
+          nextErrors.carePlans = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.diagnosticReports)) {
+        try {
+          const reportRows = (await api.listDiagnosticReports(
+            patientId,
+          )) as api.EntityView<api.DiagnosticReportState>[];
+          setDiagnosticReports(reportRows);
+        } catch (err: unknown) {
+          nextErrors.diagnosticReports = clinicalErrorMessage(err);
+        }
+      }
+
+      if (canReadSection(perms.specialtyTemplates)) {
+        try {
+          const [tplRows, tplVers, recRows, dentalRows] = await Promise.all([
+            api.listSpecialtyTemplates() as Promise<
+              api.EntityView<api.SpecialtyTemplateState>[]
+            >,
+            api.listSpecialtyTemplateVersions().catch(() => []),
+            api.listSpecialtyRecords(patientId) as Promise<
+              api.EntityView<api.SpecialtyRecordState>[]
+            >,
+            api.listDentalFindings(patientId) as Promise<
+              api.EntityView<api.DentalFindingState>[]
+            >,
+          ]);
+          setSpecialtyTemplates(tplRows);
+          setSpecialtyTemplateVersions(tplVers);
+          setSpecialtyRecords(recRows);
+          setDentalFindings(dentalRows);
+        } catch (err: unknown) {
+          nextErrors.specialtyTemplates = clinicalErrorMessage(err);
+        }
+      }
+
+      try {
+        const hist = (await api.getClinicalHistory({
+          patientId,
+          page: 1,
+          shows: 200,
+        })) as api.HistoryPage;
+        // Conserva referencias tipadas (sourceSection) para estado actual local, no una historia completa.
+        const filteredItems = hist.items.filter((item) => Boolean(item.sourceSection));
+        setHistory({ ...hist, items: filteredItems });
+      } catch (err: unknown) {
+        nextErrors.history = clinicalErrorMessage(err);
+      }
+
+      setSectionErrors(nextErrors);
+      setLoadState("ready");
+    } catch (err: unknown) {
+      setFatalError(clinicalErrorMessage(err));
+      setLoadState("error");
+    }
+  }, [patientId]);
+
+  useEffect(() => {
+    resetAllPatientState();
+    void loadClinicalRecord();
+  }, [patientId, resetAllPatientState, loadClinicalRecord]);
+
+  if (!patientId) {
+    return (
+      <div className="state-block" role="alert">
+        Paciente no válido.
+      </div>
+    );
+  }
+
+  const requestedSection = searchParams.get("seccion");
+  const selectedRecordId = searchParams.get("registro");
+  const { section: activeSection, denied: sectionDenied } = resolveRequestedSection(
+    requestedSection,
+    permissions,
+  );
+
+  function selectSection(section: ChartSectionId, recordId?: string, fromHistory = false) {
+    const next = new URLSearchParams();
+    if (section !== "overview") {
+      next.set("seccion", section);
+    }
+    if (recordId) {
+      next.set("registro", recordId);
+    }
+    setHistoryOrigin(fromHistory);
+    setSearchParams(next, { replace: false });
+  }
+
+  function selectRecordInCurrentSection(recordId: string | null) {
+    const next = new URLSearchParams(searchParams);
+    if (recordId) {
+      next.set("registro", recordId);
+    } else {
+      next.delete("registro");
+    }
+    setSearchParams(next, { replace: false });
+  }
+
+  const patientName = fullPatientName(patientProfile);
+  const identityLine = clinicalIdentityLine(patientProfile, identifiers);
+  const birthDate = clinicalProfile?.birthDate ?? patientProfile?.birthDate ?? null;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const showPediatric =
+    canReadSection(permissions?.encounters ?? "none") &&
+    (findPediatricEncounters(encounters).length > 0 ||
+      isInfantEligibleForFirstPediatricVisit(birthDate, todayIso));
+  const navGroups = visibleChartSectionGroups(permissions, showPediatric);
+
+  const canWriteNotes = canWriteChartSection(permissions, "notes");
+  const canWriteEncounters = canWriteChartSection(permissions, "encounters");
+
+  const accessNote =
+    role === "owner"
+      ? ""
+      : role === "assistant"
+        ? "Acceso clínico según permisos de la cuenta"
+        : "Solo lectura · Acceso según la sección";
+
+  return (
+    <article className="patient-profile" aria-labelledby="page-title">
+      <div className="clinical-patient-bar">
+        <header className="profile-header">
+          <div className="profile-identity">
+            <span
+              className={`avatar avatar--tone-${avatarToneFor(patientId)}`}
+              aria-hidden="true"
+            >
+              {initialsFor(patientName)}
+            </span>
+            <div>
+              <h1 id="page-title" tabIndex={-1}>
+                {patientName}
+              </h1>
+              {identityLine && (
+                <p className="clinical-identity-meta">{identityLine}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="toolbar" role="group" aria-label="Acciones clínicas">
+            {canWriteNotes && (
+              <Link
+                className="btn"
+                to={`/paciente/${patientId}/clinica/notes/nuevo`}
+              >
+                <PencilSimple size={16} aria-hidden="true" />
+                Nueva nota
+              </Link>
+            )}
+            {canWriteEncounters && (
+              <Link
+                className="btn btn--primary"
+                to={`/paciente/${patientId}/clinica/encounters/nuevo`}
+              >
+                <Plus size={16} aria-hidden="true" />
+                Registrar atención
+              </Link>
+            )}
+          </div>
+        </header>
+
+        <nav className="record-tabs" aria-label="Vistas de la ficha del paciente">
+          <Link className="btn record-tab" to={`/paciente/${patientId}`}>
+            Resumen
+          </Link>
+          <span className="btn record-tab" aria-current="page">
+            Registro clínico
+          </span>
+        </nav>
+      </div>
+
+      {loadState === "loading" && (
+        <div className="state-block" role="status">
+          <CircleNotch size={22} aria-hidden="true" />
+          <p>Cargando registro clínico…</p>
+        </div>
+      )}
+
+      {loadState === "error" && (
+        <div className="state-block" role="alert">
+          <p>No se pudo abrir el registro clínico.</p>
+          <p className="muted">{fatalError}</p>
+          <div className="group">
+            <Link className="btn" to={`/paciente/${patientId}`}>
+              <ArrowLeft size={16} aria-hidden="true" />
+              Volver al resumen
+            </Link>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => void loadClinicalRecord()}
+            >
+              Reintentar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loadState === "ready" && permissions && !hasAnyClinicalRead(permissions) && (
+        <div className="state-block" role="alert">
+          <h2>Acceso restringido</h2>
+          <p className="muted">
+            El registro clínico requiere permiso de consulta clínica.
+          </p>
+          <Link className="btn" to={`/paciente/${patientId}`}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            Volver al resumen
+          </Link>
+        </div>
+      )}
+
+      {loadState === "ready" && permissions && hasAnyClinicalRead(permissions) && (
+        <div className="clinical-chart" data-clinical-workspace>
+          <nav
+            className="chart-navigation"
+            aria-label="Secciones del registro clínico"
+          >
+            <div className="chart-section-rail">
+              {navGroups.map((group, idx) => (
+                <div key={group.label ?? idx} className="chart-nav-group">
+                  {group.label && (
+                    <p className="chart-nav-group-label">{group.label}</p>
+                  )}
+                  {group.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="btn chart-section-button"
+                      aria-current={activeSection === item.id ? "page" : undefined}
+                      onClick={() => selectSection(item.id)}
+                    >
+                      {renderSectionGlyph(item.glyph)}
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+
+            <label className="field chart-section-select">
+              <span>Sección del registro</span>
+              <select
+                id="clinical-section-select"
+                value={sectionDenied ? "" : activeSection}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    selectSection(e.target.value as ChartSectionId);
+                  }
+                }}
+              >
+                {sectionDenied && (
+                  <option value="">{CHART_SECTION_LABELS[activeSection]}</option>
+                )}
+                {navGroups.map((group, idx) =>
+                  group.label ? (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : (
+                    group.items.map((item) => (
+                      <option key={`${idx}-${item.id}`} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))
+                  ),
+                )}
+              </select>
+            </label>
+          </nav>
+
+          <div className="chart-content">
+            {accessNote && (
+              <p className="clinical-access-note small muted">{accessNote}</p>
+            )}
+
+            {historyOrigin && activeSection !== "history" && (
+              <div className="clinical-access-note">
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={() => selectSection("history")}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  Volver al historial
+                </button>
+              </div>
+            )}
+
+            {sectionDenied ? (
+              <section className="card chart-section-panel" role="alert">
+                <h2 id="clinical-section-title" tabIndex={-1}>
+                  {CHART_SECTION_LABELS[activeSection]}
+                </h2>
+                <p className="muted">
+                  Acceso restringido a esta sección en la vista actual.
+                </p>
+              </section>
+            ) : activeSection === "overview" ? (
+              <ClinicalOverviewPanel
+                patientId={patientId}
+                zone={zone}
+                permissions={permissions}
+                profile={clinicalProfile}
+                conditions={conditions}
+                allergies={allergies}
+                encounters={encounters}
+                carePlans={carePlans}
+                lastVisit={lastVisit}
+                measurementsSummary={measurementsSummary}
+                onSelectSection={(sec, recId) => selectSection(sec, recId)}
+              />
+            ) : activeSection === "history" ? (
+              <ClinicalHistoryPanel
+                patientId={patientId}
+                zone={zone}
+                permissions={permissions}
+                localHistory={history}
+                localError={sectionErrors.history ?? null}
+                onOpenReference={(targetSection, entityId) =>
+                  selectSection(targetSection, entityId, true)
+                }
+              />
+            ) : activeSection === "clinicalProfile" ? (
+              <ClinicalProfileSection
+                patientId={patientId}
+                patientName={patientName}
+                identityLine={identityLine}
+                zone={zone}
+                writable={canWriteChartSection(permissions, "clinicalProfile")}
+                profile={clinicalProfile}
+                profileView={clinicalProfileView}
+                error={sectionErrors.clinicalProfile ?? null}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "conditions" || activeSection === "allergies" ? (
+              <ClinicalRiskSection
+                section={activeSection}
+                patientId={patientId}
+                patientName={patientName}
+                identityLine={identityLine}
+                zone={zone}
+                writable={canWriteChartSection(permissions, activeSection)}
+                rows={activeSection === "conditions" ? conditions : allergies}
+                reviewView={
+                  activeSection === "conditions" ? conditionReview : allergyReview
+                }
+                error={sectionErrors[activeSection] ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "encounters" || activeSection === "notes" ? (
+              <ClinicalVisitsSection
+                section={activeSection}
+                patientId={patientId}
+                zone={zone}
+                writable={canWriteChartSection(permissions, activeSection)}
+                permissions={permissions}
+                encounters={encounters}
+                notes={notes}
+                measurements={measurements}
+                antecedents={antecedents}
+                immunizations={immunizations}
+                appointments={appointments}
+                error={sectionErrors[activeSection] ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "antecedents" || activeSection === "immunizations" ? (
+              <ClinicalBackgroundSection
+                section={activeSection}
+                patientId={patientId}
+                patientName={patientName}
+                identityLine={identityLine}
+                zone={zone}
+                writable={canWriteChartSection(permissions, activeSection)}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                encounters={encounters}
+                rows={activeSection === "antecedents" ? antecedents : immunizations}
+                error={sectionErrors[activeSection] ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "measurements" ? (
+              <ClinicalMeasurementsSection
+                patientId={patientId}
+                patientName={patientName}
+                identityLine={identityLine}
+                zone={zone}
+                writable={canWriteChartSection(permissions, "measurements")}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                encounters={encounters}
+                rows={measurements}
+                error={sectionErrors.measurements ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "declaredMedications" ? (
+              <ClinicalMedicationsSection
+                patientId={patientId}
+                patientName={patientName}
+                identityLine={identityLine}
+                zone={zone}
+                writable={canWriteChartSection(permissions, "declaredMedications")}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                canWriteEncounters={canWriteChartSection(permissions, "encounters")}
+                rows={declaredMedications}
+                encounters={encounters}
+                error={sectionErrors.declaredMedications ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "carePlans" ? (
+              <ClinicalCarePlansSection
+                patientId={patientId}
+                patientName={patientName}
+                zone={zone}
+                writable={canWriteChartSection(permissions, "carePlans")}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                canReadConditions={canReadSection(permissions.conditions)}
+                encounters={encounters}
+                conditions={conditions}
+                rows={carePlans}
+                error={sectionErrors.carePlans ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "diagnosticReports" ? (
+              <ClinicalDiagnosticReportsSection
+                patientId={patientId}
+                patientName={patientName}
+                zone={zone}
+                writable={canWriteChartSection(permissions, "diagnosticReports")}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                encounters={encounters}
+                rows={diagnosticReports}
+                error={sectionErrors.diagnosticReports ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "specialtyTemplates" ? (
+              <ClinicalSpecialtySection
+                patientId={patientId}
+                patientName={patientName}
+                zone={zone}
+                writable={canWriteChartSection(permissions, "specialtyTemplates")}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                encounters={encounters}
+                templates={specialtyTemplates}
+                templateVersions={specialtyTemplateVersions}
+                rows={specialtyRecords}
+                error={sectionErrors.specialtyTemplates ?? null}
+                selectedId={selectedRecordId}
+                onSelectId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "pediatric" ? (
+              <ClinicalPediatricSection
+                patientId={patientId}
+                patientName={patientName}
+                identityLine={identityLine}
+                birthDate={birthDate}
+                zone={zone}
+                canWriteEncounters={canWriteChartSection(permissions, "encounters")}
+                canReadConditions={canReadSection(permissions.conditions)}
+                canReadAllergies={canReadSection(permissions.allergies)}
+                canReadMeasurements={canReadSection(permissions.measurements)}
+                canWriteMeasurements={canWriteChartSection(permissions, "measurements")}
+                canReadImmunizations={canReadSection(permissions.immunizations)}
+                canWriteImmunizations={canWriteChartSection(permissions, "immunizations")}
+                encounters={encounters}
+                conditions={conditions}
+                allergies={allergies}
+                immunizations={immunizations}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId || undefined)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "dental" ? (
+              <ClinicalDentalSection
+                patientId={patientId}
+                patientName={patientName}
+                zone={zone}
+                writable={canWriteChartSection(permissions, "dental")}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                encounters={encounters}
+                rows={dentalFindings}
+                error={sectionErrors.specialtyTemplates ?? null}
+                selectedFindingId={selectedRecordId}
+                onSelectFindingId={selectRecordInCurrentSection}
+                onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : (
+              <section
+                className="chart-section-panel card"
+                aria-labelledby="clinical-section-title"
+              >
+                <p id="clinical-section-title" className="clinical-empty muted" tabIndex={-1}>
+                  No hay datos clínicos descargados o guardados en esta sección.
+                </p>
+              </section>
+            )}
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}

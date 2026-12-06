@@ -199,3 +199,13 @@ pub fn clinical_get_report_attachment(
     let id = request.entity_id.ok_or_else(ClinicalError::validation)?;
     with(&connection, |records| records.report_attachment_view(&id))
 }
+
+#[tauri::command]
+pub fn clinical_list_report_attachments(
+    connection: State<Mutex<Connection>>,
+    request: ResultsRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_report_attachments(&request.patient_id, &request.report_id)
+    })
+}

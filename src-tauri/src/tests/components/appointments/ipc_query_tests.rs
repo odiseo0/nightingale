@@ -50,6 +50,7 @@ fn create_at(
             professional_id: PROFESSIONAL.into(),
             service_id: SERVICE.into(),
             responsible_contact_id: None,
+            booking_reason: None,
             starts_at: starts.into(),
             ends_at: ends.into(),
         },
@@ -307,6 +308,7 @@ fn project_accepted(connection: &mut rusqlite::Connection, id: &str, version: i6
                     },
                     confirmed_at: None,
                     snapshots: snapshots(),
+                    booking_reason: None,
                     created_at: None,
                     updated_at: None,
                     version: item_version,
@@ -380,4 +382,253 @@ fn booking_context_marks_provisional_rows() {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct _Probe {
     from: String,
+}
+
+#[test]
+fn booking_reason_owner_save_and_permission_scoped_reads() {
+    use crate::components::identity::domain::{AccessRole, ClinicalLevel, ClinicalPermissions};
+    use crate::components::identity::repository::SqliteAccessStore;
+    use crate::components::sync::adapters::remote_models::{
+        AppointmentBookingReasonResponse, RemoteState,
+    };
+    use crate::components::sync::domain::RemoteItem;
+    use crate::components::sync::remote::{EntityType, RemoteChange, RemoteProjector as _};
+
+    let mut connection = database();
+
+    // 1. Assistant cannot create with booking_reason.
+    let err = create_appointment(
+        &mut connection,
+        CreateAppointmentRequest {
+            patient_id: PATIENT.into(),
+            professional_id: PROFESSIONAL.into(),
+            service_id: SERVICE.into(),
+            responsible_contact_id: None,
+            booking_reason: Some("Control de rutina".into()),
+            starts_at: "2026-05-04T13:00:00Z".into(),
+            ends_at: "2026-05-04T13:30:00Z".into(),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "PERMISSION_DENIED");
+
+    // 2. Switch selected access to Owner and save trimmed reason.
+    use crate::components::identity::repository::AccessStore as _;
+    let mut owner_access = access();
+    owner_access.role = AccessRole::Owner;
+    {
+        let tx = connection.transaction().unwrap();
+        SqliteAccessStore.save_access(&tx, &owner_access).unwrap();
+        tx.commit().unwrap();
+    }
+
+    // Blank or >240 chars fail validation.
+    let blank_err = create_appointment(
+        &mut connection,
+        CreateAppointmentRequest {
+            patient_id: PATIENT.into(),
+            professional_id: PROFESSIONAL.into(),
+            service_id: SERVICE.into(),
+            responsible_contact_id: None,
+            booking_reason: Some("   ".into()),
+            starts_at: "2026-05-04T13:00:00Z".into(),
+            ends_at: "2026-05-04T13:30:00Z".into(),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(blank_err.code, "VALIDATION_ERROR");
+
+    let created = create_appointment(
+        &mut connection,
+        CreateAppointmentRequest {
+            patient_id: PATIENT.into(),
+            professional_id: PROFESSIONAL.into(),
+            service_id: SERVICE.into(),
+            responsible_contact_id: None,
+            booking_reason: Some("  Control postoperatorio  ".into()),
+            starts_at: "2026-05-04T13:00:00Z".into(),
+            ends_at: "2026-05-04T13:30:00Z".into(),
+        },
+    )
+    .unwrap();
+    let appt_id = created.entity_key.as_str().unwrap().to_owned();
+
+    // 3. list_appointments ALWAYS omits booking_reason even for Owner.
+    let page = list_appointments(
+        &mut connection,
+        ListAppointmentsRequest {
+            from: "2026-05-04T00:00:00Z".into(),
+            until: "2026-05-05T00:00:00Z".into(),
+            professional_id: None,
+            service_id: None,
+            patient_id: None,
+            status: None,
+            page: Some(1),
+            shows: Some(10),
+        },
+    )
+    .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(
+        page.items[0]
+            .provisional
+            .as_ref()
+            .unwrap()
+            .state
+            .booking_reason,
+        None
+    );
+
+    // 4. get_appointment returns reason for Owner.
+    let detail = get_appointment(
+        &mut connection,
+        GetAppointmentRequest {
+            appointment_id: appt_id.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        detail
+            .provisional
+            .as_ref()
+            .unwrap()
+            .state
+            .booking_reason
+            .as_deref(),
+        Some("Control postoperatorio")
+    );
+
+    // 5. Project accepted appointment + booking_reason, then test Assistant with encounters=None vs encounters=Read.
+    project_accepted(&mut connection, &appt_id, 1, "scheduled");
+    let scope = owner_access.context.clone();
+    crate::platform::sqlite::in_transaction(&mut connection, |tx| {
+        let proj = AppointmentBookingReasonResponse {
+            account_id: scope.account_id.as_str().to_owned().try_into().unwrap(),
+            appointment_id: appt_id.clone().try_into().unwrap(),
+            booking_reason: Some("Control aceptado".into()),
+            version: 1,
+        };
+        let item = RemoteItem {
+            entity_type: "appointment_booking_reason".into(),
+            entity_key: serde_json::json!(appt_id),
+            entity_version: 1,
+            state: serde_json::to_value(&proj).unwrap(),
+        };
+        crate::components::appointments::adapters::projector::AppointmentProjector
+            .project(
+                tx,
+                &scope,
+                &RemoteChange::Upsert {
+                    item,
+                    state: Box::new(RemoteState::AppointmentBookingReason(proj)),
+                },
+            )
+            .map_err(|e| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(e.message)))
+            })
+    })
+    .unwrap();
+
+    // Assistant with encounters=None cannot read reason.
+    let mut no_encounters = access();
+    no_encounters.clinical_permissions = Some(ClinicalPermissions {
+        clinical_profile: ClinicalLevel::Read,
+        conditions: ClinicalLevel::Read,
+        allergies: ClinicalLevel::Read,
+        encounters: ClinicalLevel::None,
+        notes: ClinicalLevel::None,
+        measurements: ClinicalLevel::None,
+        immunizations: ClinicalLevel::None,
+        antecedents: ClinicalLevel::None,
+        care_plans: ClinicalLevel::None,
+        declared_medications: ClinicalLevel::None,
+        diagnostic_reports: ClinicalLevel::None,
+        specialty_templates: ClinicalLevel::None,
+    });
+    {
+        let tx = connection.transaction().unwrap();
+        SqliteAccessStore.save_access(&tx, &no_encounters).unwrap();
+        tx.commit().unwrap();
+    }
+    let denied_detail = get_appointment(
+        &mut connection,
+        GetAppointmentRequest {
+            appointment_id: appt_id.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        denied_detail
+            .accepted
+            .as_ref()
+            .unwrap()
+            .state
+            .booking_reason,
+        None
+    );
+
+    // Assistant with encounters=Read sees accepted reason.
+    let mut with_encounters = no_encounters;
+    with_encounters
+        .clinical_permissions
+        .as_mut()
+        .unwrap()
+        .encounters = ClinicalLevel::Read;
+    {
+        let tx = connection.transaction().unwrap();
+        SqliteAccessStore
+            .save_access(&tx, &with_encounters)
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    let allowed_detail = get_appointment(
+        &mut connection,
+        GetAppointmentRequest {
+            appointment_id: appt_id.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        allowed_detail
+            .accepted
+            .as_ref()
+            .unwrap()
+            .state
+            .booking_reason
+            .as_deref(),
+        Some("Control aceptado")
+    );
+
+    // Removing appointment_booking_reason clears it cleanly.
+    crate::platform::sqlite::in_transaction(&mut connection, |tx| {
+        crate::components::appointments::adapters::projector::AppointmentProjector
+            .project(
+                tx,
+                &scope,
+                &RemoteChange::Remove {
+                    entity_type: EntityType::AppointmentBookingReason,
+                    key: serde_json::json!(appt_id),
+                },
+            )
+            .map_err(|e| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(e.message)))
+            })
+    })
+    .unwrap();
+    let cleared_detail = get_appointment(
+        &mut connection,
+        GetAppointmentRequest {
+            appointment_id: appt_id,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        cleared_detail
+            .accepted
+            .as_ref()
+            .unwrap()
+            .state
+            .booking_reason,
+        None
+    );
 }

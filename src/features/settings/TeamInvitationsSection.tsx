@@ -1,0 +1,202 @@
+import { FormEvent, useState } from "react";
+import Modal from "../../components/primitives/Modal";
+import {
+  createInvitation,
+  revokeInvitation,
+  type AccountCommandError,
+  type AccountInvitation,
+} from "../../shared/api/account";
+import { clinicalErrorMessage } from "../clinical/presentation";
+
+const invitationStatusLabels: Record<AccountInvitation["status"], string> = {
+  pending: "Pendiente",
+  accepted: "Aceptada",
+  revoked: "Revocada",
+  expired: "Expirada",
+};
+
+interface Props {
+  invitations: AccountInvitation[];
+  loading: boolean;
+  onRefresh: () => Promise<void>;
+  onNotice: (message: string) => void;
+  onError: (message: string, operationId?: string) => void;
+}
+
+/** T41 · Gestión online de invitaciones de asistentes (crear, revocar, volver a invitar). */
+export default function TeamInvitationsSection({
+  invitations,
+  loading,
+  onRefresh,
+  onNotice,
+  onError,
+}: Props) {
+  const [inviteeUserId, setInviteeUserId] = useState("");
+  const [sending, setSending] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState<AccountInvitation | null>(null);
+
+  async function submitInvitation(userId: string) {
+    if (sending) return;
+    setSending(true);
+    try {
+      const result = await createInvitation({ inviteeUserId: userId.trim() });
+      if (result.status === "accepted") {
+        setInviteeUserId("");
+        onNotice("Invitación registrada en Nightingale API.");
+        await onRefresh();
+      } else {
+        onError(
+          result.code === "SEAT_LIMIT_REACHED"
+            ? "Se alcanzó el límite de asientos del plan."
+            : "Nightingale API no aceptó la invitación.",
+        );
+      }
+    } catch (err: unknown) {
+      onError(clinicalErrorMessage(err), (err as AccountCommandError | null)?.operationId);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await submitInvitation(inviteeUserId);
+  }
+
+  async function handleConfirmRevoke() {
+    if (!confirmRevoke || revoking) return;
+    setRevoking(true);
+    try {
+      const result = await revokeInvitation({
+        invitationId: confirmRevoke.id,
+        expectedVersion: confirmRevoke.version,
+      });
+      setConfirmRevoke(null);
+      if (result.status === "accepted") {
+        onNotice("Invitación revocada.");
+        await onRefresh();
+      } else {
+        onError("La invitación cambió antes de revocarla. Recarga la lista.");
+      }
+    } catch (err: unknown) {
+      setConfirmRevoke(null);
+      onError(clinicalErrorMessage(err), (err as AccountCommandError | null)?.operationId);
+    } finally {
+      setRevoking(false);
+    }
+  }
+
+  return (
+    <section className="chart-section-panel card" aria-label="Invitaciones de asistentes">
+      <h2>Invitaciones de asistentes</h2>
+      <p className="muted">
+        Nightingale API identifica al usuario invitado mediante su UUID de identidad. Todas las acciones de invitación requieren conexión.
+      </p>
+
+      <form className="clinical-editor-form" onSubmit={(e) => void handleFormSubmit(e)}>
+        <div className="clinical-editor-grid">
+          <div className="field">
+            <label htmlFor="team-invitee-user-id">UUID del usuario a invitar</label>
+            <input
+              id="team-invitee-user-id"
+              name="inviteeUserId"
+              value={inviteeUserId}
+              onChange={(e) => setInviteeUserId(e.target.value)}
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+            />
+          </div>
+        </div>
+        <div className="dialog-actions">
+          <button type="submit" className="btn btn--primary" disabled={sending}>
+            {sending ? "Enviando..." : "Enviar invitación"}
+          </button>
+        </div>
+      </form>
+
+      {loading ? (
+        <p className="muted">Cargando invitaciones...</p>
+      ) : invitations.length === 0 ? (
+        <p className="muted">No hay invitaciones registradas en esta cuenta.</p>
+      ) : (
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Listado de invitaciones">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Usuario invitado</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Expira</th>
+                <th scope="col">Versión</th>
+                <th scope="col">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invitations.map((inv) => (
+                <tr key={inv.id}>
+                  <th scope="row">{inv.inviteeUserId}</th>
+                  <td>{invitationStatusLabels[inv.status]}</td>
+                  <td>{inv.expiresAt.slice(0, 10)}</td>
+                  <td>{inv.version}</td>
+                  <td>
+                    {inv.status === "pending" && (
+                      <button
+                        type="button"
+                        className="btn small-button"
+                        onClick={() => setConfirmRevoke(inv)}
+                      >
+                        Revocar
+                      </button>
+                    )}
+                    {(inv.status === "revoked" || inv.status === "expired") && (
+                      <button
+                        type="button"
+                        className="btn small-button"
+                        disabled={sending}
+                        onClick={() => void submitInvitation(inv.inviteeUserId)}
+                      >
+                        Volver a invitar
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <Modal
+        open={confirmRevoke !== null}
+        title="Revocar invitación"
+        onClose={() => setConfirmRevoke(null)}
+        alert
+        maxWidth={460}
+      >
+        <p className="muted">
+          La invitación pendiente para {confirmRevoke?.inviteeUserId} dejará de ser válida.
+        </p>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={revoking}
+            onClick={() => setConfirmRevoke(null)}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn--danger"
+            disabled={revoking}
+            onClick={() => void handleConfirmRevoke()}
+          >
+            {revoking ? "Revocando..." : "Confirmar revocación"}
+          </button>
+        </div>
+      </Modal>
+    </section>
+  );
+}

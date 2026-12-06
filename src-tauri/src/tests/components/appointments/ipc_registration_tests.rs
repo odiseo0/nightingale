@@ -2,13 +2,18 @@
 //! manifest entry and an explicit capability permission.
 use serde_json::json;
 
-const COMMANDS: [(&str, &str); 10] = [
+const COMMANDS: [(&str, &str); 12] = [
     ("appointments_create_appointment", "inbound_commands"),
     ("appointments_confirm_appointment", "inbound_commands"),
     ("appointments_reschedule_appointment", "inbound_commands"),
     ("appointments_cancel_appointment", "inbound_commands"),
     ("appointments_complete_appointment", "inbound_commands"),
     ("appointments_mark_no_show", "inbound_commands"),
+    ("appointments_discard_conflict", "inbound_commands"),
+    (
+        "appointments_resolve_conflict_reschedule",
+        "inbound_commands",
+    ),
     ("appointments_list_appointments", "inbound_queries"),
     ("appointments_get_appointment", "inbound_queries"),
     ("appointments_get_history", "inbound_queries"),

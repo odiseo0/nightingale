@@ -1,9 +1,13 @@
 //! Specific account commands. IPC never accepts a cloud scope or envelope.
 use super::super::{
-    application::{self, AccountChange, AccountError, AccountMutationResult, Result},
+    application::{
+        self, AccountChange, AccountDevicesPage, AccountError, AccountInvitationView,
+        AccountMemberView, AccountMutationResult, AccountPage, MemberClinicalPermissionsView,
+        Result,
+    },
     domain::{
-        AccountDetailsPatch, AccountPolicy, AccountStatus, AccountView, Preference, PreferenceKey,
-        Preferences, Theme,
+        AccountDetailsPatch, AccountPolicyPatch, AccountStatus, AccountView, HourFormat,
+        Preference, PreferenceKey, Preferences, Theme,
     },
 };
 use super::{desktop, outbound::SqliteAccountRepository};
@@ -12,7 +16,10 @@ use crate::{
         domain::{AccessRole, AccountAccess, ClinicalPermissions},
         repository::SqliteAccessStore,
     },
-    shared_kernel::{SystemClock, id::UserId},
+    shared_kernel::{
+        SystemClock,
+        id::{DeviceId, OperationId, UserId},
+    },
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -24,6 +31,7 @@ use tauri::{AppHandle, State};
 pub struct PreferencesDto {
     pub theme: String,
     pub services_show_inactive: bool,
+    pub hour_format: String,
 }
 
 impl From<Preferences> for PreferencesDto {
@@ -31,6 +39,7 @@ impl From<Preferences> for PreferencesDto {
         Self {
             theme: value.theme.as_str().to_owned(),
             services_show_inactive: value.services_show_inactive,
+            hour_format: value.hour_format.as_str().to_owned(),
         }
     }
 }
@@ -39,6 +48,8 @@ impl From<Preferences> for PreferencesDto {
 #[serde(rename_all = "camelCase")]
 pub struct AccountPolicyDto {
     pub no_show_grace_minutes: i64,
+    pub reminders_enabled: bool,
+    pub reminder_include_appointment_link: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -71,6 +82,8 @@ impl From<AccountView> for AccountViewDto {
             location_country: view.location_country,
             policy: AccountPolicyDto {
                 no_show_grace_minutes: view.policy.no_show_grace_minutes(),
+                reminders_enabled: view.policy.reminders_enabled(),
+                reminder_include_appointment_link: view.policy.reminder_include_appointment_link(),
             },
             status: view.status.as_str().to_owned(),
             version: view.version,
@@ -108,6 +121,11 @@ impl PreferenceRequest {
                     AccountError::new("VALIDATION_ERROR", "la preferencia debe ser booleana")
                 })?,
             )),
+            PreferenceKey::HourFormat => Ok(Preference::HourFormat(HourFormat::try_from(
+                self.value.as_str().ok_or_else(|| {
+                    AccountError::new("VALIDATION_ERROR", "el formato de hora debe ser texto")
+                })?,
+            )?)),
         }
     }
 }
@@ -123,7 +141,12 @@ pub struct DetailsRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PolicyRequest {
     pub expected_version: i64,
-    pub no_show_grace_minutes: i64,
+    #[serde(default)]
+    pub no_show_grace_minutes: Option<i64>,
+    #[serde(default)]
+    pub reminders_enabled: Option<bool>,
+    #[serde(default)]
+    pub reminder_include_appointment_link: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +162,74 @@ pub struct MemberClinicalPermissionsRequest {
     pub user_id: UserId,
     pub expected_membership_version: i64,
     pub clinical_permissions: ClinicalPermissions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PageRequest {
+    #[serde(default = "default_page")]
+    pub page: u64,
+    #[serde(default = "default_shows")]
+    pub shows: u16,
+}
+
+fn default_page() -> u64 {
+    1
+}
+
+fn default_shows() -> u16 {
+    100
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InvitationPageRequest {
+    #[serde(default = "default_page")]
+    pub page: u64,
+    #[serde(default = "default_shows")]
+    pub shows: u16,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UserIdRequest {
+    pub user_id: UserId,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateInvitationRequest {
+    pub invitee_user_id: UserId,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RevokeInvitationRequest {
+    pub invitation_id: OperationId,
+    pub expected_version: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MembershipStatusRequest {
+    pub user_id: UserId,
+    pub expected_version: i64,
+    pub status: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DeviceVersionRequest {
+    pub device_id: DeviceId,
+    pub expected_version: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OperationIdRequest {
+    pub operation_id: OperationId,
 }
 
 fn selected_access(connection: &Connection) -> Result<AccountAccess> {
@@ -226,7 +317,11 @@ pub async fn account_update_policy(
     desktop::execute(
         app,
         request.expected_version,
-        AccountChange::Policy(AccountPolicy::new(request.no_show_grace_minutes)?),
+        AccountChange::PolicyPatch(AccountPolicyPatch::new(
+            request.no_show_grace_minutes,
+            request.reminders_enabled,
+            request.reminder_include_appointment_link,
+        )?),
     )
     .await
 }
@@ -258,6 +353,160 @@ pub async fn account_set_member_clinical_permissions(
         },
     )
     .await
+}
+
+#[tauri::command]
+pub async fn account_list_members(
+    app: AppHandle,
+    request: Option<PageRequest>,
+) -> Result<AccountPage<AccountMemberView>> {
+    let page = request.as_ref().map_or(1, |r| r.page);
+    let shows = request.as_ref().map_or(100, |r| r.shows);
+    match desktop::query_owner(app, desktop::AccountQuery::ListMembers { page, shows }).await? {
+        desktop::AccountQueryOutput::Members(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_get_member_clinical_permissions(
+    app: AppHandle,
+    request: UserIdRequest,
+) -> Result<MemberClinicalPermissionsView> {
+    match desktop::query_owner(
+        app,
+        desktop::AccountQuery::MemberClinicalPermissions {
+            user_id: request.user_id,
+        },
+    )
+    .await?
+    {
+        desktop::AccountQueryOutput::MemberClinicalPermissions(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_list_invitations(
+    app: AppHandle,
+    request: Option<InvitationPageRequest>,
+) -> Result<AccountPage<AccountInvitationView>> {
+    let page = request.as_ref().map_or(1, |r| r.page);
+    let shows = request.as_ref().map_or(100, |r| r.shows);
+    let status = request.and_then(|r| r.status);
+    match desktop::query_owner(
+        app,
+        desktop::AccountQuery::ListInvitations {
+            page,
+            shows,
+            status,
+        },
+    )
+    .await?
+    {
+        desktop::AccountQueryOutput::Invitations(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_create_invitation(
+    app: AppHandle,
+    request: CreateInvitationRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        0,
+        AccountChange::CreateInvitation {
+            invitation_id: OperationId::try_from(
+                "019a1234-0000-7000-8000-000000000000".to_owned(),
+            )?,
+            invitee_user_id: request.invitee_user_id,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_revoke_invitation(
+    app: AppHandle,
+    request: RevokeInvitationRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_version,
+        AccountChange::RevokeInvitation {
+            invitation_id: request.invitation_id,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_set_membership_status(
+    app: AppHandle,
+    request: MembershipStatusRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_version,
+        AccountChange::SetMembershipStatus {
+            user_id: request.user_id,
+            status: AccountStatus::try_from(request.status.as_str())?,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_list_devices(
+    app: AppHandle,
+    request: Option<PageRequest>,
+) -> Result<AccountDevicesPage> {
+    let page = request.as_ref().map_or(1, |r| r.page);
+    let shows = request.as_ref().map_or(100, |r| r.shows);
+    match desktop::query_owner(app, desktop::AccountQuery::ListDevices { page, shows }).await? {
+        desktop::AccountQueryOutput::Devices(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_revoke_device(
+    app: AppHandle,
+    request: DeviceVersionRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_version,
+        AccountChange::RevokeAccountDevice {
+            device_id: request.device_id,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_restore_device(
+    app: AppHandle,
+    request: DeviceVersionRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_version,
+        AccountChange::RestoreAccountDevice {
+            device_id: request.device_id,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_check_operation_result(
+    app: AppHandle,
+    request: OperationIdRequest,
+) -> Result<AccountMutationResult> {
+    desktop::check_operation_result(app, request.operation_id).await
 }
 
 #[cfg(test)]
@@ -427,6 +676,17 @@ mod tests {
             "account_update_details",
             "account_update_policy",
             "account_set_status",
+            "account_set_member_clinical_permissions",
+            "account_list_members",
+            "account_get_member_clinical_permissions",
+            "account_list_invitations",
+            "account_create_invitation",
+            "account_revoke_invitation",
+            "account_set_membership_status",
+            "account_list_devices",
+            "account_revoke_device",
+            "account_restore_device",
+            "account_check_operation_result",
         ] {
             assert!(build.contains(&format!("\"{command}\"")));
             assert!(lib.contains(&format!(
@@ -450,7 +710,7 @@ mod tests {
             serde_json::to_value(PreferencesDto::from(Preferences::default())).unwrap();
         assert_eq!(
             preferences,
-            json!({"theme":"system","servicesShowInactive":true})
+            json!({"theme":"system","servicesShowInactive":true,"hourFormat":"24"})
         );
     }
 }

@@ -349,3 +349,227 @@ fn member_clinical_permissions_are_online_owner_scoped_to_user_without_outbox() 
         );
     });
 }
+
+#[test]
+fn communications_policy_patch_team_invitations_devices_and_receipt_lookup() {
+    use crate::components::account::adapters::outbound::SqliteAccountRepository;
+    use crate::components::account::application::AccountReadRepository;
+    use crate::components::account::domain::{AccountPolicyPatch, HourFormat, Preference};
+    use crate::shared_kernel::SystemClock;
+    use crate::shared_kernel::id::{DeviceId, OperationId, UserId};
+
+    let mut connection = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+    let scope = access().context;
+    let mut repo = SqliteAccountRepository {
+        connection: &mut connection,
+        clock: &SystemClock,
+    };
+    let saved = repo
+        .set_preference(&scope, Preference::HourFormat(HourFormat::H12))
+        .unwrap();
+    assert_eq!(saved.hour_format, HourFormat::H12);
+
+    assert!(AccountPolicyPatch::new(None, Some(false), Some(true)).is_err());
+
+    tauri::async_runtime::block_on(async {
+        let server = TestApi::new(17, |request| {
+            if request.starts_with("GET /v1/accounts/") && request.contains("/access ") {
+                let mut acc = access_response();
+                acc["allowedActions"] = json!([
+                    "UpdateAccountPolicy",
+                    "CreateInvitation",
+                    "RevokeInvitation",
+                    "SetMembershipStatus",
+                    "RevokeAccountDevice",
+                    "RestoreAccountDevice"
+                ]);
+                return (200, acc);
+            }
+            if request.starts_with("GET /v1/accounts/") && request.contains("/members?") {
+                return (
+                    200,
+                    json!({
+                        "items": [{
+                            "userId": USER,
+                            "displayName": "Owner",
+                            "role": "owner",
+                            "status": "active",
+                            "createdAt": null,
+                            "updatedAt": null,
+                            "version": 1
+                        }],
+                        "total": 1
+                    }),
+                );
+            }
+            if request.starts_with("GET /v1/accounts/")
+                && request.contains("/clinical-permissions ")
+            {
+                return (
+                    200,
+                    json!({
+                        "userId": USER,
+                        "clinicalPermissions": access_response()["clinicalPermissions"],
+                        "membershipVersion": 2
+                    }),
+                );
+            }
+            if request.starts_with("GET /v1/accounts/") && request.contains("/invitations?") {
+                return (
+                    200,
+                    json!({
+                        "items": [{
+                            "id": "019a1234-0000-7000-8000-000000000030",
+                            "accountId": ACCOUNT,
+                            "inviteeUserId": "019a1234-0000-7000-8000-000000000021",
+                            "createdByUserId": USER,
+                            "status": "pending",
+                            "createdAt": null,
+                            "updatedAt": null,
+                            "expiresAt": "2026-12-13T12:00:00Z",
+                            "acceptedAt": null,
+                            "version": 1
+                        }],
+                        "total": 1
+                    }),
+                );
+            }
+            if request.starts_with("GET /v1/accounts/") && request.contains("/devices?") {
+                return (
+                    200,
+                    json!({
+                        "items": [{
+                            "deviceId": DEVICE,
+                            "displayName": "Nightingale (windows)",
+                            "status": "active",
+                            "clientVersion": "0.1.0",
+                            "localSchemaVersion": 15,
+                            "lastSeenAt": "2026-12-06T12:00:00Z",
+                            "version": 1
+                        }],
+                        "total": 1
+                    }),
+                );
+            }
+            if request.starts_with("GET /v1/accounts/") && request.contains("/sync/operations/") {
+                return (
+                    200,
+                    json!({
+                        "operationId": "019a1234-0000-7000-8000-000000000044",
+                        "status": "accepted",
+                        "entityVersion": 2,
+                        "state": null,
+                        "error": null
+                    }),
+                );
+            }
+            (200, reply(request, "accepted", None))
+        });
+
+        let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+        let token = Secret::new("synthetic-secret".into()).unwrap();
+        let mut acc = access();
+        acc.allowed_actions = vec![
+            "UpdateAccountPolicy".into(),
+            "CreateInvitation".into(),
+            "RevokeInvitation".into(),
+            "SetMembershipStatus".into(),
+            "RevokeAccountDevice".into(),
+            "RestoreAccountDevice".into(),
+        ];
+        let remote = OnlineAccount {
+            http: &http,
+            token: &token,
+            scope: &acc.context,
+        };
+
+        let patch = AccountPolicyPatch::new(None, Some(false), Some(false)).unwrap();
+        let policy_res =
+            application::update_account_policy_patch(&remote, &acc, 1, patch, &UuidV7Generator)
+                .await
+                .unwrap();
+        assert_eq!(policy_res.status, MutationStatus::Accepted);
+
+        let invitee = UserId::try_from("019a1234-0000-7000-8000-000000000021".to_owned()).unwrap();
+        let inv_create =
+            application::create_invitation(&remote, &acc, invitee.clone(), &UuidV7Generator)
+                .await
+                .unwrap();
+        assert_eq!(inv_create.status, MutationStatus::Accepted);
+
+        let inv_id =
+            OperationId::try_from("019a1234-0000-7000-8000-000000000030".to_owned()).unwrap();
+        let inv_revoke = application::revoke_invitation(&remote, &acc, inv_id, 1, &UuidV7Generator)
+            .await
+            .unwrap();
+        assert_eq!(inv_revoke.status, MutationStatus::Accepted);
+
+        let mem_status = application::set_membership_status(
+            &remote,
+            &acc,
+            invitee.clone(),
+            2,
+            AccountStatus::Inactive,
+            &UuidV7Generator,
+        )
+        .await
+        .unwrap();
+        assert_eq!(mem_status.status, MutationStatus::Accepted);
+
+        let dev_id = DeviceId::try_from("019a1234-0000-7000-8000-000000000099".to_owned()).unwrap();
+        let dev_revoke =
+            application::revoke_account_device(&remote, &acc, dev_id.clone(), 1, &UuidV7Generator)
+                .await
+                .unwrap();
+        assert_eq!(dev_revoke.status, MutationStatus::Accepted);
+
+        let dev_restore =
+            application::restore_account_device(&remote, &acc, dev_id, 2, &UuidV7Generator)
+                .await
+                .unwrap();
+        assert_eq!(dev_restore.status, MutationStatus::Accepted);
+
+        let members = remote.list_members(1, 100).await.unwrap();
+        assert_eq!(members.total, 1);
+        let perms = remote
+            .get_member_clinical_permissions(&invitee)
+            .await
+            .unwrap();
+        assert_eq!(perms.membership_version, 2);
+        let invitations = remote
+            .list_invitations(1, 100, Some("pending"))
+            .await
+            .unwrap();
+        assert_eq!(invitations.total, 1);
+        let devices = remote.list_devices(1, 100).await.unwrap();
+        assert_eq!(devices.current_device_id, DEVICE);
+        assert_eq!(devices.total, 1);
+
+        let check_id =
+            OperationId::try_from("019a1234-0000-7000-8000-000000000044".to_owned()).unwrap();
+        let receipt = remote.check_operation_result(&check_id).await.unwrap();
+        assert_eq!(receipt.status, MutationStatus::Accepted);
+        assert_eq!(receipt.entity_version, Some(2));
+
+        let requests = server.finish();
+        assert_eq!(
+            operation(&requests[1])["payload"],
+            json!({"remindersEnabled":false,"reminderIncludeAppointmentLink":false})
+        );
+        assert_eq!(operation(&requests[3])["expectedVersion"], 0);
+        assert_eq!(
+            operation(&requests[3])["payload"],
+            json!({"inviteeUserId":invitee.as_str()})
+        );
+        assert_eq!(operation(&requests[5])["payload"], json!({}));
+        assert_eq!(
+            operation(&requests[7])["payload"],
+            json!({"status":"inactive"})
+        );
+        assert_eq!(operation(&requests[9])["payload"], json!({}));
+        assert_eq!(operation(&requests[11])["payload"], json!({}));
+        assert!(requests[16].starts_with(&format!(
+            "GET /v1/accounts/{ACCOUNT}/sync/operations/019a1234-0000-7000-8000-000000000044 "
+        )));
+    });
+}

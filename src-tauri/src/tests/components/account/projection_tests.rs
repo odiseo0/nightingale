@@ -93,6 +93,50 @@ fn projection_is_scoped_replay_safe_and_remove_keeps_preferences() {
 }
 
 #[test]
+fn projection_persists_communications_policy_and_defaults_legacy_payload() {
+    let mut c = database();
+    let a = scope(1);
+    let custom = SyncChange {
+        entity_type: EntityType::Account,
+        entity_key: json!(a.account_id),
+        entity_version: 2,
+        change_kind: ChangeKind::Upsert,
+        state: json!({
+            "id": a.account_id,
+            "kind": "independent",
+            "ownerUserId": a.user_id,
+            "displayName": "Synthetic 2",
+            "timeZone": "America/Caracas",
+            "locationName": "Synthetic",
+            "locationAddress": "Synthetic",
+            "locationCity": "Synthetic",
+            "locationState": "Synthetic",
+            "locationCountry": "VE",
+            "noShowGraceMinutes": 20,
+            "remindersEnabled": false,
+            "reminderIncludeAppointmentLink": false,
+            "status": "active",
+            "version": 2,
+            "createdAt": null,
+            "updatedAt": null
+        }),
+    }
+    .translate(&a)
+    .unwrap();
+    let tx = c.transaction().unwrap();
+    AccountProjector.project(&tx, &a, &custom).unwrap();
+    tx.commit().unwrap();
+    let repo = SqliteAccountRepository {
+        connection: &mut c,
+        clock: &SystemClock,
+    };
+    let policy = repo.account_policy(&a).unwrap().unwrap();
+    assert_eq!(policy.no_show_grace_minutes(), 20);
+    assert!(!policy.reminders_enabled());
+    assert!(!policy.reminder_include_appointment_link());
+}
+
+#[test]
 fn snapshot_reset_rebuilds_own_scope_and_ignores_other_types() {
     let mut c = database();
     let a = scope(1);

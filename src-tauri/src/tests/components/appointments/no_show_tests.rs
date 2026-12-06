@@ -50,7 +50,7 @@ fn seed_account(connection: &rusqlite::Connection, grace: i64) {
     let scope = access().context;
     connection
         .execute(
-            "INSERT INTO account_view VALUES (?1,?2,?3,'Consultorio Sintético','America/Caracas','Consultorio Central','Av. Principal 1','Caracas','Distrito Capital','VE',?4,'active',1,NULL)",
+            "INSERT INTO account_view (account_id,user_id,device_id,display_name,time_zone,location_name,location_address,location_city,location_state,location_country,no_show_grace_minutes,status,version,updated_at) VALUES (?1,?2,?3,'Consultorio Sintético','America/Caracas','Consultorio Central','Av. Principal 1','Caracas','Distrito Capital','VE',?4,'active',1,NULL)",
             params![
                 scope.account_id.as_str(),
                 scope.user_id.as_str(),

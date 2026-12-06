@@ -1,60 +1,118 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CaretLeft, CaretRight, CircleNotch, Funnel, Plus } from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  getBookingContext, listAppointments,
-  type AppointmentState, type AppointmentStatus, type BookingContext,
-  type EntityRow, visibleOf,
+  CalendarBlank,
+  CaretLeft,
+  CaretRight,
+  CircleNotch,
+  Plus,
+  X,
+} from "@phosphor-icons/react";
+import Modal from "../../components/primitives/Modal";
+import {
+  getBookingContext,
+  listAppointments,
+  visibleOf,
+  type AppointmentState,
+  type BookingContext,
+  type EntityRow,
 } from "../../shared/api/appointments";
 import { getAccountView } from "../../shared/api/account";
 import {
-  civilToday, dayRange, errorMessage, formatDateLong, formatTime, formatTimeEnd,
-  patientNameOf, shiftCivil, showsProfessionalColumn, statusLabel,
+  listBlocks,
+  listExceptions,
+  listRules,
+  type BlockState,
+  type EntityRow as ScheduleRow,
+  type ExceptionState,
+  type RuleState,
+} from "../../shared/api/scheduling";
+import {
+  civilToday,
+  dayRange,
+  errorMessage,
+  shiftCivil,
+  showsProfessionalColumn,
 } from "./presentation";
+import {
+  buildDailyTimeline,
+  collectAllPages,
+  formatAgendaHeading,
+  greetingForZone,
+  shiftMonth,
+  type AgendaStatusFilter,
+  type AgendaView,
+} from "./schedule-view";
+import { patientNameOf } from "./presentation";
 import AppointmentDetail from "./AppointmentDetail";
+import BookingForm from "./BookingForm";
+import DailyTimeline from "./DailyTimeline";
+import MonthPage from "./MonthPage";
+import RescheduleForm from "./RescheduleForm";
 import WeekPage from "./WeekPage";
-import AppointmentListPage from "./AppointmentListPage";
 
 interface Filters {
   professionalId: string;
   serviceId: string;
-  status: string;
 }
-
-type AgendaView = "day" | "week" | "list";
 
 const NO_FILTER = "";
 const STORAGE_KEY = "agenda:estado";
 const MESSAGE_KEY = "agenda:mensaje";
 const FOCUS_RETURN_KEY = "agenda:retornoFoco";
-const WIDE_QUERY = "(min-width: 1024px)";
+
+const STATUS_FILTER_OPTIONS: [AgendaStatusFilter, string][] = [
+  ["active", "Citas activas"],
+  ["all", "Todas"],
+  ["scheduled", "Programadas"],
+  ["confirmed", "Confirmadas"],
+  ["completed", "Atendidas"],
+  ["no_show", "Ausencias"],
+  ["cancelled", "Canceladas"],
+];
 
 type SessionState = "loading" | "ready" | "no-session";
 
 export default function AgendaPage() {
-  const navigate = useNavigate();
   const [session, setSession] = useState<SessionState>("loading");
   const [context, setContext] = useState<BookingContext | null>(null);
   const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
+  const [practiceName, setPracticeName] = useState("");
   const [zone, setZone] = useState("UTC");
   const [civil, setCivil] = useState<string | null>(null);
+  const [view, setView] = useState<AgendaView>("day");
+  const [statusFilter, setStatusFilter] = useState<AgendaStatusFilter>("active");
   const [filters, setFilters] = useState<Filters>({
-    professionalId: NO_FILTER, serviceId: NO_FILTER, status: NO_FILTER,
+    professionalId: NO_FILTER,
+    serviceId: NO_FILTER,
   });
   const [rows, setRows] = useState<EntityRow<AppointmentState>[] | null>(null);
-  const [total, setTotal] = useState(0);
+  const [rules, setRules] = useState<ScheduleRow<RuleState>[]>([]);
+  const [exceptions, setExceptions] = useState<ScheduleRow<ExceptionState>[]>([]);
+  const [blocks, setBlocks] = useState<ScheduleRow<BlockState>[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [bookingDialog, setBookingDialog] = useState<{
+    date: string;
+    startClock?: string | null;
+    endClock?: string | null;
+  } | null>(null);
+  const [bookingDirty, setBookingDirty] = useState(false);
+  const [bookingDiscardConfirm, setBookingDiscardConfirm] = useState(false);
+  const [rescheduleRow, setRescheduleRow] = useState<EntityRow<AppointmentState> | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [view, setView] = useState<AgendaView>("day");
-  const [isWide, setIsWide] = useState(() => window.matchMedia(WIDE_QUERY).matches);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpDateValue, setJumpDateValue] = useState("");
+
   const generation = useRef(0);
   const rowsRef = useRef<EntityRow<AppointmentState>[] | null>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusReturnIdRef = useRef<string | null>(null);
+  const jumpInputRef = useRef<HTMLInputElement>(null);
 
-  /* Restaurar fecha/filtros/selección entre navegaciones. */
+  /* Restaurar fecha, vista, filtros y selección entre navegaciones. */
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
@@ -62,49 +120,65 @@ export default function AgendaPage() {
         const saved = JSON.parse(raw) as {
           civil?: string;
           filters?: Filters;
+          statusFilter?: AgendaStatusFilter;
           selectedId?: string | null;
-          view?: AgendaView;
+          view?: AgendaView | "list";
         };
         if (saved.civil) setCivil(saved.civil);
         if (saved.filters) setFilters(saved.filters);
+        if (saved.statusFilter) setStatusFilter(saved.statusFilter);
         if (saved.selectedId) setSelectedId(saved.selectedId);
-        if (saved.view) setView(saved.view);
+        if (saved.view === "day" || saved.view === "week" || saved.view === "month") {
+          setView(saved.view);
+        } else if (saved.view === "list") {
+          setView("day");
+        }
       }
       const message = sessionStorage.getItem(MESSAGE_KEY);
       if (message) {
         sessionStorage.removeItem(MESSAGE_KEY);
         setNotice(message);
       }
-    } catch { /* estado previo ilegible: se ignora */ }
+    } catch {
+      /* estado previo ilegible: se ignora */
+    }
   }, []);
 
   useEffect(() => {
     if (civil === null) return;
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ civil, filters, selectedId, view }));
-  }, [civil, filters, selectedId, view]);
-
-  useEffect(() => {
-    const media = window.matchMedia(WIDE_QUERY);
-    const onChange = () => setIsWide(media.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, []);
+    sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ civil, filters, statusFilter, selectedId, view }),
+    );
+  }, [civil, filters, statusFilter, selectedId, view]);
 
   const loadContext = useCallback(async () => {
     setSession("loading");
     try {
-      const [data, screen] = await Promise.all([getBookingContext(), getAccountView()]);
+      const [data, screen, rulesResult, exceptionsResult, blocksResult] = await Promise.all([
+        getBookingContext(),
+        getAccountView(),
+        listRules().catch(() => [] as ScheduleRow<RuleState>[]),
+        listExceptions().catch(() => [] as ScheduleRow<ExceptionState>[]),
+        listBlocks().catch(() => [] as ScheduleRow<BlockState>[]),
+      ]);
       setContext(data);
       setViewerRole(screen.viewerRole ?? null);
+      setPracticeName(screen.account?.displayName?.trim() ?? "");
       setZone(data.timeZone);
       setCivil((current) => current ?? civilToday(data.timeZone));
+      setRules(rulesResult);
+      setExceptions(exceptionsResult);
+      setBlocks(blocksResult);
       setSession("ready");
     } catch {
       setSession("no-session");
     }
   }, []);
 
-  useEffect(() => { void loadContext(); }, [loadContext]);
+  useEffect(() => {
+    void loadContext();
+  }, [loadContext]);
 
   const loadDay = useCallback(async () => {
     if (civil === null) return;
@@ -112,17 +186,19 @@ export default function AgendaPage() {
     const hadContent = rowsRef.current !== null;
     if (!hadContent) setInitialLoading(true);
     try {
-      const page = await listAppointments({
-        ...dayRange(zone, civil),
-        shows: 500,
-        ...(filters.professionalId ? { professionalId: filters.professionalId } : {}),
-        ...(filters.serviceId ? { serviceId: filters.serviceId } : {}),
-        ...(filters.status ? { status: filters.status as AppointmentStatus } : {}),
-      });
+      const range = dayRange(zone, civil);
+      const page = await collectAllPages((pageNumber, shows) =>
+        listAppointments({
+          ...range,
+          page: pageNumber,
+          shows,
+          ...(filters.professionalId ? { professionalId: filters.professionalId } : {}),
+          ...(filters.serviceId ? { serviceId: filters.serviceId } : {}),
+        }),
+      );
       if (request !== generation.current) return;
       rowsRef.current = page.items;
       setRows(page.items);
-      setTotal(page.total);
       setError(null);
     } catch (loadError: unknown) {
       if (request !== generation.current) return;
@@ -135,14 +211,14 @@ export default function AgendaPage() {
   }, [zone, civil, filters]);
 
   useEffect(() => {
-    if (session !== "ready" || civil === null) return;
+    if (session !== "ready" || civil === null || view !== "day") return;
     void loadDay();
     const timer = window.setInterval(() => void loadDay(), 15_000);
     return () => {
       generation.current += 1;
       window.clearInterval(timer);
     };
-  }, [loadDay]);
+  }, [session, civil, view, loadDay]);
 
   /* Retorno de foco tras volver del detalle propio (ventana estrecha). */
   useEffect(() => {
@@ -160,42 +236,135 @@ export default function AgendaPage() {
     }
   }, [rows]);
 
-  const today = civilToday(zone);
-  const filterActive = filters.professionalId !== NO_FILTER
-    || filters.serviceId !== NO_FILTER
-    || filters.status !== NO_FILTER;
+  const professionals = useMemo(
+    () =>
+      (context?.professionals ?? [])
+        .map((row) => row.accepted ?? row.provisional)
+        .filter(
+          (p): p is NonNullable<typeof p> =>
+            p !== null && (!("status" in p) || p.status === "active"),
+        ),
+    [context],
+  );
+  const showProfessional = showsProfessionalColumn(viewerRole, professionals.length);
 
-  function openRow(appointmentId: string) {
-    if (isWide) {
-      setSelectedId(appointmentId);
-    } else {
-      focusReturnIdRef.current = appointmentId;
-      sessionStorage.setItem(FOCUS_RETURN_KEY, appointmentId);
-      navigate(`/cita/${appointmentId}`);
+  const offers = useMemo(
+    () =>
+      (context?.offers ?? [])
+        .map((row) => row.accepted)
+        .filter(
+          (o): o is NonNullable<typeof o> =>
+            o !== null && o.status === "active" && o.serviceStatus === "active",
+        ),
+    [context],
+  );
+
+  const serviceNames = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const offer of offers) {
+      if (!names.has(offer.serviceId)) names.set(offer.serviceId, offer.name);
     }
+    return names;
+  }, [offers]);
+
+  const minServiceDuration = useMemo(() => {
+    if (!offers.length) return null;
+    return Math.min(...offers.map((o) => o.effectiveDurationMinutes));
+  }, [offers]);
+
+  const canBook = professionals.length > 0 && offers.length > 0;
+  const today = civilToday(zone);
+
+  const timeline = useMemo(() => {
+    if (civil === null || view !== "day") return null;
+    return buildDailyTimeline({
+      zone,
+      civil,
+      appointments: rows ?? [],
+      rules,
+      exceptions,
+      blocks,
+      statusFilter,
+      minServiceDuration,
+      canBook,
+      professionalId: filters.professionalId || undefined,
+      viewerRole,
+    });
+  }, [
+    civil,
+    view,
+    zone,
+    rows,
+    rules,
+    exceptions,
+    blocks,
+    statusFilter,
+    minServiceDuration,
+    canBook,
+    filters.professionalId,
+    viewerRole,
+  ]);
+
+  function openAppointment(appointmentId: string) {
+    setSelectedId(appointmentId);
+    setDetailId(appointmentId);
   }
 
   function closeDetail() {
-    const previous = selectedId;
-    setSelectedId(null);
+    const previous = detailId;
+    setDetailId(null);
     if (previous) rowRefs.current.get(previous)?.focus();
   }
 
-  const professionals = (context?.professionals ?? [])
-    .map((row) => row.accepted ?? row.provisional)
-    .filter((p): p is NonNullable<typeof p> => p !== null);
-  const showProfessional = showsProfessionalColumn(viewerRole, professionals.length);
-  const offers = (context?.offers ?? [])
-    .map((row) => row.accepted)
-    .filter((o): o is NonNullable<typeof o> => o !== null);
-  const serviceNames = new Map<string, string>();
-  for (const offer of offers) {
-    if (!serviceNames.has(offer.serviceId)) serviceNames.set(offer.serviceId, offer.name);
+  function openNewBooking(date: string, startClock?: string | null, endClock?: string | null) {
+    setBookingDirty(false);
+    setBookingDiscardConfirm(false);
+    setBookingDialog({ date, startClock: startClock ?? null, endClock: endClock ?? null });
   }
-  const usablePatients = (context?.patients ?? [])
-    .map((row) => visibleOf(row))
-    .filter((p): p is NonNullable<typeof p> => p !== null);
-  const canCreate = usablePatients.length > 0 && professionals.length > 0 && offers.length > 0;
+
+  function requestCloseBooking() {
+    if (bookingDirty) {
+      setBookingDiscardConfirm(true);
+    } else {
+      setBookingDialog(null);
+      setBookingDiscardConfirm(false);
+    }
+  }
+
+  function bookSlot(date: string, start: string, end: string) {
+    openNewBooking(date, start, end);
+  }
+
+  function refreshAll() {
+    if (view === "day") {
+      void loadDay();
+    } else {
+      setRefreshNonce((n) => n + 1);
+    }
+  }
+
+  function shiftDate(direction: -1 | 1) {
+    if (civil === null) return;
+    setSelectedId(null);
+    if (view === "day") {
+      setCivil(shiftCivil(zone, civil, direction));
+    } else if (view === "week") {
+      setCivil(shiftCivil(zone, civil, 7 * direction));
+    } else {
+      setCivil(shiftMonth(civil, direction));
+    }
+  }
+
+  function openDay(nextCivil: string) {
+    setSelectedId(null);
+    setCivil(nextCivil);
+    setView("day");
+  }
+
+  function selectDate(nextCivil: string) {
+    setSelectedId(null);
+    setCivil(nextCivil);
+  }
 
   if (session === "loading") {
     return (
@@ -221,157 +390,168 @@ export default function AgendaPage() {
     );
   }
 
-  const visibleRows = (rows ?? [])
-    .map((row) => ({ row, state: visibleOf(row) }))
-    .filter((item): item is { row: EntityRow<AppointmentState>; state: AppointmentState } =>
-      item.state !== null);
+  const greeting = greetingForZone(zone);
+  const shortOwner = practiceName
+    .replace(/^Consulta\s+de\s+/i, "")
+    .replace(/^Dr(?:a)?\.\s+/i, "")
+    .split(/\s+/, 1)[0];
+  const heading = formatAgendaHeading(view, zone, civil, today);
+  const scaleLabel = view === "day" ? "Día" : view === "week" ? "Semana" : "Mes";
+  const activeStatusLabel = STATUS_FILTER_OPTIONS.find(([value]) => value === statusFilter)?.[1];
 
   return (
     <>
-      <div className="tabs" role="tablist" aria-label="Vistas de agenda">
-        {(["day", "week", "list"] as const).map((candidate) => (
-          <button
-            key={candidate}
-            type="button"
-            role="tab"
-            aria-selected={view === candidate}
-            className="tab"
-            onClick={() => setView(candidate)}
-          >
-            {candidate === "day" ? "Día" : candidate === "week" ? "Semana" : "Lista"}
-          </button>
-        ))}
-      </div>
+      <p className="agenda-greeting">
+        {greeting}
+        {shortOwner ? `, ${shortOwner}` : ""}
+      </p>
 
-      {view === "week" && (
-        <WeekPage
-          zone={zone}
-          civil={civil}
-          onCivilChange={(next) => { setCivil(next); setView("day"); }}
-          patientName={(patientId) => patientNameOf(context, patientId)}
-        />
-      )}
-
-      {view === "list" && (
-        <AppointmentListPage
-          zone={zone}
-          context={context}
-          professionals={professionals}
-          serviceNames={serviceNames}
-          showProfessional={showProfessional}
-        />
-      )}
-
-      {view === "day" && (
-      <>
-      <div className="page-header">
-        <div>
-          <p className="muted" style={{ fontSize: 13, margin: "0 0 4px" }}>Agenda · zona {zone}</p>
-          <h1 className="page-heading" style={{ textTransform: "capitalize" }}>{formatDateLong(zone, civil)}</h1>
+      <header className="agenda-header">
+        <div className="agenda-views" role="group" aria-label="Vista de agenda">
+          {(["day", "week", "month"] as const).map((candidate) => (
+            <button
+              key={candidate}
+              type="button"
+              aria-pressed={view === candidate}
+              className="record-tab"
+              onClick={() => setView(candidate)}
+            >
+              {candidate === "day" ? "Día" : candidate === "week" ? "Semana" : "Mes"}
+            </button>
+          ))}
         </div>
-        {canCreate && (
+        {canBook && (
           <button
             type="button"
             className="btn btn--primary"
-            onClick={() => navigate("/cita/nueva")}
+            onClick={() => openNewBooking(civil)}
           >
             <Plus size={16} aria-hidden="true" />
             Nueva cita
           </button>
         )}
-      </div>
+      </header>
 
-      <div className="toolbar" style={{ justifyContent: "space-between" }}>
-        <div className="toolbar" role="group" aria-label="Navegación de fecha" style={{ gap: 8, margin: 0 }}>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setCivil(shiftCivil(zone, civil, -1))}
-            aria-label="Día anterior"
-          >
-            <CaretLeft size={16} aria-hidden="true" />
-            Anterior
-          </button>
-          <button
-            type="button"
-            className="btn btn--subtle"
-            onClick={() => setCivil(today)}
-            disabled={civil === today}
-          >
-            Hoy
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => setCivil(shiftCivil(zone, civil, 1))}
-            aria-label="Día siguiente"
-          >
-            Siguiente
-            <CaretRight size={16} aria-hidden="true" />
-          </button>
-          <label className="field-label">
-            Fecha
-            <input
-              type="date"
-              className="input-date"
-              value={civil}
-              onChange={(event) => setCivil(event.target.value)}
-            />
-          </label>
-        </div>
-        <div className="toolbar" role="group" aria-label="Filtros de citas" style={{ gap: 8, margin: 0 }}>
-          <Funnel size={16} aria-hidden="true" style={{ color: "var(--color-text-tertiary)", alignSelf: "center" }} />
-          {showProfessional && (
-            <label className="field-label">
-              Profesional
-              <select
-                className="select"
-                value={filters.professionalId}
-                onChange={(e) => setFilters({ ...filters, professionalId: e.target.value })}
+      <div className="schedule-heading">
+        <div>
+          <h1 id="page-title" className={view === "day" ? "agenda-day-date" : undefined} tabIndex={-1}>
+            {heading}
+          </h1>
+          {view === "day" && statusFilter !== "active" && activeStatusLabel && (
+            <div className="schedule-meta">
+              <button
+                type="button"
+                className="btn btn--subtle small-button"
+                aria-label={`Quitar filtro: ${activeStatusLabel}`}
+                onClick={() => setStatusFilter("active")}
               >
-                <option value="">Todos</option>
-                {professionals.map((p) => (
-                  <option key={p.professionalId} value={p.professionalId}>{p.publicName}</option>
+                {activeStatusLabel}
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="agenda-date-actions">
+          {view !== "day" && (
+            <label className="agenda-filter">
+              <span className="sr-only">Filtrar citas por estado</span>
+              <select
+                id="agenda-filter"
+                className="select"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as AgendaStatusFilter)}
+              >
+                {STATUS_FILTER_OPTIONS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </label>
           )}
-          <label className="field-label">
-            Servicio
-            <select
-              className="select"
-              value={filters.serviceId}
-              onChange={(e) => setFilters({ ...filters, serviceId: e.target.value })}
-            >
-              <option value="">Todos</option>
-              {[...serviceNames].map(([id, name]) => (
-                <option key={id} value={id}>{name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field-label">
-            Estado
-            <select
-              className="select"
-              value={filters.status}
-              onChange={(e) => setFilters({ ...filters, status: e.target.value })}
-            >
-              <option value="">Todos</option>
-              {Object.entries(statusLabel).map(([key, label]) => (
-                <option key={key} value={key}>{label}</option>
-              ))}
-            </select>
-          </label>
-          {filterActive && (
+
+          {showProfessional && professionals.length > 0 && (
+            <label className="agenda-filter">
+              <span className="sr-only">Filtrar por profesional</span>
+              <select
+                className="select"
+                value={filters.professionalId}
+                onChange={(event) =>
+                  setFilters((prev) => ({ ...prev, professionalId: event.target.value }))
+                }
+              >
+                <option value="">Todos los profesionales</option>
+                {professionals.map((p) => (
+                  <option key={p.professionalId} value={p.professionalId}>
+                    {p.publicName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {serviceNames.size > 1 && (
+            <label className="agenda-filter">
+              <span className="sr-only">Filtrar por servicio</span>
+              <select
+                className="select"
+                value={filters.serviceId}
+                onChange={(event) =>
+                  setFilters((prev) => ({ ...prev, serviceId: event.target.value }))
+                }
+              >
+                <option value="">Todos los servicios</option>
+                {[...serviceNames].map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          <div className="agenda-period" role="group" aria-label="Cambiar fecha">
             <button
               type="button"
-              className="btn"
-              style={{ alignSelf: "flex-end" }}
-              onClick={() => setFilters({ professionalId: NO_FILTER, serviceId: NO_FILTER, status: NO_FILTER })}
+              className="icon-btn"
+              aria-label={`${scaleLabel} anterior`}
+              title={`${scaleLabel} anterior`}
+              onClick={() => shiftDate(-1)}
             >
-              Limpiar filtros
+              <CaretLeft size={16} aria-hidden="true" />
             </button>
-          )}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={`${scaleLabel} siguiente`}
+              title={`${scaleLabel} siguiente`}
+              onClick={() => shiftDate(1)}
+            >
+              <CaretRight size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Ir a una fecha"
+              title="Ir a una fecha"
+              onClick={() => {
+                setJumpDateValue(civil);
+                setJumpOpen(true);
+              }}
+            >
+              <CalendarBlank size={16} aria-hidden="true" />
+            </button>
+            {civil !== today && (
+              <button
+                type="button"
+                className="btn btn--subtle"
+                onClick={() => selectDate(today)}
+              >
+                Hoy
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -381,109 +561,203 @@ export default function AgendaPage() {
         </div>
       )}
 
-      <p role="status" className="muted" aria-live="polite">
-        {`${total} cita(s) este día en los datos disponibles en este equipo.`}
-      </p>
-
-      {initialLoading && rows === null && !error && (
-        <div className="state-block" role="status">
-          <CircleNotch size={22} aria-hidden="true" />
-          <p>Cargando citas…</p>
-        </div>
-      )}
-
-      {error && (
-        <div className="state-block" role="alert">
-          <p>No se pudieron leer las citas locales.</p>
-          <p className="muted">{error}</p>
-          <button type="button" className="btn" onClick={() => void loadDay()}>
-            Reintentar
-          </button>
-        </div>
-      )}
-
-      {!initialLoading && !error && rows !== null && visibleRows.length === 0 && (
-        <div className="state-block">
-          {filterActive ? (
-            <>
-              <p>Ninguna cita coincide con los filtros activos.</p>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setFilters({ professionalId: NO_FILTER, serviceId: NO_FILTER, status: NO_FILTER })}
-              >
-                Limpiar filtros
-              </button>
-            </>
-          ) : (
-            <p>Sin citas este día en los datos disponibles en este equipo.</p>
-          )}
-        </div>
-      )}
-
-      {visibleRows.length > 0 && (
-        <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-          <div className="table-scroll" style={{ flex: 1, minWidth: 0 }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Hora</th>
-                  <th scope="col">Paciente</th>
-                  <th scope="col">Servicio</th>
-                  {showProfessional && <th scope="col">Profesional</th>}
-                  <th scope="col">Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRows.map(({ state }) => (
-                  <tr key={state.appointmentId}>
-                    <td className="num">
-                      <button
-                        type="button"
-                        ref={(element) => {
-                          if (element) rowRefs.current.set(state.appointmentId, element);
-                          else rowRefs.current.delete(state.appointmentId);
-                        }}
-                        className="row-button"
-                        aria-expanded={selectedId === state.appointmentId}
-                        onClick={() => openRow(state.appointmentId)}
-                      >
-                        {formatTime(zone, state.startsAt)}–{formatTimeEnd(zone, state.endsAt)}
-                      </button>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="row-button"
-                        onClick={() => openRow(state.appointmentId)}
-                      >
-                        {patientNameOf(context, state.patientId)}
-                      </button>
-                    </td>
-                    <td>{state.serviceName}</td>
-                    {showProfessional && <td>{state.professionalName}</td>}
-                    <td>
-                      <span className="badge">{statusLabel[state.status] ?? state.status}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {isWide && selectedId && (
-            <div style={{ width: "min(420px, 100%)", flexShrink: 0 }}>
-              <AppointmentDetail
-                appointmentId={selectedId}
-                context={context}
-                onClose={closeDetail}
-              />
+      {view === "day" && (
+        <section className="schedule" aria-labelledby="page-title">
+          {initialLoading && rows === null && !error && (
+            <div className="state-block" role="status">
+              <CircleNotch size={22} aria-hidden="true" />
+              <p>Cargando citas…</p>
             </div>
           )}
-        </div>
+
+          {error && (
+            <div className="state-block" role="alert">
+              <p>No se pudieron leer las citas locales.</p>
+              <p className="muted">{error}</p>
+              <button type="button" className="btn" onClick={() => void loadDay()}>
+                Reintentar
+              </button>
+            </div>
+          )}
+
+          {!initialLoading && !error && timeline && (
+            <DailyTimeline
+              timeline={timeline}
+              context={context}
+              selectedId={selectedId}
+              showProfessional={showProfessional}
+              rowRefs={rowRefs}
+              onOpenAppointment={openAppointment}
+              onBookSlot={(start, end) => bookSlot(civil, start, end)}
+              onResetFilter={() => setStatusFilter("active")}
+            />
+          )}
+        </section>
       )}
-      </>
+
+      {view === "week" && (
+        <WeekPage
+          zone={zone}
+          civil={civil}
+          today={today}
+          statusFilter={statusFilter}
+          professionalId={filters.professionalId}
+          serviceId={filters.serviceId}
+          context={context}
+          rules={rules}
+          exceptions={exceptions}
+          blocks={blocks}
+          minServiceDuration={minServiceDuration}
+          canBook={canBook}
+          showProfessional={showProfessional}
+          viewerRole={viewerRole}
+          selectedId={selectedId}
+          refreshNonce={refreshNonce}
+          onOpenDay={openDay}
+          onSelectDate={selectDate}
+          onOpenAppointment={openAppointment}
+          onBookSlot={bookSlot}
+          onResetFilter={() => setStatusFilter("active")}
+        />
       )}
+
+      {view === "month" && (
+        <MonthPage
+          zone={zone}
+          civil={civil}
+          today={today}
+          statusFilter={statusFilter}
+          professionalId={filters.professionalId}
+          serviceId={filters.serviceId}
+          context={context}
+          rules={rules}
+          exceptions={exceptions}
+          refreshNonce={refreshNonce}
+          onOpenDay={openDay}
+          onOpenAppointment={openAppointment}
+        />
+      )}
+
+      <Modal
+        open={jumpOpen}
+        onClose={() => setJumpOpen(false)}
+        title="Ir a una fecha"
+        maxWidth={400}
+        initialFocusRef={jumpInputRef}
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(jumpDateValue)) {
+              selectDate(jumpDateValue);
+              setJumpOpen(false);
+            }
+          }}
+          style={{ display: "grid", gap: 12 }}
+        >
+          <label className="field-label" htmlFor="agenda-jump-date">
+            <span>Fecha</span>
+            <input
+              id="agenda-jump-date"
+              ref={jumpInputRef}
+              type="date"
+              className="input-date"
+              required
+              value={jumpDateValue}
+              onChange={(event) => setJumpDateValue(event.target.value)}
+            />
+          </label>
+          <div className="form-actions">
+            <button type="button" className="btn" onClick={() => setJumpOpen(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--primary">
+              Ver agenda
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={bookingDialog !== null}
+        onClose={requestCloseBooking}
+        title="Nueva cita"
+        maxWidth={576}
+      >
+        {bookingDialog && (
+          <BookingForm
+            mode="dialog"
+            initialDate={bookingDialog.date}
+            initialStartClock={bookingDialog.startClock}
+            initialEndClock={bookingDialog.endClock}
+            confirmDiscard={bookingDiscardConfirm}
+            onCancelDiscard={() => setBookingDiscardConfirm(false)}
+            onConfirmDiscard={() => {
+              setBookingDiscardConfirm(false);
+              setBookingDirty(false);
+              setBookingDialog(null);
+            }}
+            onDirtyChange={setBookingDirty}
+            onRequestClose={requestCloseBooking}
+            onSaved={(newId, savedCivil) => {
+              setBookingDirty(false);
+              setBookingDiscardConfirm(false);
+              setBookingDialog(null);
+              if (newId) setSelectedId(newId);
+              setStatusFilter("active");
+              setCivil(savedCivil);
+              setNotice("Cita guardada.");
+              refreshAll();
+            }}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        open={detailId !== null}
+        onClose={closeDetail}
+        title="Detalle de la cita"
+        maxWidth={576}
+      >
+        {detailId && (
+          <AppointmentDetail
+            appointmentId={detailId}
+            context={context}
+            showProfessional={showProfessional}
+            onReschedule={(row) => {
+              setDetailId(null);
+              setRescheduleRow(row);
+            }}
+            onMutated={refreshAll}
+            onNavigateAway={() => setDetailId(null)}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        open={rescheduleRow !== null}
+        onClose={() => setRescheduleRow(null)}
+        title="Reprogramar cita"
+        maxWidth={576}
+      >
+        {rescheduleRow && visibleOf(rescheduleRow) && (
+          <RescheduleForm
+            row={rescheduleRow}
+            zone={zone}
+            patientName={patientNameOf(context, visibleOf(rescheduleRow)!.patientId)}
+            onCancel={() => setRescheduleRow(null)}
+            onSaved={(newCivil) => {
+              const targetId = visibleOf(rescheduleRow)?.appointmentId ?? null;
+              setRescheduleRow(null);
+              if (targetId) setSelectedId(targetId);
+              setStatusFilter("active");
+              setCivil(newCivil);
+              setNotice("Nuevo horario guardado.");
+              refreshAll();
+            }}
+          />
+        )}
+      </Modal>
     </>
   );
 }

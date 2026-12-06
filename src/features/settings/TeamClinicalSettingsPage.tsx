@@ -1,8 +1,401 @@
-import { FormEvent,useEffect,useState } from "react";
-import { getAccountView,setMemberClinicalPermissions,type ClinicalPermissions } from "../../shared/api/account";
-import { clinicalErrorMessage,sectionLabels,type ClinicalSectionKey } from "../clinical/presentation";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import Modal from "../../components/primitives/Modal";
+import {
+  checkAccountOperationResult,
+  getAccountView,
+  getMemberClinicalPermissions,
+  listAccountInvitations,
+  listAccountMembers,
+  setMemberClinicalPermissions,
+  setMembershipStatus,
+  type AccountCommandError,
+  type AccountInvitation,
+  type AccountMember,
+  type ClinicalPermissions,
+} from "../../shared/api/account";
+import {
+  clinicalErrorMessage,
+  sectionLabels,
+  type ClinicalSectionKey,
+} from "../clinical/presentation";
+import TeamInvitationsSection from "./TeamInvitationsSection";
 
-const initial:ClinicalPermissions={clinicalProfile:"read_write",conditions:"read_write",allergies:"read_write",encounters:"read_write",notes:"read_write",measurements:"read_write",immunizations:"read_write",antecedents:"read_write",carePlans:"read_write",declaredMedications:"read_write",diagnosticReports:"read_write",specialtyTemplates:"read_write"};
-export default function TeamClinicalSettingsPage(){const [role,setRole]=useState("assistant");const [userId,setUserId]=useState("");const [version,setVersion]=useState(1);const [permissions,setPermissions]=useState(initial);const [message,setMessage]=useState("");const [busy,setBusy]=useState(false);useEffect(()=>{getAccountView().then(view=>setRole(view.viewerRole)).catch(error=>setMessage(clinicalErrorMessage(error)));},[]);
- async function submit(event:FormEvent){event.preventDefault();setBusy(true);setMessage("");try{const result=await setMemberClinicalPermissions({userId,expectedMembershipVersion:version,clinicalPermissions:permissions});setMessage(result.status==="accepted"?"Permisos aceptados por API. La siguiente captura usará el nuevo alcance.":"El cambio requiere revisión antes de volver a intentarlo.");}catch(error){setMessage(clinicalErrorMessage(error));}finally{setBusy(false);}}
- return <><div className="page-header"><div><h1 className="page-heading">Permisos clínicos del equipo</h1><p className="muted">Cambio exclusivo del propietario y solo con conexión. Puede invalidar capturas y cursores actuales.</p></div></div>{role!=="owner"&&<p className="notice">Solo el propietario puede cambiar estos permisos.</p>}<form className="card" style={{padding:16,display:"grid",gap:16}} onSubmit={submit}><label>UUID del miembro<input value={userId} onChange={event=>setUserId(event.target.value)} required disabled={role!=="owner"}/></label><label>Versión de membresía<input type="number" min={1} value={version} onChange={event=>setVersion(Number(event.target.value))} required disabled={role!=="owner"}/></label><div className="table-scroll"><table className="data-table"><thead><tr><th>Sección</th><th>Nivel</th></tr></thead><tbody>{(Object.keys(sectionLabels) as ClinicalSectionKey[]).map(key=><tr key={key}><td>{sectionLabels[key]}</td><td><select aria-label={sectionLabels[key]} value={permissions[key]} disabled={role!=="owner"} onChange={event=>setPermissions(previous=>({...previous,[key]:event.target.value}))}><option value="none">Sin acceso</option><option value="read">Lectura</option><option value="read_write">Lectura y escritura</option></select></td></tr>)}</tbody></table></div>{message&&<p className="notice" role="status">{message}</p>}<button className="btn btn--primary" disabled={role!=="owner"||busy} type="submit">Guardar permisos online</button></form></>}
+const initial: ClinicalPermissions = {
+  clinicalProfile: "read_write",
+  conditions: "read_write",
+  allergies: "read_write",
+  encounters: "read_write",
+  notes: "read_write",
+  measurements: "read_write",
+  immunizations: "read_write",
+  antecedents: "read_write",
+  carePlans: "read_write",
+  declaredMedications: "read_write",
+  diagnosticReports: "read_write",
+  specialtyTemplates: "read_write",
+};
+
+/** T41 · Equipo, membresías, invitaciones y permisos clínicos por sección (online y exclusivo del propietario). */
+export default function TeamClinicalSettingsPage() {
+  const [role, setRole] = useState("assistant");
+  const [members, setMembers] = useState<AccountMember[]>([]);
+  const [invitations, setInvitations] = useState<AccountInvitation[]>([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [userId, setUserId] = useState("");
+  const [version, setVersion] = useState(1);
+  const [permissions, setPermissions] = useState(initial);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [pendingOperationId, setPendingOperationId] = useState<string | null>(null);
+  const [checkingOp, setCheckingOp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [statusTarget, setStatusTarget] = useState<AccountMember | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+
+  const loadTeam = useCallback(async () => {
+    setTeamLoading(true);
+    try {
+      const [membersPage, invitationsPage] = await Promise.all([
+        listAccountMembers(),
+        listAccountInvitations(),
+      ]);
+      setMembers(membersPage.items);
+      setInvitations(invitationsPage.items);
+    } catch (err: unknown) {
+      setError(clinicalErrorMessage(err));
+    } finally {
+      setTeamLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    getAccountView()
+      .then((view) => {
+        setRole(view.viewerRole);
+        if (view.viewerRole === "owner") {
+          void loadTeam();
+        }
+      })
+      .catch((err) => setError(clinicalErrorMessage(err)));
+  }, [loadTeam]);
+
+  async function selectMemberPermissions(member: AccountMember) {
+    setError("");
+    setMessage("");
+    setPendingOperationId(null);
+    try {
+      const loaded = await getMemberClinicalPermissions(member.userId);
+      setUserId(loaded.userId);
+      setVersion(loaded.membershipVersion);
+      setPermissions(loaded.clinicalPermissions);
+      setMessage(`Permisos actuales de ${member.displayName} cargados.`);
+    } catch (err: unknown) {
+      setError(clinicalErrorMessage(err));
+    }
+  }
+
+  async function handleConfirmMembershipStatus() {
+    if (!statusTarget || statusBusy) return;
+    setStatusBusy(true);
+    setError("");
+    setMessage("");
+    setPendingOperationId(null);
+    const nextStatus = statusTarget.status === "active" ? "inactive" : "active";
+    try {
+      const result = await setMembershipStatus({
+        userId: statusTarget.userId,
+        expectedVersion: statusTarget.version,
+        status: nextStatus,
+      });
+      setStatusTarget(null);
+      if (result.status === "accepted") {
+        setMessage("Estado de membresía actualizado en Nightingale API.");
+        await loadTeam();
+      } else {
+        setError("El cambio de membresía requiere revisión antes de reintentar.");
+      }
+    } catch (err: unknown) {
+      setStatusTarget(null);
+      setPendingOperationId((err as AccountCommandError | null)?.operationId ?? null);
+      setError(clinicalErrorMessage(err));
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    setError("");
+    setPendingOperationId(null);
+    try {
+      const result = await setMemberClinicalPermissions({
+        userId,
+        expectedMembershipVersion: version,
+        clinicalPermissions: permissions,
+      });
+      setMessage(
+        result.status === "accepted"
+          ? "Permisos aceptados por API. La siguiente captura usará el nuevo alcance."
+          : "El cambio requiere revisión antes de volver a intentarlo.",
+      );
+      if (result.status === "accepted" && role === "owner") {
+        await loadTeam();
+      }
+    } catch (err: unknown) {
+      setPendingOperationId((err as AccountCommandError | null)?.operationId ?? null);
+      setError(clinicalErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCheckOperation() {
+    if (!pendingOperationId || checkingOp) return;
+    setCheckingOp(true);
+    setError("");
+    try {
+      const result = await checkAccountOperationResult(pendingOperationId);
+      setPendingOperationId(null);
+      if (result.status === "accepted") {
+        setMessage("La operación pendiente fue aceptada por Nightingale API.");
+        await loadTeam();
+      } else {
+        setError(`La operación terminó con estado: ${result.status}.`);
+      }
+    } catch (err: unknown) {
+      setError(clinicalErrorMessage(err));
+    } finally {
+      setCheckingOp(false);
+    }
+  }
+
+  return (
+    <div className="od-stack">
+      <div className="page-header">
+        <div>
+          <h1 className="page-heading">Equipo y permisos clínicos</h1>
+          <p className="muted">
+            Cambio exclusivo del propietario y solo con conexión. Puede invalidar capturas y cursores actuales.
+          </p>
+        </div>
+      </div>
+
+      {role!=="owner" && (
+        <p className="notice">Solo el propietario puede cambiar estos permisos.</p>
+      )}
+
+      {error && (
+        <div className="notice" role="alert">
+          <p>{error}</p>
+          {pendingOperationId && (
+            <button
+              type="button"
+              className="btn small-button"
+              disabled={checkingOp}
+              onClick={() => void handleCheckOperation()}
+            >
+              {checkingOp ? "Comprobando..." : "Comprobar resultado"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {message && (
+        <p className="notice" role="status" aria-live="polite">
+          {message}
+        </p>
+      )}
+
+      {role === "owner" && (
+        <section className="chart-section-panel card" aria-label="Miembros de la cuenta">
+          <h2>Miembros de la cuenta</h2>
+          {teamLoading ? (
+            <p className="muted">Cargando miembros...</p>
+          ) : members.length === 0 ? (
+            <p className="muted">No hay miembros cargados.</p>
+          ) : (
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Miembros del equipo">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Nombre</th>
+                    <th scope="col">Rol</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Versión</th>
+                    <th scope="col">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.map((member) => (
+                    <tr key={member.userId}>
+                      <th scope="row">{member.displayName}</th>
+                      <td>{member.role === "owner" ? "Propietario" : "Asistente"}</td>
+                      <td>{member.status === "active" ? "Activo" : "Inactivo"}</td>
+                      <td>{member.version}</td>
+                      <td>
+                        {member.role === "assistant" ? (
+                          <div className="group">
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              onClick={() => void selectMemberPermissions(member)}
+                            >
+                              Permisos clínicos
+                            </button>
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              onClick={() => setStatusTarget(member)}
+                            >
+                              {member.status === "active" ? "Desactivar" : "Reactivar"}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="muted">Acceso completo</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      <form className="chart-section-panel card clinical-editor-form" onSubmit={submit}>
+        <h2>Permisos clínicos por sección</h2>
+        <div className="clinical-editor-grid">
+          <div className="field">
+            <label htmlFor="team-member-user-id">UUID del miembro</label>
+            <input
+              id="team-member-user-id"
+              name="userId"
+              value={userId}
+              onChange={(event) => setUserId(event.target.value)}
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              disabled={role!=="owner"}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="team-membership-version">Versión de membresía</label>
+            <input
+              id="team-membership-version"
+              name="expectedMembershipVersion"
+              type="number"
+              min={1}
+              value={version}
+              onChange={(event) => setVersion(Number(event.target.value))}
+              required
+              disabled={role!=="owner"}
+            />
+          </div>
+        </div>
+
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Matriz de permisos clínicos">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Sección</th>
+                <th scope="col">Nivel</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(Object.keys(sectionLabels) as ClinicalSectionKey[]).map((key) => (
+                <tr key={key}>
+                  <th scope="row">{sectionLabels[key]}</th>
+                  <td>
+                    <select
+                      aria-label={sectionLabels[key]}
+                      value={permissions[key]}
+                      disabled={role!=="owner"}
+                      onChange={(event) =>
+                        setPermissions((previous) => ({
+                          ...previous,
+                          [key]: event.target.value,
+                        }))
+                      }
+                    >
+                      <option value="none">Sin acceso</option>
+                      <option value="read">Lectura</option>
+                      <option value="read_write">Lectura y escritura</option>
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="dialog-actions">
+          <button
+            className="btn btn--primary"
+            disabled={role!=="owner" || busy}
+            type="submit"
+          >
+            {busy ? "Guardando..." : "Guardar permisos online"}
+          </button>
+        </div>
+      </form>
+
+      {role === "owner" && (
+        <TeamInvitationsSection
+          invitations={invitations}
+          loading={teamLoading}
+          onRefresh={loadTeam}
+          onNotice={(msg) => {
+            setError("");
+            setPendingOperationId(null);
+            setMessage(msg);
+          }}
+          onError={(msg, opId) => {
+            setMessage("");
+            setPendingOperationId(opId ?? null);
+            setError(msg);
+          }}
+        />
+      )}
+
+      <Modal
+        open={statusTarget !== null}
+        title={
+          statusTarget?.status === "active"
+            ? "Desactivar miembro del equipo"
+            : "Reactivar miembro del equipo"
+        }
+        onClose={() => setStatusTarget(null)}
+        alert={statusTarget?.status === "active"}
+        maxWidth={460}
+      >
+        <p className="muted">
+          {statusTarget?.status === "active"
+            ? `${statusTarget?.displayName} perderá acceso a esta cuenta al sincronizar.`
+            : `${statusTarget?.displayName} recuperará acceso a esta cuenta según su asiento disponible.`}
+        </p>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={statusBusy}
+            onClick={() => setStatusTarget(null)}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className={statusTarget?.status === "active" ? "btn btn--danger" : "btn btn--primary"}
+            disabled={statusBusy}
+            onClick={() => void handleConfirmMembershipStatus()}
+          >
+            {statusBusy ? "Aplicando..." : "Confirmar cambio"}
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

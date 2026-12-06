@@ -365,6 +365,7 @@ fn manual_t25_appointments_with_real_api() {
                         professional_id,
                         service_id,
                         responsible_contact_id: None,
+                        booking_reason: None,
                         starts_at: starts.clone(),
                         ends_at: ends.clone(),
                     },

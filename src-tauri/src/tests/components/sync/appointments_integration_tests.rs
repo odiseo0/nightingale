@@ -169,6 +169,7 @@ fn booking(starts: &str, ends: &str) -> CreateAppointmentInput {
         professional_id: PROFESSIONAL.into(),
         service_id: SERVICE.into(),
         responsible_contact_id: None,
+        booking_reason: None,
         starts_at: starts.into(),
         ends_at: ends.into(),
     }

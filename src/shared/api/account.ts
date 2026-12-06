@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type AccountStatus = "active" | "inactive";
 export type Theme = "system" | "light" | "dark";
-export interface Preferences { theme: Theme; servicesShowInactive: boolean }
+export type HourFormat = "24" | "12";
+export interface Preferences { theme: Theme; servicesShowInactive: boolean; hourFormat: HourFormat }
 export interface AccountView {
   accountId: string;
   displayName: string;
@@ -12,7 +13,11 @@ export interface AccountView {
   locationCity: string;
   locationState: string;
   locationCountry: string;
-  policy: { noShowGraceMinutes: number };
+  policy: {
+    noShowGraceMinutes: number;
+    remindersEnabled: boolean;
+    reminderIncludeAppointmentLink: boolean;
+  };
   status: AccountStatus;
   version: number;
   updatedAt: string | null;
@@ -32,14 +37,112 @@ export interface AccountCommandError { code: string; message: string; operationI
 
 export const getAccountView = () => invoke<AccountScreen>("account_get_view");
 export const getPreferences = () => invoke<Preferences>("account_get_preferences");
-export const setPreference = (request: { key: "theme"; value: Theme } | { key: "servicesShowInactive"; value: boolean }) =>
-  invoke<Preferences>("account_set_preference", { request });
+export const setPreference = (
+  request:
+    | { key: "theme"; value: Theme }
+    | { key: "servicesShowInactive"; value: boolean }
+    | { key: "hourFormat"; value: HourFormat },
+) => invoke<Preferences>("account_set_preference", { request });
 export const updateAccountDetails = (request: { expectedVersion: number; patch: AccountDetailsPatch }) =>
   invoke<AccountMutationResult>("account_update_details", { request });
-export const updateAccountPolicy = (request: { expectedVersion: number; noShowGraceMinutes: number }) =>
-  invoke<AccountMutationResult>("account_update_policy", { request });
+export const updateAccountPolicy = (request: {
+  expectedVersion: number;
+  noShowGraceMinutes?: number;
+  remindersEnabled?: boolean;
+  reminderIncludeAppointmentLink?: boolean;
+}) => invoke<AccountMutationResult>("account_update_policy", { request });
 export const setAccountStatus = (request: { expectedVersion: number; status: AccountStatus }) =>
   invoke<AccountMutationResult>("account_set_status", { request });
 
 export type ClinicalPermissions = Record<"clinicalProfile"|"conditions"|"allergies"|"encounters"|"notes"|"measurements"|"immunizations"|"antecedents"|"carePlans"|"declaredMedications"|"diagnosticReports"|"specialtyTemplates","none"|"read"|"read_write">;
 export const setMemberClinicalPermissions = (request: { userId: string; expectedMembershipVersion: number; clinicalPermissions: ClinicalPermissions }) => invoke<AccountMutationResult>("account_set_member_clinical_permissions", { request });
+
+export interface AccountMember {
+  userId: string;
+  displayName: string;
+  role: "owner" | "assistant";
+  status: AccountStatus;
+  createdAt: string | null;
+  updatedAt: string | null;
+  version: number;
+}
+
+export interface MemberClinicalPermissionsView {
+  userId: string;
+  clinicalPermissions: ClinicalPermissions;
+  membershipVersion: number;
+}
+
+export interface AccountInvitation {
+  id: string;
+  accountId: string;
+  inviteeUserId: string;
+  createdByUserId: string;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  createdAt: string | null;
+  updatedAt: string | null;
+  expiresAt: string;
+  acceptedAt: string | null;
+  version: number;
+}
+
+export interface AccountDevice {
+  deviceId: string;
+  displayName: string;
+  status: "active" | "revoked";
+  clientVersion: string;
+  localSchemaVersion: number;
+  lastSeenAt: string | null;
+  version: number;
+}
+
+export interface AccountDevicesPage {
+  items: AccountDevice[];
+  total: number;
+  currentDeviceId: string;
+}
+
+export interface AccountPage<T> {
+  items: T[];
+  total: number;
+}
+
+export const listAccountMembers = (request?: { page?: number; shows?: number }) =>
+  invoke<AccountPage<AccountMember>>("account_list_members", { request: request ?? null });
+
+export const getMemberClinicalPermissions = (userId: string) =>
+  invoke<MemberClinicalPermissionsView>("account_get_member_clinical_permissions", {
+    request: { userId },
+  });
+
+export const listAccountInvitations = (request?: {
+  page?: number;
+  shows?: number;
+  status?: AccountInvitation["status"];
+}) => invoke<AccountPage<AccountInvitation>>("account_list_invitations", { request: request ?? null });
+
+export const createInvitation = (request: { inviteeUserId: string }) =>
+  invoke<AccountMutationResult>("account_create_invitation", { request });
+
+export const revokeInvitation = (request: { invitationId: string; expectedVersion: number }) =>
+  invoke<AccountMutationResult>("account_revoke_invitation", { request });
+
+export const setMembershipStatus = (request: {
+  userId: string;
+  expectedVersion: number;
+  status: AccountStatus;
+}) => invoke<AccountMutationResult>("account_set_membership_status", { request });
+
+export const listAccountDevices = (request?: { page?: number; shows?: number }) =>
+  invoke<AccountDevicesPage>("account_list_devices", { request: request ?? null });
+
+export const revokeAccountDevice = (request: { deviceId: string; expectedVersion: number }) =>
+  invoke<AccountMutationResult>("account_revoke_device", { request });
+
+export const restoreAccountDevice = (request: { deviceId: string; expectedVersion: number }) =>
+  invoke<AccountMutationResult>("account_restore_device", { request });
+
+export const checkAccountOperationResult = (operationId: string) =>
+  invoke<AccountMutationResult>("account_check_operation_result", {
+    request: { operationId },
+  });

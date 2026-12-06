@@ -40,6 +40,10 @@ pub enum AccountResponseStatus {
     Inactive,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountResponse {
@@ -54,6 +58,10 @@ pub struct AccountResponse {
     pub location_name: String,
     pub location_state: String,
     pub no_show_grace_minutes: i64,
+    #[serde(default = "default_true")]
+    pub reminders_enabled: bool,
+    #[serde(default = "default_true")]
+    pub reminder_include_appointment_link: bool,
     pub owner_user_id: ProjectionId,
     pub status: AccountResponseStatus,
     pub time_zone: String,
@@ -520,6 +528,16 @@ pub struct AppointmentHistoryProjection {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppointmentBookingReasonResponse {
+    pub account_id: ProjectionId,
+    pub appointment_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub booking_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "entityType", content = "state", rename_all = "snake_case")]
 pub enum RemoteState {
     Account(AccountResponse),
@@ -537,6 +555,7 @@ pub enum RemoteState {
     ScheduleException(ScheduleExceptionResponse),
     ScheduleBlock(ScheduleBlockResponse),
     Appointment(AppointmentResponse),
+    AppointmentBookingReason(AppointmentBookingReasonResponse),
     AppointmentHistory(AppointmentHistoryProjection),
     PatientClinicalProfile(ClinicalProfileResponse),
     PatientCondition(PatientConditionResponse),
@@ -579,6 +598,7 @@ impl RemoteState {
             Self::ScheduleException(state) => state.version,
             Self::ScheduleBlock(state) => state.version,
             Self::Appointment(state) => state.version,
+            Self::AppointmentBookingReason(state) => state.version,
             Self::AppointmentHistory(state) => state.version,
             Self::PatientClinicalProfile(state) => state.version,
             Self::PatientCondition(state) => state.version,
@@ -625,6 +645,7 @@ impl RemoteState {
             Self::ScheduleException(state) => serde_json::json!(state.id),
             Self::ScheduleBlock(state) => serde_json::json!(state.id),
             Self::Appointment(state) => serde_json::json!(state.id),
+            Self::AppointmentBookingReason(state) => serde_json::json!(state.appointment_id),
             Self::AppointmentHistory(state) => serde_json::json!(state.appointment_id),
             Self::PatientClinicalProfile(state) => serde_json::json!(state.patient_id),
             Self::PatientCondition(state) => serde_json::json!(state.condition_id),

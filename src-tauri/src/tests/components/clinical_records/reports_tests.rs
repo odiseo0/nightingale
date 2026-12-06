@@ -461,3 +461,90 @@ fn attachment_download_verifies_content_and_maps_failures() {
         assert_eq!(error.code, APICode::PermissionDenied);
     });
 }
+
+#[test]
+fn report_attachments_list_filters_by_report_and_enforces_access() {
+    let db = Database::new();
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let mut connection = db.open();
+    let mut records = ClinicalRecords {
+        connection: &mut connection,
+        access: &access(),
+    };
+
+    records
+        .create_diagnostic_report(new_report(patient), &UuidV7Generator, &SystemClock)
+        .unwrap();
+    drop(connection);
+    let r1 = local_id(&db, "diagnostic_report");
+
+    let mut connection = db.open();
+    let mut records = ClinicalRecords {
+        connection: &mut connection,
+        access: &access(),
+    };
+    records
+        .create_diagnostic_report(new_report(patient), &UuidV7Generator, &SystemClock)
+        .unwrap();
+    drop(connection);
+    let r2 = local_id(&db, "diagnostic_report");
+
+    let bytes = b"synthetic-report-text";
+    let sha = format!("{:x}", Sha256::digest(bytes));
+    let b64 = crate::tests::components::clinical_records::reports_support::encode(bytes);
+
+    let mut connection = db.open();
+    let mut records = ClinicalRecords {
+        connection: &mut connection,
+        access: &access(),
+    };
+    records
+        .upload_report_attachment(
+            NewReportAttachment {
+                patient_id: patient.into(),
+                report_id: Some(r1.clone()),
+                file_name: "uno.txt".into(),
+                content_type: "text/plain".into(),
+                byte_size: bytes.len() as i64,
+                sha256: sha.clone(),
+                content_base64: b64.clone(),
+            },
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap();
+    records
+        .upload_report_attachment(
+            NewReportAttachment {
+                patient_id: patient.into(),
+                report_id: Some(r2),
+                file_name: "dos.txt".into(),
+                content_type: "text/plain".into(),
+                byte_size: bytes.len() as i64,
+                sha256: sha,
+                content_base64: b64,
+            },
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap();
+
+    let listed = records.list_report_attachments(patient, &r1).unwrap();
+    assert_eq!(listed.len(), 1);
+    let state = listed[0].visible().unwrap();
+    assert_eq!(state["fileName"], "uno.txt");
+    assert!(state.get("attachmentId").and_then(|v| v.as_str()).is_some());
+    assert!(state.get("contentBase64").is_none());
+
+    let mut denied = access();
+    denied.clinical_permissions = None;
+    let denied_records = ClinicalRecords {
+        connection: &mut connection,
+        access: &denied,
+    };
+    assert!(
+        denied_records
+            .list_report_attachments(patient, &r1)
+            .is_err()
+    );
+}

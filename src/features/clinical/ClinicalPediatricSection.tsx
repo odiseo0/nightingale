@@ -1,0 +1,261 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight, Plus, SlidersHorizontal } from "@phosphor-icons/react";
+import {
+  visibleClinical,
+  type AllergyState,
+  type ConditionState,
+  type EncounterState,
+  type EntityView,
+  type ImmunizationState,
+} from "../../shared/api/clinical";
+import ClinicalGrowthPanel from "./ClinicalGrowthPanel";
+import ClinicalPediatricVisitModal from "./ClinicalPediatricVisitModal";
+import {
+  activeAllergiesOf,
+  activeConditionsOf,
+  formatClinicalAge,
+  formatClinicalKnownDate,
+  type ChartSectionId,
+} from "./record-helpers";
+import {
+  ageDaysOn,
+  findPediatricEncounters,
+  isInfantEligibleForFirstPediatricVisit,
+} from "./pediatric-helpers";
+
+interface Props {
+  patientId: string;
+  patientName: string;
+  identityLine: string;
+  birthDate: string | null;
+  zone: string;
+  canWriteEncounters: boolean;
+  canReadConditions: boolean;
+  canReadAllergies: boolean;
+  canReadMeasurements: boolean;
+  canWriteMeasurements: boolean;
+  canReadImmunizations: boolean;
+  canWriteImmunizations: boolean;
+  encounters: EntityView<EncounterState>[];
+  conditions: EntityView<ConditionState>[];
+  allergies: EntityView<AllergyState>[];
+  immunizations: EntityView<ImmunizationState>[];
+  onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
+  onChanged: () => Promise<void>;
+}
+
+/** T34–T36 · Espacio clínico de Pediatría con elegibilidad, control compuesto y crecimiento en línea. */
+export default function ClinicalPediatricSection({
+  patientId,
+  patientName,
+  identityLine,
+  birthDate,
+  zone,
+  canWriteEncounters,
+  canReadConditions,
+  canReadAllergies,
+  canReadMeasurements,
+  canWriteMeasurements,
+  canReadImmunizations,
+  canWriteImmunizations,
+  encounters,
+  conditions,
+  allergies,
+  immunizations,
+  onJumpToRecord,
+  onChanged,
+}: Props) {
+  const [visitModalOpen, setVisitModalOpen] = useState(false);
+
+  const pediatricVisits = findPediatricEncounters(encounters);
+  const latestVisit = pediatricVisits[0] ?? null;
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const ageDays = ageDaysOn(birthDate, todayIso);
+  const ageLabel =
+    ageDays !== null && ageDays < 31
+      ? `${ageDays} ${ageDays === 1 ? "día" : "días"}`
+      : formatClinicalAge(
+          birthDate,
+          ageDays !== null ? Math.floor(ageDays / 365.25) : null,
+          todayIso,
+        ) || "Edad sin registrar";
+
+  const activeConditions = canReadConditions ? activeConditionsOf(conditions) : [];
+  const activeAllergies = canReadAllergies ? activeAllergiesOf(allergies) : [];
+  const canStartVisit =
+    canWriteEncounters &&
+    (latestVisit !== null ||
+      isInfantEligibleForFirstPediatricVisit(birthDate, todayIso));
+
+  return (
+    <section
+      className="chart-section-panel card"
+      aria-labelledby="clinical-section-title"
+    >
+      <div className="pediatric-workspace">
+        <header className="pediatric-header">
+          <div>
+            <h2 id="clinical-section-title" tabIndex={-1}>
+              Pediatría
+            </h2>
+            <p className="muted">
+              {ageLabel}
+              {identityLine ? ` · ${identityLine}` : ""}
+            </p>
+          </div>
+          <div className="group">
+            <Link
+              className="btn small-button"
+              to={`/configuracion/plantillas?patientId=${patientId}&section=pediatric`}
+            >
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              Plantillas clínicas
+            </Link>
+            {canStartVisit && (
+              <button
+                type="button"
+                className="btn btn--primary small-button"
+                onClick={() => setVisitModalOpen(true)}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {latestVisit ? "Registrar control" : "Registrar primer control"}
+              </button>
+            )}
+          </div>
+        </header>
+
+        <dl className="pediatric-context">
+          <div>
+            <dt>Acompañante del último control</dt>
+            <dd>{latestVisit?.details.companion || "Sin registrar"}</dd>
+          </div>
+          {canReadConditions && (
+            <div>
+              <dt>Condiciones activas</dt>
+              <dd>
+                {activeConditions.length === 0 ? (
+                  "Sin registros activos"
+                ) : (
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() => onJumpToRecord("conditions", "")}
+                  >
+                    {activeConditions.length} activa(s)
+                  </button>
+                )}
+              </dd>
+            </div>
+          )}
+          {canReadAllergies && (
+            <div>
+              <dt>Alergias activas</dt>
+              <dd>
+                {activeAllergies.length === 0 ? (
+                  "Sin registros activos"
+                ) : (
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() => onJumpToRecord("allergies", "")}
+                  >
+                    {activeAllergies.length} activa(s)
+                  </button>
+                )}
+              </dd>
+            </div>
+          )}
+        </dl>
+
+        {canReadMeasurements && (
+          <ClinicalGrowthPanel
+            patientId={patientId}
+            zone={zone}
+            birthDate={birthDate}
+            onJumpToRecord={onJumpToRecord}
+          />
+        )}
+
+        <div className="pediatric-continuity">
+          <section className="pediatric-summary">
+            <h3>Último control</h3>
+            {latestVisit ? (
+              <>
+                <p>
+                  <strong>
+                    {formatClinicalKnownDate(latestVisit.state.occurredAt, zone)}
+                  </strong>
+                </p>
+                {latestVisit.state.reason && <p>{latestVisit.state.reason}</p>}
+                <button
+                  type="button"
+                  className="btn small-button"
+                  onClick={() =>
+                    onJumpToRecord("encounters", latestVisit.state.encounterId)
+                  }
+                >
+                  Ver atención
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <p className="muted">Aún no hay controles pediátricos.</p>
+            )}
+          </section>
+
+          <section className="pediatric-summary">
+            <h3>Próximo control</h3>
+            {latestVisit?.details.nextDate && (
+              <p>
+                <strong>
+                  {formatClinicalKnownDate(latestVisit.details.nextDate, zone)}
+                </strong>
+              </p>
+            )}
+            <p className={latestVisit?.details.nextAction ? "" : "muted"}>
+              {latestVisit?.details.nextAction ||
+                (latestVisit?.details.nextDate
+                  ? "Sin acción pendiente registrada."
+                  : "Sin seguimiento acordado.")}
+            </p>
+          </section>
+
+          {canReadImmunizations && (
+            <section className="pediatric-summary">
+              <h3>Vacunas</h3>
+              <p className={latestVisit?.details.vaccineReview ? "" : "muted"}>
+                {latestVisit?.details.vaccineReview ||
+                  "Sin revisión en el último control."}
+              </p>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() => onJumpToRecord("immunizations", "")}
+              >
+                Ver vacunas ({immunizations.filter((i) => visibleClinical(i)?.recordStatus !== "entered-in-error").length})
+              </button>
+            </section>
+          )}
+        </div>
+      </div>
+
+      <ClinicalPediatricVisitModal
+        open={visitModalOpen}
+        patientId={patientId}
+        patientName={patientName}
+        zone={zone}
+        birthDate={birthDate}
+        isFirstVisit={latestVisit === null}
+        canWriteMeasurements={canWriteMeasurements}
+        canReadImmunizations={canReadImmunizations}
+        canWriteImmunizations={canWriteImmunizations}
+        immunizations={immunizations}
+        previousNextAction={latestVisit?.details.nextAction}
+        previousNextDate={latestVisit?.details.nextDate}
+        onClose={() => setVisitModalOpen(false)}
+        onSaved={onChanged}
+      />
+    </section>
+  );
+}

@@ -46,6 +46,8 @@ fn clinical_commands_are_registered_with_specific_permissions() {
         "clinical_update_immunization",
         "clinical_invalidate_immunization",
         "clinical_get_profile",
+        "clinical_get_profile_view",
+        "clinical_get_section_review",
         "clinical_list_conditions",
         "clinical_list_allergies",
         "clinical_list_encounters",
@@ -61,7 +63,11 @@ fn clinical_commands_are_registered_with_specific_permissions() {
         "clinical_get_note",
         "clinical_get_antecedent",
         "clinical_get_immunization",
+        "clinical_get_measurement",
         "clinical_list_measurements",
+        "clinical_list_measurement_views",
+        "clinical_list_report_attachments",
+        "clinical_list_specialty_template_versions",
         "account_set_member_clinical_permissions",
     ];
     let lib = include_str!("../../../lib.rs");

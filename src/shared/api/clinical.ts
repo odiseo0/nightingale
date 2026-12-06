@@ -65,7 +65,7 @@ export const getCarePlanAction = (patientId: string, actionId: string) => careCh
 export const getCarePlanReview = (patientId: string, reviewId: string) => careChild("clinical_get_care_plan_review", patientId, reviewId);
 export const createDiagnosticReport = (input: unknown) => create("clinical_create_diagnostic_report", input);
 export const updateDiagnosticReport = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_diagnostic_report", id, base, patch);
-export const correctDiagnosticReport = (id: string, base: EditBase, correction: { correctionReason: string; results: Record<string, unknown>[] }) => invoke<MutationOutcome>("clinical_correct_diagnostic_report", { request: { entityId: id, base, correction } });
+export const correctDiagnosticReport = (id: string, base: EditBase, correction: CorrectionInput | { correctionReason: string; results: Record<string, unknown>[] }) => invoke<MutationOutcome>("clinical_correct_diagnostic_report", { request: { entityId: id, base, correction } });
 export const invalidateDiagnosticReport = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_diagnostic_report", id, base, reason ?? null);
 export const listDiagnosticReports = (patientId: string) => list("clinical_list_diagnostic_reports", patientId);
 export const getDiagnosticReport = (patientId: string, reportId: string) => invoke<EntityView<unknown>>("clinical_get_diagnostic_report", { request: { patientId, entityId: reportId } });
@@ -76,6 +76,7 @@ export const listDiagnosticReportResults = (patientId: string, reportId: string)
 export const uploadReportAttachment = (input: { patientId: string; reportId?: string; fileName: string; contentType: string; byteSize: number; sha256: string; contentBase64: string }) => create("clinical_upload_report_attachment", input);
 export const invalidateReportAttachment = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_report_attachment", id, base, reason ?? null);
 export const getReportAttachment = (patientId: string, attachmentId: string) => invoke<EntityView<unknown>>("clinical_get_report_attachment", { request: { patientId, entityId: attachmentId } });
+export const listReportAttachments = (patientId: string, reportId: string) => invoke<EntityView<unknown>[]>("clinical_list_report_attachments", { request: { patientId, reportId } });
 export interface AttachmentContent { bytes: number[]; contentType: string | null; fileName: string; byteSize: number; sha256: string }
 export const downloadReportAttachmentContent = (patientId: string, attachmentId: string) => invoke<AttachmentContent>("clinical_download_report_attachment_content", { request: { patientId, entityId: attachmentId } });
 export const getRemoteDiagnosticReports = (patientId: string, page?: number, shows?: number) => invoke("clinical_get_remote_diagnostic_reports", { request: { patientId, entityId: null, page, shows } });
@@ -135,6 +136,7 @@ export const getRemoteDeclaredMedications = (patientId: string, filters: { recor
   invoke("clinical_get_remote_declared_medications", { request: { patientId, entityId: null, ...filters } });
 
 export const listSpecialtyTemplates = () => invoke<EntityView<unknown>[]>("clinical_list_specialty_templates", { request: {} });
+export const listSpecialtyTemplateVersions = () => invoke<SpecialtyTemplateState[]>("clinical_list_specialty_template_versions");
 export const getSpecialtyTemplate = (templateId: string) => invoke<EntityView<unknown>>("clinical_get_specialty_template", { request: { patientId: "", entityId: templateId } });
 export const createSpecialtyTemplate = (input: unknown) => create("clinical_create_specialty_template", input);
 export const updateSpecialtyTemplate = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_specialty_template", id, base, patch);
@@ -185,9 +187,498 @@ export const getRemoteDentalTreatmentHistory = (patientId: string, treatmentId: 
   invoke("clinical_get_remote_dental_treatment_history", { request: { patientId, entityId: treatmentId } });
 export const getMeasurementSeries = (patientId: string, kind: string, page?: number, shows?: number) =>
   invoke("clinical_get_measurement_series", { request: { patientId, kind, page, shows } });
-export const getGrowth = (patientId: string, indicator: string) =>
-  invoke("clinical_get_growth", { request: { patientId, indicator } });
+export const getGrowth = (patientId: string, indicator: GrowthIndicator) =>
+  invoke<GrowthResponse>("clinical_get_growth", { request: { patientId, indicator } });
 
 export interface ClinicalPermissions { clinicalProfile: ClinicalLevel; conditions: ClinicalLevel; allergies: ClinicalLevel; encounters: ClinicalLevel; notes: ClinicalLevel; measurements: ClinicalLevel; immunizations: ClinicalLevel; antecedents: ClinicalLevel; carePlans: ClinicalLevel; declaredMedications: ClinicalLevel; diagnosticReports: ClinicalLevel; specialtyTemplates: ClinicalLevel }
 export const getClinicalAccess = () => invoke<{ clinicalPermissions: ClinicalPermissions }>("clinical_get_access");
 export const visibleClinical = <T,>(row: EntityView<T>): T | null => row.provisional?.state ?? row.accepted?.state ?? null;
+
+export type SourceType = "patient" | "related_person" | "professional" | "external_document" | "unknown";
+export type SexAtBirth = "female" | "male" | "other" | "unknown";
+export type ConditionClinicalStatus = "active" | "recurrence" | "relapse" | "inactive" | "remission" | "resolved" | "unknown";
+export type ConditionVerificationStatus = "unconfirmed" | "provisional" | "differential" | "confirmed" | "refuted" | "entered-in-error";
+export type AllergyClinicalStatus = "active" | "inactive" | "resolved";
+export type AllergyVerificationStatus = "unconfirmed" | "presumed" | "confirmed" | "refuted" | "entered-in-error";
+export type AllergyType = "allergy" | "intolerance" | "unknown";
+export type InformationStatus = "not_recorded" | "not_asked" | "unknown" | "none_known" | "has_entries";
+
+export interface ClinicalProfileState {
+  patientId: string;
+  sexAtBirth: SexAtBirth | null;
+  sourceType: SourceType | null;
+  birthDate: string | null;
+  version: number;
+  patientVersion: number;
+  ageAsOf: string;
+  ageYears: number | null;
+}
+
+export interface ConditionState {
+  conditionId: string;
+  patientId: string;
+  name: string;
+  clinicalStatus: ConditionClinicalStatus;
+  verificationStatus: ConditionVerificationStatus;
+  sourceType: SourceType;
+  onsetDate: string | null;
+  abatementDate: string | null;
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface AllergyState {
+  allergyId: string;
+  patientId: string;
+  substance: string;
+  type: AllergyType;
+  reactionDescription: string | null;
+  clinicalStatus: AllergyClinicalStatus;
+  verificationStatus: AllergyVerificationStatus;
+  sourceType: SourceType;
+  onsetDate: string | null;
+  lastOccurrenceDate: string | null;
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface SectionReviewState {
+  patientId: string;
+  section: "conditions" | "allergies";
+  informationStatus: InformationStatus;
+  sourceType: SourceType | null;
+  reviewedByUserId: string | null;
+  reviewedAt: string | null;
+  activeCount: number;
+  version: number;
+}
+
+export interface SectionReviewView {
+  review: SectionReviewState;
+  view: EntityView<SectionReviewState>;
+}
+
+export interface EncounterState {
+  encounterId: string;
+  patientId: string;
+  appointmentId: string | null;
+  attendingProfessionalId: string;
+  assistantUserId: string | null;
+  occurredAt: string;
+  endedAt: string | null;
+  capturedAtLocal: string;
+  reason: string | null;
+  reasonSourceType: SourceType;
+  historyPresentIllness: string | null;
+  findings: string | null;
+  assessment: string | null;
+  indications: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface NoteState {
+  noteId: string;
+  patientId: string;
+  encounterId: string | null;
+  body: string;
+  capturedAtLocal: string;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface MeasurementState {
+  measurementId: string;
+  patientId: string;
+  encounterId: string | null;
+  kind: "weight" | "temperature" | "oxygen_saturation" | "heart_rate" | "blood_pressure";
+  measuredAt: string;
+  capturedAtLocal: string | null;
+  method: string | null;
+  bodySite: string | null;
+  value: number | null;
+  systolicValue: number | null;
+  diastolicValue: number | null;
+  unit: string;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  ageYears: number | null;
+  ageAsOf: string;
+  patientVersion: number;
+  version: number;
+}
+
+export interface HistoryReference {
+  entityType: string;
+  entityId: string;
+  patientId: string;
+  sourceSection: string;
+  occurredAt: string | null;
+  datePrecision: string | null;
+  version: number;
+  recordStatus: string;
+}
+
+export interface HistoryPage {
+  items: HistoryReference[];
+  total: number;
+  coverage: string;
+}
+
+export interface LastVisitState {
+  acceptedAt: string | null;
+  provisionalAt: string | null;
+}
+
+export type AntecedentCategory = "personal" | "family" | "other";
+
+export interface AntecedentState {
+  antecedentId: string;
+  patientId: string;
+  category: AntecedentCategory;
+  content: string;
+  encounterId: string | null;
+  relatedPersonDescription: string | null;
+  occurrenceDate: string | null;
+  sourceType: SourceType;
+  capturedAtLocal: string;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export type ImmunizationRecordKind = "administered_here" | "reported" | "unknown";
+
+export interface ImmunizationState {
+  immunizationId: string;
+  patientId: string;
+  vaccineName: string;
+  occurrenceDate: string;
+  encounterId: string | null;
+  recordKind: ImmunizationRecordKind;
+  sourceType: SourceType;
+  productName: string | null;
+  doseDescription: string | null;
+  lotNumber: string | null;
+  route: string | null;
+  bodySite: string | null;
+  locationText: string | null;
+  administratorName: string | null;
+  capturedAtLocal: string;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface EncounterLinkInput {
+  encounterId: string;
+  operationId: string | null;
+}
+
+export const getClinicalProfileView = (patientId: string) =>
+  invoke<EntityView<ClinicalProfileState>>("clinical_get_profile_view", {
+    request: { patientId, entityId: patientId },
+  });
+
+export const getSectionReview = (patientId: string, section: "conditions" | "allergies") =>
+  invoke<SectionReviewView>("clinical_get_section_review", {
+    request: { patientId, section },
+  });
+
+export const listMeasurementViews = (patientId: string) =>
+  invoke<EntityView<MeasurementState>[]>("clinical_list_measurement_views", {
+    request: { patientId, entityId: null },
+  });
+
+export const getMeasurement = (patientId: string, entityId: string) =>
+  invoke<EntityView<MeasurementState>>("clinical_get_measurement", {
+    request: { patientId, entityId },
+  });
+
+export type MedicationSourceType = "patient" | "caregiver" | "other_professional" | "document";
+export type MedicationReviewStatus = "declared" | "reviewed";
+
+export interface DeclaredMedicationState {
+  medicationId: string;
+  patientId: string;
+  medicationName: string;
+  sourceType: MedicationSourceType;
+  encounterId: string | null;
+  reviewStatus: MedicationReviewStatus;
+  reviewedAt: string | null;
+  reviewedByUserId: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  doseDescription: string | null;
+  frequencyDescription: string | null;
+  routeDescription: string | null;
+  prescriberName: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  capturedAtLocal: string | null;
+  version: number;
+}
+
+export type CarePlanStatus = "active" | "suspended" | "closed" | "cancelled";
+export type CarePlanGoalKind = "narrative" | "measurable";
+export type GoalEvaluationStatus = "pending" | "achieved" | "not_achieved";
+export type ActionCompletionStatus = "not_completed" | "completed";
+
+export interface CarePlanState {
+  planId: string;
+  patientId: string;
+  title: string;
+  encounterId: string | null;
+  conditionId: string | null;
+  planStatus: CarePlanStatus;
+  statusReason: string | null;
+  purpose: string | null;
+  startDate: string | null;
+  expectedEndDate: string | null;
+  capturedAtLocal: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface CarePlanGoalState {
+  goalId: string;
+  planId: string;
+  patientId: string;
+  description: string;
+  goalKind: CarePlanGoalKind;
+  evaluationStatus: GoalEvaluationStatus;
+  evaluatedAt: string | null;
+  evaluatedByUserId: string | null;
+  evaluationNote: string | null;
+  measurementKind: MeasurementState["kind"] | null;
+  targetValue: string | number | null;
+  unit: string | null;
+  expectedResult: string | null;
+  referenceDescription: string | null;
+  dueDate: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface CarePlanActionState {
+  actionId: string;
+  planId: string;
+  goalId: string | null;
+  patientId: string;
+  description: string;
+  completionStatus: ActionCompletionStatus;
+  completedAt: string | null;
+  completionNote: string | null;
+  dueDate: string | null;
+  responsibleUserId: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface CarePlanReviewState {
+  reviewId: string;
+  planId: string;
+  patientId: string;
+  reviewedAt: string;
+  summary: string;
+  findings: string | null;
+  nextReviewDate: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export type DiagnosticReportKind = "laboratory" | "imaging" | "pathology" | "other";
+export type DiagnosticReportStatus = "preliminary" | "final";
+export type DiagnosticResultKind = "numeric" | "text";
+
+export interface DiagnosticReportState {
+  reportId: string;
+  patientId: string;
+  sourceName: string;
+  sourceType: SourceType | null;
+  attachmentId: string | null;
+  reportKind: DiagnosticReportKind;
+  reportStatus: DiagnosticReportStatus;
+  encounterId: string | null;
+  sampleDate: string | null;
+  issuedDate: string | null;
+  clinicalSummary: string | null;
+  capturedAtLocal: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface DiagnosticResultState {
+  resultId: string;
+  reportId: string;
+  patientId: string;
+  analyteName: string;
+  resultKind: DiagnosticResultKind;
+  value: string | null;
+  unit: string | null;
+  referenceLow: string | null;
+  referenceHigh: string | null;
+  referenceText: string | null;
+  textValue: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface ReportAttachmentState {
+  attachmentId?: string;
+  patientId: string;
+  reportId: string | null;
+  fileName: string;
+  contentType: string;
+  byteSize: number;
+  sha256: string;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason?: string | null;
+  version: number;
+}
+
+export interface CorrectionResultInput {
+  resultId: string;
+  analyteName: string;
+  resultKind: DiagnosticResultKind;
+  value: string | null;
+  unit: string | null;
+  referenceLow: string | null;
+  referenceHigh: string | null;
+  referenceText: string | null;
+  textValue: string | null;
+}
+
+export interface CorrectionInput {
+  correctionReason: string;
+  results: CorrectionResultInput[];
+}
+
+export type SpecialtyFieldKind = "text" | "number" | "boolean" | "date_partial";
+export type SpecialtyTemplateStatus = "active" | "retired";
+
+export interface SpecialtyTemplateField {
+  fieldKey: string;
+  label: string;
+  fieldKind: SpecialtyFieldKind;
+  displayOrder: number;
+  required: boolean;
+  options: string | null;
+}
+
+export interface SpecialtyTemplateState {
+  templateId: string;
+  name: string;
+  specialty: string;
+  templateStatus: SpecialtyTemplateStatus;
+  changeNote: string | null;
+  version: number;
+  fields: SpecialtyTemplateField[];
+}
+
+export interface SpecialtyRecordValue {
+  fieldKey: string;
+  valueText?: string | null;
+  valueNumber?: string | number | null;
+  valueBoolean?: boolean | null;
+  valueDate?: string | null;
+}
+
+export interface SpecialtyRecordState {
+  recordId: string;
+  patientId: string;
+  encounterId: string | null;
+  templateId: string;
+  templateVersion: number;
+  recordedAt: string;
+  values: SpecialtyRecordValue[];
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export type DentalFindingKind =
+  | "healthy"
+  | "caries"
+  | "missing"
+  | "filling"
+  | "crown"
+  | "fracture"
+  | "other";
+export type DentalFindingStatus = "active" | "resolved";
+export type DentalSurface =
+  | "vestibular"
+  | "palatina"
+  | "lingual"
+  | "mesial"
+  | "distal"
+  | "oclusal"
+  | "incisal"
+  | "cervical";
+export type DentalTreatmentKind =
+  | "cleaning"
+  | "filling"
+  | "crown"
+  | "extraction"
+  | "other";
+export type DentalTreatmentStatus = "planned" | "performed";
+
+export interface DentalFindingState {
+  findingId: string;
+  patientId: string;
+  toothFdi: number;
+  findingKind: DentalFindingKind;
+  surface: DentalSurface | null;
+  findingStatus: DentalFindingStatus;
+  encounterId: string | null;
+  recordedDate: string | null;
+  capturedAtLocal: string | null;
+  note: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface DentalTreatmentState {
+  treatmentId: string;
+  findingId: string;
+  patientId: string;
+  treatmentKind: DentalTreatmentKind;
+  treatmentStatus: DentalTreatmentStatus;
+  performedDate: string | null;
+  note: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export type GrowthIndicator =
+  | "weight_for_age"
+  | "length_height_for_age"
+  | "weight_for_length"
+  | "bmi_for_age";
+
+export interface GrowthPoint {
+  measuredAt: string;
+  value: string;
+  ageMonths: number;
+  zScore: string | null;
+  limitExplanation: string | null;
+  sourceMeasurementId: string;
+  sourceVersion: number;
+}
+
+export interface GrowthResponse {
+  patientId: string;
+  indicator: GrowthIndicator;
+  points: GrowthPoint[];
+  referenceVersion: string | null;
+}

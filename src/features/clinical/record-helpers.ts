@@ -1,0 +1,510 @@
+import type {
+  AllergyClinicalStatus,
+  AllergyState,
+  AllergyType,
+  AllergyVerificationStatus,
+  ClinicalLevel,
+  ClinicalPermissions,
+  ConditionClinicalStatus,
+  ConditionState,
+  ConditionVerificationStatus,
+  EditBase,
+  EntityView,
+  HistoryReference,
+  InformationStatus,
+  SexAtBirth,
+  SourceType,
+} from "../../shared/api/clinical.ts";
+import type { IdentifierState, ProfileState } from "../../shared/api/patients.ts";
+
+export type ChartSectionId =
+  | "overview"
+  | "history"
+  | "clinicalProfile"
+  | "conditions"
+  | "allergies"
+  | "antecedents"
+  | "immunizations"
+  | "encounters"
+  | "notes"
+  | "measurements"
+  | "declaredMedications"
+  | "carePlans"
+  | "diagnosticReports"
+  | "specialtyTemplates"
+  | "dental"
+  | "pediatric";
+
+export type ChartGlyph =
+  | "menu"
+  | "clock"
+  | "people"
+  | "list"
+  | "shield"
+  | "inbox"
+  | "check"
+  | "calendar"
+  | "edit"
+  | "chart";
+
+export interface ChartSectionItem {
+  id: ChartSectionId;
+  label: string;
+  glyph: ChartGlyph;
+}
+
+export interface ChartSectionGroup {
+  label?: string;
+  items: ChartSectionItem[];
+}
+
+export const CHART_SECTION_GROUPS: ChartSectionGroup[] = [
+  {
+    items: [
+      { id: "overview", label: "Resumen", glyph: "menu" },
+      { id: "history", label: "Historial", glyph: "clock" },
+    ],
+  },
+  {
+    label: "Datos de referencia",
+    items: [
+      { id: "clinicalProfile", label: "Perfil clínico", glyph: "people" },
+      { id: "conditions", label: "Condiciones", glyph: "list" },
+      { id: "allergies", label: "Alergias e intolerancias", glyph: "shield" },
+      { id: "antecedents", label: "Antecedentes", glyph: "inbox" },
+      { id: "immunizations", label: "Vacunas", glyph: "check" },
+    ],
+  },
+  {
+    label: "Atención y seguimiento",
+    items: [
+      { id: "encounters", label: "Atenciones", glyph: "calendar" },
+      { id: "notes", label: "Notas", glyph: "edit" },
+      { id: "measurements", label: "Mediciones", glyph: "chart" },
+      { id: "declaredMedications", label: "Medicación", glyph: "list" },
+      { id: "carePlans", label: "Planes de cuidados", glyph: "check" },
+      { id: "diagnosticReports", label: "Informes diagnósticos", glyph: "inbox" },
+      { id: "specialtyTemplates", label: "Registros de especialidad", glyph: "menu" },
+      { id: "dental", label: "Odontograma", glyph: "chart" },
+    ],
+  },
+];
+
+export const CHART_SECTION_LABELS: Record<ChartSectionId, string> = {
+  ...(Object.fromEntries(
+    CHART_SECTION_GROUPS.flatMap((group) =>
+      group.items.map((item) => [item.id, item.label]),
+    ),
+  ) as Record<ChartSectionId, string>),
+  pediatric: "Pediatría",
+};
+
+const ALL_CHART_SECTIONS = new Set<ChartSectionId>([
+  ...CHART_SECTION_GROUPS.flatMap((group) => group.items.map((item) => item.id)),
+  "pediatric",
+]);
+
+export function hasAnyClinicalRead(permissions: ClinicalPermissions | null): boolean {
+  if (!permissions) return false;
+  return Object.values(permissions).some((level) => level !== "none");
+}
+
+export function permissionKeyForSection(
+  section: ChartSectionId,
+): keyof ClinicalPermissions | null {
+  if (section === "overview" || section === "history") return null;
+  if (section === "dental") return "specialtyTemplates";
+  if (section === "pediatric") return "encounters";
+  return section;
+}
+
+export function sectionLevel(
+  permissions: ClinicalPermissions | null,
+  section: ChartSectionId,
+): ClinicalLevel {
+  if (!permissions) return "none";
+  const key = permissionKeyForSection(section);
+  if (!key) return hasAnyClinicalRead(permissions) ? "read" : "none";
+  return permissions[key] ?? "none";
+}
+
+export function canReadChartSection(
+  permissions: ClinicalPermissions | null,
+  section: ChartSectionId,
+): boolean {
+  return sectionLevel(permissions, section) !== "none";
+}
+
+export function canWriteChartSection(
+  permissions: ClinicalPermissions | null,
+  section: ChartSectionId,
+): boolean {
+  return sectionLevel(permissions, section) === "read_write";
+}
+
+export function visibleChartSectionGroups(
+  permissions: ClinicalPermissions | null,
+  includePediatric = false,
+): ChartSectionGroup[] {
+  if (!hasAnyClinicalRead(permissions)) return [];
+  return CHART_SECTION_GROUPS.map((group, idx) => {
+    const baseItems =
+      idx === 0 && includePediatric
+        ? [...group.items, { id: "pediatric" as const, label: "Pediatría", glyph: "chart" as const }]
+        : group.items;
+    return {
+      ...group,
+      items: baseItems.filter((item) => canReadChartSection(permissions, item.id)),
+    };
+  }).filter((group) => group.items.length > 0);
+}
+
+export function resolveRequestedSection(
+  requested: string | null | undefined,
+  permissions: ClinicalPermissions | null,
+): { section: ChartSectionId; denied: boolean } {
+  const candidate =
+    requested && ALL_CHART_SECTIONS.has(requested as ChartSectionId)
+      ? (requested as ChartSectionId)
+      : "overview";
+  if (!hasAnyClinicalRead(permissions)) {
+    return { section: candidate, denied: true };
+  }
+  return {
+    section: candidate,
+    denied: !canReadChartSection(permissions, candidate),
+  };
+}
+
+export const SEX_AT_BIRTH_LABELS: Record<SexAtBirth, string> = {
+  female: "Femenino",
+  male: "Masculino",
+  other: "Otro",
+  unknown: "Desconocido",
+};
+
+export const SOURCE_TYPE_LABELS: Record<SourceType, string> = {
+  patient: "Paciente",
+  related_person: "Responsable",
+  professional: "Profesional",
+  external_document: "Documento externo",
+  unknown: "Sin indicar",
+};
+
+export const CONDITION_CLINICAL_STATUS_LABELS: Record<ConditionClinicalStatus, string> = {
+  active: "Activa",
+  recurrence: "Recurrencia",
+  relapse: "Recaída",
+  inactive: "Inactiva",
+  remission: "Remisión",
+  resolved: "Resuelta",
+  unknown: "Desconocido",
+};
+
+export const CONDITION_VERIFICATION_STATUS_LABELS: Record<ConditionVerificationStatus, string> = {
+  unconfirmed: "Sin confirmar",
+  provisional: "Provisional",
+  differential: "Diferencial",
+  confirmed: "Confirmada",
+  refuted: "Descartada",
+  "entered-in-error": "Anulada por error",
+};
+
+export const ALLERGY_TYPE_LABELS: Record<AllergyType, string> = {
+  allergy: "Alergia",
+  intolerance: "Intolerancia",
+  unknown: "Desconocido",
+};
+
+export const ALLERGY_CLINICAL_STATUS_LABELS: Record<AllergyClinicalStatus, string> = {
+  active: "Activa",
+  inactive: "Inactiva",
+  resolved: "Resuelta",
+};
+
+export const ALLERGY_VERIFICATION_STATUS_LABELS: Record<AllergyVerificationStatus, string> = {
+  unconfirmed: "Sin confirmar",
+  presumed: "Presunta",
+  confirmed: "Confirmada",
+  refuted: "Descartada",
+  "entered-in-error": "Anulada por error",
+};
+
+export const SECTION_REVIEW_LABELS: Record<InformationStatus, string> = {
+  not_recorded: "Sin revisión registrada",
+  not_asked: "No preguntado",
+  unknown: "Información desconocida",
+  none_known: "Ninguna conocida",
+  has_entries: "Con registros",
+};
+
+export const HISTORY_SOURCE_LABELS: Record<
+  string,
+  { label: string; plural: string; targetSection: ChartSectionId; permissionKey: keyof ClinicalPermissions }
+> = {
+  profile: {
+    label: "Perfil clínico",
+    plural: "Perfil clínico",
+    targetSection: "clinicalProfile",
+    permissionKey: "clinicalProfile",
+  },
+  conditions: {
+    label: "Condición",
+    plural: "Condiciones",
+    targetSection: "conditions",
+    permissionKey: "conditions",
+  },
+  allergies: {
+    label: "Alergia o intolerancia",
+    plural: "Alergias e intolerancias",
+    targetSection: "allergies",
+    permissionKey: "allergies",
+  },
+  encounters: {
+    label: "Atención",
+    plural: "Atenciones",
+    targetSection: "encounters",
+    permissionKey: "encounters",
+  },
+  notes: {
+    label: "Nota",
+    plural: "Notas",
+    targetSection: "notes",
+    permissionKey: "notes",
+  },
+  measurements: {
+    label: "Medición",
+    plural: "Mediciones",
+    targetSection: "measurements",
+    permissionKey: "measurements",
+  },
+  immunizations: {
+    label: "Vacuna",
+    plural: "Vacunas",
+    targetSection: "immunizations",
+    permissionKey: "immunizations",
+  },
+  antecedents: {
+    label: "Antecedente",
+    plural: "Antecedentes",
+    targetSection: "antecedents",
+    permissionKey: "antecedents",
+  },
+  declared_medication: {
+    label: "Medicación declarada",
+    plural: "Medicación declarada",
+    targetSection: "declaredMedications",
+    permissionKey: "declaredMedications",
+  },
+  care_plan: {
+    label: "Plan de cuidados",
+    plural: "Planes de cuidados",
+    targetSection: "carePlans",
+    permissionKey: "carePlans",
+  },
+  diagnostic_report: {
+    label: "Informe diagnóstico",
+    plural: "Informes diagnósticos",
+    targetSection: "diagnosticReports",
+    permissionKey: "diagnosticReports",
+  },
+  specialty_record: {
+    label: "Registro de especialidad",
+    plural: "Registros de especialidad",
+    targetSection: "specialtyTemplates",
+    permissionKey: "specialtyTemplates",
+  },
+};
+
+export const SECTION_TO_RUST_HISTORY_SOURCE: Record<string, string> = {
+  profile: "profile",
+  conditions: "conditions",
+  allergies: "allergies",
+  encounters: "encounters",
+  notes: "notes",
+  measurements: "measurements",
+  immunizations: "immunizations",
+  antecedents: "antecedents",
+  declared_medication: "declared_medications",
+  care_plan: "care_plans",
+  diagnostic_report: "diagnostic_reports",
+  specialty_record: "specialty_templates",
+};
+
+export function baseOfClinical<T>(view: EntityView<T> | null | undefined): EditBase | undefined {
+  if (!view) return undefined;
+  if (view.provisional) return { operationId: view.provisional.operationId };
+  if (view.accepted && view.accepted.version > 0) {
+    return { acceptedVersion: view.accepted.version };
+  }
+  return undefined;
+}
+
+export function isEditableRisk(
+  verificationStatus: ConditionVerificationStatus | AllergyVerificationStatus,
+): boolean {
+  return verificationStatus !== "entered-in-error";
+}
+
+export function activeConditionsOf(rows: EntityView<ConditionState>[]): EntityView<ConditionState>[] {
+  return rows.filter((row) => {
+    const state = row.provisional?.state ?? row.accepted?.state ?? null;
+    return (
+      state !== null &&
+      state.clinicalStatus === "active" &&
+      state.verificationStatus !== "refuted" &&
+      state.verificationStatus !== "entered-in-error"
+    );
+  });
+}
+
+export function activeAllergiesOf(rows: EntityView<AllergyState>[]): EntityView<AllergyState>[] {
+  return rows.filter((row) => {
+    const state = row.provisional?.state ?? row.accepted?.state ?? null;
+    return (
+      state !== null &&
+      state.clinicalStatus === "active" &&
+      state.verificationStatus !== "refuted" &&
+      state.verificationStatus !== "entered-in-error"
+    );
+  });
+}
+
+export function formatClinicalAge(
+  birthDate: string | null | undefined,
+  ageYears: number | null | undefined,
+  todayIso: string,
+): string {
+  if (ageYears !== null && ageYears !== undefined) {
+    if (ageYears > 0) return `${ageYears} ${ageYears === 1 ? "año" : "años"}`;
+  }
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return "";
+  const [by, bm, bd] = birthDate.split("-").map(Number);
+  const [ty, tm, td] = todayIso.slice(0, 10).split("-").map(Number);
+  if (!Number.isFinite(ty) || !Number.isFinite(tm) || !Number.isFinite(td)) return "";
+  let years = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) years -= 1;
+  if (years < 0) return "";
+  if (years > 0) return `${years} ${years === 1 ? "año" : "años"}`;
+  const months = 12 * (ty - by) + (tm - bm) - (td < bd ? 1 : 0);
+  if (months > 0) return `${months} ${months === 1 ? "mes" : "meses"}`;
+  return "Menos de 1 mes";
+}
+
+export function isValidClinicalDate(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (/^[1-9]\d{3}$/.test(trimmed)) return true;
+  if (/^[1-9]\d{3}-\d{2}$/.test(trimmed)) {
+    const [y, m] = trimmed.split("-").map(Number);
+    if (m < 1 || m > 12) return false;
+    const d = new Date(Date.UTC(y, m - 1, 1));
+    return d.getUTCFullYear() === y && d.getUTCMonth() === m - 1;
+  }
+  if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, day] = trimmed.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1, day));
+    return (
+      d.getUTCFullYear() === y &&
+      d.getUTCMonth() === m - 1 &&
+      d.getUTCDate() === day
+    );
+  }
+  return false;
+}
+
+export function formatClinicalKnownDate(value: string | null | undefined, zone = "UTC"): string {
+  if (!value) return "Sin fecha";
+  const trimmed = value.trim();
+  if (/^[1-9]\d{3}$/.test(trimmed)) return trimmed;
+  if (/^[1-9]\d{3}-\d{2}$/.test(trimmed)) {
+    const [y, m] = trimmed.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1, 1));
+    return new Intl.DateTimeFormat("es", {
+      timeZone: "UTC",
+      month: "long",
+      year: "numeric",
+    }).format(d);
+  }
+  if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, day] = trimmed.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1, day));
+    return new Intl.DateTimeFormat("es", {
+      timeZone: "UTC",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(d);
+  }
+  const parsed = Date.parse(trimmed);
+  if (!Number.isFinite(parsed)) return trimmed;
+  return new Intl.DateTimeFormat("es", {
+    timeZone: zone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(parsed));
+}
+
+export function clinicalIdentityLine(
+  profile: ProfileState | null,
+  activeIdentifiers: IdentifierState[],
+): string {
+  if (!profile) return "";
+  const birth = profile.birthDate
+    ? `Nacimiento · ${formatClinicalKnownDate(profile.birthDate)}`
+    : "";
+  const docNumber = activeIdentifiers.find((item) => item.documentNumber.trim())?.documentNumber.trim() ?? "";
+  const doc = docNumber ? `Documento · …${docNumber.slice(-4)}` : "";
+  const primary = birth || doc;
+  const fallback = primary ? "" : `Ficha ${profile.patientId.slice(0, 8).toUpperCase()}`;
+  return [primary, fallback].filter(Boolean).join(" · ");
+}
+
+export interface HistoryFilterInput {
+  query: string;
+  sourceSection: string;
+  from: string;
+  to: string;
+}
+
+export function filterHistoryReferences(
+  items: HistoryReference[],
+  filters: HistoryFilterInput,
+): HistoryReference[] {
+  const words = filters.query
+    .trim()
+    .toLocaleLowerCase("es")
+    .split(/\s+/)
+    .filter(Boolean);
+  return items.filter((item) => {
+    if (
+      filters.sourceSection !== "all" &&
+      item.sourceSection !== filters.sourceSection
+    ) {
+      return false;
+    }
+    const day = item.occurredAt ? item.occurredAt.slice(0, 10) : "";
+    if (filters.from) {
+      if (!day || day < filters.from.slice(0, day.length)) return false;
+    }
+    if (filters.to) {
+      if (!day || day > filters.to.slice(0, day.length)) return false;
+    }
+    if (!words.length) return true;
+    const meta = HISTORY_SOURCE_LABELS[item.sourceSection];
+    const haystack = [
+      meta?.label ?? item.sourceSection,
+      meta?.plural ?? "",
+      item.occurredAt ?? "",
+      item.recordStatus,
+      `v${item.version}`,
+    ]
+      .join(" ")
+      .toLocaleLowerCase("es");
+    return words.every((word) => haystack.includes(word));
+  });
+}

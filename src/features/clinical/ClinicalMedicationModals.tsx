@@ -1,0 +1,528 @@
+import { FormEvent, useEffect, useRef, useState } from "react";
+import Modal from "../../components/primitives/Modal";
+import {
+  declareMedication,
+  invalidateDeclaredMedication,
+  reviewDeclaredMedication,
+  updateDeclaredMedication,
+  visibleClinical,
+  type DeclaredMedicationState,
+  type EncounterState,
+  type EntityView,
+  type MedicationSourceType,
+} from "../../shared/api/clinical";
+import {
+  MEDICATION_SOURCE_LABELS,
+  validateMedicationDates,
+} from "./care-helpers";
+import { clinicalErrorMessage } from "./presentation";
+import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
+
+interface EditorProps {
+  open: boolean;
+  patientId: string;
+  patientName: string;
+  identityLine: string;
+  zone: string;
+  encounters: EntityView<EncounterState>[];
+  canReadEncounters: boolean;
+  editingRow: EntityView<DeclaredMedicationState> | null;
+  onClose: () => void;
+  onSaved: (medicationId?: string) => Promise<void>;
+}
+
+/** T25 · Modal de registro y edición de medicación declarada. */
+export function DeclaredMedicationEditorModal({
+  open,
+  patientId,
+  patientName,
+  identityLine,
+  zone,
+  encounters,
+  canReadEncounters,
+  editingRow,
+  onClose,
+  onSaved,
+}: EditorProps) {
+  const current = editingRow ? visibleClinical(editingRow) : null;
+  const isEditing = Boolean(current);
+
+  const [medicationName, setMedicationName] = useState("");
+  const [sourceType, setSourceType] = useState<MedicationSourceType | "">("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [doseDescription, setDoseDescription] = useState("");
+  const [frequencyDescription, setFrequencyDescription] = useState("");
+  const [routeDescription, setRouteDescription] = useState("");
+  const [prescriberName, setPrescriberName] = useState("");
+  const [encounterId, setEncounterId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+
+  const validEncounters = encounters
+    .map((row) => visibleClinical(row))
+    .filter(
+      (enc): enc is EncounterState =>
+        enc !== null && enc.recordStatus !== "entered-in-error",
+    )
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    if (current) {
+      setMedicationName(current.medicationName);
+      setSourceType(current.sourceType);
+      setStartDate(current.startDate ?? "");
+      setEndDate(current.endDate ?? "");
+      setDoseDescription(current.doseDescription ?? "");
+      setFrequencyDescription(current.frequencyDescription ?? "");
+      setRouteDescription(current.routeDescription ?? "");
+      setPrescriberName(current.prescriberName ?? "");
+      setEncounterId(current.encounterId ?? "");
+    } else {
+      setMedicationName("");
+      setSourceType("");
+      setStartDate("");
+      setEndDate("");
+      setDoseDescription("");
+      setFrequencyDescription("");
+      setRouteDescription("");
+      setPrescriberName("");
+      setEncounterId("");
+    }
+  }, [open, current]);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (busyRef.current) return;
+
+    const cleanName = medicationName.trim();
+    if (!cleanName) {
+      setError("Escribe el nombre del medicamento.");
+      return;
+    }
+    if (!sourceType) {
+      setError("Selecciona la fuente.");
+      return;
+    }
+    const dateCheck = validateMedicationDates(startDate, endDate);
+    if (!dateCheck.ok) {
+      setError(dateCheck.error);
+      return;
+    }
+
+    busyRef.current = true;
+    setSaving(true);
+    setError(null);
+
+    try {
+      if (current && editingRow) {
+        const base = baseOfClinical(editingRow);
+        if (!base) throw new Error("No se encontró la versión base del registro.");
+        const patch: Record<string, unknown> = {};
+        if (cleanName !== current.medicationName) patch.medicationName = cleanName;
+        if (sourceType !== current.sourceType) patch.sourceType = sourceType;
+        if (dateCheck.start !== (current.startDate ?? null)) patch.startDate = dateCheck.start;
+        if (dateCheck.end !== (current.endDate ?? null)) patch.endDate = dateCheck.end;
+
+        const cleanDose = doseDescription.trim() || null;
+        if (cleanDose !== (current.doseDescription ?? null)) patch.doseDescription = cleanDose;
+        const cleanFreq = frequencyDescription.trim() || null;
+        if (cleanFreq !== (current.frequencyDescription ?? null)) {
+          patch.frequencyDescription = cleanFreq;
+        }
+        const cleanRoute = routeDescription.trim() || null;
+        if (cleanRoute !== (current.routeDescription ?? null)) {
+          patch.routeDescription = cleanRoute;
+        }
+        const cleanPresc = prescriberName.trim() || null;
+        if (cleanPresc !== (current.prescriberName ?? null)) patch.prescriberName = cleanPresc;
+
+        if (Object.keys(patch).length > 0) {
+          await updateDeclaredMedication(current.medicationId, base, patch);
+        }
+        onClose();
+        await onSaved(current.medicationId);
+      } else {
+        await declareMedication({
+          patientId,
+          medicationName: cleanName,
+          sourceType,
+          encounterId: encounterId || null,
+          doseDescription: doseDescription.trim() || null,
+          frequencyDescription: frequencyDescription.trim() || null,
+          routeDescription: routeDescription.trim() || null,
+          prescriberName: prescriberName.trim() || null,
+          startDate: dateCheck.start,
+          endDate: dateCheck.end,
+          capturedAtLocal: new Date().toISOString(),
+        });
+        onClose();
+        await onSaved();
+      }
+    } catch (err: unknown) {
+      setError(clinicalErrorMessage(err));
+    } finally {
+      busyRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  const hasOptionalDetails = Boolean(
+    doseDescription || frequencyDescription || routeDescription || prescriberName,
+  );
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      title={isEditing ? "Editar medicamento declarado" : "Registrar medicamento declarado"}
+    >
+      <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
+        <div className="clinical-editor-visit">
+          <strong>{patientName}</strong>
+          {identityLine && <span className="small muted">{identityLine}</span>}
+        </div>
+
+        <label className="field">
+          <span>Medicamento</span>
+          <input
+            type="text"
+            maxLength={180}
+            value={medicationName}
+            onChange={(e) => setMedicationName(e.target.value)}
+            required
+          />
+        </label>
+
+        <label className="field">
+          <span>Fuente de la información</span>
+          <select
+            value={sourceType}
+            onChange={(e) => setSourceType(e.target.value as MedicationSourceType | "")}
+            required
+          >
+            <option value="">Selecciona la fuente</option>
+            {(Object.entries(MEDICATION_SOURCE_LABELS) as [MedicationSourceType, string][]).map(
+              ([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ),
+            )}
+          </select>
+        </label>
+
+        <p className="small muted">
+          Usa AAAA-MM-DD. Si la fecha es parcial, escribe AAAA-MM o AAAA.
+        </p>
+
+        <div className="field-pair">
+          <label className="field">
+            <span>
+              Inicio conocido <small>(opcional)</small>
+            </span>
+            <input
+              type="text"
+              maxLength={10}
+              placeholder="AAAA-MM-DD"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>
+              Fin conocido <small>(opcional)</small>
+            </span>
+            <input
+              type="text"
+              maxLength={10}
+              placeholder="AAAA-MM-DD"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <details className="medication-form-details" open={hasOptionalDetails}>
+          <summary>
+            Datos informados <small>(opcional)</small>
+          </summary>
+          <div className="fields">
+            <label className="field">
+              <span>Dosis declarada</span>
+              <input
+                type="text"
+                maxLength={180}
+                value={doseDescription}
+                onChange={(e) => setDoseDescription(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Frecuencia declarada</span>
+              <input
+                type="text"
+                maxLength={180}
+                value={frequencyDescription}
+                onChange={(e) => setFrequencyDescription(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Vía declarada</span>
+              <input
+                type="text"
+                maxLength={180}
+                value={routeDescription}
+                onChange={(e) => setRouteDescription(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Prescriptor informado</span>
+              <input
+                type="text"
+                maxLength={180}
+                value={prescriberName}
+                onChange={(e) => setPrescriberName(e.target.value)}
+              />
+            </label>
+            {!isEditing && canReadEncounters && validEncounters.length > 0 && (
+              <label className="field">
+                <span>
+                  Atención vinculada <small>(opcional)</small>
+                </span>
+                <select
+                  value={encounterId}
+                  onChange={(e) => setEncounterId(e.target.value)}
+                >
+                  <option value="">Sin atención vinculada</option>
+                  {validEncounters.map((enc) => (
+                    <option key={enc.encounterId} value={enc.encounterId}>
+                      {formatClinicalKnownDate(enc.occurredAt, zone)} ·{" "}
+                      {enc.reason || "Atención clínica"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </details>
+
+        <p className="small muted">
+          Guardar confirma persistencia local, no aceptación remota.
+        </p>
+
+        {error && (
+          <p className="field-error small" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="form-actions">
+          <button type="button" className="btn" disabled={saving} onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? "Guardando…" : isEditing ? "Guardar cambios" : "Guardar medicamento"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+interface ReviewProps {
+  open: boolean;
+  row: EntityView<DeclaredMedicationState> | null;
+  onClose: () => void;
+  onReviewed: () => Promise<void>;
+}
+
+export function DeclaredMedicationReviewModal({
+  open,
+  row,
+  onClose,
+  onReviewed,
+}: ReviewProps) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const state = row ? visibleClinical(row) : null;
+
+  useEffect(() => {
+    if (open) setError(null);
+  }, [open]);
+
+  async function handleConfirm() {
+    if (!row || !state || busyRef.current) return;
+    const base = baseOfClinical(row);
+    if (!base) return;
+    busyRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await reviewDeclaredMedication(state.medicationId, base);
+      onClose();
+      await onReviewed();
+    } catch (err: unknown) {
+      setError(clinicalErrorMessage(err));
+    } finally {
+      busyRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      title="Confirmar revisión"
+      alert
+      initialFocusRef={cancelBtnRef}
+    >
+      <div className="fields">
+        {state && (
+          <>
+            <p>
+              <strong>{state.medicationName}</strong>
+            </p>
+            <p className="small muted">
+              Fuente: {MEDICATION_SOURCE_LABELS[state.sourceType] ?? "Sin indicar"}
+            </p>
+          </>
+        )}
+        <p>Confirma que revisaste la información declarada.</p>
+        {error && (
+          <p className="field-error small" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button
+            ref={cancelBtnRef}
+            type="button"
+            className="btn"
+            disabled={saving}
+            onClick={onClose}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={saving}
+            onClick={() => void handleConfirm()}
+          >
+            {saving ? "Guardando…" : "Confirmar revisión"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+interface InvalidateProps {
+  open: boolean;
+  row: EntityView<DeclaredMedicationState> | null;
+  onClose: () => void;
+  onInvalidated: () => Promise<void>;
+}
+
+export function DeclaredMedicationInvalidateModal({
+  open,
+  row,
+  onClose,
+  onInvalidated,
+}: InvalidateProps) {
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setReason("");
+      setError(null);
+    }
+  }, [open]);
+
+  async function handleInvalidate() {
+    if (!row || busyRef.current) return;
+    const base = baseOfClinical(row);
+    const state = visibleClinical(row);
+    if (!base || !state) return;
+    busyRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      await invalidateDeclaredMedication(state.medicationId, base, reason.trim() || undefined);
+      onClose();
+      await onInvalidated();
+    } catch (err: unknown) {
+      setError(clinicalErrorMessage(err));
+    } finally {
+      busyRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      title="¿Anular este medicamento por error?"
+      alert
+      initialFocusRef={cancelBtnRef}
+    >
+      <div className="fields">
+        <p className="muted">
+          El registro quedará marcado como «Anulada por error» y no podrá volver a editarse.
+        </p>
+        <label className="field">
+          <span>
+            Motivo de anulación <small>(opcional)</small>
+          </span>
+          <input
+            type="text"
+            maxLength={300}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p className="field-error small" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          <button
+            ref={cancelBtnRef}
+            type="button"
+            className="btn"
+            disabled={saving}
+            onClick={onClose}
+          >
+            Conservar registro
+          </button>
+          <button
+            type="button"
+            className="btn btn--danger"
+            disabled={saving}
+            onClick={() => void handleInvalidate()}
+          >
+            {saving ? "Anulando…" : "Anular por error"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

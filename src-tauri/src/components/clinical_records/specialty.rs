@@ -299,6 +299,26 @@ impl ClinicalRecords<'_> {
             .collect()
     }
 
+    /// Every accepted `(template_id, template_version)` definition on this device,
+    /// preserving historical field schemas after template updates or retirement.
+    pub fn list_specialty_template_versions(&self) -> Result<Vec<Value>> {
+        self.authorize(Section::SpecialtyTemplates, ClinicalLevel::Read)?;
+        let rows =
+            super::adapters::outbound::list_templates(self.connection, &self.access.context)?;
+        let mut definitions = Vec::with_capacity(rows.len());
+        for (template_id, version) in rows {
+            if let Some(accepted) = super::adapters::outbound::accepted_template(
+                self.connection,
+                &self.access.context,
+                &template_id,
+                version,
+            )? {
+                definitions.push(accepted.state);
+            }
+        }
+        Ok(definitions)
+    }
+
     /// Patient record list with the optional `templateId` contract filter.
     pub fn list_specialty_records(
         &self,

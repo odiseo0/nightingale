@@ -1,5 +1,7 @@
 use super::super::application::{
-    AccountError, AccountMutationResult, AccountOnlinePort, MutationStatus, RefreshStatus, Result,
+    AccountDeviceView, AccountDevicesPage, AccountError, AccountInvitationView, AccountMemberView,
+    AccountMutationResult, AccountOnlinePort, AccountPage, MemberClinicalPermissionsView,
+    MutationStatus, RefreshStatus, Result,
 };
 use crate::{
     components::{
@@ -13,8 +15,9 @@ use crate::{
         http::{APIFailure, APITransport},
         secrets::Secret,
     },
-    shared_kernel::id::OperationContext,
+    shared_kernel::id::{OperationContext, OperationId, UserId},
 };
+use reqwest::Method;
 
 pub struct OnlineAccount<'a> {
     pub http: &'a APITransport,
@@ -81,14 +84,160 @@ impl AccountOnlinePort for OnlineAccount<'_> {
 
         Ok(AccountMutationResult {
             operation_id: result.operation_id,
-            status: match result.status {
-                OriginalStatus::Accepted => MutationStatus::Accepted,
-                OriginalStatus::Conflict => MutationStatus::Conflict,
-                OriginalStatus::Rejected => MutationStatus::Rejected,
-                OriginalStatus::RetryableFailure => MutationStatus::RetryableFailure,
-            },
+            status: map_original_status(result.status),
             entity_version: result.entity_version,
             code: result.error.map(|error| {
+                serde_json::to_value(error.code)
+                    .ok()
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "UNKNOWN".to_owned())
+            }),
+            refresh_status: RefreshStatus::NotRequested,
+        })
+    }
+}
+
+fn map_original_status(status: OriginalStatus) -> MutationStatus {
+    match status {
+        OriginalStatus::Accepted => MutationStatus::Accepted,
+        OriginalStatus::Conflict => MutationStatus::Conflict,
+        OriginalStatus::Rejected => MutationStatus::Rejected,
+        OriginalStatus::RetryableFailure => MutationStatus::RetryableFailure,
+    }
+}
+
+fn validate_page(page: u64, shows: u16) -> Result<()> {
+    if page == 0 || !(1..=500).contains(&shows) {
+        return Err(AccountError::new(
+            "VALIDATION_ERROR",
+            "parámetros de paginación inválidos",
+        ));
+    }
+
+    Ok(())
+}
+
+impl OnlineAccount<'_> {
+    pub async fn list_members(
+        &self,
+        page: u64,
+        shows: u16,
+    ) -> Result<AccountPage<AccountMemberView>> {
+        validate_page(page, shows)?;
+        let page_str = page.to_string();
+        let shows_str = shows.to_string();
+        let response = self
+            .http
+            .request_with_query::<AccountPage<AccountMemberView>>(
+                Method::GET,
+                &format!("v1/accounts/{}/members", self.scope.account_id.as_str()),
+                Some(self.token),
+                None,
+                &[("page", &page_str), ("shows", &shows_str)],
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
+    }
+
+    pub async fn get_member_clinical_permissions(
+        &self,
+        user_id: &UserId,
+    ) -> Result<MemberClinicalPermissionsView> {
+        let response = self
+            .http
+            .request::<MemberClinicalPermissionsView>(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/members/{}/clinical-permissions",
+                    self.scope.account_id.as_str(),
+                    user_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
+    }
+
+    pub async fn list_invitations(
+        &self,
+        page: u64,
+        shows: u16,
+        status: Option<&str>,
+    ) -> Result<AccountPage<AccountInvitationView>> {
+        validate_page(page, shows)?;
+        if let Some(status) = status
+            && !matches!(status, "pending" | "accepted" | "revoked" | "expired")
+        {
+            return Err(AccountError::new(
+                "VALIDATION_ERROR",
+                "estado de invitación inválido",
+            ));
+        }
+
+        let page_str = page.to_string();
+        let shows_str = shows.to_string();
+        let mut query = vec![("page", page_str.as_str()), ("shows", shows_str.as_str())];
+        if let Some(status) = status {
+            query.push(("status", status));
+        }
+        let response = self
+            .http
+            .request_with_query::<AccountPage<AccountInvitationView>>(
+                Method::GET,
+                &format!("v1/accounts/{}/invitations", self.scope.account_id.as_str()),
+                Some(self.token),
+                None,
+                &query,
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
+    }
+
+    pub async fn list_devices(&self, page: u64, shows: u16) -> Result<AccountDevicesPage> {
+        validate_page(page, shows)?;
+        let page_str = page.to_string();
+        let shows_str = shows.to_string();
+        let response = self
+            .http
+            .request_with_query::<AccountPage<AccountDeviceView>>(
+                Method::GET,
+                &format!("v1/accounts/{}/devices", self.scope.account_id.as_str()),
+                Some(self.token),
+                None,
+                &[("page", &page_str), ("shows", &shows_str)],
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(AccountDevicesPage {
+            items: response.value.items,
+            total: response.value.total,
+            current_device_id: self.scope.device_id.as_str().to_owned(),
+        })
+    }
+
+    pub async fn check_operation_result(
+        &self,
+        operation_id: &OperationId,
+    ) -> Result<AccountMutationResult> {
+        let record = SyncAPI(self.http)
+            .operation_result(self.token, &self.scope.account_id, operation_id)
+            .await
+            .map_err(remote_error)?
+            .value;
+
+        Ok(AccountMutationResult {
+            operation_id: record.operation_id,
+            status: map_original_status(record.status),
+            entity_version: record.entity_version,
+            code: record.error.map(|error| {
                 serde_json::to_value(error.code)
                     .ok()
                     .and_then(|value| value.as_str().map(str::to_owned))

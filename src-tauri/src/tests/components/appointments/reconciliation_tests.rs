@@ -70,6 +70,7 @@ fn accepted_record(id: &str, version: i64, status: &str) -> AppointmentRecord {
         status: status.into(),
         confirmed_at: None,
         snapshots: snapshots(),
+        booking_reason: None,
         created_at: None,
         updated_at: None,
         version,
@@ -309,5 +310,175 @@ fn chain_survives_reopen_with_ids_and_dependencies() {
     assert_eq!(
         row.provisional.as_ref().unwrap().state.starts_at,
         "2026-05-04T14:00:00Z"
+    );
+}
+
+#[test]
+fn discard_conflict_restores_accepted_schedule_and_rejects_healthy_pending() {
+    let database = Database::new();
+    let mut connection = crate::platform::sqlite::open(&database.0).unwrap();
+    {
+        use crate::components::identity::repository::AccessStore as _;
+        let access = access();
+        let tx = connection.transaction().unwrap();
+        crate::components::identity::repository::SqliteAccessStore
+            .save_access(&tx, &access)
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    let ids = Ids::default();
+    let created = create(&mut connection, &ids);
+    let appointment = appointment_id(&created.entity_key);
+    let id = appointment.as_str().to_owned();
+    receipt(&connection, &created.operation_id, "accepted", Some(1));
+    project_accepted(&mut connection, &id, 1, "scheduled", true);
+
+    // Healthy pending reschedule cannot be discarded as a conflict.
+    let pending = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .persist(
+        &access(),
+        AppointmentMutation::Reschedule {
+            appointment: appointment.clone(),
+            base: EditBase::accepted(1),
+            interval: crate::tests::components::appointments::test_support::interval(
+                "2026-05-04T14:00:00Z",
+                "2026-05-04T14:30:00Z",
+            ),
+        },
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+    let healthy_err = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .discard_conflict(&access(), appointment.clone())
+    .unwrap_err();
+    assert_eq!(healthy_err.code, "INVALID_STATE_TRANSITION");
+
+    // Once marked conflict, discard removes the local intention + outbox row and restores accepted.
+    receipt(&connection, &pending.operation_id, "conflict", None);
+    let discarded = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .discard_conflict(&access(), appointment.clone())
+    .unwrap();
+    assert_eq!(
+        discarded.discarded_operation_ids,
+        vec![pending.operation_id]
+    );
+    assert_eq!(discarded.restored_accepted_version, Some(1));
+
+    drop(connection);
+    let connection = crate::platform::sqlite::open(&database.0).unwrap();
+    let rows = appointment_rows(&connection, &access().context).unwrap();
+    let row = row_of(&rows, &id);
+    assert!(row.provisional.is_none());
+    assert_eq!(row.operations.len(), 1);
+    assert_eq!(row.operations[0].operation_id, created.operation_id);
+    assert_eq!(row.operations[0].status, "accepted");
+    assert_eq!(row.accepted.as_ref().unwrap().version, 1);
+}
+
+#[test]
+fn resolve_conflict_reschedule_replaces_conflict_atomically_and_rolls_back_on_unavailable() {
+    let database = Database::new();
+    let mut connection = crate::platform::sqlite::open(&database.0).unwrap();
+    {
+        use crate::components::identity::repository::AccessStore as _;
+        let access = access();
+        let tx = connection.transaction().unwrap();
+        crate::components::identity::repository::SqliteAccessStore
+            .save_access(&tx, &access)
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    super::create_tests::seed_context(&connection);
+    let ids = Ids::default();
+    let created = create(&mut connection, &ids);
+    let appointment = appointment_id(&created.entity_key);
+    let id = appointment.as_str().to_owned();
+    receipt(&connection, &created.operation_id, "accepted", Some(1));
+    project_accepted(&mut connection, &id, 1, "scheduled", true);
+
+    let conflicted = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .persist(
+        &access(),
+        AppointmentMutation::Reschedule {
+            appointment: appointment.clone(),
+            base: EditBase::accepted(1),
+            interval: crate::tests::components::appointments::test_support::interval(
+                "2026-05-04T14:00:00Z",
+                "2026-05-04T14:30:00Z",
+            ),
+        },
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+    receipt(&connection, &conflicted.operation_id, "conflict", None);
+
+    // Unavailable slot (outside 08:00-12:00 / 12:00-16:00 or insufficient coverage / outside rules)
+    // leaves the original conflicted operation untouched.
+    let fail = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .resolve_conflict_reschedule(
+        &access(),
+        appointment.clone(),
+        1,
+        crate::tests::components::appointments::test_support::interval(
+            "2026-05-04T03:00:00Z",
+            "2026-05-04T03:30:00Z",
+        ),
+        &ids,
+        &FixedClock,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        fail.code.as_str(),
+        "SLOT_UNAVAILABLE" | "INSUFFICIENT_COVERAGE"
+    ));
+
+    let rows_after_fail = appointment_rows(&connection, &access().context).unwrap();
+    assert_eq!(row_of(&rows_after_fail, &id).operations.len(), 2);
+    assert_eq!(
+        row_of(&rows_after_fail, &id).operations[1].operation_id,
+        conflicted.operation_id
+    );
+
+    // Valid reschedule within synced availability replaces the conflict atomically.
+    let resolved = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .resolve_conflict_reschedule(
+        &access(),
+        appointment.clone(),
+        1,
+        crate::tests::components::appointments::test_support::interval(
+            "2026-05-04T15:00:00Z",
+            "2026-05-04T15:30:00Z",
+        ),
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+    assert_eq!(resolved.expected_version, 1);
+    assert!(resolved.depends_on.is_empty());
+
+    drop(connection);
+    let connection = crate::platform::sqlite::open(&database.0).unwrap();
+    let rows = appointment_rows(&connection, &access().context).unwrap();
+    let row = row_of(&rows, &id);
+    assert_eq!(row.operations.len(), 2);
+    assert_eq!(row.operations[1].operation_id, resolved.operation_id);
+    assert_eq!(row.operations[1].status, "pending");
+    assert_eq!(
+        row.provisional.as_ref().unwrap().state.starts_at,
+        "2026-05-04T15:00:00Z"
     );
 }

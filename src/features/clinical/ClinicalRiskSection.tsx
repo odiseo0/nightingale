@@ -1,0 +1,450 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, CircleNotch, Plus } from "@phosphor-icons/react";
+import {
+  getRemoteAllergyHistory,
+  getRemoteConditionHistory,
+  setSectionReview,
+  visibleClinical,
+  type AllergyState,
+  type ConditionState,
+  type EntityView,
+  type SectionReviewView,
+} from "../../shared/api/clinical";
+import {
+  ClinicalRiskEditorModal,
+  ClinicalRiskInvalidateModal,
+} from "./ClinicalRiskModals";
+import { clinicalErrorMessage } from "./presentation";
+import {
+  ALLERGY_CLINICAL_STATUS_LABELS,
+  ALLERGY_TYPE_LABELS,
+  ALLERGY_VERIFICATION_STATUS_LABELS,
+  baseOfClinical,
+  CONDITION_CLINICAL_STATUS_LABELS,
+  CONDITION_VERIFICATION_STATUS_LABELS,
+  formatClinicalKnownDate,
+  isEditableRisk,
+  SECTION_REVIEW_LABELS,
+  SOURCE_TYPE_LABELS,
+} from "./record-helpers";
+
+interface Props {
+  section: "conditions" | "allergies";
+  patientId: string;
+  patientName: string;
+  identityLine: string;
+  zone: string;
+  writable: boolean;
+  rows: EntityView<ConditionState>[] | EntityView<AllergyState>[];
+  reviewView: SectionReviewView | null;
+  error: string | null;
+  selectedId: string | null;
+  onSelectId: (id: string | null) => void;
+  onChanged: () => Promise<void>;
+}
+
+type RiskRow = EntityView<ConditionState> | EntityView<AllergyState>;
+
+function visibleRisk(row: RiskRow): ConditionState | AllergyState | null {
+  return visibleClinical(row as EntityView<ConditionState | AllergyState>);
+}
+
+function isAllergyState(state: ConditionState | AllergyState): state is AllergyState {
+  return "allergyId" in state;
+}
+
+/** T21 · Sección compartida de condiciones y alergias/intolerancias con revisión explícita. */
+export default function ClinicalRiskSection({
+  section,
+  patientId,
+  patientName,
+  identityLine,
+  zone,
+  writable,
+  rows,
+  reviewView,
+  error,
+  selectedId,
+  onSelectId,
+  onChanged,
+}: Props) {
+  const isAllergy = section === "allergies";
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingRow, setEditingRow] = useState<
+    EntityView<ConditionState> | EntityView<AllergyState> | null
+  >(null);
+  const [invalidateOpen, setInvalidateOpen] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const reviewBusyRef = useRef(false);
+
+  const [remoteHistory, setRemoteHistory] = useState<Record<string, unknown>[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setRemoteHistory(null);
+    setHistoryError(null);
+    setHistoryLoading(false);
+  }, [section, selectedId, patientId]);
+
+  const idOf = (row: RiskRow): string => {
+    const state = visibleRisk(row);
+    if (!state) return "";
+    return isAllergyState(state) ? state.allergyId : state.conditionId;
+  };
+
+  const selectedRow =
+    rows.find((row) => idOf(row) === selectedId) ?? null;
+  const selectedState = selectedRow ? visibleRisk(selectedRow) : null;
+
+  async function handleReview(status: "none_known" | "not_asked" | "unknown") {
+    if (!writable || reviewBusyRef.current) return;
+    reviewBusyRef.current = true;
+    setReviewSaving(true);
+    setReviewError(null);
+    try {
+      await setSectionReview(
+        {
+          patientId,
+          section,
+          status,
+          source: "professional",
+        },
+        baseOfClinical(reviewView?.view),
+      );
+      await onChanged();
+    } catch (err: unknown) {
+      setReviewError(clinicalErrorMessage(err));
+    } finally {
+      reviewBusyRef.current = false;
+      setReviewSaving(false);
+    }
+  }
+
+  async function loadRecordHistory(open: boolean) {
+    if (!open || !selectedId || remoteHistory !== null || historyLoading) return;
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const response = (await (isAllergy
+        ? getRemoteAllergyHistory(patientId, selectedId)
+        : getRemoteConditionHistory(patientId, selectedId))) as
+        | { items?: Record<string, unknown>[] }
+        | Record<string, unknown>[];
+      setRemoteHistory(Array.isArray(response) ? response : response.items ?? []);
+    } catch (err: unknown) {
+      setHistoryError(clinicalErrorMessage(err));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  const review = reviewView?.review ?? null;
+
+  return (
+    <section className="chart-section-panel card" aria-labelledby="clinical-section-title">
+      <div className="clinical-history-head">
+        <h2 id="clinical-section-title" tabIndex={-1}>
+          {isAllergy ? "Alergias e intolerancias" : "Condiciones"}
+        </h2>
+        {selectedRow ? (
+          <button
+            type="button"
+            className="btn btn--subtle small-button"
+            onClick={() => onSelectId(null)}
+          >
+            Volver a la lista
+          </button>
+        ) : (
+          writable && (
+            <button
+              type="button"
+              className="btn btn--primary small-button"
+              onClick={() => {
+                setEditingRow(null);
+                setEditorOpen(true);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {isAllergy ? "Registrar alergia o intolerancia" : "Registrar condición"}
+            </button>
+          )
+        )}
+      </div>
+
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+
+      {!selectedRow && review && (
+        <div className="clinical-section-review">
+          <div className="clinical-section-review-meta">
+            <div className="group">
+              <strong className="small">Revisión de información:</strong>
+              <span className="small">
+                {SECTION_REVIEW_LABELS[review.informationStatus] ?? review.informationStatus}
+              </span>
+              {reviewView?.view.provisional && (
+                <span className="badge" data-tone="amber">
+                  Guardado localmente
+                </span>
+              )}
+            </div>
+            {review.reviewedAt && (
+              <span className="small muted">
+                Última revisión: {formatClinicalKnownDate(review.reviewedAt, zone)}
+              </span>
+            )}
+          </div>
+
+          {writable && review.activeCount === 0 && (
+            <div className="group">
+              <button
+                type="button"
+                className="btn small-button"
+                disabled={reviewSaving}
+                onClick={() => void handleReview("none_known")}
+              >
+                Ninguna conocida
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                disabled={reviewSaving}
+                onClick={() => void handleReview("not_asked")}
+              >
+                No preguntado
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                disabled={reviewSaving}
+                onClick={() => void handleReview("unknown")}
+              >
+                Desconocida
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {reviewError && (
+        <p className="notice" role="alert">
+          {reviewError}
+        </p>
+      )}
+
+      {selectedRow && selectedState ? (
+        <article
+          id="clinical-detail"
+          className="clinical-detail chart-section-detail"
+          aria-labelledby="clinical-detail-title"
+        >
+          <div className="clinical-history-head">
+            <div className="group">
+              <h3 id="clinical-detail-title" tabIndex={-1}>
+                {isAllergyState(selectedState)
+                  ? selectedState.substance
+                  : selectedState.name}
+              </h3>
+              {selectedRow.provisional && (
+                <span className="badge" data-tone="amber">
+                  Guardado localmente
+                </span>
+              )}
+            </div>
+            {writable && isEditableRisk(selectedState.verificationStatus) && (
+              <div className="group">
+                <button
+                  type="button"
+                  className="btn small-button"
+                  onClick={() => {
+                    setEditingRow(selectedRow);
+                    setEditorOpen(true);
+                  }}
+                >
+                  Editar registro
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--danger small-button"
+                  onClick={() => setInvalidateOpen(true)}
+                >
+                  Anular por error
+                </button>
+              </div>
+            )}
+          </div>
+
+          <dl className="clinical-entry-fields">
+            {isAllergyState(selectedState) && (
+              <div>
+                <dt>Tipo</dt>
+                <dd>{ALLERGY_TYPE_LABELS[selectedState.type]}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Estado clínico</dt>
+              <dd>
+                {isAllergyState(selectedState)
+                  ? ALLERGY_CLINICAL_STATUS_LABELS[selectedState.clinicalStatus]
+                  : CONDITION_CLINICAL_STATUS_LABELS[selectedState.clinicalStatus]}
+              </dd>
+            </div>
+            <div>
+              <dt>Verificación</dt>
+              <dd>
+                {isAllergyState(selectedState)
+                  ? ALLERGY_VERIFICATION_STATUS_LABELS[selectedState.verificationStatus]
+                  : CONDITION_VERIFICATION_STATUS_LABELS[selectedState.verificationStatus]}
+              </dd>
+            </div>
+            {isAllergyState(selectedState) && selectedState.reactionDescription && (
+              <div>
+                <dt>Reacción registrada</dt>
+                <dd>{selectedState.reactionDescription}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Fuente</dt>
+              <dd>{SOURCE_TYPE_LABELS[selectedState.sourceType]}</dd>
+            </div>
+            {selectedState.onsetDate && (
+              <div>
+                <dt>Inicio conocido</dt>
+                <dd>{formatClinicalKnownDate(selectedState.onsetDate, zone)}</dd>
+              </div>
+            )}
+            {isAllergyState(selectedState) && selectedState.lastOccurrenceDate && (
+              <div>
+                <dt>Última ocurrencia</dt>
+                <dd>
+                  {formatClinicalKnownDate(selectedState.lastOccurrenceDate, zone)}
+                </dd>
+              </div>
+            )}
+            {!isAllergyState(selectedState) && selectedState.abatementDate && (
+              <div>
+                <dt>Resolución</dt>
+                <dd>
+                  {formatClinicalKnownDate(selectedState.abatementDate, zone)}
+                </dd>
+              </div>
+            )}
+            {selectedState.correctionReason && (
+              <div>
+                <dt>Motivo de corrección</dt>
+                <dd>{selectedState.correctionReason}</dd>
+              </div>
+            )}
+          </dl>
+
+          <details
+            className="clinical-version-history"
+            onToggle={(e) => void loadRecordHistory(e.currentTarget.open)}
+          >
+            <summary>Historial de versiones en línea</summary>
+            <div className="clinical-version-content">
+              {historyLoading && (
+                <p className="small muted" role="status">
+                  <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                </p>
+              )}
+              {historyError && (
+                <p className="small muted" role="alert">
+                  {historyError}
+                </p>
+              )}
+              {remoteHistory && remoteHistory.length === 0 && (
+                <p className="small muted">Sin cambios remotos registrados.</p>
+              )}
+              {remoteHistory && remoteHistory.length > 0 && (
+                <ol>
+                  {remoteHistory.map((entry, idx) => (
+                    <li key={idx} className="small">
+                      Versión {String(entry.version ?? idx + 1)} ·{" "}
+                      {String(entry.clinicalStatus ?? "")} ·{" "}
+                      {String(entry.verificationStatus ?? "")}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </details>
+        </article>
+      ) : rows.length === 0 ? (
+        <p className="clinical-empty muted">
+          No hay datos clínicos descargados o guardados en esta sección.
+        </p>
+      ) : (
+        <ul className="chart-record-list">
+          {rows.map((row) => {
+            const state = visibleRisk(row);
+            if (!state) return null;
+            const id = idOf(row);
+            const title = isAllergyState(state) ? state.substance : state.name;
+            const clinicalLabel = isAllergyState(state)
+              ? ALLERGY_CLINICAL_STATUS_LABELS[state.clinicalStatus]
+              : CONDITION_CLINICAL_STATUS_LABELS[state.clinicalStatus];
+            const verificationLabel = isAllergyState(state)
+              ? ALLERGY_VERIFICATION_STATUS_LABELS[state.verificationStatus]
+              : CONDITION_VERIFICATION_STATUS_LABELS[state.verificationStatus];
+            const metaParts = [
+              clinicalLabel,
+              verificationLabel,
+              `Fuente: ${SOURCE_TYPE_LABELS[state.sourceType]}`,
+              state.onsetDate ? formatClinicalKnownDate(state.onsetDate, zone) : "",
+            ].filter(Boolean);
+            return (
+              <li key={id}>
+                <button
+                  type="button"
+                  className="btn chart-record-button"
+                  onClick={() => onSelectId(id)}
+                >
+                  <span className="chart-record-meta">
+                    <span className="group">
+                      <strong>{title}</strong>
+                      {row.provisional && (
+                        <span className="badge" data-tone="amber">
+                          Guardado localmente
+                        </span>
+                      )}
+                    </span>
+                    <span className="small muted">{metaParts.join(" · ")}</span>
+                  </span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <ClinicalRiskEditorModal
+        open={editorOpen}
+        section={section}
+        patientId={patientId}
+        patientName={patientName}
+        identityLine={identityLine}
+        editingRow={editingRow}
+        onClose={() => setEditorOpen(false)}
+        onSaved={onChanged}
+      />
+
+      <ClinicalRiskInvalidateModal
+        open={invalidateOpen}
+        section={section}
+        row={selectedRow}
+        onClose={() => setInvalidateOpen(false)}
+        onInvalidated={async () => {
+          onSelectId(null);
+          await onChanged();
+        }}
+      />
+    </section>
+  );
+}

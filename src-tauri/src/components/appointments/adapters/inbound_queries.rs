@@ -69,18 +69,39 @@ fn instant(value: &str) -> AppResult<jiff::Timestamp> {
 
 use std::str::FromStr;
 
+fn strip_booking_reason(mut row: EntityRow<AppointmentState>) -> EntityRow<AppointmentState> {
+    if let Some(accepted) = &mut row.accepted {
+        accepted.state.booking_reason = None;
+    }
+    if let Some(provisional) = &mut row.provisional {
+        provisional.state.booking_reason = None;
+    }
+    row
+}
+
+fn can_read_booking_reason(access: &crate::components::identity::domain::AccountAccess) -> bool {
+    use crate::components::identity::domain::{AccessRole, ClinicalLevel, ClinicalSection};
+    access.role == AccessRole::Owner
+        || access.clinical_level(ClinicalSection::Encounters) != ClinicalLevel::None
+}
+
 fn merged_row(
     connection: &Connection,
     access: &crate::components::identity::domain::AccountAccess,
     appointment: &AppointmentId,
 ) -> AppResult<EntityRow<AppointmentState>> {
-    appointment_rows(connection, &access.context)?
+    let row = appointment_rows(connection, &access.context)?
         .into_iter()
         .find(|row| {
             row.visible()
                 .is_some_and(|v| v.appointment_id == appointment.as_str())
         })
-        .ok_or_else(|| AppointmentsError::new("NOT_FOUND", "cita no disponible en este ámbito"))
+        .ok_or_else(|| AppointmentsError::new("NOT_FOUND", "cita no disponible en este ámbito"))?;
+    Ok(if can_read_booking_reason(access) {
+        row
+    } else {
+        strip_booking_reason(row)
+    })
 }
 
 pub(crate) fn list_appointments(
@@ -159,6 +180,7 @@ pub(crate) fn list_appointments(
 
                     true
                 })
+                .map(strip_booking_reason)
                 .collect();
         rows.sort_by(|a, b| {
             let (Some(x), Some(y)) = (a.visible(), b.visible()) else {

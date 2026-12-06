@@ -104,6 +104,8 @@ pub struct AppointmentState {
     pub location_state: String,
     pub location_city: String,
     pub time_zone: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub booking_reason: Option<String>,
 }
 
 impl AppointmentState {
@@ -179,6 +181,7 @@ pub struct NewAppointment {
     pub professional_id: String,
     pub service_id: String,
     pub responsible_contact_id: Option<String>,
+    pub booking_reason: Option<String>,
     pub interval: AppointmentInterval,
     pub snapshots: Snapshots,
 }
@@ -256,6 +259,14 @@ pub struct LocalMutationResult {
     pub provisional_operation_id: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscardConflictResult {
+    pub appointment_id: String,
+    pub discarded_operation_ids: Vec<String>,
+    pub restored_accepted_version: Option<i64>,
+}
+
 pub type AppResult<T> = std::result::Result<T, super::domain::AppointmentsError>;
 
 /// Write-side repository for appointment intentions. Implementations persist
@@ -303,6 +314,7 @@ pub struct CreateAppointmentInput {
     pub professional_id: String,
     pub service_id: String,
     pub responsible_contact_id: Option<String>,
+    pub booking_reason: Option<String>,
     pub starts_at: String,
     pub ends_at: String,
 }
@@ -383,11 +395,15 @@ pub fn validate_new_appointment(
         account.time_zone.clone(),
     )?;
 
+    let booking_reason = super::domain::BookingReason::new(input.booking_reason.clone())?
+        .map(|reason| reason.as_str().to_owned());
+
     Ok(NewAppointment {
         patient_id: input.patient_id.clone(),
         professional_id: input.professional_id.clone(),
         service_id: input.service_id.clone(),
         responsible_contact_id: input.responsible_contact_id.clone(),
+        booking_reason,
         interval,
         snapshots,
     })

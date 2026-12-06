@@ -1,92 +1,89 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CircleNotch, PencilSimple, Plus } from "@phosphor-icons/react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CaretLeft,
+  CaretRight,
+  CircleNotch,
+  PencilSimple,
+  Phone,
+  Plus,
+} from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
 import {
-  listAppointments, type AppointmentState, type EntityRow as AppointmentRow, visibleOf as visibleAppointment,
+  getBookingContext,
+  listAppointments,
+  type AppointmentState,
+  type EntityRow as AppointmentRow,
 } from "../../shared/api/appointments";
+import { getClinicalAccess } from "../../shared/api/clinical";
 import {
-  getPatient, listPatientContacts, listPatientIdentifiers,
-  visibleOf, type EntityRow, type IdentifierState, type ProfileState, type RelationshipView,
+  getPatient,
+  listPatientContacts,
+  listPatientIdentifiers,
+  visibleOf,
+  type EntityRow,
+  type IdentifierState,
+  type ProfileState,
+  type RelationshipView,
 } from "../../shared/api/patients";
+import { avatarToneFor, initialsFor } from "../../app/navigation";
+import { AGENDA_STATE_KEY } from "../appointments/booking-helpers";
 import {
-  civilToday, dayRange, errorMessage, formatDateFull, formatTime, formatTimeEnd,
+  civilOfInstant,
+  civilToday,
+  dayRange,
+  errorMessage,
+  formatDateFull,
+  formatTime,
+  formatTimeEnd,
   statusLabel,
 } from "../appointments/presentation";
+import { badgeToneForAppointment } from "../appointments/schedule-view";
+import {
+  buildAgendaReturnState,
+  formatPatientPhone,
+  pagerChoices,
+  partitionPatientAppointments,
+} from "./directory-helpers";
 import { relationshipKindLabel } from "./presentation";
 
 function formatValidity(zone: string, from: string, until: string | null): string {
-  const dateOf = (iso: string) => new Intl.DateTimeFormat("es", {
-    timeZone: zone, day: "numeric", month: "short", year: "numeric",
-  }).format(new Date(iso));
+  const dateOf = (iso: string) =>
+    new Intl.DateTimeFormat("es", {
+      timeZone: zone,
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(new Date(iso));
   return until ? `${dateOf(from)} – ${dateOf(until)}` : `desde ${dateOf(from)}`;
 }
 
-const basisLabel: Record<string, string> = {
-  own_document: "Documento propio",
-  minor_without_document: "Menor sin documento",
-};
+function formatShortDate(zone: string, iso: string): string {
+  return new Intl.DateTimeFormat("es", {
+    timeZone: zone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(iso));
+}
 
-const verificationLabel: Record<string, string> = {
-  declared: "Declarado",
-  verified: "Verificado",
-  invalidated: "Invalidado",
-};
+function formatBirthDate(birthDate: string | null): string {
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return "No registrada";
+  const [y, m, d] = birthDate.split("-");
+  return `${d}/${m}/${y}`;
+}
 
 type LoadState = "loading" | "ready" | "error";
 
-interface AppointmentListProps {
-  zone: string;
-  title: string;
-  items: AppointmentRow<AppointmentState>[];
-  emptyText: string;
-}
-
-function AppointmentList({ zone, title, items, emptyText }: AppointmentListProps) {
-  const visible = items
-    .map((row) => ({ row, state: visibleAppointment(row) }))
-    .filter((item): item is { row: AppointmentRow<AppointmentState>; state: AppointmentState } =>
-      item.state !== null);
-  if (!visible.length) return <p className="muted">{emptyText}</p>;
-  return (
-    <div>
-      <p className="muted" style={{ margin: "0 0 8px" }}>{title}</p>
-      <div className="table-scroll">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Fecha</th>
-              <th scope="col">Intervalo</th>
-              <th scope="col">Servicio</th>
-              <th scope="col">Estado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map(({ state }) => (
-              <tr key={state.appointmentId}>
-                <td>
-                  <Link to={`/cita/${state.appointmentId}`}>{formatDateFull(zone, state.startsAt)}</Link>
-                </td>
-                <td className="num">
-                  {formatTime(zone, state.startsAt)}–{formatTimeEnd(zone, state.endsAt)}
-                </td>
-                <td>{state.serviceName}</td>
-                <td><span className="badge">{statusLabel[state.status] ?? state.status}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-/** S06 · Ficha administrativa del paciente en modo lectura: perfil,
- * documentos, responsables y citas. Sin datos clínicos ni escrituras. */
+/** S06 · Resumen administrativo del paciente (Open Design + consultas locales reales). */
 export default function PatientRecordPage() {
   const { patientId } = useParams<{ patientId: string }>();
   const navigate = useNavigate();
   const [zone, setZone] = useState("UTC");
+  const [canBook, setCanBook] = useState(false);
+  const [canReadClinical, setCanReadClinical] = useState(false);
   const [profile, setProfile] = useState<EntityRow<ProfileState> | null>(null);
   const [profileState, setProfileState] = useState<LoadState>("loading");
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -94,19 +91,40 @@ export default function PatientRecordPage() {
   const [identifiersState, setIdentifiersState] = useState<LoadState>("loading");
   const [contacts, setContacts] = useState<EntityRow<RelationshipView>[] | null>(null);
   const [contactsState, setContactsState] = useState<LoadState>("loading");
-  const [upcoming, setUpcoming] = useState<AppointmentRow<AppointmentState>[] | null>(null);
-  const [history, setHistory] = useState<AppointmentRow<AppointmentState>[] | null>(null);
+  const [upcomingRows, setUpcomingRows] = useState<AppointmentRow<AppointmentState>[]>([]);
+  const [historyRows, setHistoryRows] = useState<AppointmentRow<AppointmentState>[]>([]);
   const [appointmentsState, setAppointmentsState] = useState<LoadState>("loading");
   const [historyPage, setHistoryPage] = useState(1);
-  const [historyTotal, setHistoryTotal] = useState(0);
+
   const HISTORY_SIZE = 5;
 
   useEffect(() => {
     let cancelled = false;
-    getAccountView()
-      .then((screen) => { if (!cancelled && screen.account) setZone(screen.account.timeZone); })
-      .catch(() => { /* zona por defecto; los datos llevan su propia zona */ });
-    return () => { cancelled = true; };
+    Promise.all([
+      getAccountView().catch(() => null),
+      getBookingContext().catch(() => null),
+      getClinicalAccess().catch(() => null),
+    ]).then(([screen, booking, clinical]) => {
+      if (cancelled) return;
+      if (screen?.account) setZone(screen.account.timeZone);
+      if (booking) {
+        setZone(booking.timeZone);
+        const hasProf = booking.professionals.some((p) => (p.accepted ?? p.provisional) !== null);
+        const hasOffer = booking.offers.some(
+          (o) => o.accepted?.status === "active" && o.accepted?.serviceStatus === "active",
+        );
+        setCanBook(hasProf && hasOffer);
+      }
+      if (clinical) {
+        const hasAnyRead = Object.values(clinical.clinicalPermissions).some(
+          (level) => level !== "none",
+        );
+        setCanReadClinical(hasAnyRead);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -114,11 +132,21 @@ export default function PatientRecordPage() {
     let cancelled = false;
     setProfileState("loading");
     getPatient(patientId)
-      .then((row) => { if (!cancelled) { setProfile(row); setProfileState("ready"); } })
+      .then((row) => {
+        if (!cancelled) {
+          setProfile(row);
+          setProfileState("ready");
+        }
+      })
       .catch((loadError: unknown) => {
-        if (!cancelled) { setProfileState("error"); setProfileError(errorMessage(loadError)); }
+        if (!cancelled) {
+          setProfileState("error");
+          setProfileError(errorMessage(loadError));
+        }
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [patientId]);
 
   useEffect(() => {
@@ -127,12 +155,28 @@ export default function PatientRecordPage() {
     setIdentifiersState("loading");
     setContactsState("loading");
     listPatientIdentifiers(patientId)
-      .then((rows) => { if (!cancelled) { setIdentifiers(rows); setIdentifiersState("ready"); } })
-      .catch(() => { if (!cancelled) setIdentifiersState("error"); });
+      .then((rows) => {
+        if (!cancelled) {
+          setIdentifiers(rows);
+          setIdentifiersState("ready");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setIdentifiersState("error");
+      });
     listPatientContacts({ patientId })
-      .then((rows) => { if (!cancelled) { setContacts(rows); setContactsState("ready"); } })
-      .catch(() => { if (!cancelled) setContactsState("error"); });
-    return () => { cancelled = true; };
+      .then((rows) => {
+        if (!cancelled) {
+          setContacts(rows);
+          setContactsState("ready");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setContactsState("error");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [patientId]);
 
   useEffect(() => {
@@ -140,231 +184,381 @@ export default function PatientRecordPage() {
     let cancelled = false;
     setAppointmentsState("loading");
     const today = civilToday(zone);
-    const futureRange = dayRange(zone, today);
-    const futureUntil = new Date(Date.parse(futureRange.until) + 60 * 86_400_000).toISOString();
-    // El contrato local limita los rangos a 366 días.
-    const pastFrom = new Date(Date.parse(futureRange.from) - 365 * 86_400_000).toISOString();
+    const todayRange = dayRange(zone, today);
+    const futureUntil = new Date(Date.parse(todayRange.until) + 180 * 86_400_000).toISOString();
+    const pastFrom = new Date(Date.parse(todayRange.from) - 365 * 86_400_000).toISOString();
+
     Promise.all([
-      listAppointments({ patientId, from: futureRange.from, until: futureUntil, shows: 20 }),
-      listAppointments({
-        patientId,
-        from: pastFrom,
-        until: futureRange.from,
-        page: historyPage,
-        shows: HISTORY_SIZE,
-      }),
+      listAppointments({ patientId, from: todayRange.from, until: futureUntil, page: 1, shows: 50 }),
+      listAppointments({ patientId, from: pastFrom, until: todayRange.from, page: 1, shows: 100 }),
     ])
-      .then(([nextPage, historyPageResult]) => {
+      .then(([futurePage, pastPage]) => {
         if (cancelled) return;
-        setUpcoming(nextPage.items);
-        setHistory(historyPageResult.items);
-        setHistoryTotal(historyPageResult.total);
+        setUpcomingRows(futurePage.items);
+        setHistoryRows(pastPage.items);
         setAppointmentsState("ready");
       })
       .catch(() => {
         if (!cancelled) setAppointmentsState("error");
       });
-    return () => { cancelled = true; };
-  }, [patientId, zone, historyPage]);
+    return () => {
+      cancelled = true;
+    };
+  }, [patientId, zone]);
 
   if (!patientId) {
     return (
       <div className="state-block" role="alert">
         <p>El identificador del paciente no es válido.</p>
-        <Link className="btn" to="/pacientes">Volver al directorio</Link>
+        <Link className="btn" to="/pacientes">
+          Volver al directorio
+        </Link>
       </div>
     );
   }
 
+  function openVisitInAgenda(visit: AppointmentState) {
+    const target = buildAgendaReturnState(zone, visit);
+    try {
+      const raw = sessionStorage.getItem(AGENDA_STATE_KEY);
+      const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      sessionStorage.setItem(AGENDA_STATE_KEY, JSON.stringify({ ...prev, ...target }));
+    } catch {
+      sessionStorage.setItem(AGENDA_STATE_KEY, JSON.stringify(target));
+    }
+    navigate("/agenda");
+  }
+
   const state = profile ? visibleOf(profile) : null;
-  const totalHistoryPages = Math.max(1, Math.ceil(historyTotal / HISTORY_SIZE));
+  const patientName = state?.fullName?.trim() || "Paciente sin nombre registrado";
+  const complete = state?.completionStatus === "complete";
+  const today = civilToday(zone);
+
+  const upcomingPart = partitionPatientAppointments(upcomingRows, zone, today);
+  const historyPart = partitionPatientAppointments([...upcomingRows, ...historyRows], zone, today);
+  const nextVisit = upcomingPart.nextUpcoming;
+  const followingVisits = upcomingPart.followingUpcoming;
+  const historyVisits = historyPart.history;
+
+  const totalHistoryPages = Math.max(1, Math.ceil(historyVisits.length / HISTORY_SIZE));
+  const currentHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const historyStart = (currentHistoryPage - 1) * HISTORY_SIZE;
+  const visibleHistory = historyVisits.slice(historyStart, historyStart + HISTORY_SIZE);
+  const historyPages = pagerChoices(currentHistoryPage, totalHistoryPages);
+
+  const validDocs = (identifiers ?? [])
+    .map((row) => visibleOf(row))
+    .filter((doc): doc is IdentifierState => doc !== null && doc.verificationStatus !== "invalidated");
+  const activeContacts = (contacts ?? [])
+    .map((row) => visibleOf(row))
+    .filter((rel): rel is RelationshipView => rel !== null && rel.relationship.status === "active");
+  const directPhone = state ? formatPatientPhone(state) : "";
+
+  function renderVisitRow(visit: AppointmentState) {
+    const tone = badgeToneForAppointment(visit.status, false);
+    const label = `Ver en agenda la cita del ${formatShortDate(zone, visit.startsAt)} a las ${formatTime(zone, visit.startsAt)}`;
+    return (
+      <li key={visit.appointmentId}>
+        <div className="entry">
+          <strong>{visit.serviceName}</strong>
+          <time className="small quiet-text tabular" dateTime={visit.startsAt}>
+            {formatShortDate(zone, visit.startsAt)} · {formatTime(zone, visit.startsAt)} –{" "}
+            {formatTimeEnd(zone, visit.endsAt)}
+          </time>
+        </div>
+        <div className="profile-visit-actions">
+          <span className="badge" data-tone={tone}>
+            {statusLabel[visit.status] ?? visit.status}
+          </span>
+          <button
+            type="button"
+            className="btn btn--subtle small-button"
+            aria-label={label}
+            title="Ver en agenda"
+            onClick={() => openVisitInAgenda(visit)}
+          >
+            <ArrowRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1 className="page-heading">{state?.fullName?.trim() || "Paciente sin nombre registrado"}</h1>
-          <p className="muted" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {state && (
-              <>
-                <span className="badge">
-                  {state.completionStatus === "complete" ? "Completa" : "Borrador"}
-                </span>
-                <span className="badge">
-                  {state.status === "active" ? "Activo" : "Inactivo"}
-                </span>
-              </>
-            )}
-          </p>
-        </div>
-        <div className="toolbar" role="group" aria-label="Acciones de la ficha">
-          <Link className="btn" to={`/paciente/${patientId}/clinica`}>
-            Registro clínico
-          </Link>
-          <Link className="btn" to={`/paciente/${patientId}/editar`}>
-            <PencilSimple size={16} aria-hidden="true" />
-            Editar
-          </Link>
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => navigate(`/cita/nueva?paciente=${patientId}`)}
-          >
-            <Plus size={16} aria-hidden="true" />
-            Nueva cita
-          </button>
-          <Link className="btn" to="/pacientes">
-            <ArrowLeft size={16} aria-hidden="true" />
-            Volver al directorio
-          </Link>
-        </div>
-      </div>
-
       {profileState === "loading" && (
-        <p className="muted" role="status"><CircleNotch size={16} aria-hidden="true" /> Cargando la ficha…</p>
+        <div className="state-block" role="status">
+          <CircleNotch size={22} aria-hidden="true" />
+          <p>Cargando la ficha…</p>
+        </div>
       )}
+
       {profileState === "error" && (
         <div className="state-block" role="alert">
           <p>No se pudo leer la ficha del paciente.</p>
           <p className="muted">{profileError}</p>
-          <Link className="btn" to="/pacientes">Volver al directorio</Link>
+          <Link className="btn" to="/pacientes">
+            Volver al directorio
+          </Link>
         </div>
       )}
 
       {state && (
-        <div style={{ display: "grid", gap: 20 }}>
-          <section className="card" style={{ padding: 16 }} aria-labelledby="perfil-titulo">
-            <h2 id="perfil-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Perfil administrativo</h2>
-            <dl className="fact-grid">
+        <article className="patient-profile" aria-labelledby="page-title">
+          <header className="profile-header">
+            <div className="profile-identity">
+              <span
+                className={`avatar avatar--tone-${avatarToneFor(state.patientId)}`}
+                aria-hidden="true"
+              >
+                {initialsFor(patientName)}
+              </span>
               <div>
-                <dt>Fecha de nacimiento</dt>
-                <dd className="num">{state.birthDate ?? "No registrado"}</dd>
+                <h1 id="page-title" tabIndex={-1}>
+                  {patientName}
+                </h1>
+                {(!complete || state.status !== "active") && (
+                  <div className="profile-badges">
+                    {!complete && (
+                      <span className="badge" data-tone="amber">
+                        Ficha por completar
+                      </span>
+                    )}
+                    {state.status !== "active" && (
+                      <span className="badge" data-tone="neutral">
+                        Inactivo
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-              <div>
-                <dt>Teléfono</dt>
-                <dd className="num">
-                  {state.phone ? `${state.phoneCode ? `${state.phoneCode} ` : ""}${state.phone}` : "No registrado"}
-                </dd>
-              </div>
-              <div>
-                <dt>Base de identificación</dt>
-                <dd>{state.identificationBasis ? (basisLabel[state.identificationBasis] ?? state.identificationBasis) : "No registrado"}</dd>
-              </div>
-            </dl>
-          </section>
+            </div>
 
-          <section className="card" style={{ padding: 16 }} aria-labelledby="documentos-titulo">
-            <h2 id="documentos-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Documentos</h2>
-            {identifiersState === "loading" && <p className="muted" role="status">Cargando documentos…</p>}
-            {identifiersState === "error" && (
-              <p className="notice" role="alert">No se pudieron leer los documentos de este equipo.</p>
-            )}
-            {identifiersState === "ready" && (identifiers ?? []).length === 0 && (
-              <p className="muted">Sin documentos registrados en los datos disponibles.</p>
-            )}
-            {identifiersState === "ready" && (identifiers ?? []).length > 0 && (
-              <ul style={{ margin: 0, paddingLeft: 20 }}>
-                {(identifiers ?? []).map((row) => {
-                  const doc = visibleOf(row);
-                  if (!doc) return null;
-                  return (
-                    <li key={doc.id} style={{ marginBottom: 6 }}>
-                      <span className="num">{doc.documentNumber}</span> · {doc.documentType} ·{" "}
-                      {doc.issuingCountry} ·{" "}
-                      {verificationLabel[doc.verificationStatus] ?? doc.verificationStatus}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+            <div className="toolbar" role="group" aria-label="Acciones de la ficha">
+              <Link className="btn" to="/pacientes">
+                <ArrowLeft size={16} aria-hidden="true" />
+                Directorio
+              </Link>
+              <Link className="btn" to={`/paciente/${patientId}/editar`}>
+                <PencilSimple size={16} aria-hidden="true" />
+                Editar datos
+              </Link>
+              {complete && canBook && (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => navigate(`/cita/nueva?paciente=${patientId}`)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Nueva cita
+                </button>
+              )}
+            </div>
+          </header>
 
-          <section className="card" style={{ padding: 16 }} aria-labelledby="responsables-titulo">
-            <h2 id="responsables-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Contactos y responsables</h2>
-            {contactsState === "loading" && <p className="muted" role="status">Cargando contactos…</p>}
-            {contactsState === "error" && (
-              <p className="notice" role="alert">No se pudieron leer los vínculos de este equipo.</p>
+          <div className="record-tabs" role="group" aria-label="Ficha del paciente">
+            <button type="button" className="record-tab" aria-pressed="true">
+              Resumen
+            </button>
+            {canReadClinical && (
+              <Link className="record-tab" to={`/paciente/${patientId}/clinica`}>
+                Registro clínico
+              </Link>
             )}
-            {contactsState === "ready" && (contacts ?? []).length === 0 && (
-              <p className="muted">Sin contactos registrados en los datos disponibles.</p>
-            )}
-            {contactsState === "ready" && (contacts ?? []).length > 0 && (
-              <ul style={{ margin: 0, paddingLeft: 20 }}>
-                {(contacts ?? []).map((row) => {
-                  const view = visibleOf(row);
-                  if (!view) return null;
-                  const phone = view.contactPhone
-                    ? `${view.contactPhoneCode ? `${view.contactPhoneCode} ` : ""}${view.contactPhone}`
-                    : "teléfono no registrado";
-                  return (
-                    <li key={view.relationship.contactPersonId} style={{ marginBottom: 6 }}>
-                      {view.contactFullName} ·{" "}
-                      {relationshipKindLabel[view.relationship.relationshipKind] ?? view.relationship.relationshipKind} ·{" "}
-                      {phone} · {formatValidity(zone, view.relationship.validFrom, view.relationship.validUntil)}
-                      {view.relationship.isResponsibleContact && (
-                        <span className="badge" style={{ marginLeft: 8 }}>Responsable</span>
-                      )}
-                      {view.relationship.status !== "active" && (
-                        <span className="badge" style={{ marginLeft: 8 }}>Inactivo</span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+          </div>
 
-          <section aria-labelledby="citas-titulo">
-            <h2 id="citas-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Citas del paciente</h2>
-            {appointmentsState === "loading" && (
-              <p className="muted" role="status"><CircleNotch size={16} aria-hidden="true" /> Cargando citas…</p>
-            )}
-            {appointmentsState === "error" && (
-              <div className="notice" role="alert">
-                <p>No se pudieron leer las citas locales de este paciente.</p>
-              </div>
-            )}
-            {appointmentsState === "ready" && (
-              <div style={{ display: "grid", gap: 16 }}>
-                <AppointmentList
-                  zone={zone}
-                  title="Próximas citas"
-                  items={upcoming ?? []}
-                  emptyText="Sin próximas citas en los datos disponibles."
-                />
-                <div>
-                  <AppointmentList
-                    zone={zone}
-                    title="Historial"
-                    items={history ?? []}
-                    emptyText="Sin citas anteriores en los datos disponibles."
-                  />
-                  {historyTotal > HISTORY_SIZE && (
-                    <div className="toolbar" role="group" aria-label="Paginación del historial" style={{ marginTop: 8 }}>
+          <div className="profile-grid">
+            <section
+              className={`profile-section profile-next panel${nextVisit ? " has-visit" : ""}`}
+              aria-labelledby="profile-next-title"
+            >
+              <h2 id="profile-next-title">Próxima cita</h2>
+              {appointmentsState === "loading" && (
+                <p className="muted" role="status">
+                  Cargando citas…
+                </p>
+              )}
+              {appointmentsState === "error" && (
+                <p className="muted" role="alert">
+                  No se pudieron leer las citas locales.
+                </p>
+              )}
+              {appointmentsState === "ready" && !nextVisit && (
+                <p className="muted">Sin citas próximas.</p>
+              )}
+              {appointmentsState === "ready" && nextVisit && (
+                <>
+                  <div className="profile-next-body">
+                    <div className="profile-next-info">
+                      <time className="small muted" dateTime={nextVisit.startsAt}>
+                        {civilOfInstant(zone, nextVisit.startsAt) === today
+                          ? `Hoy, ${formatDateFull(zone, nextVisit.startsAt).replace(",", "")}`
+                          : formatDateFull(zone, nextVisit.startsAt)}
+                      </time>
+                      <strong className="profile-next-hours tabular">
+                        {formatTime(zone, nextVisit.startsAt)} –{" "}
+                        {formatTimeEnd(zone, nextVisit.endsAt)}
+                      </strong>
+                      <span>{nextVisit.serviceName}</span>
+                    </div>
+                    <div className="profile-visit-actions">
+                      <span
+                        className="badge"
+                        data-tone={badgeToneForAppointment(nextVisit.status, false)}
+                      >
+                        {statusLabel[nextVisit.status] ?? nextVisit.status}
+                      </span>
                       <button
                         type="button"
                         className="btn"
-                        disabled={historyPage <= 1}
-                        onClick={() => setHistoryPage(historyPage - 1)}
+                        onClick={() => openVisitInAgenda(nextVisit)}
                       >
-                        Anterior
-                      </button>
-                      <span className="muted">Página {historyPage} de {totalHistoryPages}</span>
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={historyPage >= totalHistoryPages}
-                        onClick={() => setHistoryPage(historyPage + 1)}
-                      >
-                        Siguiente
+                        Ver en agenda
+                        <ArrowRight size={16} aria-hidden="true" />
                       </button>
                     </div>
+                  </div>
+                  {followingVisits.length > 0 && (
+                    <details className="profile-extra">
+                      <summary>Otras citas próximas ({followingVisits.length})</summary>
+                      <ul className="record-list" role="list">
+                        {followingVisits.map(renderVisitRow)}
+                      </ul>
+                    </details>
                   )}
+                </>
+              )}
+            </section>
+
+            <section
+              className="profile-section profile-contact panel"
+              aria-labelledby="profile-contact-title"
+            >
+              <h2 id="profile-contact-title">Datos y contacto</h2>
+              <dl className="facts">
+                <div>
+                  <dt>
+                    <Phone size={14} aria-hidden="true" />
+                    Teléfono
+                  </dt>
+                  <dd className="tabular">
+                    {directPhone ||
+                      (activeContacts.length > 0 ? "Sin teléfono directo" : "Sin teléfono")}
+                  </dd>
                 </div>
-              </div>
-            )}
-          </section>
-        </div>
+                <div>
+                  <dt>Fecha de nacimiento</dt>
+                  <dd className="tabular">{formatBirthDate(state.birthDate)}</dd>
+                </div>
+                <div>
+                  <dt>Documento</dt>
+                  <dd className="tabular">
+                    {identifiersState === "loading"
+                      ? "Cargando…"
+                      : validDocs.length > 0
+                        ? validDocs.map((d) => `${d.documentNumber} (${d.issuingCountry})`).join(", ")
+                        : "Sin documento"}
+                  </dd>
+                </div>
+              </dl>
+
+              {contactsState === "ready" && activeContacts.length > 0 && (
+                <div className="profile-responsibles">
+                  <h3>Responsables</h3>
+                  {activeContacts.map((rel) => {
+                    const relPhone = rel.contactPhone
+                      ? `${rel.contactPhoneCode ? `${rel.contactPhoneCode} ` : ""}${rel.contactPhone}`
+                      : "Sin teléfono";
+                    const kind =
+                      relationshipKindLabel[rel.relationship.relationshipKind] ??
+                      rel.relationship.relationshipKind;
+                    return (
+                      <div key={rel.relationship.contactPersonId} className="profile-responsible od-field">
+                        <strong>{rel.contactFullName}</strong>
+                        <p className="small muted">
+                          {kind} · {relPhone} ·{" "}
+                          {formatValidity(
+                            zone,
+                            rel.relationship.validFrom,
+                            rel.relationship.validUntil,
+                          )}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <section
+              className="profile-section profile-history panel"
+              aria-labelledby="profile-history-title"
+            >
+              <h2 id="profile-history-title">Historial de citas</h2>
+              {appointmentsState === "loading" && (
+                <p className="muted" role="status">
+                  Cargando historial…
+                </p>
+              )}
+              {appointmentsState === "ready" && visibleHistory.length === 0 && (
+                <p className="muted">Sin citas anteriores.</p>
+              )}
+              {appointmentsState === "ready" && visibleHistory.length > 0 && (
+                <>
+                  <ul className="record-list" role="list">
+                    {visibleHistory.map(renderVisitRow)}
+                  </ul>
+                  {totalHistoryPages > 1 && (
+                    <footer className="directory-footer">
+                      <p className="small quiet-text" role="status">
+                        {historyStart + 1}–{historyStart + visibleHistory.length} de{" "}
+                        {historyVisits.length} citas
+                      </p>
+                      <nav className="directory-pager" aria-label="Páginas del historial">
+                        <button
+                          type="button"
+                          className="btn btn--subtle small-button"
+                          aria-label="Página anterior"
+                          disabled={currentHistoryPage <= 1}
+                          onClick={() => setHistoryPage(currentHistoryPage - 1)}
+                        >
+                          <CaretLeft size={14} aria-hidden="true" />
+                        </button>
+                        {historyPages.map((item, idx) =>
+                          item === "gap" ? (
+                            <span key={`gap-${idx}`} className="pager-gap" aria-hidden="true">
+                              …
+                            </span>
+                          ) : (
+                            <button
+                              key={item}
+                              type="button"
+                              className="btn btn--subtle small-button pager-page"
+                              aria-label={`Página ${item}`}
+                              aria-current={item === currentHistoryPage ? "page" : undefined}
+                              onClick={() => setHistoryPage(item)}
+                            >
+                              {item}
+                            </button>
+                          ),
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn--subtle small-button"
+                          aria-label="Página siguiente"
+                          disabled={currentHistoryPage >= totalHistoryPages}
+                          onClick={() => setHistoryPage(currentHistoryPage + 1)}
+                        >
+                          <CaretRight size={14} aria-hidden="true" />
+                        </button>
+                      </nav>
+                    </footer>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+        </article>
       )}
     </>
   );

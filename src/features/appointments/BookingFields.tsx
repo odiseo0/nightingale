@@ -1,8 +1,20 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { CircleNotch, Info, Plus, Warning } from "@phosphor-icons/react";
 import type { ProfileState, ServiceOfferView } from "../../shared/api/appointments";
-import type { EntityRow, RelationshipView } from "../../shared/api/patients";
-import { civilToday, formatDateLong } from "./presentation";
-import AvailabilityPicker, { type AvailabilityState } from "./AvailabilityPicker";
+import {
+  listPatients,
+  visibleOf as visiblePatient,
+  type EntityRow,
+  type ProfileState as PatientProfileState,
+  type RelationshipView,
+} from "../../shared/api/patients";
+import { avatarToneFor, initialsFor } from "../../app/navigation";
+import {
+  computeEndClock,
+  patientIdentityLine,
+  suggestedStartClocks,
+} from "./booking-helpers";
+import type { AvailabilityState } from "./AvailabilityPicker";
 
 export interface ResponsibleState {
   required: boolean;
@@ -15,34 +27,148 @@ interface Props {
   patients: ProfileState[];
   offers: ServiceOfferView[];
   professionalName: (professionalId: string) => string;
+  showProfessional: boolean;
+  isOwner: boolean;
+  bookingReason: string;
+  onBookingReasonChange: (value: string) => void;
   patientId: string | null;
+  patientRegisteredNotice?: string | null;
   onPatientChange: (patientId: string | null) => void;
   offer: ServiceOfferView | null;
   onOfferChange: (offer: ServiceOfferView | null) => void;
   civil: string;
   onCivilChange: (civil: string) => void;
+  startClock: string;
+  onStartClockChange: (hhmm: string) => void;
+  slotFitsAvailability: boolean;
   responsibleId: string | null;
   onResponsibleChange: (contactPersonId: string | null) => void;
   responsible: ResponsibleState;
   onRetryContacts: () => void;
   availability: AvailabilityState;
-  slot: { startsAt: string; endsAt: string } | null;
-  onSlotChange: (slot: { startsAt: string; endsAt: string } | null) => void;
   onRetryAvailability: () => void;
   onRegisterPatient: () => void;
+  patientQueryRef?: RefObject<HTMLInputElement | null>;
+  serviceSelectRef?: RefObject<HTMLSelectElement | null>;
+  dateInputRef?: RefObject<HTMLInputElement | null>;
+  patientError?: boolean;
+  serviceError?: boolean;
+  dateError?: boolean;
+  startError?: boolean;
 }
 
-/** Campos del editor S04 en tres grupos: Paciente, Servicio y Horario.
- * Etiquetas persistentes, valores reales y sin identificadores técnicos. */
+function patientContactSummary(profile: Pick<ProfileState, "phoneCode" | "phone">): string {
+  if (profile.phoneCode && profile.phone) return `${profile.phoneCode} ${profile.phone}`;
+  return profile.phone?.trim() || "";
+}
+
+function toPickerProfile(p: PatientProfileState): ProfileState {
+  return {
+    patientId: p.patientId,
+    fullName: p.fullName,
+    birthDate: p.birthDate,
+    phoneCode: p.phoneCode,
+    phone: p.phone,
+    identificationBasis: p.identificationBasis,
+    completionStatus: p.completionStatus,
+    status: p.status,
+  };
+}
+
+/** Campos canónicos de Nueva cita (Open Design): Datos de la cita + Horario. */
 export default function BookingFields({
-  zone, patients, offers, professionalName,
-  patientId, onPatientChange, offer, onOfferChange, civil, onCivilChange,
-  responsibleId, onResponsibleChange, responsible, onRetryContacts,
-  availability, slot, onSlotChange, onRetryAvailability, onRegisterPatient,
+  zone,
+  patients,
+  offers,
+  professionalName,
+  showProfessional,
+  isOwner,
+  bookingReason,
+  onBookingReasonChange,
+  patientId,
+  patientRegisteredNotice,
+  onPatientChange,
+  offer,
+  onOfferChange,
+  civil,
+  onCivilChange,
+  startClock,
+  onStartClockChange,
+  slotFitsAvailability,
+  responsibleId,
+  onResponsibleChange,
+  responsible,
+  onRetryContacts,
+  availability,
+  onRetryAvailability,
+  onRegisterPatient,
+  patientQueryRef,
+  serviceSelectRef,
+  dateInputRef,
+  patientError = false,
+  serviceError = false,
+  dateError = false,
+  startError = false,
 }: Props) {
-  const today = civilToday(zone);
-  const selectedPatient = patients.find((p) => p.patientId === patientId) ?? null;
-  const patientIncomplete = selectedPatient?.completionStatus === "draft";
+  const [query, setQuery] = useState("");
+  const [remoteMatches, setRemoteMatches] = useState<ProfileState[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const searchGeneration = useRef(0);
+  const localQueryRef = useRef<HTMLInputElement>(null);
+  const activeQueryRef = patientQueryRef ?? localQueryRef;
+
+  const selectedPatient =
+    patients.find((p) => p.patientId === patientId) ??
+    remoteMatches?.find((p) => p.patientId === patientId) ??
+    null;
+
+  /* Búsqueda remota/local en el directorio de pacientes (sin datos clínicos). */
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setRemoteMatches(null);
+      setSearching(false);
+      return;
+    }
+    const requestId = ++searchGeneration.current;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      void listPatients({ q: trimmed, status: "active", page: 1, shows: 8 })
+        .then((page) => {
+          if (requestId !== searchGeneration.current) return;
+          const mapped = page.items
+            .map((row) => visiblePatient(row))
+            .filter((p): p is PatientProfileState => p !== null)
+            .map(toPickerProfile);
+          setRemoteMatches(mapped);
+          setSearching(false);
+        })
+        .catch(() => {
+          if (requestId !== searchGeneration.current) return;
+          const lower = trimmed.toLocaleLowerCase("es");
+          const fallback = patients.filter((p) => {
+            const name = (p.fullName ?? "").toLocaleLowerCase("es");
+            const phoneText = patientContactSummary(p).toLocaleLowerCase("es");
+            return name.includes(lower) || phoneText.includes(lower);
+          });
+          setRemoteMatches(fallback);
+          setSearching(false);
+        });
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [query, patients]);
+
+  const matches = query.trim() ? (remoteMatches ?? []) : [];
+  const shownMatches = matches.slice(0, 5);
+  const durationMinutes = offer?.effectiveDurationMinutes ?? 0;
+  const endClock = computeEndClock(startClock, durationMinutes);
+
+  const suggestedTimes =
+    availability.status === "ready" && durationMinutes > 0
+      ? suggestedStartClocks(zone, civil, availability.evaluation.intervals, durationMinutes)
+      : [];
 
   const responsibleLinks = responsible.links
     .map((row) => {
@@ -53,129 +179,208 @@ export default function BookingFields({
     })
     .filter((v): v is RelationshipView => v !== null);
 
+  function clearSelection() {
+    onPatientChange(null);
+    setQuery("");
+    setRemoteMatches(null);
+    window.requestAnimationFrame(() => {
+      activeQueryRef.current?.focus();
+    });
+  }
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0, flex: 1 }}>
-      <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 16 }}>
-        <legend className="muted" style={{ marginBottom: 8 }}>Paciente</legend>
+    <>
+      <fieldset className="booking-fields">
+        <legend>Datos de la cita</legend>
 
-        {patients.length === 1 && selectedPatient === null ? (
-          <p>
-            <span className="muted">Paciente: </span>{patients[0].fullName ?? "Paciente sin nombre registrado"}
-          </p>
-        ) : null}
+        <div className="booking-patient-picker">
+          {selectedPatient ? (
+            <div className="booking-selected-patient">
+              <div className="booking-patient-identity">
+                <span
+                  className={`avatar avatar--tone-${avatarToneFor(selectedPatient.patientId)}`}
+                  aria-hidden="true"
+                >
+                  {initialsFor(selectedPatient.fullName ?? "Paciente")}
+                </span>
+                <span className="booking-patient-summary od-field">
+                  <strong>{selectedPatient.fullName?.trim() || "Paciente sin nombre registrado"}</strong>
+                  <span className="small muted">
+                    {[patientIdentityLine(selectedPatient), patientContactSummary(selectedPatient)]
+                      .filter(Boolean)
+                      .join(" · ") || "Ficha seleccionada"}
+                  </span>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn--subtle small-button"
+                aria-label="Cambiar paciente"
+                onClick={clearSelection}
+              >
+                Cambiar
+              </button>
+            </div>
+          ) : (
+            <div className="od-stack">
+              <label className="field-label" htmlFor="booking-patient-query">
+                <span>Buscar paciente</span>
+                <input
+                  id="booking-patient-query"
+                  ref={activeQueryRef}
+                  type="search"
+                  className="input-text"
+                  autoComplete="off"
+                  placeholder="Nombre, teléfono o documento"
+                  value={query}
+                  aria-invalid={patientError || undefined}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </label>
 
-        {patients.length === 0 ? (
-          <div className="notice" role="alert">
-            <Warning size={18} aria-hidden="true" />
-            <p>No hay pacientes disponibles en el contexto de esta cuenta.</p>
-          </div>
-        ) : patients.length > 1 || selectedPatient !== null ? (
-          <label className="field-label">
-            Paciente
-            <select
-              className="select"
-              value={patientId ?? ""}
-              onChange={(event) => onPatientChange(event.target.value || null)}
-            >
-              <option value="">Selecciona un paciente</option>
-              {patients.map((patient) => (
-                <option key={patient.patientId} value={patient.patientId}>
-                  {patient.fullName?.trim() || "Paciente sin nombre registrado"}
-                  {patient.completionStatus === "draft" ? " (ficha incompleta)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+              {query.trim() && (
+                <p
+                  className={`small muted${matches.length > 0 && matches.length <= shownMatches.length && !searching ? " sr-only" : ""}`}
+                  role="status"
+                >
+                  {searching
+                    ? "Buscando pacientes…"
+                    : matches.length === 0
+                      ? "No encontramos pacientes con esos datos."
+                      : matches.length > shownMatches.length
+                        ? `${matches.length} coincidencias. Acota la búsqueda para ver otras fichas.`
+                        : matches.length === 1
+                          ? "1 coincidencia."
+                          : `${matches.length} coincidencias.`}
+                </p>
+              )}
 
-        <div>
-          <button type="button" className="btn btn--subtle" onClick={onRegisterPatient}>
-            <Plus size={16} aria-hidden="true" />
-            Registrar paciente
-          </button>
+              {shownMatches.length > 0 && (
+                <ul className="booking-match-list" role="list">
+                  {shownMatches.map((person) => {
+                    const name = person.fullName?.trim() || "Paciente sin nombre registrado";
+                    const meta = [patientIdentityLine(person), patientContactSummary(person)]
+                      .filter(Boolean)
+                      .join(" · ");
+                    const summary = (
+                      <>
+                        <span
+                          className={`avatar avatar--tone-${avatarToneFor(person.patientId)}`}
+                          aria-hidden="true"
+                        >
+                          {initialsFor(name)}
+                        </span>
+                        <span className="booking-patient-summary od-field">
+                          <strong>{name}</strong>
+                          {meta && <span className="small muted">{meta}</span>}
+                        </span>
+                      </>
+                    );
+                    return (
+                      <li key={person.patientId}>
+                        {person.completionStatus === "complete" ? (
+                          <button
+                            type="button"
+                            className="btn btn--subtle booking-patient-match"
+                            onClick={() => {
+                              onPatientChange(person.patientId);
+                              setQuery("");
+                            }}
+                          >
+                            {summary}
+                          </button>
+                        ) : (
+                          <div className="booking-patient-match">
+                            {summary}
+                            <span className="badge" data-tone="amber">Por completar</span>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              <button
+                type="button"
+                className="btn btn--subtle small-button booking-register"
+                onClick={onRegisterPatient}
+              >
+                <Plus size={16} aria-hidden="true" />
+                Registrar paciente
+              </button>
+            </div>
+          )}
+
+          {patientRegisteredNotice && (
+            <p className="small booking-patient-feedback" role="status">
+              {patientRegisteredNotice}
+            </p>
+          )}
+
+          {selectedPatient && selectedPatient.completionStatus !== "complete" && (
+            <div className="notice" role="status">
+              <Info size={18} aria-hidden="true" />
+              <p>La ficha de este paciente está por completar; el proceso local puede rechazar la cita.</p>
+            </div>
+          )}
         </div>
 
-        {patientIncomplete && (
-          <div className="notice">
-            <Info size={18} aria-hidden="true" />
-            <p>La ficha de este paciente está incompleta; el proceso local puede rechazar la cita.</p>
-          </div>
-        )}
-      </fieldset>
+        <label className="field-label" htmlFor="booking-service">
+          <span>Servicio</span>
+          <select
+            id="booking-service"
+            ref={serviceSelectRef}
+            className="select"
+            value={offer ? `${offer.professionalId}:${offer.serviceId}` : ""}
+            aria-invalid={serviceError || undefined}
+            onChange={(event) => {
+              const chosen = offers.find(
+                (o) => `${o.professionalId}:${o.serviceId}` === event.target.value,
+              );
+              onOfferChange(chosen ?? null);
+            }}
+          >
+            {offers.length === 0 && <option value="">Sin servicios activos</option>}
+            {offers.map((o) => (
+              <option
+                key={`${o.professionalId}:${o.serviceId}`}
+                value={`${o.professionalId}:${o.serviceId}`}
+              >
+                {o.name} · {o.effectiveDurationMinutes} min
+                {showProfessional ? ` · ${professionalName(o.professionalId)}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
 
-      <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 16 }}>
-        <legend className="muted" style={{ marginBottom: 8 }}>Servicio</legend>
-
-        {offers.length === 0 ? (
-          <div className="notice" role="alert">
-            <Warning size={18} aria-hidden="true" />
-            <p>No hay servicios ofrecidos disponibles en esta cuenta.</p>
-          </div>
-        ) : offers.length === 1 && !offer ? (
-          <p>
-            <span className="muted">Servicio: </span>
-            {offers[0].name} ({offers[0].effectiveDurationMinutes} min) con {professionalName(offers[0].professionalId)}
-          </p>
-        ) : (
-          <label className="field-label">
-            Servicio y profesional
-            <select
-              className="select"
-              value={offer ? `${offer.professionalId}:${offer.serviceId}` : ""}
-              onChange={(event) => {
-                const chosen = offers.find(
-                  (o) => `${o.professionalId}:${o.serviceId}` === event.target.value,
-                );
-                onOfferChange(chosen ?? null);
-              }}
-            >
-              <option value="">Selecciona un servicio</option>
-              {offers.map((o) => (
-                <option key={`${o.professionalId}:${o.serviceId}`} value={`${o.professionalId}:${o.serviceId}`}>
-                  {o.name} ({o.effectiveDurationMinutes} min) · {professionalName(o.professionalId)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </fieldset>
-
-      <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 12 }}>
-        <legend className="muted" style={{ marginBottom: 8 }}>Horario</legend>
-        <div className="toolbar">
-          <button type="button" className="btn btn--subtle" onClick={() => onCivilChange(today)} disabled={civil === today}>
-            Hoy
-          </button>
-          <label className="field-label">
-            Fecha de la cita
-            <input
-              type="date"
-              className="input-date"
-              value={civil}
-              min={today}
-              onChange={(event) => onCivilChange(event.target.value)}
+        {isOwner && (
+          <label className="field-label" htmlFor="booking-reason">
+            <span>
+              Motivo de la cita <small className="muted">(opcional)</small>
+            </span>
+            <textarea
+              id="booking-reason"
+              className="input-text booking-reason"
+              rows={2}
+              maxLength={240}
+              value={bookingReason}
+              onChange={(event) => onBookingReasonChange(event.target.value)}
             />
           </label>
-        </div>
-        <p className="muted" aria-live="polite">{formatDateLong(zone, civil)}</p>
-        <AvailabilityPicker
-          zone={zone}
-          availability={availability}
-          slot={slot}
-          onSlotChange={onSlotChange}
-          onRetry={onRetryAvailability}
-        />
+        )}
       </fieldset>
 
       {responsible.required && (
-        <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 12 }}>
-          <legend className="muted" style={{ marginBottom: 8 }}>Responsable</legend>
-          <p className="muted">
-            La ficha del paciente es de menor sin documento: se requiere un responsable
-            vigente. La elegibilidad final a la fecha de la cita la valida el proceso local.
+        <fieldset className="booking-fields">
+          <legend>Responsable</legend>
+          <p className="small muted">
+            La ficha es de menor sin documento; se requiere un responsable vigente en la fecha de la cita.
           </p>
           {responsible.status === "loading" && (
-            <p className="muted" role="status"><CircleNotch size={16} aria-hidden="true" /> Consultando responsables…</p>
+            <p className="small muted" role="status">
+              <CircleNotch size={16} aria-hidden="true" /> Consultando responsables…
+            </p>
           )}
           {responsible.status === "error" && (
             <div className="notice" role="alert">
@@ -186,31 +391,26 @@ export default function BookingFields({
           {responsible.status === "ready" && responsibleLinks.length === 0 && (
             <div className="notice" role="alert">
               <Warning size={18} aria-hidden="true" />
-              <p>
-                No hay vínculos activos marcados como responsables para este paciente;
-                no se puede guardar la cita hasta que exista uno.
-              </p>
+              <p>No hay vínculos activos marcados como responsables para este paciente.</p>
             </div>
           )}
           {responsible.status === "ready" && responsibleLinks.length > 0 && (
-            <label className="field-label">
-              Responsable de la cita
+            <label className="field-label" htmlFor="booking-responsible">
+              <span>Responsable de la cita</span>
               <select
+                id="booking-responsible"
                 className="select"
                 value={responsibleId ?? ""}
                 onChange={(event) => onResponsibleChange(event.target.value || null)}
               >
                 <option value="">Selecciona un responsable</option>
                 {responsibleLinks.map((view) => {
-                  const phone = view.contactPhone
+                  const phoneText = view.contactPhone
                     ? `${view.contactPhoneCode ? `${view.contactPhoneCode} ` : ""}${view.contactPhone}`
                     : "sin teléfono";
-                  const validity = view.relationship.validUntil
-                    ? `${view.relationship.validFrom} – ${view.relationship.validUntil}`
-                    : `desde ${view.relationship.validFrom}`;
                   return (
                     <option key={view.relationship.contactPersonId} value={view.relationship.contactPersonId}>
-                      {view.contactFullName} · {view.relationship.relationshipKind} · {phone} · {validity}
+                      {view.contactFullName} · {phoneText}
                     </option>
                   );
                 })}
@@ -219,6 +419,113 @@ export default function BookingFields({
           )}
         </fieldset>
       )}
-    </div>
+
+      <fieldset className="booking-fields">
+        <legend>Horario</legend>
+
+        <label className="field-label" htmlFor="booking-date">
+          <span>Fecha</span>
+          <input
+            id="booking-date"
+            ref={dateInputRef}
+            type="date"
+            className="input-date"
+            required
+            value={civil}
+            aria-invalid={dateError || undefined}
+            onChange={(event) => onCivilChange(event.target.value)}
+          />
+        </label>
+
+        <div className="booking-availability">
+          {availability.status === "loading" && (
+            <p className="small muted" role="status">
+              <CircleNotch size={16} aria-hidden="true" /> Consultando horarios disponibles…
+            </p>
+          )}
+
+          {availability.status === "error" && (
+            <div className="notice" role="alert">
+              <p>No se pudo evaluar la disponibilidad local. {availability.message}</p>
+              <button type="button" className="btn" onClick={onRetryAvailability}>Reintentar</button>
+            </div>
+          )}
+
+          {availability.status === "ready" && suggestedTimes.length > 0 && (
+            <>
+              <p className="booking-suggestion-label small" id="suggested-times-label">
+                Horas sugeridas
+              </p>
+              <div
+                className="booking-time-options"
+                role="group"
+                aria-labelledby="suggested-times-label"
+              >
+                {suggestedTimes.map((clock) => (
+                  <button
+                    key={clock}
+                    type="button"
+                    className="btn booking-time-option tabular"
+                    aria-pressed={clock === startClock}
+                    onClick={() => onStartClockChange(clock)}
+                  >
+                    {clock}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {availability.status === "ready" && (
+            <p
+              className={`small muted${suggestedTimes.length > 0 ? " sr-only" : ""}`}
+              role="status"
+            >
+              {suggestedTimes.length > 0
+                ? `${suggestedTimes.length} ${suggestedTimes.length === 1 ? "hora sugerida." : "horas sugeridas."}`
+                : !civil
+                  ? "Elige una fecha para ver horarios."
+                  : availability.evaluation.coverage === "within_synced_window"
+                    ? `No hay espacio para una cita de ${durationMinutes} min en esta fecha. Elige otra fecha o servicio.`
+                    : "No hay intervalos calculables con los datos locales conocidos en esta fecha."}
+            </p>
+          )}
+        </div>
+
+        <div className="field-pair">
+          <label className="field-label" htmlFor="booking-start">
+            <span>Desde</span>
+            <input
+              id="booking-start"
+              type="time"
+              className="input-text tabular"
+              required
+              value={startClock}
+              aria-invalid={startError || undefined}
+              onChange={(event) => onStartClockChange(event.target.value)}
+            />
+          </label>
+          <label className="field-label" htmlFor="booking-end">
+            <span>Hasta</span>
+            <input
+              id="booking-end"
+              type="time"
+              className="input-text tabular"
+              readOnly
+              value={endClock}
+            />
+          </label>
+        </div>
+
+        {availability.status === "ready" &&
+          suggestedTimes.length > 0 &&
+          startClock &&
+          !slotFitsAvailability && (
+            <p className="small booking-time-message" role="status">
+              No hay {durationMinutes} min libres desde las {startClock}. Elige otra hora.
+            </p>
+          )}
+      </fieldset>
+    </>
   );
 }

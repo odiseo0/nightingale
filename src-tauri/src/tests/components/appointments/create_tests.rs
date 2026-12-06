@@ -138,6 +138,7 @@ fn input(responsible: Option<&str>) -> CreateAppointmentInput {
         professional_id: PROFESSIONAL.into(),
         service_id: SERVICE.into(),
         responsible_contact_id: responsible.map(str::to_owned),
+        booking_reason: None,
         starts_at: "2026-05-04T13:00:00Z".into(),
         ends_at: "2026-05-04T13:30:00Z".into(),
     }
@@ -465,7 +466,7 @@ pub(crate) fn seed_context(connection: &rusqlite::Connection) {
     let scope = access().context;
     connection
         .execute(
-            "INSERT INTO account_view VALUES (?1,?2,?3,'Consultorio Sintético','America/Caracas','Consultorio Central','Av. Principal 1','Caracas','Distrito Capital','VE',15,'active',1,NULL)",
+            "INSERT INTO account_view (account_id,user_id,device_id,display_name,time_zone,location_name,location_address,location_city,location_state,location_country,no_show_grace_minutes,status,version,updated_at) VALUES (?1,?2,?3,'Consultorio Sintético','America/Caracas','Consultorio Central','Av. Principal 1','Caracas','Distrito Capital','VE',15,'active',1,NULL)",
             params![
                 scope.account_id.as_str(),
                 scope.user_id.as_str(),
@@ -570,6 +571,7 @@ fn create_via_repository(
             professional_id: PROFESSIONAL.into(),
             service_id: SERVICE.into(),
             responsible_contact_id: None,
+            booking_reason: None,
             starts_at: starts.into(),
             ends_at: ends.into(),
         },
@@ -742,6 +744,7 @@ fn create_with_provisional_patient_declares_dependency() {
             professional_id: PROFESSIONAL.into(),
             service_id: SERVICE.into(),
             responsible_contact_id: Some(CONTACT.into()),
+            booking_reason: None,
             starts_at: "2026-05-04T13:00:00Z".into(),
             ends_at: "2026-05-04T13:30:00Z".into(),
         },

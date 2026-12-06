@@ -225,6 +225,7 @@ impl RemoteProjector for AppointmentProjector {
     fn reset(&self, tx: &Transaction, s: &OperationContext) -> Result<()> {
         for table in [
             "appointment_view",
+            "appointment_booking_reason_view",
             "appointment_history_view",
             "appointment_occupancy_view",
         ] {
@@ -330,6 +331,47 @@ impl RemoteProjector for AppointmentProjector {
                 if let RemoteState::AppointmentHistory(v) = state.as_ref() {
                     project_history(tx, s, v)?;
                 }
+
+                if let RemoteState::AppointmentBookingReason(v) = state.as_ref() {
+                    if id(&v.account_id) != s.account_id.as_str() {
+                        return Err(NightingaleError::validation(
+                            "motivo remoto fuera de ámbito",
+                        ));
+                    }
+                    let appt_id = id(&v.appointment_id);
+                    if let Some(reason) = v
+                        .booking_reason
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|r| !r.is_empty())
+                    {
+                        tx.execute(
+                            "INSERT INTO appointment_booking_reason_view (account_id,user_id,device_id,appointment_id,booking_reason,version) VALUES (?1,?2,?3,?4,?5,?6)
+                            ON CONFLICT(account_id,user_id,device_id,appointment_id) DO UPDATE SET booking_reason=excluded.booking_reason,version=excluded.version
+                            WHERE excluded.version>appointment_booking_reason_view.version",
+                            params![
+                                s.account_id.as_str(),
+                                s.user_id.as_str(),
+                                s.device_id.as_str(),
+                                appt_id,
+                                reason,
+                                v.version
+                            ],
+                        )
+                        .map_err(storage_error)?;
+                    } else {
+                        tx.execute(
+                            "DELETE FROM appointment_booking_reason_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND appointment_id=?4",
+                            params![
+                                s.account_id.as_str(),
+                                s.user_id.as_str(),
+                                s.device_id.as_str(),
+                                appt_id
+                            ],
+                        )
+                        .map_err(storage_error)?;
+                    }
+                }
             }
             RemoteChange::Remove {
                 entity_type,
@@ -344,11 +386,21 @@ impl RemoteProjector for AppointmentProjector {
                     .map_err(storage_error)?;
                 }
 
+                if *entity_type == EntityType::AppointmentBookingReason {
+                    let appointment = key(entity_key)?;
+                    tx.execute(
+                        "DELETE FROM appointment_booking_reason_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND appointment_id=?4",
+                        params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str(), appointment],
+                    )
+                    .map_err(storage_error)?;
+                }
+
                 if *entity_type == EntityType::Appointment {
                     let appointment = key(entity_key)?;
 
                     for table in [
                         "appointment_view",
+                        "appointment_booking_reason_view",
                         "appointment_history_view",
                         "appointment_occupancy_view",
                     ] {

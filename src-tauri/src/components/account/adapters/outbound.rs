@@ -1,7 +1,9 @@
 //! SQLite persistence and translation of accepted API projections.
 use super::super::{
     application::{AccountError, AccountReadRepository, AccountViewQuery, Result},
-    domain::{AccountPolicy, AccountStatus, AccountView, Preference, Preferences, Theme},
+    domain::{
+        AccountPolicy, AccountStatus, AccountView, HourFormat, Preference, Preferences, Theme,
+    },
 };
 use crate::{
     components::sync::{
@@ -24,7 +26,7 @@ pub struct SqliteAccountRepository<'a> {
 impl AccountViewQuery for SqliteAccountRepository<'_> {
     fn account_view(&self, scope: &OperationContext) -> Result<Option<AccountView>> {
         let row = self.connection.query_row(
-            "SELECT display_name,time_zone,location_name,location_address,location_city,location_state,location_country,no_show_grace_minutes,status,version,updated_at FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            "SELECT display_name,time_zone,location_name,location_address,location_city,location_state,location_country,no_show_grace_minutes,reminders_enabled,reminder_include_appointment_link,status,version,updated_at FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
             params![scope.account_id.as_str(),scope.user_id.as_str(),scope.device_id.as_str()],
             |r| Ok(
                 (
@@ -36,9 +38,11 @@ impl AccountViewQuery for SqliteAccountRepository<'_> {
                     r.get(5)?,
                     r.get(6)?,
                     r.get::<_,i64>(7)?,
-                    r.get::<_,String>(8)?,
-                    r.get(9)?,
-                    r.get(10)?
+                    r.get::<_,i64>(8)?,
+                    r.get::<_,i64>(9)?,
+                    r.get::<_,String>(10)?,
+                    r.get(11)?,
+                    r.get(12)?
                 )
             ),
         ).optional().map_err(storage_error)?;
@@ -53,6 +57,8 @@ impl AccountViewQuery for SqliteAccountRepository<'_> {
                 location_state,
                 location_country,
                 minutes,
+                reminders_enabled,
+                reminder_include_appointment_link,
                 status,
                 version,
                 updated_at,
@@ -66,7 +72,11 @@ impl AccountViewQuery for SqliteAccountRepository<'_> {
                     location_city,
                     location_state,
                     location_country,
-                    policy: AccountPolicy::new(minutes)?,
+                    policy: AccountPolicy::with_communications(
+                        minutes,
+                        reminders_enabled != 0,
+                        reminder_include_appointment_link != 0,
+                    )?,
                     status: AccountStatus::try_from(status.as_str())?,
                     version,
                     updated_at,
@@ -110,6 +120,11 @@ fn read_preferences(connection: &Connection, scope: &OperationContext) -> Result
                     AccountError::new("INTERNAL_ERROR", "preferencia local inválida")
                 })?)
             }
+            "hourFormat" => {
+                Preference::HourFormat(HourFormat::try_from(value.as_str().ok_or_else(|| {
+                    AccountError::new("INTERNAL_ERROR", "formato de hora local inválido")
+                })?)?)
+            }
             _ => {
                 return Err(AccountError::new(
                     "INTERNAL_ERROR",
@@ -138,6 +153,7 @@ impl AccountReadRepository for SqliteAccountRepository<'_> {
             Preference::ServicesShowInactive(value) => {
                 ("servicesShowInactive", serde_json::json!(value))
             }
+            Preference::HourFormat(format) => ("hourFormat", serde_json::json!(format.as_str())),
         };
         let now = self
             .clock
@@ -186,7 +202,11 @@ impl AccountProjectionRepository {
             ));
         }
 
-        AccountPolicy::new(state.no_show_grace_minutes)?;
+        AccountPolicy::with_communications(
+            state.no_show_grace_minutes,
+            state.reminders_enabled,
+            state.reminder_include_appointment_link,
+        )?;
 
         let status = match state.status {
             AccountResponseStatus::Active => "active",
@@ -195,10 +215,10 @@ impl AccountProjectionRepository {
 
         // The WHERE guard keeps a replay from replacing a newer accepted view.
         // https://www.sqlite.org/lang_upsert.html
-        tx.execute("INSERT INTO account_view (account_id,user_id,device_id,display_name,time_zone,location_name,location_address,location_city,location_state,location_country,no_show_grace_minutes,status,version,updated_at)
-            VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
-            ON CONFLICT(account_id,user_id,device_id) DO UPDATE SET display_name=excluded.display_name,time_zone=excluded.time_zone,location_name=excluded.location_name,location_address=excluded.location_address,location_city=excluded.location_city,location_state=excluded.location_state,location_country=excluded.location_country,no_show_grace_minutes=excluded.no_show_grace_minutes,status=excluded.status,version=excluded.version,updated_at=excluded.updated_at WHERE excluded.version>=account_view.version",
-            params![scope.account_id.as_str(),scope.user_id.as_str(),scope.device_id.as_str(),state.display_name,state.time_zone,state.location_name,state.location_address,state.location_city,state.location_state,state.location_country,state.no_show_grace_minutes,status,state.version,state.updated_at]).map_err(storage_error)?;
+        tx.execute("INSERT INTO account_view (account_id,user_id,device_id,display_name,time_zone,location_name,location_address,location_city,location_state,location_country,no_show_grace_minutes,reminders_enabled,reminder_include_appointment_link,status,version,updated_at)
+            VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+            ON CONFLICT(account_id,user_id,device_id) DO UPDATE SET display_name=excluded.display_name,time_zone=excluded.time_zone,location_name=excluded.location_name,location_address=excluded.location_address,location_city=excluded.location_city,location_state=excluded.location_state,location_country=excluded.location_country,no_show_grace_minutes=excluded.no_show_grace_minutes,reminders_enabled=excluded.reminders_enabled,reminder_include_appointment_link=excluded.reminder_include_appointment_link,status=excluded.status,version=excluded.version,updated_at=excluded.updated_at WHERE excluded.version>=account_view.version",
+            params![scope.account_id.as_str(),scope.user_id.as_str(),scope.device_id.as_str(),state.display_name,state.time_zone,state.location_name,state.location_address,state.location_city,state.location_state,state.location_country,state.no_show_grace_minutes,i64::from(state.reminders_enabled),i64::from(state.reminder_include_appointment_link),status,state.version,state.updated_at]).map_err(storage_error)?;
 
         Ok(())
     }

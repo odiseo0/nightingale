@@ -1,69 +1,155 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { CaretLeft, CaretRight, CircleNotch } from "@phosphor-icons/react";
+import { CircleNotch, Plus } from "@phosphor-icons/react";
 import {
   listAppointments,
-  type AppointmentState, type EntityRow, visibleOf,
+  type AppointmentState,
+  type BookingContext,
+  type EntityRow,
+  visibleOf,
 } from "../../shared/api/appointments";
-import { listBlocks, type BlockState } from "../../shared/api/scheduling";
+import type {
+  BlockState,
+  EntityRow as ScheduleRow,
+  ExceptionState,
+  RuleState,
+} from "../../shared/api/scheduling";
 import {
-  civilMidnightUtc, civilToday, dayRange, errorMessage, formatTime, formatTimeEnd,
-  shiftCivil, statusLabel,
+  civilMidnightUtc,
+  dayRange,
+  errorMessage,
+  formatDateLong,
+  formatTime,
+  formatTimeEnd,
+  patientNameOf,
+  statusLabel,
 } from "./presentation";
 import {
-  assignColumns, eventBox, visibleMinuteRange, WEEK_HOUR_HEIGHT,
+  assignColumns,
+  eventBox,
+  visibleMinuteRange,
+  WEEK_HOUR_HEIGHT,
 } from "./week-layout";
+import {
+  badgeToneForAppointment,
+  blocksForDay,
+  buildDailyTimeline,
+  collectAllPages,
+  formatClockMinute,
+  freeIntervalsForDay,
+  matchesStatusFilter,
+  minuteOfInstantInDay,
+  needsReviewOf,
+  weekDays,
+  windowsForDay,
+  type AgendaStatusFilter,
+  type BadgeTone,
+} from "./schedule-view";
+import DailyTimeline from "./DailyTimeline";
 
-interface WeekEvent {
-  key: string;
-  startMin: number;
-  endMin: number;
-  label: string;
-  detail: string;
-  status: string;
-  provisional: boolean;
-  appointmentId: string;
-}
+type WeekColumnItem =
+  | {
+      kind: "visit";
+      key: string;
+      startMin: number;
+      endMin: number;
+      patientName: string;
+      serviceName: string;
+      statusText: string;
+      detail: string;
+      tone: BadgeTone;
+      provisional: boolean;
+      needsReview: boolean;
+      appointmentId: string;
+    }
+  | {
+      kind: "free";
+      key: string;
+      startMin: number;
+      endMin: number;
+      startLabel: string;
+      endLabel: string;
+      dateLabel: string;
+    };
 
 interface Props {
   zone: string;
   civil: string;
-  onCivilChange: (civil: string) => void;
-  patientName: (patientId: string) => string;
+  today: string;
+  statusFilter: AgendaStatusFilter;
+  professionalId: string;
+  serviceId: string;
+  context: BookingContext | null;
+  rules: ScheduleRow<RuleState>[];
+  exceptions: ScheduleRow<ExceptionState>[];
+  blocks: ScheduleRow<BlockState>[];
+  minServiceDuration: number | null;
+  canBook: boolean;
+  showProfessional: boolean;
+  viewerRole: "owner" | "assistant" | null;
+  selectedId: string | null;
+  refreshNonce?: number;
+  onOpenDay: (civil: string) => void;
+  onSelectDate: (civil: string) => void;
+  onOpenAppointment: (appointmentId: string) => void;
+  onBookSlot: (date: string, start: string, end: string) => void;
+  onResetFilter: () => void;
 }
 
 const PX_PER_MINUTE = WEEK_HOUR_HEIGHT / 60;
+const PHONE_QUERY = "(max-width: 44rem)";
+const SCROLL_KEY = "semana:scroll";
 
-/** Vista Semana: escala 96 px/hora, columnas sin solapamiento y rango visible
- * que incluye los eventos conocidos. Sin drag-and-drop ni reserva desde
- * celdas. */
-export default function WeekPage({ zone, civil, onCivilChange, patientName }: Props) {
+function formatShortWeekday(zone: string, civil: string): string {
+  const [y, m, d] = civil.split("-").map(Number);
+  const raw = new Intl.DateTimeFormat("es", {
+    timeZone: zone,
+    weekday: "short",
+  })
+    .format(new Date(civilMidnightUtc(zone, y, m, d)))
+    .replace(".", "");
+  return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
+}
+
+/** Vista Semana: escala 96 px/hora, bandas de cierre/bloqueo, huecos libres,
+ * columnas sin solapamiento en escritorio y selector diario en ancho estrecho. */
+export default function WeekPage({
+  zone,
+  civil,
+  today,
+  statusFilter,
+  professionalId,
+  serviceId,
+  context,
+  rules,
+  exceptions,
+  blocks,
+  minServiceDuration,
+  canBook,
+  showProfessional,
+  viewerRole,
+  selectedId,
+  refreshNonce = 0,
+  onOpenDay,
+  onSelectDate,
+  onOpenAppointment,
+  onBookSlot,
+  onResetFilter,
+}: Props) {
   const [rows, setRows] = useState<EntityRow<AppointmentState>[] | null>(null);
-  const [blocks, setBlocks] = useState<EntityRow<BlockState>[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [isPhone, setIsPhone] = useState(() => window.matchMedia(PHONE_QUERY).matches);
   const generation = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const SCROLL_KEY = "semana:scroll";
 
-  /* Lunes de la semana que contiene `civil` (zona de la cuenta). Memorizado
-   * para que la lectura dependa de valores estables y no se repita en cada
-   * render. */
-  const weekStartCivil = useMemo(() => {
-    const instant = new Date(civilMidnightUtc(zone, ...civil.split("-").map(Number) as [number, number, number]));
-    const weekdayName = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(instant);
-    const weekday = ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 } as Record<string, number>)[weekdayName] ?? 0;
-    const monday = new Date(instant.getTime() - ((weekday + 6) % 7) * 86_400_000);
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(monday);
-    const v = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-    return `${v("year")}-${v("month")}-${v("day")}`;
-  }, [zone, civil]);
+  const days = useMemo(() => weekDays(zone, civil), [zone, civil]);
 
-  const days = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => shiftCivil(zone, weekStartCivil, i)),
-    [zone, weekStartCivil],
-  );
+  useEffect(() => {
+    const media = window.matchMedia(PHONE_QUERY);
+    const onChange = () => setIsPhone(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
 
-  /* Conservar la posición de lectura al volver del detalle. */
   useEffect(() => {
     return () => {
       const element = scrollRef.current;
@@ -81,215 +167,400 @@ export default function WeekPage({ zone, civil, onCivilChange, patientName }: Pr
     }
   }, [rows]);
 
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    if (!viewport || viewport.scrollWidth <= viewport.clientWidth) return;
+    const selected = viewport.querySelector<HTMLElement>(".week-heading[data-selected]");
+    const corner = viewport.querySelector<HTMLElement>(".week-corner");
+    if (!selected || !corner) return;
+    const bounds = viewport.getBoundingClientRect();
+    const heading = selected.getBoundingClientRect();
+    const gutter = corner.offsetWidth;
+    if (heading.left < bounds.left + gutter || heading.right > bounds.right) {
+      viewport.scrollLeft += heading.left - bounds.left - gutter;
+    }
+  }, [civil, rows, isPhone]);
+
   const load = useCallback(async () => {
     const request = ++generation.current;
     try {
-      const from = dayRange(zone, weekStartCivil).from;
+      const from = dayRange(zone, days[0]).from;
       const until = dayRange(zone, days[6]).until;
-      const [page, blockRows] = await Promise.all([
-        listAppointments({ from, until, shows: 500 }),
-        listBlocks(),
-      ]);
+      const page = await collectAllPages((pageNumber, shows) =>
+        listAppointments({
+          from,
+          until,
+          page: pageNumber,
+          shows,
+          ...(professionalId ? { professionalId } : {}),
+          ...(serviceId ? { serviceId } : {}),
+        }),
+      );
       if (request !== generation.current) return;
       setRows(page.items);
-      setBlocks(blockRows);
       setError(null);
     } catch (loadError: unknown) {
       if (request !== generation.current) return;
       setError(errorMessage(loadError));
     }
-  }, [zone, weekStartCivil, days]);
+  }, [zone, days, professionalId, serviceId, refreshNonce]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const dayDate = (civilDay: string) => {
-    const instant = new Date(civilMidnightUtc(zone, ...civilDay.split("-").map(Number) as [number, number, number]));
-    return new Intl.DateTimeFormat("es", { timeZone: zone, weekday: "short", day: "numeric", month: "short" }).format(instant);
-  };
+  const dayData = useMemo(() => {
+    const profFilter = professionalId || undefined;
+    return days.map((day) => {
+      const { from, until } = dayRange(zone, day);
+      const fromMs = Date.parse(from);
+      const untilMs = Date.parse(until);
+      const dateLabel = formatDateLong(zone, day);
 
-  const eventsOfDay = (civilDay: string): WeekEvent[] => {
-    const { from, until } = dayRange(zone, civilDay);
-    const fromMs = Date.parse(from);
-    const untilMs = Date.parse(until);
-    const visible: WeekEvent[] = [];
-    for (const row of rows ?? []) {
-      const state = visibleOf(row);
-      if (!state) continue;
-      const start = Date.parse(state.startsAt);
-      const end = Date.parse(state.endsAt);
-      if (end <= fromMs || start >= untilMs) continue;
-      const timeRange = `${formatTime(zone, state.startsAt)}–${formatTimeEnd(zone, state.endsAt)}`;
-      const name = patientName(state.patientId);
-      visible.push({
-        key: state.appointmentId,
-        startMin: Math.max(0, Math.round((start - fromMs) / 60_000)),
-        endMin: Math.min(24 * 60, Math.round((end - fromMs) / 60_000)),
-        label: `${timeRange} ${name}`,
-        detail: `${name} · ${state.serviceName} · ${timeRange} · ${statusLabel[state.status] ?? state.status}`,
-        status: state.status,
-        provisional: Boolean(row.provisional),
-        appointmentId: state.appointmentId,
-      });
+      const { windows } = windowsForDay(zone, day, rules, exceptions, profFilter);
+      const dayBlocks = blocksForDay(zone, day, blocks, profFilter, viewerRole);
+      const occupiedSpans = dayBlocks.map((b) => ({ startMin: b.startMin, endMin: b.endMin }));
+      const items: WeekColumnItem[] = [];
+      let displayedCount = 0;
+
+      for (const row of rows ?? []) {
+        const state = visibleOf(row);
+        if (!state) continue;
+        const startMs = Date.parse(state.startsAt);
+        const endMs = Date.parse(state.endsAt);
+        if (endMs <= fromMs || startMs >= untilMs) continue;
+
+        const startMin = minuteOfInstantInDay(zone, day, state.startsAt);
+        const endMin = minuteOfInstantInDay(zone, day, state.endsAt);
+
+        if (state.status !== "cancelled") {
+          occupiedSpans.push({ startMin, endMin });
+        }
+        if (!matchesStatusFilter(state.status, statusFilter)) continue;
+
+        displayedCount += 1;
+        const patientName = patientNameOf(context, state.patientId);
+        const needsReview = needsReviewOf(row);
+        const statusText = needsReview
+          ? "Revisar horario"
+          : (statusLabel[state.status] ?? state.status);
+        const timeRange = `${formatTime(zone, state.startsAt)}–${formatTimeEnd(zone, state.endsAt)}`;
+        const detail = `${patientName}, ${dateLabel}, ${timeRange}, ${state.serviceName}, ${statusText}`;
+
+        items.push({
+          kind: "visit",
+          key: `visit:${state.appointmentId}`,
+          startMin,
+          endMin,
+          patientName,
+          serviceName: state.serviceName,
+          statusText,
+          detail,
+          tone: badgeToneForAppointment(state.status, needsReview),
+          provisional: false,
+          needsReview,
+          appointmentId: state.appointmentId,
+        });
+      }
+
+      const freeSlots = canBook
+        ? freeIntervalsForDay(windows, occupiedSpans, minServiceDuration)
+        : [];
+      for (const slot of freeSlots) {
+        const startLabel = formatClockMinute(slot.startMin);
+        const endLabel = formatClockMinute(slot.endMin);
+        items.push({
+          kind: "free",
+          key: `free:${day}:${startLabel}-${endLabel}`,
+          startMin: slot.startMin,
+          endMin: slot.endMin,
+          startLabel,
+          endLabel,
+          dateLabel,
+        });
+      }
+
+      return { day, dateLabel, windows, dayBlocks, items, displayedCount };
+    });
+  }, [
+    days,
+    zone,
+    rules,
+    exceptions,
+    blocks,
+    rows,
+    statusFilter,
+    professionalId,
+    viewerRole,
+    context,
+    canBook,
+    minServiceDuration,
+  ]);
+
+  const range = useMemo(() => {
+    const spans: { startMin: number; endMin: number }[] = [];
+    for (const d of dayData) {
+      for (const w of d.windows) spans.push(w);
+      for (const b of d.dayBlocks) spans.push({ startMin: b.startMin, endMin: b.endMin });
+      for (const item of d.items) spans.push({ startMin: item.startMin, endMin: item.endMin });
     }
-    for (const row of blocks) {
-      const block = row.provisional?.state ?? row.accepted?.state ?? null;
-      if (!block || block.status !== "active") continue;
-      const start = Date.parse(block.startsAt);
-      const end = Date.parse(block.endsAt);
-      if (end <= fromMs || start >= untilMs) continue;
-      const startMin = Math.max(0, Math.round((start - fromMs) / 60_000));
-      const endMin = Math.min(24 * 60, Math.round((end - fromMs) / 60_000));
-      visible.push({
-        key: block.blockId,
-        startMin,
-        endMin,
-        label: `Bloqueado${block.reasonCode ? `: ${block.reasonCode}` : ""}`,
-        detail: `Bloqueado ${formatTime(zone, block.startsAt)}–${formatTimeEnd(zone, block.endsAt)}`,
-        status: "block",
-        provisional: Boolean(row.provisional),
-        appointmentId: "",
-      });
-    }
-    return visible;
-  };
+    return visibleMinuteRange(spans);
+  }, [dayData]);
 
-  /* Rango visible: horario base ampliado con los eventos y bloqueos de la
-   * semana, para que nada aparezca bajo una hora distinta de la real. */
-  const allMinuteSpans = days.flatMap((day) =>
-    eventsOfDay(day).map((event) => ({ startMin: event.startMin, endMin: event.endMin })));
-  const range = visibleMinuteRange(allMinuteSpans);
   const bodyHeight = (range.endMinute - range.startMinute) * PX_PER_MINUTE;
   const hours = Array.from(
     { length: (range.endMinute - range.startMinute) / 60 },
     (_, i) => range.startMinute / 60 + i,
   );
 
-  return (
-    <>
-      <div className="toolbar" role="group" aria-label="Navegación de semana">
-        <button type="button" className="btn" onClick={() => onCivilChange(shiftCivil(zone, weekStartCivil, -7))}>
-          <CaretLeft size={16} aria-hidden="true" />
-          Semana anterior
+  const phoneTimeline = useMemo(() => {
+    if (!isPhone) return null;
+    return buildDailyTimeline({
+      zone,
+      civil,
+      appointments: rows ?? [],
+      rules,
+      exceptions,
+      blocks,
+      statusFilter,
+      minServiceDuration,
+      canBook,
+      professionalId: professionalId || undefined,
+      viewerRole,
+    });
+  }, [
+    isPhone,
+    zone,
+    civil,
+    rows,
+    rules,
+    exceptions,
+    blocks,
+    statusFilter,
+    minServiceDuration,
+    canBook,
+    professionalId,
+    viewerRole,
+  ]);
+
+  if (error) {
+    return (
+      <div className="notice" role="alert">
+        <p>No se pudo leer la semana. {error}</p>
+        <button type="button" className="btn" onClick={() => void load()}>
+          Reintentar
         </button>
-        <button type="button" className="btn btn--subtle" onClick={() => onCivilChange(civilToday(zone))}>
-          Semana actual
-        </button>
-        <button type="button" className="btn" onClick={() => onCivilChange(shiftCivil(zone, weekStartCivil, 7))}>
-          Semana siguiente
-          <CaretRight size={16} aria-hidden="true" />
-        </button>
-        <span className="muted" role="status" aria-live="polite">
-          {rows === null ? " " : `${rows.length} cita(s) en la semana (datos locales).`}
-        </span>
       </div>
+    );
+  }
 
-      {error && (
-        <div className="notice" role="alert">
-          <p>No se pudo leer la semana. {error}</p>
-          <button type="button" className="btn" onClick={() => void load()}>Reintentar</button>
+  if (rows === null) {
+    return (
+      <div className="state-block" role="status">
+        <CircleNotch size={22} aria-hidden="true" />
+        <p>Cargando la semana…</p>
+      </div>
+    );
+  }
+
+  if (isPhone && phoneTimeline) {
+    return (
+      <section className="phone-week" aria-labelledby="phone-week-title">
+        <div className="phone-week-days" role="group" aria-label="Días de la semana">
+          {dayData.map((d) => {
+            const countLabel = `${d.dateLabel} · ${d.displayedCount} ${d.displayedCount === 1 ? "cita" : "citas"}`;
+            return (
+              <button
+                key={d.day}
+                type="button"
+                className="btn btn--subtle phone-week-day"
+                aria-label={countLabel}
+                aria-pressed={d.day === civil}
+                aria-current={d.day === today ? "date" : undefined}
+                onClick={() => onSelectDate(d.day)}
+              >
+                <span>{formatShortWeekday(zone, d.day)}</span>
+                <strong>{Number(d.day.slice(-2))}</strong>
+                <span className="phone-week-count">{d.displayedCount || ""}</span>
+              </button>
+            );
+          })}
         </div>
-      )}
+        <h2 id="phone-week-title" style={{ textTransform: "capitalize" }}>
+          {formatDateLong(zone, civil)}
+        </h2>
+        <DailyTimeline
+          timeline={phoneTimeline}
+          context={context}
+          selectedId={selectedId}
+          showProfessional={showProfessional}
+          onOpenAppointment={onOpenAppointment}
+          onBookSlot={(start, end) => onBookSlot(civil, start, end)}
+          onResetFilter={onResetFilter}
+        />
+      </section>
+    );
+  }
 
-      {!error && rows === null && (
-        <div className="state-block" role="status">
-          <CircleNotch size={22} aria-hidden="true" />
-          <p>Cargando la semana…</p>
+  return (
+    <div
+      className="table-scroll table-scroll--week"
+      role="region"
+      aria-label="Agenda semanal"
+      tabIndex={0}
+      ref={scrollRef}
+    >
+      <div className="week-grid">
+        <div className="week-corner">Hora</div>
+        {dayData.map((d) => (
+          <button
+            key={d.day}
+            type="button"
+            className="week-heading"
+            aria-label={`Abrir agenda del ${d.dateLabel}`}
+            aria-current={d.day === today ? "date" : undefined}
+            data-selected={d.day === civil || undefined}
+            onClick={() => onOpenDay(d.day)}
+          >
+            <span>{formatShortWeekday(zone, d.day)}</span>
+            <strong>{Number(d.day.slice(-2))}</strong>
+          </button>
+        ))}
+
+        <div className="week-hours" style={{ height: bodyHeight }} aria-hidden="true">
+          {hours.map((hour) => (
+            <span
+              key={hour}
+              className="week-hour-label num"
+              style={{ top: (hour * 60 - range.startMinute) * PX_PER_MINUTE }}
+            >
+              {String(hour).padStart(2, "0")}:00
+            </span>
+          ))}
         </div>
-      )}
 
-      {rows !== null && (
-        <div className="table-scroll table-scroll--week" role="region" aria-label="Vista semanal" tabIndex={0} ref={scrollRef}>
-          <div className="week-grid">
-            <div className="week-corner" aria-hidden="true" />
-            {days.map((day) => (
-              <div key={day} className="week-day-header" data-today={day === civil || undefined}>
-                <button
-                  type="button"
-                  className="btn btn--subtle"
-                  style={{ padding: "2px 8px", minHeight: 30 }}
-                  onClick={() => onCivilChange(day)}
-                  aria-label={`Ver ${dayDate(day)} en la vista de día`}
-                >
-                  {dayDate(day)}
-                </button>
-              </div>
-            ))}
-            <div className="week-hours" style={{ height: bodyHeight }} aria-hidden="true">
-              {hours.map((hour) => (
-                <span
-                  key={hour}
-                  className="week-hour-label num"
-                  style={{ top: (hour * 60 - range.startMinute) * PX_PER_MINUTE }}
-                >
-                  {String(hour).padStart(2, "0")}:00
-                </span>
-              ))}
+        {dayData.map((d) => {
+          const closedBands: { startMin: number; endMin: number; label: string }[] = [];
+          let cursor = range.startMinute;
+          for (const win of d.windows) {
+            if (win.endMin <= range.startMinute) continue;
+            if (win.startMin >= range.endMinute) break;
+            if (cursor < win.startMin) {
+              closedBands.push({
+                startMin: cursor,
+                endMin: Math.min(win.startMin, range.endMinute),
+                label: d.windows.length ? "Fuera de horario" : "Cerrado",
+              });
+            }
+            cursor = Math.max(cursor, Math.min(win.endMin, range.endMinute));
+          }
+          if (cursor < range.endMinute) {
+            closedBands.push({
+              startMin: cursor,
+              endMin: range.endMinute,
+              label: d.windows.length ? "Fuera de horario" : "Cerrado",
+            });
+          }
+
+          const placed = assignColumns(d.items);
+
+          return (
+            <div
+              key={d.day}
+              className="week-day-body"
+              style={{ height: bodyHeight }}
+              role="group"
+              aria-label={d.dateLabel}
+            >
+              {closedBands.map((band) => {
+                const box = eventBox(band.startMin, band.endMin, range);
+                if (box.height <= 0) return null;
+                return (
+                  <div
+                    key={`closed:${d.day}:${band.startMin}`}
+                    className="week-closed"
+                    style={{ top: box.top, height: box.height }}
+                  >
+                    <span>{band.label}</span>
+                  </div>
+                );
+              })}
+
+              {d.dayBlocks.map((block) => {
+                const box = eventBox(block.startMin, block.endMin, range);
+                if (box.height <= 0) return null;
+                return (
+                  <div
+                    key={`block:${block.blockId}:${block.startMin}`}
+                    className="week-closed week-blocked"
+                    style={{ top: box.top, height: box.height }}
+                    title={block.label}
+                  >
+                    <span>{block.label}</span>
+                  </div>
+                );
+              })}
+
+              {placed.map(({ item, column, columns }) => {
+                const box = eventBox(item.startMin, item.endMin, range);
+                const width = 100 / columns;
+                const style = {
+                  top: box.top + 2,
+                  height: Math.max(box.height - 4, 20),
+                  left: `calc(${width * column}% + 2px)`,
+                  width: `calc(${width}% - 4px)`,
+                };
+
+                if (item.kind === "free") {
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className="week-slot"
+                      style={style}
+                      aria-label={`Reservar el ${item.dateLabel} de ${item.startLabel} a ${item.endLabel}`}
+                      onClick={() => onBookSlot(d.day, item.startLabel, item.endLabel)}
+                    >
+                      <span className="week-slot-title">
+                        <Plus size={14} aria-hidden="true" />
+                        <span>Libre</span>
+                      </span>
+                      <span className="week-event-text">{item.startLabel}</span>
+                    </button>
+                  );
+                }
+
+                const duration = item.endMin - item.startMin;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="week-event"
+                    data-tone={item.tone}
+                    style={style}
+                    aria-label={item.detail}
+                    title={item.detail}
+                    onClick={() => onOpenAppointment(item.appointmentId)}
+                  >
+                    <span className="week-card-name">
+                      {duration < 25 ? `${formatClockMinute(item.startMin)} ` : ""}
+                      {item.patientName}
+                    </span>
+                    {duration >= 25 && (
+                      <span className="week-event-text">
+                        {formatClockMinute(item.startMin)} – {formatClockMinute(item.endMin)}
+                      </span>
+                    )}
+                    {duration >= 45 && (
+                      <span className="week-event-status">{item.statusText}</span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-            {days.map((day) => {
-              const placed = assignColumns(eventsOfDay(day));
-              return (
-                <div key={day} className="week-day-body" style={{ height: bodyHeight }}>
-                  {placed.map(({ item: event, column, columns }) => {
-                    const box = eventBox(event.startMin, event.endMin, range);
-                    const width = 100 / columns;
-                    const style = {
-                      top: box.top,
-                      height: Math.max(box.height, 18),
-                      left: `calc(${width * column}% + 2px)`,
-                      width: `calc(${width}% - 4px)`,
-                    };
-                    const brief = box.height < 40;
-                    if (!event.appointmentId) {
-                      return (
-                        <div
-                          key={event.key}
-                          className="week-event week-event--block"
-                          style={style}
-                          aria-label={event.detail}
-                          title={event.detail}
-                        >
-                          <span className="week-event-text">{event.label}</span>
-                        </div>
-                      );
-                    }
-                    return (
-                      <Link
-                        key={event.key}
-                        to={`/cita/${event.appointmentId}`}
-                        className={[
-                          "week-event",
-                          event.provisional ? "week-event--provisional" : "",
-                          event.status === "cancelled" ? "week-event--cancelled" : "",
-                          brief ? "week-event--brief" : "",
-                        ].filter(Boolean).join(" ")}
-                        style={style}
-                        title={event.detail}
-                      >
-                        {brief ? (
-                          <span className="week-event-text">{event.label}</span>
-                        ) : (
-                          <>
-                            <span className="week-event-text">{event.label}</span>
-                            {!brief && box.height >= 60 && (
-                              <span className="week-event-status">
-                                {statusLabel[event.status] ?? event.status}
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </Link>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      <p className="muted" style={{ fontSize: 13 }}>
-        Los huecos visibles no demuestran disponibilidad: la ocupación real la calcula el proceso
-        local y los filtros no afectan a esta vista.
-      </p>
-    </>
+          );
+        })}
+      </div>
+    </div>
   );
 }

@@ -1,35 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CircleNotch, MagnifyingGlass, User, CalendarBlank } from "@phosphor-icons/react";
+import { CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
-import { listAppointments, getBookingContext, type AppointmentState, type BookingContext, type EntityRow as AppointmentRow, visibleOf as visibleAppointment } from "../../shared/api/appointments";
-import { listPatients, type EntityRow as PatientRow, type ProfileState } from "../../shared/api/patients";
-import { civilToday, dayRange, errorMessage, formatDateFull, formatTime, formatTimeEnd, patientNameOf, statusLabel } from "../appointments/presentation";
-
-interface SearchResult {
-  key: string;
-  type: "paciente" | "cita";
-  title: string;
-  context: string;
-  to: string;
-}
+import {
+  listPatientContacts,
+  listPatients,
+  visibleOf,
+  type EntityRow,
+  type ProfileState,
+} from "../../shared/api/patients";
+import { errorMessage } from "../appointments/presentation";
+import {
+  formatPhone,
+  nextSearchIndex,
+  toPatientSearchItem,
+  type PatientSearchItem,
+} from "./patient-search";
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  zone: string;
+  canSearch?: boolean;
 }
 
-/** Búsqueda global (command palette): pacientes y citas de los datos locales
- * autorizados. Sin coincidencias locales no prueba inexistencia global. */
-export default function CommandPalette({ open, onClose, zone }: Props) {
+/** Buscar paciente: consulta únicamente el directorio local permitido
+ * (nombre, teléfono o documento) sin mezclar citas ni datos clínicos. */
+export default function CommandPalette({ open, onClose, canSearch = true }: Props) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[] | null>(null);
+  const [results, setResults] = useState<PatientSearchItem[] | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [navigating, setNavigating] = useState(false);
   const generation = useRef(0);
+  const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -38,59 +43,66 @@ export default function CommandPalette({ open, onClose, zone }: Props) {
       setQuery("");
       setResults(null);
       setState("idle");
+      setError(null);
       setActiveIndex(-1);
-      window.setTimeout(() => inputRef.current?.focus(), 30);
+      setNavigating(false);
     }
   }, [open]);
 
   const search = useCallback(async (q: string) => {
     const request = ++generation.current;
     setState("loading");
+    setError(null);
     try {
       const trimmed = q.trim();
-      const [patientPage, appointmentPage, context] = await Promise.all([
-        listPatients({ q: trimmed, shows: 8 }),
-        listAppointments({
-          /* El contrato limita el rango a 366 días: 300 pasados + 60 futuros. */
-          from: new Date(Date.parse(dayRange(zone, civilToday(zone)).from) - 300 * 86_400_000).toISOString(),
-          until: new Date(Date.parse(dayRange(zone, civilToday(zone)).from) + 60 * 86_400_000).toISOString(),
-          shows: 50,
-        }),
-        getBookingContext(),
-      ]);
+      const page = await listPatients({ q: trimmed, shows: 8 });
       if (request !== generation.current) return;
-      const found: SearchResult[] = [];
-      for (const row of patientPage.items as PatientRow<ProfileState>[]) {
-        const profile = row.provisional?.state ?? row.accepted?.state ?? null;
-        if (!profile) continue;
-        found.push({
-          key: `paciente:${profile.patientId}`,
-          type: "paciente",
-          title: profile.fullName?.trim() || "Paciente sin nombre registrado",
-          context: profile.phone ? `Teléfono ${profile.phoneCode ?? ""} ${profile.phone}` : "Paciente",
-          to: `/paciente/${profile.patientId}`,
-        });
-      }
-      const lower = trimmed.toLowerCase();
-      const seenPatients = new Set<string>();
-      for (const row of appointmentPage.items as AppointmentRow<AppointmentState>[]) {
-        const state = visibleAppointment(row);
-        if (!state) continue;
-        const patientName = patientNameOf(context as BookingContext | null, state.patientId);
-        if (trimmed && !patientName.toLowerCase().includes(lower) && !state.serviceName.toLowerCase().includes(lower)) {
-          continue;
+
+      const rows = page.items as EntityRow<ProfileState>[];
+      const missingPhoneIds = rows
+        .map((row) => visibleOf(row))
+        .filter((profile): profile is ProfileState => Boolean(profile && !profile.phone?.trim()))
+        .map((profile) => profile.patientId);
+
+      const responsiblePhones = new Map<string, string>();
+      if (missingPhoneIds.length > 0) {
+        const contactLookups = await Promise.allSettled(
+          missingPhoneIds.map(async (patientId) => {
+            const rels = await listPatientContacts({ patientId, status: "active" });
+            for (const rel of rels) {
+              const view = visibleOf(rel);
+              if (!view) continue;
+              const phone = formatPhone(view.contactPhoneCode, view.contactPhone);
+              if (phone && view.relationship.isResponsibleContact) {
+                return { patientId, phone };
+              }
+            }
+            for (const rel of rels) {
+              const view = visibleOf(rel);
+              const phone = view ? formatPhone(view.contactPhoneCode, view.contactPhone) : null;
+              if (phone) return { patientId, phone };
+            }
+            return { patientId, phone: null };
+          }),
+        );
+        if (request !== generation.current) return;
+        for (const outcome of contactLookups) {
+          if (outcome.status === "fulfilled" && outcome.value.phone) {
+            responsiblePhones.set(outcome.value.patientId, outcome.value.phone);
+          }
         }
-        if (trimmed && patientName.toLowerCase().includes(lower) && seenPatients.has(state.patientId)) continue;
-        seenPatients.add(state.patientId);
-        found.push({
-          key: `cita:${state.appointmentId}`,
-          type: "cita",
-          title: patientName,
-          context: `${formatDateFull(zone, state.startsAt)} · ${formatTime(zone, state.startsAt)}–${formatTimeEnd(zone, state.endsAt)} · ${statusLabel[state.status] ?? state.status}`,
-          to: `/cita/${state.appointmentId}`,
-        });
-        if (found.length >= 12) break;
       }
+
+      const found: PatientSearchItem[] = [];
+      for (const row of rows) {
+        const profile = visibleOf(row);
+        const item = toPatientSearchItem(
+          row,
+          profile ? responsiblePhones.get(profile.patientId) : null,
+        );
+        if (item) found.push(item);
+      }
+
       setResults(found);
       setState("ready");
       setActiveIndex(-1);
@@ -99,35 +111,32 @@ export default function CommandPalette({ open, onClose, zone }: Props) {
       setState("error");
       setError(errorMessage(searchError));
     }
-  }, [zone]);
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
-    if (query.trim().length < 2) {
+    if (!open || !canSearch) return;
+    if (!query.trim()) {
       generation.current += 1;
       setResults(null);
       setState("idle");
+      setActiveIndex(-1);
       return;
     }
-    const timer = window.setTimeout(() => void search(query), 300);
-    return () => { generation.current += 1; window.clearTimeout(timer); };
-  }, [query, open, search]);
+    const timer = window.setTimeout(() => void search(query), 180);
+    return () => {
+      generation.current += 1;
+      window.clearTimeout(timer);
+    };
+  }, [query, open, canSearch, search]);
 
   function openResult(to: string) {
+    setNavigating(true);
     onClose();
     navigate(to);
   }
 
-  /* Flechas recorren resultados desde el campo o desde un resultado; Enter
-   * abre el resultado activo (o el primero desde el campo); Escape cierra.
-   * El manejador vive en el contenedor común para cubrir ambos orígenes. */
   function onPaletteKeyDown(event: React.KeyboardEvent) {
     const items = results ?? [];
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      onClose();
-      return;
-    }
     if (event.key === "Enter" && event.target === inputRef.current && items.length > 0) {
       event.preventDefault();
       openResult(items[Math.max(0, activeIndex)].to);
@@ -138,61 +147,89 @@ export default function CommandPalette({ open, onClose, zone }: Props) {
     event.preventDefault();
     const buttons = listRef.current?.querySelectorAll("button") ?? [];
     if (!buttons.length) return;
-    const current = [...buttons].indexOf(buttons[0].ownerDocument.activeElement as HTMLButtonElement);
-    const nextIndex = event.key === "ArrowDown"
-      ? Math.min(items.length - 1, (current < 0 ? -1 : current) + 1)
-      : Math.max(0, current <= 0 ? 0 : current - 1);
+    const active = document.activeElement;
+    const current = active instanceof HTMLButtonElement ? [...buttons].indexOf(active) : -1;
+    const nextIndex = nextSearchIndex(current, items.length, event.key);
     setActiveIndex(nextIndex);
-    (buttons[nextIndex] as HTMLButtonElement).focus();
+    if (nextIndex < 0) {
+      inputRef.current?.focus();
+    } else {
+      (buttons[nextIndex] as HTMLButtonElement).focus();
+    }
   }
 
   return (
-    <Modal open={open} onClose={onClose} label="Búsqueda global" maxWidth={560}>
-      <div onKeyDown={onPaletteKeyDown} style={{ display: "contents" }}>
-      <label className="field-label">
-        <span className="muted"><MagnifyingGlass size={14} aria-hidden="true" /> Buscar pacientes y citas</span>
-        <input
-          ref={inputRef}
-          type="search"
-          className="input-text"
-          placeholder="Escribe al menos 2 caracteres"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
-      <p className="muted" style={{ fontSize: 13 }}>
-        Búsqueda solo en los datos disponibles en este equipo; sin coincidencias locales no prueba que no exista en otra copia autorizada.
-      </p>
-      <div ref={listRef} role="listbox" aria-label="Resultados" style={{ display: "grid", gap: 6, maxHeight: 320, overflowY: "auto" }}>
-        {state === "loading" && <p className="muted" role="status"><CircleNotch size={16} aria-hidden="true" /> Buscando…</p>}
-        {state === "error" && <p className="notice" role="alert">No se pudo buscar. {error}</p>}
-        {state === "ready" && results !== null && results.length === 0 && (
-          <p className="muted">Sin coincidencias en los datos locales de este equipo.</p>
-        )}
-        {results?.map((result, index) => (
-          <button
-            key={result.key}
-            type="button"
-            role="option"
-            aria-selected={index === activeIndex}
-            className="btn"
-            style={{ justifyContent: "flex-start", textAlign: "left" }}
-            onClick={() => openResult(result.to)}
-            onFocus={() => setActiveIndex(index)}
-          >
-            {result.type === "paciente" ? <User size={16} aria-hidden="true" /> : <CalendarBlank size={16} aria-hidden="true" />}
-            <span>
-              <strong>{result.title}</strong>
-              <span className="muted" style={{ fontSize: 13, display: "block" }}>
-                {result.type === "paciente" ? "Paciente" : "Cita"} · {result.context}
-              </span>
-            </span>
-          </button>
-        ))}
-      </div>
-      <p className="muted" style={{ fontSize: 12 }}>
-        Flechas recorren los resultados, Enter abre el seleccionado y Escape cierra.
-      </p>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Buscar paciente"
+      maxWidth={576}
+      initialFocusRef={inputRef}
+      restoreFocus={!navigating}
+    >
+      <div onKeyDown={onPaletteKeyDown} style={{ display: "grid", gap: 12 }}>
+        <label className="field-label" htmlFor={inputId}>
+          <span>Nombre, teléfono o documento</span>
+          <input
+            id={inputId}
+            ref={inputRef}
+            type="search"
+            className="input-text"
+            autoComplete="off"
+            placeholder="Nombre, teléfono o documento"
+            value={query}
+            disabled={!canSearch}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        <div
+          ref={listRef}
+          className="callback-list"
+          aria-live="polite"
+          style={{ maxHeight: 320, overflowY: "auto", marginBlockStart: 0 }}
+        >
+          {!canSearch && (
+            <p className="muted">Inicia sesión con una cuenta activa para buscar pacientes.</p>
+          )}
+          {canSearch && state === "idle" && (
+            <p className="muted">Escribe para buscar en el directorio local de la consulta.</p>
+          )}
+          {canSearch && state === "loading" && (
+            <p className="muted" role="status">
+              <CircleNotch size={16} aria-hidden="true" /> Buscando…
+            </p>
+          )}
+          {canSearch && state === "error" && (
+            <p className="notice" role="alert">
+              No se pudo buscar. {error}
+            </p>
+          )}
+          {canSearch && state === "ready" && results !== null && results.length === 0 && (
+            <p className="muted">No hay coincidencias en los datos locales de este equipo.</p>
+          )}
+          {canSearch &&
+            results?.map((result, index) => (
+              <button
+                key={result.patientId}
+                type="button"
+                className="btn btn--subtle"
+                style={{ justifyContent: "flex-start", textAlign: "left" }}
+                onClick={() => openResult(result.to)}
+                onFocus={() => setActiveIndex(index)}
+              >
+                <span className="avatar" data-tone={result.avatarTone} aria-hidden="true">
+                  {result.initials}
+                </span>
+                <span style={{ flex: "1 1 auto", minWidth: 0 }}>
+                  <strong>{result.fullName}</strong>
+                  <span className="muted" style={{ fontSize: "var(--type-small)", lineHeight: 1.67, display: "block" }}>
+                    {result.contactText}
+                  </span>
+                </span>
+                {result.incomplete && <span className="badge">Por completar</span>}
+              </button>
+            ))}
+        </div>
       </div>
     </Modal>
   );

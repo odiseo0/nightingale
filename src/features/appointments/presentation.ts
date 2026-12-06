@@ -83,18 +83,37 @@ export function dayRange(zone: string, civil: string): { from: string; until: st
   };
 }
 
-const timeFormatter = (zone: string) => new Intl.DateTimeFormat("es", {
+let activeDisplayHourFormat: "24" | "12" = "24";
+
+export function setDisplayHourFormat(format: "24" | "12"): void {
+  activeDisplayHourFormat = format === "12" ? "12" : "24";
+}
+
+export function getDisplayHourFormat(): "24" | "12" {
+  return activeDisplayHourFormat;
+}
+
+const timeFormatter24 = (zone: string) => new Intl.DateTimeFormat("es", {
   timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
 
+const timeFormatter12 = (zone: string) => new Intl.DateTimeFormat("es", {
+  timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true,
+});
+
 export function formatTime(zone: string, iso: string): string {
-  return timeFormatter(zone).format(new Date(iso));
+  const formatter =
+    activeDisplayHourFormat === "12" ? timeFormatter12(zone) : timeFormatter24(zone);
+  return formatter.format(new Date(iso));
 }
 
 /** Hora de fin de intervalo: una medianoche como final se presenta 24:00
- * (fin del día anterior), nunca 00:00. */
+ * en formato de 24 h (fin del día anterior), nunca 00:00. */
 export function formatTimeEnd(zone: string, iso: string): string {
-  const formatted = timeFormatter(zone).format(new Date(iso));
+  if (activeDisplayHourFormat === "12") {
+    return timeFormatter12(zone).format(new Date(iso));
+  }
+  const formatted = timeFormatter24(zone).format(new Date(iso));
   return formatted === "00:00" ? "24:00" : formatted;
 }
 

@@ -246,6 +246,7 @@ pub(super) fn prepare(
                 location_state: data.snapshots.location_state,
                 location_city: data.snapshots.location_city,
                 time_zone: data.snapshots.time_zone,
+                booking_reason: data.booking_reason.clone(),
             };
             let mut payload = json!({
                 "patientId": state.patient_id,
@@ -257,6 +258,9 @@ pub(super) fn prepare(
 
             if let Some(contact) = &state.responsible_contact_id {
                 payload["responsibleContactId"] = json!(contact);
+            }
+            if let Some(reason) = &state.booking_reason {
+                payload["bookingReason"] = json!(reason);
             }
 
             let draft = serde_json::to_value(&state)

@@ -111,6 +111,7 @@ pub fn new_appointment() -> crate::components::appointments::application::NewApp
         professional_id: PROFESSIONAL.into(),
         service_id: SERVICE.into(),
         responsible_contact_id: None,
+        booking_reason: None,
         interval: interval("2026-05-04T13:00:00Z", "2026-05-04T13:30:00Z"),
         snapshots: snapshots(),
     }

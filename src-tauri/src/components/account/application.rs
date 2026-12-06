@@ -1,14 +1,17 @@
 //! Native account use cases and accepted-data queries.
 use super::domain::{
-    AccountDetailsPatch, AccountPolicy, AccountStatus, AccountView, Preference, Preferences,
+    AccountDetailsPatch, AccountPolicy, AccountPolicyPatch, AccountStatus, AccountView, Preference,
+    Preferences,
 };
 use crate::components::identity::domain::{
     AccessRole, AccessStatus, AccountAccess, ClinicalPermissions,
 };
 use crate::components::sync::domain::{CONTRACT_VERSION, OperationEnvelope};
-use crate::shared_kernel::{IdGenerator, id::OperationId};
-use crate::shared_kernel::{NightingaleError, id::OperationContext};
-use serde::Serialize;
+use crate::shared_kernel::{
+    IdGenerator, NightingaleError,
+    id::{DeviceId, OperationContext, OperationId, UserId},
+};
+use serde::{Deserialize, Serialize};
 
 pub type Result<T> = std::result::Result<T, AccountError>;
 
@@ -131,10 +134,28 @@ pub fn set_preference(
 pub enum AccountChange {
     Details(AccountDetailsPatch),
     Policy(AccountPolicy),
+    PolicyPatch(AccountPolicyPatch),
     Status(AccountStatus),
     MemberClinicalPermissions {
-        user_id: crate::shared_kernel::id::UserId,
+        user_id: UserId,
         permissions: ClinicalPermissions,
+    },
+    CreateInvitation {
+        invitation_id: OperationId,
+        invitee_user_id: UserId,
+    },
+    RevokeInvitation {
+        invitation_id: OperationId,
+    },
+    SetMembershipStatus {
+        user_id: UserId,
+        status: AccountStatus,
+    },
+    RevokeAccountDevice {
+        device_id: DeviceId,
+    },
+    RestoreAccountDevice {
+        device_id: DeviceId,
     },
 }
 
@@ -142,9 +163,14 @@ impl AccountChange {
     pub fn action(&self) -> &'static str {
         match self {
             Self::Details(_) => "UpdateAccountDetails",
-            Self::Policy(_) => "UpdateAccountPolicy",
+            Self::Policy(_) | Self::PolicyPatch(_) => "UpdateAccountPolicy",
             Self::Status(_) => "SetAccountStatus",
             Self::MemberClinicalPermissions { .. } => "SetMemberClinicalPermissions",
+            Self::CreateInvitation { .. } => "CreateInvitation",
+            Self::RevokeInvitation { .. } => "RevokeInvitation",
+            Self::SetMembershipStatus { .. } => "SetMembershipStatus",
+            Self::RevokeAccountDevice { .. } => "RevokeAccountDevice",
+            Self::RestoreAccountDevice { .. } => "RestoreAccountDevice",
         }
     }
 
@@ -154,19 +180,109 @@ impl AccountChange {
             Self::Policy(policy) => {
                 serde_json::json!({"noShowGraceMinutes": policy.no_show_grace_minutes()})
             }
+            Self::PolicyPatch(patch) => patch.to_payload(),
             Self::Status(status) => serde_json::json!({"status": status.as_str()}),
             Self::MemberClinicalPermissions { permissions, .. } => {
-                serde_json::json!({"clinicalPermissions":permissions})
+                serde_json::json!({"clinicalPermissions": permissions})
+            }
+            Self::CreateInvitation {
+                invitee_user_id, ..
+            } => serde_json::json!({"inviteeUserId": invitee_user_id}),
+            Self::RevokeInvitation { .. }
+            | Self::RevokeAccountDevice { .. }
+            | Self::RestoreAccountDevice { .. } => serde_json::json!({}),
+            Self::SetMembershipStatus { status, .. } => {
+                serde_json::json!({"status": status.as_str()})
             }
         }
     }
 
     fn entity_key(&self, account: &crate::shared_kernel::id::AccountId) -> serde_json::Value {
         match self {
-            Self::MemberClinicalPermissions { user_id, .. } => serde_json::json!(user_id),
+            Self::MemberClinicalPermissions { user_id, .. }
+            | Self::SetMembershipStatus { user_id, .. } => serde_json::json!(user_id),
+            Self::CreateInvitation { invitation_id, .. }
+            | Self::RevokeInvitation { invitation_id } => serde_json::json!(invitation_id),
+            Self::RevokeAccountDevice { device_id } | Self::RestoreAccountDevice { device_id } => {
+                serde_json::json!(device_id)
+            }
             _ => serde_json::json!(account),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountMemberView {
+    pub user_id: String,
+    pub display_name: String,
+    pub role: String,
+    pub status: String,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberClinicalPermissionsView {
+    pub user_id: String,
+    pub clinical_permissions: ClinicalPermissions,
+    pub membership_version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountInvitationView {
+    pub id: String,
+    pub account_id: String,
+    pub invitee_user_id: String,
+    pub created_by_user_id: String,
+    pub status: String,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub expires_at: String,
+    pub accepted_at: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountDeviceView {
+    pub device_id: String,
+    pub display_name: String,
+    pub status: String,
+    pub client_version: String,
+    pub local_schema_version: i64,
+    pub last_seen_at: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountDevicesPage {
+    pub items: Vec<AccountDeviceView>,
+    pub total: u64,
+    pub current_device_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountPage<T> {
+    pub items: Vec<T>,
+    pub total: u64,
+}
+
+pub fn require_owner_read(access: &AccountAccess) -> Result<()> {
+    require_access(access)?;
+    if access.role != AccessRole::Owner {
+        return Err(AccountError::new(
+            "PERMISSION_DENIED",
+            "la acción requiere permiso de propietario",
+        ));
+    }
+
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -229,7 +345,14 @@ async fn change_account(
     ids: &impl IdGenerator,
 ) -> Result<AccountMutationResult> {
     require_owner(access, change.action())?;
-    if expected_version < 1 {
+    if matches!(change, AccountChange::CreateInvitation { .. }) {
+        if expected_version != 0 {
+            return Err(AccountError::new(
+                "VALIDATION_ERROR",
+                "una invitación nueva requiere versión esperada 0",
+            ));
+        }
+    } else if expected_version < 1 {
         return Err(AccountError::new(
             "VALIDATION_ERROR",
             "se requiere la versión aceptada de la cuenta",
@@ -314,6 +437,112 @@ pub async fn update_account_policy(
         access,
         expected_version,
         AccountChange::Policy(policy),
+        ids,
+    )
+    .await
+}
+
+pub async fn update_account_policy_patch(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    expected_version: i64,
+    patch: AccountPolicyPatch,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_version,
+        AccountChange::PolicyPatch(patch),
+        ids,
+    )
+    .await
+}
+
+pub async fn create_invitation(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    invitee_user_id: UserId,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    let invitation_id = OperationId::try_from(ids.new_id().to_string())?;
+    change_account(
+        remote,
+        access,
+        0,
+        AccountChange::CreateInvitation {
+            invitation_id,
+            invitee_user_id,
+        },
+        ids,
+    )
+    .await
+}
+
+pub async fn revoke_invitation(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    invitation_id: OperationId,
+    expected_version: i64,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_version,
+        AccountChange::RevokeInvitation { invitation_id },
+        ids,
+    )
+    .await
+}
+
+pub async fn set_membership_status(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    user_id: UserId,
+    expected_version: i64,
+    status: AccountStatus,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_version,
+        AccountChange::SetMembershipStatus { user_id, status },
+        ids,
+    )
+    .await
+}
+
+pub async fn revoke_account_device(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    device_id: DeviceId,
+    expected_version: i64,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_version,
+        AccountChange::RevokeAccountDevice { device_id },
+        ids,
+    )
+    .await
+}
+
+pub async fn restore_account_device(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    device_id: DeviceId,
+    expected_version: i64,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_version,
+        AccountChange::RestoreAccountDevice { device_id },
         ids,
     )
     .await

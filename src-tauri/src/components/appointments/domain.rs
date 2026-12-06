@@ -374,6 +374,34 @@ pub enum AppointmentTransition {
     MarkNoShow,
 }
 
+/// Optional owner-entered clinical booking reason (1–240 chars, trimmed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookingReason(String);
+
+impl BookingReason {
+    pub fn new(value: Option<String>) -> Result<Option<Self>> {
+        let Some(raw) = value else {
+            return Ok(None);
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(AppointmentsError::validation(
+                "el motivo de la cita no puede quedar en blanco; omítelo si no aplica",
+            ));
+        }
+        if trimmed.chars().count() > 240 {
+            return Err(AppointmentsError::validation(
+                "el motivo de la cita no puede superar 240 caracteres",
+            ));
+        }
+        Ok(Some(Self(trimmed.to_owned())))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Applies one transition to a current state. `Create` expects no current
 /// state. Repeating an operation on a terminal state is invalid here; the sync
 /// layer reconciles a repeated operation with its original receipt instead.

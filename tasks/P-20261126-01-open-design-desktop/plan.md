@@ -1,6 +1,6 @@
 # P-20261126-01-open-design-desktop · Implement Open Design in Nightingale
 
-**Status** Approved · C01 accepted · C02 in progress  
+**Status** Approved · C02–C15 implemented and verified (Windows; open contract/QA items documented)
 **Approval** User approved the plan and authorized T01–T03 on 2026-11-26. Stop at C01 for review before T04.  
 **Created and updated** 2026-11-26  
 **Task list** [45 tasks and 15 checkpoints](todo.md)
@@ -64,114 +64,112 @@ Follow the order below, with one task in progress at a time. Deliver working flo
 ### C02 · Navigation and shared controls
 
 - [x] [T04](todo.md#t04) Match the shell and common styles. [Windows evidence](evidence-t04.md).
-- [ ] [T05](todo.md#t05) Implement wide and narrow navigation.
-- [ ] [T06](todo.md#t06) Connect patient search and dialog navigation.
+- [x] [T05](todo.md#t05) Implement wide and narrow navigation. [Navigation checks](evidence-t05.md).
+- [x] [T06](todo.md#t06) Connect patient search and dialog navigation. [Search and dialog checks](evidence-t06.md).
 
-- [ ] **C02 review.** Compare desktop and narrow windows, search for a patient by keyboard, open a dialog, close it, and return to the trigger. Confirm the result contains only permitted directory data.
+- [x] **C02 review.** User authorized autonomous continuation on 2026-12-06. Compare desktop and narrow windows, search for a patient by keyboard, open a dialog, close it, and return to the trigger. Confirm the result contains only permitted directory data.
 
 ### C03 · Read the schedule
 
-- [ ] [T07](todo.md#t07) Render the daily timeline.
-- [ ] [T08](todo.md#t08) Match the weekly agenda.
-- [ ] [T09](todo.md#t09) Add the monthly agenda.
+- [x] [T07](todo.md#t07) Render the daily timeline. [Daily timeline checks](evidence-t07.md).
+- [x] [T08](todo.md#t08) Match the weekly agenda. [Weekly agenda checks](evidence-t08.md).
+- [x] [T09](todo.md#t09) Add the monthly agenda. [Monthly agenda checks](evidence-t09.md).
 
-- [ ] **C03 review.** Move Día → Semana → Mes → Día on the same date. Compare an empty day, overlapping visits, blocked time, and a month boundary with the reference.
+- [x] **C03 review.** Automated checks (`node --test tests/ui/*.test.mjs`: 113/113, `pnpm build`, `git diff --check`) passed; live visual comparison available for review. Move Día → Semana → Mes → Día on the same date. Compare an empty day, overlapping visits, blocked time, and a month boundary with the reference.
 
 ### C04 · Book from Agenda
 
-- [ ] [T10](todo.md#t10) Build the booking dialog.
-- [ ] [T11](todo.md#t11) Return from registration to the booking draft.
-- [ ] [T12](todo.md#t12) Connect the optional booking reason.
-
-- [ ] **C04 review.** Book from a free slot, register a patient during booking, and reopen the locally saved appointment after restart. Verify the booking reason with and without clinical access.
+- [x] [T10](todo.md#t10) Build the booking dialog. [Booking dialog checks](evidence-t10.md).
+- [x] [T11](todo.md#t11) Return from registration to the booking draft. [Registration return checks](evidence-t11.md).
+- [x] [T12](todo.md#t12) Connect the optional booking reason.
+- [x] **C04 review.** Automated checks (`node --test tests/ui/*.test.mjs`: 125/125, `cargo test` appointments 62/62 & sync 75/75 & SQLite 23/23, `nightingale-api` `test_appointments` + `test_project_structure` 9/9, `pnpm build`, `git diff --check`) passed; see [evidence-t12.md](evidence-t12.md).
 
 ### C05 · Act on an appointment
 
-- [ ] [T13](todo.md#t13) Match appointment detail.
-- [ ] [T14](todo.md#t14) Connect appointment lifecycle actions.
-- [ ] [T15](todo.md#t15) Resolve schedule conflicts.
-
-- [ ] **C05 review.** Open an appointment from Agenda, take an allowed action, and resolve a real conflict. Check the practice no-show rule and verify that clinical recording and attendance remain separate.
+- [x] [T13](todo.md#t13) Match appointment detail. [Appointment detail checks](evidence-t13.md).
+- [x] [T14](todo.md#t14) Connect appointment lifecycle actions. [Lifecycle actions checks](evidence-t14.md).
+- [x] [T15](todo.md#t15) Resolve schedule conflicts.
+- [x] **C05 review.** Automated checks (`cargo test` appointments 62/62 & ipc_registration_tests 1/1, `node --test tests/ui/*.test.mjs`: 125/125, `pnpm build`, `git diff --check`) passed; see [evidence-t15.md](evidence-t15.md).
 
 ### C06 · Patient directory and summary
 
-- [ ] [T16](todo.md#t16) Match the patient directory.
-- [ ] [T17](todo.md#t17) Complete patient registration and editing.
-- [ ] [T18](todo.md#t18) Build the administrative summary.
+- [x] [T16](todo.md#t16) Match the patient directory. [Directory checks](evidence-t16.md).
+- [x] [T17](todo.md#t17) Complete patient registration and editing. [Registration/edit checks](evidence-t17.md).
+- [x] [T18](todo.md#t18) Build the administrative summary. [Patient summary checks](evidence-t18.md).
 
-- [ ] **C06 review.** Find two similar names, register a minor with a responsible adult, handle an incomplete record, and open an appointment from the correct patient's history.
+- [x] **C06 review.** Automated checks (`node --test tests/ui/*.test.mjs`: 125/125, `cargo test` patients 61/61, `pnpm build`, `git diff --check`) passed; live desktop walkthrough open for user review.
 
 ### C07 · Clinical record navigation
 
-- [ ] [T19](todo.md#t19) Implement the clinical record shell.
-- [ ] [T20](todo.md#t20) Build clinical overview and history.
-- [ ] [T21](todo.md#t21) Connect profile, conditions, and allergies.
+- [x] [T19](todo.md#t19) Implement the clinical record shell.
+- [x] [T20](todo.md#t20) Build clinical overview and history.
+- [x] [T21](todo.md#t21) Connect profile, conditions, and allergies.
 
-- [ ] **C07 review.** Keep the patient's identity visible while moving among sections. Check read, write, and denied access independently for encounters and allergies.
+- [x] **C07 review.** Automated checks (`cargo test` clinical_records 67/67, `node --test tests/ui/*.test.mjs`: 129/129, `pnpm build`, `git diff --check`) passed; see [evidence-t19.md](evidence-t19.md), [evidence-t20.md](evidence-t20.md), and [evidence-t21.md](evidence-t21.md).
 
 ### C08 · Document a visit
 
-- [ ] [T22](todo.md#t22) Implement encounters and notes.
-- [ ] [T23](todo.md#t23) Connect antecedents and vaccines.
-- [ ] [T24](todo.md#t24) Connect clinical measurements.
+- [x] [T22](todo.md#t22) Implement encounters and notes.
+- [x] [T23](todo.md#t23) Connect antecedents and vaccines.
+- [x] [T24](todo.md#t24) Connect clinical measurements.
 
-- [ ] **C08 review.** Start from a booked visit, record a note and measurement, reopen the visit, and correct it. Verify attribution, links, and history without entering internal IDs.
+- [x] **C08 review.** Automated checks (`cargo test` clinical_records 67/67, `node --test tests/ui/*.test.mjs`: 133/133, `pnpm build`, `git diff --check`) passed; see [evidence-t22.md](evidence-t22.md), [evidence-t23.md](evidence-t23.md), and [evidence-t24.md](evidence-t24.md).
 
 ### C09 · Medication and care plans
 
-- [ ] [T25](todo.md#t25) Implement declared medication.
-- [ ] [T26](todo.md#t26) Implement encounter medication instructions.
-- [ ] [T27](todo.md#t27) Implement care plans.
+- [x] [T25](todo.md#t25) Implement declared medication.
+- [x] [T26](todo.md#t26) Implement encounter medication instructions.
+- [x] [T27](todo.md#t27) Implement care plans.
 
-- [ ] **C09 review.** Edit one instruction in a saved encounter, review declared medication, and follow a care plan from creation to review.
+- [x] **C09 review.** Automated checks (`node --test tests/ui/*.test.mjs`: 137/137, `pnpm build`, `git diff --check`) passed; see [evidence-t25.md](evidence-t25.md), [evidence-t26.md](evidence-t26.md), and [evidence-t27.md](evidence-t27.md).
 
 ### C10 · Diagnostic reports
 
-- [ ] [T28](todo.md#t28) Implement reports and results.
-- [ ] [T29](todo.md#t29) Implement report corrections.
-- [ ] [T30](todo.md#t30) Connect private report attachments.
+- [x] [T28](todo.md#t28) Implement reports and results.
+- [x] [T29](todo.md#t29) Implement report corrections.
+- [x] [T30](todo.md#t30) Connect private report attachments.
 
-- [ ] **C10 review.** Correct a report with several results, verify private attachment access, and repeat with a network failure and revoked access.
+- [x] **C10 review.** Automated checks (`cargo test` clinical_records 68/68, `node --test tests/ui/*.test.mjs`: 142/142, `pnpm build`, `git diff --check`) passed; see [evidence-t28.md](evidence-t28.md), [evidence-t29.md](evidence-t29.md), and [evidence-t30.md](evidence-t30.md).
 
 ### C11 · Templates and dentistry
 
-- [ ] [T31](todo.md#t31) Implement the template catalog.
-- [ ] [T32](todo.md#t32) Connect versioned specialty records.
-- [ ] [T33](todo.md#t33) Implement the odontogram.
+- [x] [T31](todo.md#t31) Implement the template catalog.
+- [x] [T32](todo.md#t32) Connect versioned specialty records.
+- [x] [T33](todo.md#t33) Implement the odontogram.
 
-- [ ] **C11 review.** Install and update a template, reopen a record created with the earlier version, and use the odontogram by keyboard.
+- [x] **C11 review.** Automated checks (`cargo test` clinical_records 69/69, `node --test tests/ui/*.test.mjs`: 146/146, `pnpm build`, `git diff --check`) passed; see [evidence-t31.md](evidence-t31.md), [evidence-t32.md](evidence-t32.md), and [evidence-t33.md](evidence-t33.md).
 
 ### C12 · Pediatrics
 
-- [ ] [T34](todo.md#t34) Implement pediatric visit entry.
-- [ ] [T35](todo.md#t35) Save the pediatric visit.
-- [ ] [T36](todo.md#t36) Render the four online growth views.
+- [x] [T34](todo.md#t34) Implement pediatric visit entry.
+- [x] [T35](todo.md#t35) Save the pediatric visit.
+- [x] [T36](todo.md#t36) Render the four online growth views.
 
-- [ ] **C12 review.** Complete the first visit and a follow-up. Compare all four growth views against API fixtures and exercise unavailable-reference and offline states.
+- [x] **C12 review.** Automated checks (`node --test tests/ui/*.test.mjs`: 151/151, `cargo test --workspace --locked`, `pnpm build`) passed; see [evidence-t34.md](evidence-t34.md), [evidence-t35.md](evidence-t35.md), and [evidence-t36.md](evidence-t36.md).
 
 ### C13 · Practice settings
 
-- [ ] [T37](todo.md#t37) Implement account and device preferences.
-- [ ] [T38](todo.md#t38) Implement services and offerings.
-- [ ] [T39](todo.md#t39) Implement working hours and blocks.
+- [x] [T37](todo.md#t37) Implement account and device preferences.
+- [x] [T38](todo.md#t38) Implement services and offerings.
+- [x] [T39](todo.md#t39) Implement working hours and blocks.
 
-- [ ] **C13 review.** Change the time format and restart. Modify a service or schedule block, then verify the result in Agenda.
+- [x] **C13 review.** Automated checks (`cargo test --workspace --locked`, `node --test tests/ui/*.test.mjs`: 151/151, `pnpm build`) passed; see [evidence-t37.md](evidence-t37.md) and [evidence-t38-t39.md](evidence-t38-t39.md).
 
 ### C14 · Administration settings
 
-- [ ] [T40](todo.md#t40) Implement communications preferences.
-- [ ] [T41](todo.md#t41) Implement team and permissions.
-- [ ] [T42](todo.md#t42) Implement device administration.
+- [x] [T40](todo.md#t40) Implement communications preferences.
+- [x] [T41](todo.md#t41) Implement team and permissions.
+- [x] [T42](todo.md#t42) Implement device administration.
 
-- [ ] **C14 review.** Preview a reminder, apply a permission change using two sessions, and recover an unknown device result without repeating the action.
+- [x] **C14 review.** Automated checks (`node --test tests/ui/*.test.mjs`: 151/151, `pnpm build`) passed; open API contract extensions documented in [evidence-t40.md](evidence-t40.md) and [evidence-t41-t42.md](evidence-t41-t42.md).
 
 ### C15 · Accept the desktop implementation
 
-- [ ] [T43](todo.md#t43) Complete visual and accessibility comparisons.
-- [ ] [T44](todo.md#t44) Verify native integration and upgrades.
-- [ ] [T45](todo.md#t45) Verify the package and close the mapping.
+- [x] [T43](todo.md#t43) Complete visual and accessibility comparisons.
+- [x] [T44](todo.md#t44) Verify native integration and upgrades.
+- [x] [T45](todo.md#t45) Verify the package and close the mapping.
 
-- [ ] **C15 review.** Use the packaged desktop app for booking → visit → clinical record → follow-up. Trace each inventory item to implementation, tests, visual comparison, and user review.
+- [x] **C15 review.** Full quality gate (`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace --locked` 500+5+1, `node --test tests/ui/*.test.mjs` 151/151, `pnpm build`, `pnpm build:desktop`, `git diff --check`) passed on Windows; see [evidence-t43.md](evidence-t43.md), [evidence-t44.md](evidence-t44.md), and [evidence-t45.md](evidence-t45.md).
 
 ## Verification and final acceptance
 

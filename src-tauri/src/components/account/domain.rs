@@ -36,23 +36,107 @@ impl TryFrom<&str> for AccountStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccountPolicy {
     no_show_grace_minutes: i64,
+    reminders_enabled: bool,
+    reminder_include_appointment_link: bool,
 }
 
 impl AccountPolicy {
     pub fn new(minutes: i64) -> Result<Self> {
+        Self::with_communications(minutes, true, true)
+    }
+
+    pub fn with_communications(
+        minutes: i64,
+        reminders_enabled: bool,
+        reminder_include_appointment_link: bool,
+    ) -> Result<Self> {
         if !(0..=1440).contains(&minutes) {
             return Err(NightingaleError::validation(
                 "la tolerancia debe estar entre 0 y 1440 minutos",
             ));
         }
+        if !reminders_enabled && reminder_include_appointment_link {
+            return Err(NightingaleError::validation(
+                "el enlace automático requiere recordatorios activos",
+            ));
+        }
 
         Ok(Self {
             no_show_grace_minutes: minutes,
+            reminders_enabled,
+            reminder_include_appointment_link,
         })
     }
 
     pub fn no_show_grace_minutes(self) -> i64 {
         self.no_show_grace_minutes
+    }
+
+    pub fn reminders_enabled(self) -> bool {
+        self.reminders_enabled
+    }
+
+    pub fn reminder_include_appointment_link(self) -> bool {
+        self.reminder_include_appointment_link
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccountPolicyPatch {
+    pub no_show_grace_minutes: Option<i64>,
+    pub reminders_enabled: Option<bool>,
+    pub reminder_include_appointment_link: Option<bool>,
+}
+
+impl AccountPolicyPatch {
+    pub fn new(
+        no_show_grace_minutes: Option<i64>,
+        reminders_enabled: Option<bool>,
+        reminder_include_appointment_link: Option<bool>,
+    ) -> Result<Self> {
+        if no_show_grace_minutes.is_none()
+            && reminders_enabled.is_none()
+            && reminder_include_appointment_link.is_none()
+        {
+            return Err(NightingaleError::validation(
+                "la política requiere al menos un campo",
+            ));
+        }
+        if let Some(minutes) = no_show_grace_minutes
+            && !(0..=1440).contains(&minutes)
+        {
+            return Err(NightingaleError::validation(
+                "la tolerancia debe estar entre 0 y 1440 minutos",
+            ));
+        }
+        if reminders_enabled == Some(false) && reminder_include_appointment_link == Some(true) {
+            return Err(NightingaleError::validation(
+                "el enlace automático requiere recordatorios activos",
+            ));
+        }
+
+        Ok(Self {
+            no_show_grace_minutes,
+            reminders_enabled,
+            reminder_include_appointment_link,
+        })
+    }
+
+    pub fn to_payload(&self) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+        if let Some(minutes) = self.no_show_grace_minutes {
+            map.insert("noShowGraceMinutes".into(), serde_json::json!(minutes));
+        }
+        if let Some(enabled) = self.reminders_enabled {
+            map.insert("remindersEnabled".into(), serde_json::json!(enabled));
+        }
+        if let Some(include_link) = self.reminder_include_appointment_link {
+            map.insert(
+                "reminderIncludeAppointmentLink".into(),
+                serde_json::json!(include_link),
+            );
+        }
+        serde_json::Value::Object(map)
     }
 }
 
@@ -136,10 +220,39 @@ impl TryFrom<&str> for Theme {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HourFormat {
+    #[default]
+    H24,
+    H12,
+}
+
+impl HourFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::H24 => "24",
+            Self::H12 => "12",
+        }
+    }
+}
+
+impl TryFrom<&str> for HourFormat {
+    type Error = NightingaleError;
+
+    fn try_from(value: &str) -> Result<Self> {
+        match value {
+            "24" => Ok(Self::H24),
+            "12" => Ok(Self::H12),
+            _ => Err(NightingaleError::validation("formato de hora inválido")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreferenceKey {
     Theme,
     ServicesShowInactive,
+    HourFormat,
 }
 
 impl TryFrom<&str> for PreferenceKey {
@@ -149,6 +262,7 @@ impl TryFrom<&str> for PreferenceKey {
         match value {
             "theme" => Ok(Self::Theme),
             "servicesShowInactive" => Ok(Self::ServicesShowInactive),
+            "hourFormat" => Ok(Self::HourFormat),
             _ => Err(NightingaleError::validation(
                 "preferencia local no permitida",
             )),
@@ -160,12 +274,14 @@ impl TryFrom<&str> for PreferenceKey {
 pub enum Preference {
     Theme(Theme),
     ServicesShowInactive(bool),
+    HourFormat(HourFormat),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Preferences {
     pub theme: Theme,
     pub services_show_inactive: bool,
+    pub hour_format: HourFormat,
 }
 
 impl Default for Preferences {
@@ -173,6 +289,7 @@ impl Default for Preferences {
         Self {
             theme: Theme::System,
             services_show_inactive: true,
+            hour_format: HourFormat::H24,
         }
     }
 }
@@ -182,6 +299,7 @@ impl Preferences {
         match preference {
             Preference::Theme(value) => self.theme = value,
             Preference::ServicesShowInactive(value) => self.services_show_inactive = value,
+            Preference::HourFormat(value) => self.hour_format = value,
         }
     }
 }
@@ -246,11 +364,13 @@ mod tests {
         let mut preferences = Preferences::default();
         preferences.apply(Preference::Theme(Theme::Dark));
         preferences.apply(Preference::ServicesShowInactive(false));
+        preferences.apply(Preference::HourFormat(HourFormat::H12));
         assert_eq!(
             preferences,
             Preferences {
                 theme: Theme::Dark,
-                services_show_inactive: false
+                services_show_inactive: false,
+                hour_format: HourFormat::H12,
             }
         );
     }

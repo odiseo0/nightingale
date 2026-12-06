@@ -675,12 +675,14 @@ impl ClinicalRecords<'_> {
             return Err(too_large());
         }
 
+        let attachment_id = ids.new_id().to_string();
+
         self.mutate(
             Mutation {
                 section: Section::DiagnosticReports,
                 action: "UploadReportAttachment".into(),
                 entity_type: "report_attachment".into(),
-                entity_id: ids.new_id().to_string(),
+                entity_id: attachment_id.clone(),
                 patient_id: Some(input.patient_id.clone()),
                 review: None,
                 depends_on: vec![],
@@ -695,6 +697,7 @@ impl ClinicalRecords<'_> {
                     "contentBase64": input.content_base64,
                 }),
                 draft: json!({
+                    "attachmentId": attachment_id,
                     "patientId": input.patient_id,
                     "reportId": input.report_id,
                     "fileName": input.file_name,
@@ -810,6 +813,38 @@ impl ClinicalRecords<'_> {
             view.entity_type,
             id,
         )
+    }
+
+    /// Lists attachment metadata (never bytes) for one report with merged provisional rows.
+    pub fn list_report_attachments(
+        &self,
+        patient_id: &str,
+        report_id: &str,
+    ) -> Result<Vec<super::application::EntityView>> {
+        self.authorize(
+            Section::DiagnosticReports,
+            crate::components::identity::domain::ClinicalLevel::Read,
+        )?;
+        let view = super::adapters::outbound::stage_three_view("report_attachment")
+            .ok_or_else(ClinicalError::validation)?;
+        let ids = super::adapters::outbound::list_stage_three_ids(
+            self.connection,
+            &self.access.context,
+            view,
+            Some(patient_id),
+            Some(("reportId", report_id)),
+        )?;
+        ids.into_iter()
+            .map(|id| {
+                super::application::read_entity_kind(
+                    self.connection,
+                    &self.access.context,
+                    view.table,
+                    view.entity_type,
+                    &id,
+                )
+            })
+            .collect()
     }
 }
 

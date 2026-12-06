@@ -1,5 +1,5 @@
 use super::super::application::{
-    ClinicalRecords, EditBase, EntityView, MutationOutcome, Section, local_error,
+    ClinicalRecords, EditBase, EntityView, MutationOutcome, Section, local_error, read_review,
 };
 use super::super::domain::*;
 use super::super::medication::{
@@ -250,6 +250,7 @@ list!(clinical_list_encounters, Section::Encounters);
 list!(clinical_list_notes, Section::Notes);
 list!(clinical_list_antecedents, Section::Antecedents);
 list!(clinical_list_immunizations, Section::Immunizations);
+list!(clinical_list_measurement_views, Section::Measurements);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -310,6 +311,7 @@ macro_rules! read {
     };
 }
 
+read!(clinical_get_profile_view, Section::Profile);
 read!(clinical_get_condition, Section::Conditions);
 read!(clinical_get_care_plan, Section::CarePlans);
 read!(clinical_get_allergy, Section::Allergies);
@@ -317,6 +319,7 @@ read!(clinical_get_encounter, Section::Encounters);
 read!(clinical_get_note, Section::Notes);
 read!(clinical_get_antecedent, Section::Antecedents);
 read!(clinical_get_immunization, Section::Immunizations);
+read!(clinical_get_measurement, Section::Measurements);
 read!(
     clinical_get_declared_medication,
     Section::DeclaredMedications
@@ -380,6 +383,37 @@ pub fn clinical_set_section_review(
             &UuidV7Generator,
             &SystemClock,
         )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SectionReviewReadRequest {
+    pub patient_id: String,
+    pub section: ReviewSection,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionReviewView {
+    pub review: SectionReview,
+    pub view: EntityView,
+}
+
+#[tauri::command]
+pub fn clinical_get_section_review(
+    connection: State<Mutex<Connection>>,
+    request: SectionReviewReadRequest,
+) -> std::result::Result<SectionReviewView, ClinicalError> {
+    with(&connection, |records| {
+        let review = records.review(&request.patient_id, request.section)?;
+        let view = read_review(
+            records.connection,
+            &records.access.context,
+            &request.patient_id,
+            request.section,
+        )?;
+        Ok(SectionReviewView { review, view })
     })
 }
 

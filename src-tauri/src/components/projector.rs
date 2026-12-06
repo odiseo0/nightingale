@@ -1,6 +1,7 @@
 use super::{
     account::adapters::outbound::AccountProjector,
     appointments::adapters::projector::AppointmentProjector,
+    clinical_documents::adapters::projector::ClinicalDocumentProjector,
     clinical_records::adapters::projector::ClinicalProjector,
     patients::adapters::projector::PatientsProjector,
     scheduling::adapters::projector::SchedulingProjector,
@@ -20,7 +21,8 @@ impl RemoteProjector for DesktopProjector {
         PatientsProjector.reset(tx, scope)?;
         SchedulingProjector.reset(tx, scope)?;
         AppointmentProjector.reset(tx, scope)?;
-        ClinicalProjector.reset(tx, scope)
+        ClinicalProjector.reset(tx, scope)?;
+        ClinicalDocumentProjector.reset(tx, scope)
     }
 
     fn project(
@@ -34,6 +36,7 @@ impl RemoteProjector for DesktopProjector {
         PatientsProjector.project(tx, scope, change)?;
         SchedulingProjector.project(tx, scope, change)?;
         AppointmentProjector.project(tx, scope, change)?;
-        ClinicalProjector.project(tx, scope, change)
+        ClinicalProjector.project(tx, scope, change)?;
+        ClinicalDocumentProjector.project(tx, scope, change)
     }
 }

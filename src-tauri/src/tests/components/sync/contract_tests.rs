@@ -70,17 +70,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "6bf5dbfc8de399670d8d7b59f4569bbd4e4094db"
+        "7ede8abf138814947ebdb6617daf830429373b1d"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc"
+        "00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        104
+        120
     );
 
     for action in administrative_actions {
@@ -1529,7 +1529,32 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "UpdatePatientAntecedent",
         "InvalidatePatientAntecedent",
     ];
-    for action in administrative.into_iter().chain(previous_clinical) {
+    let clinical_documents: [&str; 8] = [
+        "CreatePrescriptionDraft",
+        "UpdatePrescriptionDraft",
+        "CreateDiagnosticOrderDraft",
+        "UpdateDiagnosticOrderDraft",
+        "EmitClinicalDocument",
+        "SupersedeClinicalDocument",
+        "VoidClinicalDocument",
+        "SetMemberClinicalDocumentPermissions",
+    ];
+    let billing_and_pricing: [&str; 8] = [
+        "SetServicePrice",
+        "SetServiceOfferPrice",
+        "RemoveServiceOfferPrice",
+        "SetMemberBillingPermissions",
+        "CreatePatientCharge",
+        "UpdatePatientCharge",
+        "IssuePatientCharge",
+        "CancelPatientCharge",
+    ];
+    for action in administrative
+        .into_iter()
+        .chain(previous_clinical)
+        .chain(clinical_documents)
+        .chain(billing_and_pricing)
+    {
         assert!(
             actions.insert(action.to_owned()),
             "{action} overlaps Stage 3"
@@ -1538,7 +1563,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 actions"
     );
 }
 
@@ -1842,4 +1867,270 @@ fn stage3_projection_models_and_changed_response_fields_match_fixed_schema() {
         public_models["$defs"]["ClinicalLevel"]["enum"],
         json!(["none", "read", "read_write"])
     );
+}
+
+#[test]
+fn clinical_documents_actions_permissions_and_routes_match_fixed_bundle() {
+    let root = contract();
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/accepted-operations.schema.json"
+    ))
+    .unwrap();
+    let public_models: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/public-models.schema.json"
+    ))
+    .unwrap();
+
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let replacement = "019a1234-0000-7000-8000-000000000060";
+    let doc_permissions = json!({
+        "clinicalDocumentsRead": "granted",
+        "clinicalDocumentsDraft": "none"
+    });
+    let fixtures = [
+        (
+            "CreatePrescriptionDraft",
+            0,
+            false,
+            json!({
+                "patientId": patient,
+                "items": [{
+                    "medicationName": "Synthetic medication",
+                    "dosageInstructions": "Tomar 1 comprimido cada 8 horas por 5 días"
+                }]
+            }),
+        ),
+        (
+            "UpdatePrescriptionDraft",
+            1,
+            false,
+            json!({
+                "generalInstructions": "Tomar con alimentos"
+            }),
+        ),
+        (
+            "CreateDiagnosticOrderDraft",
+            0,
+            false,
+            json!({
+                "patientId": patient,
+                "clinicalReason": "Control sintético",
+                "items": [{
+                    "examName": "Hematología completa"
+                }]
+            }),
+        ),
+        (
+            "UpdateDiagnosticOrderDraft",
+            1,
+            false,
+            json!({
+                "generalInstructions": "Ayuno de 8 horas"
+            }),
+        ),
+        ("EmitClinicalDocument", 1, true, json!({})),
+        (
+            "SupersedeClinicalDocument",
+            1,
+            true,
+            json!({
+                "replacementDocumentId": replacement,
+                "reason": "Corrección sintética de dosis"
+            }),
+        ),
+        (
+            "VoidClinicalDocument",
+            1,
+            true,
+            json!({
+                "reason": "Anulación sintética"
+            }),
+        ),
+        (
+            "SetMemberClinicalDocumentPermissions",
+            1,
+            true,
+            json!({
+                "clinicalDocumentPermissions": doc_permissions
+            }),
+        ),
+    ];
+
+    for (index, (action, expected_version, online_only, payload)) in
+        fixtures.into_iter().enumerate()
+    {
+        assert!(
+            capabilities["operationCatalog"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action)),
+            "missing action {action}"
+        );
+        assert_eq!(
+            capabilities["onlineOnlyActions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action)),
+            online_only,
+            "onlineOnlyActions mismatch for {action}"
+        );
+        let model = capabilities["payloadModels"][action].as_str().unwrap();
+        let model_name = model.rsplit('.').next().unwrap();
+        assert_eq!(schema["$defs"][model_name]["title"], json!(model_name));
+
+        let operation = json!({
+            "operationId": format!("019a1234-0000-7000-8000-{:012}", index + 400),
+            "contractVersion": 1,
+            "action": action,
+            "entityKey": patient,
+            "expectedVersion": expected_version,
+            "payload": payload,
+            "dependsOn": []
+        });
+        check(&schema, &schema, &operation, action).unwrap();
+        let envelope: OperationEnvelope = serde_json::from_value(operation.clone()).unwrap();
+        assert_eq!(serde_json::to_value(envelope).unwrap(), operation);
+
+        let mut invalid = operation.clone();
+        invalid["payload"]["unexpected"] = json!(true);
+        assert!(
+            check(&schema, &schema, &invalid, action).is_err(),
+            "{action} must reject unknown fields"
+        );
+    }
+
+    let doc_perm_props = public_models["$defs"]["ClinicalDocumentPermissions"]["properties"]
+        .as_object()
+        .unwrap();
+    assert_eq!(doc_perm_props.len(), 2);
+    assert!(doc_perm_props.contains_key("clinicalDocumentsRead"));
+    assert!(doc_perm_props.contains_key("clinicalDocumentsDraft"));
+    assert_eq!(
+        public_models["$defs"]["ClinicalDocumentAccess"]["enum"],
+        json!(["none", "granted"])
+    );
+    assert!(
+        public_models["$defs"]["AccessResponse"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("clinicalDocumentPermissions")
+    );
+    assert!(
+        public_models["$defs"]["ClinicalEntryType"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("clinical_document"))
+    );
+
+    for (method, path) in [
+        ("get", "/v1/accounts/{account_id}/clinical-documents"),
+        (
+            "get",
+            "/v1/accounts/{account_id}/clinical-documents/{document_id}",
+        ),
+        (
+            "get",
+            "/v1/accounts/{account_id}/clinical-documents/{document_id}/history",
+        ),
+        (
+            "get",
+            "/v1/accounts/{account_id}/clinical-documents/{document_id}/artifacts/{copy_kind}/download",
+        ),
+        (
+            "post",
+            "/v1/accounts/{account_id}/clinical-documents/{document_id}/artifacts/{copy_kind}/retry",
+        ),
+        (
+            "post",
+            "/v1/accounts/{account_id}/clinical-documents/{document_id}/grants",
+        ),
+        (
+            "get",
+            "/v1/accounts/{account_id}/clinical-documents/{document_id}/grants",
+        ),
+        (
+            "post",
+            "/v1/accounts/{account_id}/clinical-documents/grants/{grant_id}/revoke",
+        ),
+    ] {
+        assert!(root["paths"][path][method].is_object(), "{method} {path}");
+    }
+
+    let doc_id = "019a1234-0000-7000-8000-000000000070";
+    let account_id = "019a1234-0000-7000-8000-000000000001";
+    let user_id = "019a1234-0000-7000-8000-000000000002";
+    let doc_state = json!({
+        "id": doc_id,
+        "accountId": account_id,
+        "patientId": patient,
+        "documentType": "prescription",
+        "status": "issued",
+        "appointmentId": null,
+        "encounterId": null,
+        "professionalId": "019a1234-0000-7000-8000-000000000008",
+        "draftAuthorUserId": user_id,
+        "issuedByUserId": user_id,
+        "documentNumber": "REC-2026-000001",
+        "issuedAt": "2026-12-06T12:00:00Z",
+        "issuedDate": "2026-12-06",
+        "issuedTimeZone": "America/Caracas",
+        "generalInstructions": "Tomar con agua",
+        "clinicalReason": null,
+        "headerSnapshot": null,
+        "professionalSnapshot": null,
+        "patientSnapshot": null,
+        "templateVersion": "1.0",
+        "supersedesDocumentId": null,
+        "supersededByDocumentId": null,
+        "voidedAt": null,
+        "voidReason": null,
+        "prescriptionItems": [{
+            "id": "019a1234-0000-7000-8000-000000000071",
+            "position": 1,
+            "medicationName": "Amoxicilina",
+            "strength": "500 mg",
+            "dosageForm": "Cápsula",
+            "dosageInstructions": "1 cápsula cada 8 horas por 7 días",
+            "route": "Oral",
+            "frequency": "Cada 8 horas",
+            "duration": "7 días",
+            "quantity": "21",
+            "itemNotes": null
+        }],
+        "diagnosticOrderItems": [],
+        "artifacts": [{
+            "id": "019a1234-0000-7000-8000-000000000072",
+            "copyKind": "pharmacy",
+            "templateVersion": "1.0",
+            "status": "ready",
+            "contentType": "application/pdf",
+            "byteSize": 2048,
+            "lastErrorCode": null
+        }],
+        "createdAt": "2026-12-06T12:00:00Z",
+        "updatedAt": "2026-12-06T12:00:00Z",
+        "version": 2
+    });
+    let doc_schema = &root["components"]["schemas"]["ClinicalDocumentResponse"];
+    check(&root, doc_schema, &doc_state, "ClinicalDocumentResponse").unwrap();
+    let envelope = |v: Value| json!({"entityType": "clinical_document", "state": v});
+    let parsed: RemoteState = serde_json::from_value(envelope(doc_state.clone())).unwrap();
+    assert_eq!(parsed.version(), 2);
+    assert_eq!(parsed.key(), json!(doc_id));
+    for required in doc_schema["required"].as_array().unwrap() {
+        let field = required.as_str().unwrap();
+        let mut missing = doc_state.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(
+            serde_json::from_value::<RemoteState>(envelope(missing)).is_err(),
+            "ClinicalDocumentResponse.{field} must remain required"
+        );
+    }
+    let mut extra = doc_state;
+    extra["unexpected"] = json!(true);
+    assert!(serde_json::from_value::<RemoteState>(envelope(extra)).is_err());
 }

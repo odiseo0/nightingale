@@ -89,6 +89,16 @@ const MIGRATIONS: &[Migration] = &[
         name: "0015_account_communications_policy",
         sql: include_str!("../../../migrations/0015_account_communications_policy.sql"),
     },
+    Migration {
+        version: 16,
+        name: "0016_identity_clinical_document_access",
+        sql: include_str!("../../../migrations/0016_identity_clinical_document_access.sql"),
+    },
+    Migration {
+        version: 17,
+        name: "0017_clinical_documents",
+        sql: include_str!("../../../migrations/0017_clinical_documents.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -481,6 +491,115 @@ mod tests {
                 )
                 .unwrap(),
             42
+        );
+    }
+
+    #[test]
+    fn clinical_document_access_upgrade_preserves_rows_and_rolls_back() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..15]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO identity_account_access VALUES ('account','user','device','assistant','active',1,'[]',99,NULL)",
+                [],
+            )
+            .unwrap();
+        let broken_sql = format!("{}\nINVALID SQL;", MIGRATIONS[15].sql);
+        let mut broken = MIGRATIONS.to_vec();
+        broken[15].sql = &broken_sql;
+        assert!(migrate(&mut connection, &broken).is_err());
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            15
+        );
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        let doc_permissions = connection
+            .query_row(
+                "SELECT clinical_document_permissions FROM identity_account_access",
+                [],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap();
+        assert_eq!(doc_permissions, None);
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT checked_at FROM identity_account_access",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            99
+        );
+    }
+
+    #[test]
+    fn clinical_documents_migration_upgrades_from_sixteen_and_preserves_local_drafts() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..16]).unwrap();
+        let broken_sql = format!("{}\nINVALID SQL;", MIGRATIONS[16].sql);
+        let mut broken = MIGRATIONS.to_vec();
+        broken[16].sql = &broken_sql;
+        assert!(migrate(&mut connection, &broken).is_err());
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            16
+        );
+        assert!(
+            !connection
+                .table_exists(None, "clinical_document_accepted")
+                .unwrap()
+        );
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
+                .unwrap(),
+            17
+        );
+        assert!(
+            connection
+                .table_exists(None, "clinical_document_accepted")
+                .unwrap()
+        );
+        assert!(
+            connection
+                .table_exists(None, "clinical_document_local")
+                .unwrap()
+        );
+
+        connection.execute(
+            "INSERT INTO clinical_document_accepted VALUES ('a','u','d','doc1','p1',NULL,'prescription','draft','{}',1)",
+            [],
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO clinical_document_local VALUES ('a','u','d','op1','doc1','p1',NULL,'prescription','CreatePrescriptionDraft',0,'{}','{}',10)",
+            [],
+        ).unwrap();
+        connection
+            .execute(
+                "DELETE FROM clinical_document_accepted WHERE document_id='doc1'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM clinical_document_local", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
         );
     }
 
@@ -939,7 +1058,7 @@ mod tests {
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            15
+            MIGRATIONS.last().unwrap().version
         );
         assert_eq!(
             connection

@@ -329,6 +329,8 @@ read!(
 #[serde(rename_all = "camelCase")]
 pub struct ClinicalAccessDto {
     pub clinical_permissions: crate::components::identity::domain::ClinicalPermissions,
+    pub clinical_document_permissions:
+        crate::components::identity::domain::ClinicalDocumentPermissions,
 }
 
 #[tauri::command]
@@ -350,9 +352,11 @@ pub fn clinical_get_access(
     let clinical_permissions = access.clinical_permissions.ok_or_else(|| {
         ClinicalError::new("PERMISSION_DENIED", "actualice el acceso de la cuenta")
     })?;
+    let clinical_document_permissions = access.clinical_document_permissions.unwrap_or_default();
 
     Ok(ClinicalAccessDto {
         clinical_permissions,
+        clinical_document_permissions,
     })
 }
 

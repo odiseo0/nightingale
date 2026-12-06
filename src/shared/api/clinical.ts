@@ -190,8 +190,13 @@ export const getMeasurementSeries = (patientId: string, kind: string, page?: num
 export const getGrowth = (patientId: string, indicator: GrowthIndicator) =>
   invoke<GrowthResponse>("clinical_get_growth", { request: { patientId, indicator } });
 
+export type ClinicalDocumentAccess = "none" | "granted";
+export interface ClinicalDocumentPermissions {
+  clinicalDocumentsRead: ClinicalDocumentAccess;
+  clinicalDocumentsDraft: ClinicalDocumentAccess;
+}
 export interface ClinicalPermissions { clinicalProfile: ClinicalLevel; conditions: ClinicalLevel; allergies: ClinicalLevel; encounters: ClinicalLevel; notes: ClinicalLevel; measurements: ClinicalLevel; immunizations: ClinicalLevel; antecedents: ClinicalLevel; carePlans: ClinicalLevel; declaredMedications: ClinicalLevel; diagnosticReports: ClinicalLevel; specialtyTemplates: ClinicalLevel }
-export const getClinicalAccess = () => invoke<{ clinicalPermissions: ClinicalPermissions }>("clinical_get_access");
+export const getClinicalAccess = () => invoke<{ clinicalPermissions: ClinicalPermissions; clinicalDocumentPermissions?: ClinicalDocumentPermissions }>("clinical_get_access");
 export const visibleClinical = <T,>(row: EntityView<T>): T | null => row.provisional?.state ?? row.accepted?.state ?? null;
 
 export type SourceType = "patient" | "related_person" | "professional" | "external_document" | "unknown";

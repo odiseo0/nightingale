@@ -87,6 +87,7 @@ fn access_context_and_installation_survive_reopen_and_revocation() {
         status: AccessStatus::Active,
         allowed_actions: vec!["RegisterPatient".into()],
         clinical_permissions: None,
+        clinical_document_permissions: None,
         checked_at_millis: 42,
     };
     let identity = IdentityContext {
@@ -376,7 +377,7 @@ fn failed_page_rolls_back_cursor_inbox_and_projection_without_changing_file() {
             .query_row("SELECT count(*) FROM schema_migrations", [], |row| row
                 .get::<_, i64>(0))
             .unwrap(),
-        15
+        17
     );
     drop(connection);
     assert_eq!(fs::read(&db.0).unwrap(), before);

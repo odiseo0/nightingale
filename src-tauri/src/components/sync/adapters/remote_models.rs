@@ -538,6 +538,176 @@ pub struct AppointmentBookingReasonResponse {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteDocumentType {
+    Prescription,
+    DiagnosticOrder,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteDocumentStatus {
+    Draft,
+    Issued,
+    Superseded,
+    Voided,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteCopyKind {
+    Pharmacy,
+    Patient,
+    DiagnosticOrder,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteArtifactStatus {
+    Pending,
+    Ready,
+    Failed,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemoteAccountHeaderSnapshot {
+    pub account_id: ProjectionId,
+    pub display_name: String,
+    pub location_name: String,
+    pub location_address: String,
+    pub location_city: String,
+    pub location_state: String,
+    pub location_country: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemoteProfessionalSnapshot {
+    pub professional_id: ProjectionId,
+    pub user_id: ProjectionId,
+    pub public_name: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemotePatientSnapshot {
+    pub patient_id: ProjectionId,
+    pub full_name: String,
+    #[serde(default)]
+    pub birth_date: Option<String>,
+    #[serde(default)]
+    pub sex_at_birth: Option<String>,
+    #[serde(default)]
+    pub document_label: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemotePrescriptionItemResponse {
+    pub id: ProjectionId,
+    pub position: i64,
+    pub medication_name: String,
+    #[serde(default)]
+    pub strength: Option<String>,
+    #[serde(default)]
+    pub dosage_form: Option<String>,
+    pub dosage_instructions: String,
+    #[serde(default)]
+    pub route: Option<String>,
+    #[serde(default)]
+    pub frequency: Option<String>,
+    #[serde(default)]
+    pub duration: Option<String>,
+    #[serde(default)]
+    pub quantity: Option<String>,
+    #[serde(default)]
+    pub item_notes: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemoteDiagnosticOrderItemResponse {
+    pub id: ProjectionId,
+    pub position: i64,
+    pub exam_name: String,
+    #[serde(default)]
+    pub item_notes: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemoteClinicalDocumentArtifactResponse {
+    pub id: ProjectionId,
+    pub copy_kind: RemoteCopyKind,
+    pub template_version: String,
+    pub status: RemoteArtifactStatus,
+    #[serde(default)]
+    pub content_type: Option<String>,
+    #[serde(default)]
+    pub byte_size: Option<i64>,
+    #[serde(default)]
+    pub last_error_code: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClinicalDocumentResponse {
+    pub id: ProjectionId,
+    pub account_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    pub document_type: RemoteDocumentType,
+    pub status: RemoteDocumentStatus,
+    #[serde(default)]
+    pub appointment_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub encounter_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub professional_id: Option<ProjectionId>,
+    pub draft_author_user_id: ProjectionId,
+    #[serde(default)]
+    pub issued_by_user_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub document_number: Option<String>,
+    #[serde(default)]
+    pub issued_at: Option<String>,
+    #[serde(default)]
+    pub issued_date: Option<String>,
+    #[serde(default)]
+    pub issued_time_zone: Option<String>,
+    #[serde(default)]
+    pub general_instructions: Option<String>,
+    #[serde(default)]
+    pub clinical_reason: Option<String>,
+    #[serde(default)]
+    pub header_snapshot: Option<RemoteAccountHeaderSnapshot>,
+    #[serde(default)]
+    pub professional_snapshot: Option<RemoteProfessionalSnapshot>,
+    #[serde(default)]
+    pub patient_snapshot: Option<RemotePatientSnapshot>,
+    pub template_version: String,
+    #[serde(default)]
+    pub supersedes_document_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub superseded_by_document_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub voided_at: Option<String>,
+    #[serde(default)]
+    pub void_reason: Option<String>,
+    #[serde(default)]
+    pub prescription_items: Vec<RemotePrescriptionItemResponse>,
+    #[serde(default)]
+    pub diagnostic_order_items: Vec<RemoteDiagnosticOrderItemResponse>,
+    #[serde(default)]
+    pub artifacts: Vec<RemoteClinicalDocumentArtifactResponse>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub created_at: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub updated_at: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "entityType", content = "state", rename_all = "snake_case")]
 pub enum RemoteState {
     Account(AccountResponse),
@@ -578,6 +748,7 @@ pub enum RemoteState {
     SpecialtyRecord(SpecialtyRecordResponse),
     DentalFinding(DentalFindingResponse),
     DentalTreatment(DentalTreatmentResponse),
+    ClinicalDocument(Box<ClinicalDocumentResponse>),
 }
 
 impl RemoteState {
@@ -621,6 +792,7 @@ impl RemoteState {
             Self::SpecialtyRecord(state) => state.version,
             Self::DentalFinding(state) => state.version,
             Self::DentalTreatment(state) => state.version,
+            Self::ClinicalDocument(state) => state.version,
         }
     }
 
@@ -672,6 +844,7 @@ impl RemoteState {
             Self::SpecialtyRecord(state) => serde_json::json!(state.record_id),
             Self::DentalFinding(state) => serde_json::json!(state.finding_id),
             Self::DentalTreatment(state) => serde_json::json!(state.treatment_id),
+            Self::ClinicalDocument(state) => serde_json::json!(state.id),
         }
     }
 }

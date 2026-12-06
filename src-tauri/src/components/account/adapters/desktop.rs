@@ -122,6 +122,20 @@ pub async fn execute(
                 )
                 .await?
             }
+            AccountChange::MemberClinicalDocumentPermissions {
+                user_id,
+                permissions,
+            } => {
+                application::set_member_clinical_document_permissions(
+                    &remote,
+                    &access,
+                    user_id,
+                    expected_version,
+                    permissions,
+                    &UuidV7Generator,
+                )
+                .await?
+            }
             AccountChange::CreateInvitation {
                 invitee_user_id, ..
             } => {

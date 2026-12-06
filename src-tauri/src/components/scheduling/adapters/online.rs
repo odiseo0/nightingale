@@ -82,6 +82,7 @@ impl app::RemoteAvailabilityPort for OnlineScheduling<'_> {
             status: access.status,
             allowed_actions: access.allowed_actions,
             clinical_permissions: Some(access.clinical_permissions),
+            clinical_document_permissions: access.clinical_document_permissions,
             checked_at_millis: 0,
         })
     }

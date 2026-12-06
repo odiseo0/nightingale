@@ -13,7 +13,7 @@ use super::super::{
 use super::{desktop, outbound::SqliteAccountRepository};
 use crate::{
     components::identity::{
-        domain::{AccessRole, AccountAccess, ClinicalPermissions},
+        domain::{AccessRole, AccountAccess, ClinicalDocumentPermissions, ClinicalPermissions},
         repository::SqliteAccessStore,
     },
     shared_kernel::{
@@ -162,6 +162,14 @@ pub struct MemberClinicalPermissionsRequest {
     pub user_id: UserId,
     pub expected_membership_version: i64,
     pub clinical_permissions: ClinicalPermissions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemberClinicalDocumentPermissionsRequest {
+    pub user_id: UserId,
+    pub expected_membership_version: i64,
+    pub clinical_document_permissions: ClinicalDocumentPermissions,
 }
 
 #[derive(Deserialize)]
@@ -350,6 +358,22 @@ pub async fn account_set_member_clinical_permissions(
         AccountChange::MemberClinicalPermissions {
             user_id: request.user_id,
             permissions: request.clinical_permissions,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_set_member_clinical_document_permissions(
+    app: AppHandle,
+    request: MemberClinicalDocumentPermissionsRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_membership_version,
+        AccountChange::MemberClinicalDocumentPermissions {
+            user_id: request.user_id,
+            permissions: request.clinical_document_permissions,
         },
     )
     .await
@@ -553,6 +577,7 @@ mod tests {
                 status: AccessStatus::Active,
                 allowed_actions,
                 clinical_permissions: None,
+                clinical_document_permissions: None,
                 checked_at_millis: 10,
             };
             let tx = connection.transaction().unwrap();
@@ -590,6 +615,7 @@ mod tests {
                             status: AccessStatus::Active,
                             allowed_actions: vec![],
                             clinical_permissions: None,
+                            clinical_document_permissions: None,
                             checked_at_millis: 1,
                         },
                     )
@@ -660,6 +686,32 @@ mod tests {
                 .is_err()
             );
         }
+        assert!(
+            serde_json::from_value::<MemberClinicalDocumentPermissionsRequest>(json!({
+                "userId": "019a1234-0000-7000-8000-000000000002",
+                "expectedMembershipVersion": 1,
+                "clinicalDocumentPermissions": {
+                    "clinicalDocumentsRead": "granted",
+                    "clinicalDocumentsDraft": "none"
+                },
+                "unexpected": true
+            }))
+            .is_err()
+        );
+        let valid: MemberClinicalDocumentPermissionsRequest = serde_json::from_value(json!({
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "expectedMembershipVersion": 2,
+            "clinicalDocumentPermissions": {
+                "clinicalDocumentsRead": "granted",
+                "clinicalDocumentsDraft": "granted"
+            }
+        }))
+        .unwrap();
+        let change = AccountChange::MemberClinicalDocumentPermissions {
+            user_id: valid.user_id,
+            permissions: valid.clinical_document_permissions,
+        };
+        assert_eq!(change.action(), "SetMemberClinicalDocumentPermissions");
     }
 
     #[test]
@@ -677,6 +729,7 @@ mod tests {
             "account_update_policy",
             "account_set_status",
             "account_set_member_clinical_permissions",
+            "account_set_member_clinical_document_permissions",
             "account_list_members",
             "account_get_member_clinical_permissions",
             "account_list_invitations",

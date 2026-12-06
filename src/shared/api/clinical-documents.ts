@@ -1,0 +1,341 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type DocumentType = "prescription" | "diagnostic_order";
+export type DocumentStatus = "draft" | "issued" | "superseded" | "voided";
+export type CopyKind = "pharmacy" | "patient" | "diagnostic_order";
+export type ArtifactStatus = "pending" | "ready" | "failed";
+export type DocumentEventKind = "created" | "updated" | "issued" | "superseded" | "voided";
+export type DocumentGrantAction = "read_document" | "download_pdf";
+export type DocumentGrantStatus = "active" | "revoked" | "expired";
+export type DocumentMutationStatus = "accepted" | "conflict" | "rejected" | "retryable_failure";
+export type DocumentRefreshStatus = "requested" | "failed" | "not_requested";
+
+export interface AccountHeaderSnapshot {
+  accountId: string;
+  displayName: string;
+  locationName: string;
+  locationAddress: string;
+  locationCity: string;
+  locationState: string;
+  locationCountry: string;
+}
+
+export interface ProfessionalSnapshot {
+  professionalId: string;
+  userId: string;
+  publicName: string;
+}
+
+export interface PatientSnapshot {
+  patientId: string;
+  fullName: string;
+  birthDate: string | null;
+  sexAtBirth: string | null;
+  documentLabel: string | null;
+}
+
+export interface PrescriptionItemInput {
+  medicationName: string;
+  dosageInstructions: string;
+  strength?: string | null;
+  dosageForm?: string | null;
+  route?: string | null;
+  frequency?: string | null;
+  duration?: string | null;
+  quantity?: string | null;
+  itemNotes?: string | null;
+}
+
+export interface PrescriptionItemResponse {
+  id: string;
+  position: number;
+  medicationName: string;
+  strength: string | null;
+  dosageForm: string | null;
+  dosageInstructions: string;
+  route: string | null;
+  frequency: string | null;
+  duration: string | null;
+  quantity: string | null;
+  itemNotes: string | null;
+}
+
+export interface DiagnosticOrderItemInput {
+  examName: string;
+  itemNotes?: string | null;
+}
+
+export interface DiagnosticOrderItemResponse {
+  id: string;
+  position: number;
+  examName: string;
+  itemNotes: string | null;
+}
+
+export interface ClinicalDocumentArtifact {
+  id: string;
+  copyKind: CopyKind;
+  templateVersion: string;
+  status: ArtifactStatus;
+  contentType: string | null;
+  byteSize: number | null;
+  lastErrorCode: string | null;
+}
+
+export interface ClinicalDocumentState {
+  id: string;
+  accountId: string;
+  patientId: string;
+  documentType: DocumentType;
+  status: DocumentStatus;
+  appointmentId: string | null;
+  encounterId: string | null;
+  professionalId: string | null;
+  draftAuthorUserId: string;
+  issuedByUserId: string | null;
+  documentNumber: string | null;
+  issuedAt: string | null;
+  issuedDate: string | null;
+  issuedTimeZone: string | null;
+  generalInstructions: string | null;
+  clinicalReason: string | null;
+  headerSnapshot: AccountHeaderSnapshot | null;
+  professionalSnapshot: ProfessionalSnapshot | null;
+  patientSnapshot: PatientSnapshot | null;
+  templateVersion: string;
+  supersedesDocumentId: string | null;
+  supersededByDocumentId: string | null;
+  voidedAt: string | null;
+  voidReason: string | null;
+  prescriptionItems: PrescriptionItemResponse[];
+  diagnosticOrderItems: DiagnosticOrderItemResponse[];
+  artifacts: ClinicalDocumentArtifact[];
+  createdAt: string | null;
+  updatedAt: string | null;
+  version: number;
+}
+
+export interface DocumentOperationView {
+  operationId: string;
+  action: string;
+  status: string;
+  error: string | null;
+}
+
+export interface ProvisionalDocumentView {
+  state: ClinicalDocumentState;
+  operationId: string;
+  expectedVersion: number;
+}
+
+export interface ClinicalDocumentView {
+  documentId: string;
+  accepted: ClinicalDocumentState | null;
+  provisional: ProvisionalDocumentView | null;
+  visible: ClinicalDocumentState;
+  operations: DocumentOperationView[];
+  hasPendingChanges: boolean;
+}
+
+export interface DocumentDraftSaved {
+  documentId: string;
+  operationId: string;
+  view: ClinicalDocumentView;
+}
+
+export type DraftBaseInput =
+  | { kind: "accepted"; version: number }
+  | { kind: "local_operation"; operationId: string };
+
+export interface DocumentListFilter {
+  patientId?: string;
+  appointmentId?: string;
+  documentType?: DocumentType;
+  status?: DocumentStatus;
+}
+
+export interface CreatePrescriptionDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  items: PrescriptionItemInput[];
+  generalInstructions?: string | null;
+}
+
+export interface UpdatePrescriptionDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  items?: PrescriptionItemInput[];
+  generalInstructions?: string | null;
+}
+
+export interface CreateDiagnosticOrderDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  clinicalReason: string;
+  items: DiagnosticOrderItemInput[];
+  generalInstructions?: string | null;
+}
+
+export interface UpdateDiagnosticOrderDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  clinicalReason?: string;
+  items?: DiagnosticOrderItemInput[];
+  generalInstructions?: string | null;
+}
+
+export interface OnlineDocumentMutationResult {
+  operationId: string;
+  status: DocumentMutationStatus;
+  entityVersion: number | null;
+  code: string | null;
+  refreshStatus: DocumentRefreshStatus;
+}
+
+export interface ClinicalDocumentHistoryEntry {
+  id: string;
+  documentId: string;
+  version: number;
+  eventKind: DocumentEventKind;
+  actorUserId: string;
+  occurredAt: string;
+  operationId: string | null;
+  reason: string | null;
+}
+
+export interface DocumentGrant {
+  grantId: string;
+  patientId: string;
+  documentId: string;
+  appointmentId: string | null;
+  actions: DocumentGrantAction[];
+  expiresAt: string;
+  revokedAt: string | null;
+  status: DocumentGrantStatus;
+}
+
+export interface DocumentGrantIssued {
+  grantId: string;
+  actions: DocumentGrantAction[];
+  expiresAt: string;
+  secret: string | null;
+  duplicate: boolean;
+}
+
+export interface ClinicalDocumentPage<T> {
+  items: T[];
+  total: number;
+}
+
+export interface DownloadedDocumentArtifact {
+  bytes: number[];
+  contentType: string;
+  fileName: string;
+  byteSize: number;
+}
+
+export interface OpenedDocumentArtifact {
+  opened: boolean;
+  fileName: string;
+}
+
+export interface ClinicalDocumentCommandError {
+  code: string;
+  message: string;
+  operationId?: string;
+  correlationId?: string;
+}
+
+export const listClinicalDocuments = (request?: DocumentListFilter) =>
+  invoke<ClinicalDocumentView[]>("clinical_documents_list", {
+    request: request ?? null,
+  });
+
+export const getClinicalDocument = (documentId: string) =>
+  invoke<ClinicalDocumentView>("clinical_documents_get", {
+    request: { documentId },
+  });
+
+export const createPrescriptionDraft = (request: CreatePrescriptionDraftInput) =>
+  invoke<DocumentDraftSaved>("clinical_documents_create_prescription_draft", { request });
+
+export const updatePrescriptionDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdatePrescriptionDraftInput;
+}) => invoke<DocumentDraftSaved>("clinical_documents_update_prescription_draft", { request });
+
+export const createDiagnosticOrderDraft = (request: CreateDiagnosticOrderDraftInput) =>
+  invoke<DocumentDraftSaved>("clinical_documents_create_diagnostic_order_draft", { request });
+
+export const updateDiagnosticOrderDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdateDiagnosticOrderDraftInput;
+}) => invoke<DocumentDraftSaved>("clinical_documents_update_diagnostic_order_draft", { request });
+
+export const emitClinicalDocument = (request: {
+  documentId: string;
+  expectedVersion: number;
+  selectedPatientIdentifierId?: string | null;
+  operationId?: string;
+}) => invoke<OnlineDocumentMutationResult>("clinical_documents_emit", { request });
+
+export const supersedeClinicalDocument = (request: {
+  documentId: string;
+  expectedVersion: number;
+  replacementDocumentId: string;
+  reason: string;
+  operationId?: string;
+}) => invoke<OnlineDocumentMutationResult>("clinical_documents_supersede", { request });
+
+export const voidClinicalDocument = (request: {
+  documentId: string;
+  expectedVersion: number;
+  reason: string;
+  operationId?: string;
+}) => invoke<OnlineDocumentMutationResult>("clinical_documents_void", { request });
+
+export const checkClinicalDocumentOperationResult = (operationId: string) =>
+  invoke<OnlineDocumentMutationResult>("clinical_documents_check_operation_result", {
+    request: { operationId },
+  });
+
+export const getClinicalDocumentHistory = (request: {
+  documentId: string;
+  page?: number;
+  shows?: number;
+}) => invoke<ClinicalDocumentPage<ClinicalDocumentHistoryEntry>>("clinical_documents_get_history", { request });
+
+export const downloadClinicalDocumentArtifact = (request: {
+  documentId: string;
+  copyKind: CopyKind;
+}) => invoke<DownloadedDocumentArtifact>("clinical_documents_download_artifact", { request });
+
+export const openClinicalDocumentArtifactPdf = (request: {
+  documentId: string;
+  copyKind: CopyKind;
+}) => invoke<OpenedDocumentArtifact>("clinical_documents_open_artifact_pdf", { request });
+
+export const retryClinicalDocumentArtifact = (request: {
+  documentId: string;
+  copyKind: CopyKind;
+}) => invoke<ClinicalDocumentArtifact>("clinical_documents_retry_artifact", { request });
+
+export const createClinicalDocumentGrant = (request: {
+  documentId: string;
+  actions: DocumentGrantAction[];
+  operationId?: string;
+}) => invoke<DocumentGrantIssued>("clinical_documents_create_grant", { request });
+
+export const listClinicalDocumentGrants = (documentId: string) =>
+  invoke<ClinicalDocumentPage<DocumentGrant>>("clinical_documents_list_grants", {
+    request: { documentId },
+  });
+
+export const revokeClinicalDocumentGrant = (grantId: string) =>
+  invoke<DocumentGrant>("clinical_documents_revoke_grant", {
+    request: { grantId },
+  });

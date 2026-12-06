@@ -120,6 +120,7 @@ fn access() -> AccountAccess {
         status: AccessStatus::Active,
         allowed_actions: vec!["RegisterPatient".into(), "UpdatePatientProfile".into()],
         clinical_permissions: None,
+        clinical_document_permissions: None,
         checked_at_millis: 10,
     }
 }

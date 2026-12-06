@@ -1,0 +1,467 @@
+use super::super::domain::{
+    ClinicalDocumentError, ClinicalDocumentState, ClinicalDocumentView,
+    CreateDiagnosticOrderDraftInput, CreatePrescriptionDraftInput, DiagnosticOrderItemInput,
+    DiagnosticOrderItemResponse, DocumentDraftSaved, DocumentStatus, DocumentType,
+    PrescriptionItemInput, PrescriptionItemResponse, Result, UpdateDiagnosticOrderDraftInput,
+    UpdatePrescriptionDraftInput, validate_uuid_v7,
+};
+use super::super::repository::{LocalDocumentRow, SqliteClinicalDocumentRepository};
+use super::queries::read_document_view;
+use crate::components::identity::domain::AccountAccess;
+use crate::components::sync::adapters::outbound::SqliteOperationStore;
+use crate::components::sync::application::record_operation;
+use crate::components::sync::domain::NewOperation;
+use crate::shared_kernel::id::OperationId;
+use crate::shared_kernel::{Clock, IdGenerator, NightingaleError};
+use rusqlite::{Connection, TransactionBehavior};
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DraftEditBase {
+    Accepted(i64),
+    LocalOperation(OperationId),
+}
+
+fn require_draft(access: &AccountAccess, action: &str) -> Result<()> {
+    if access.can_draft_clinical_documents() && access.allows_offline(action) {
+        Ok(())
+    } else {
+        Err(ClinicalDocumentError::permission_denied(
+            "no tiene permiso para crear o editar borradores de documentos clínicos",
+        ))
+    }
+}
+
+fn local_error(error: NightingaleError) -> ClinicalDocumentError {
+    let code = serde_json::to_value(error.code)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "INTERNAL_ERROR".to_owned());
+    ClinicalDocumentError::new(code, error.message)
+}
+
+fn storage_error(error: rusqlite::Error) -> ClinicalDocumentError {
+    ClinicalDocumentError::internal(error.to_string())
+}
+
+fn now_millis(clock: &impl Clock) -> Result<i64> {
+    Ok(clock
+        .now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| ClinicalDocumentError::internal("reloj local no disponible"))?
+        .as_millis() as i64)
+}
+
+fn build_rx_items(
+    items: &[PrescriptionItemInput],
+    ids: &impl IdGenerator,
+) -> Vec<PrescriptionItemResponse> {
+    items
+        .iter()
+        .enumerate()
+        .map(|(idx, item)| PrescriptionItemResponse {
+            id: ids.new_id().to_string(),
+            position: (idx + 1) as i64,
+            medication_name: item.medication_name.clone(),
+            strength: item.strength.clone(),
+            dosage_form: item.dosage_form.clone(),
+            dosage_instructions: item.dosage_instructions.clone(),
+            route: item.route.clone(),
+            frequency: item.frequency.clone(),
+            duration: item.duration.clone(),
+            quantity: item.quantity.clone(),
+            item_notes: item.item_notes.clone(),
+        })
+        .collect()
+}
+
+fn build_order_items(
+    items: &[DiagnosticOrderItemInput],
+    ids: &impl IdGenerator,
+) -> Vec<DiagnosticOrderItemResponse> {
+    items
+        .iter()
+        .enumerate()
+        .map(|(idx, item)| DiagnosticOrderItemResponse {
+            id: ids.new_id().to_string(),
+            position: (idx + 1) as i64,
+            exam_name: item.exam_name.clone(),
+            item_notes: item.item_notes.clone(),
+        })
+        .collect()
+}
+
+fn resolve_update_base(
+    connection: &Connection,
+    access: &AccountAccess,
+    current: &ClinicalDocumentView,
+    base: &DraftEditBase,
+) -> Result<(i64, Vec<OperationId>)> {
+    let (expected_version, depends_on) = match (base, &current.accepted, &current.provisional) {
+        (DraftEditBase::Accepted(version), Some(accepted), None)
+            if *version > 0 && accepted.version == *version =>
+        {
+            (*version, Vec::new())
+        }
+        (DraftEditBase::LocalOperation(op_id), _, Some(provisional))
+            if provisional.operation_id == op_id.as_str() =>
+        {
+            if current.operations.iter().any(|operation| {
+                !matches!(
+                    operation.status.as_str(),
+                    "pending" | "in_flight" | "unknown" | "retryable" | "accepted"
+                )
+            }) {
+                return Err(ClinicalDocumentError::dependency_failed(
+                    "revise la operación clínica previa del documento",
+                ));
+            }
+            let version = provisional.expected_version.checked_add(1).ok_or_else(|| {
+                ClinicalDocumentError::version_conflict("versión local fuera de rango")
+            })?;
+            (version, vec![op_id.clone()])
+        }
+        _ => {
+            return Err(ClinicalDocumentError::version_conflict(
+                "el documento cambió; consulte de nuevo antes de editar",
+            ));
+        }
+    };
+
+    for dependency in &depends_on {
+        let result = SqliteOperationStore
+            .operation_result(connection, &access.context, dependency)
+            .map_err(local_error)?
+            .ok_or_else(|| {
+                ClinicalDocumentError::dependency_failed("la operación previa no está disponible")
+            })?;
+        if result.review_code.is_some()
+            || !matches!(
+                result.status.as_str(),
+                "pending" | "in_flight" | "unknown" | "retryable" | "accepted"
+            )
+        {
+            return Err(ClinicalDocumentError::dependency_failed(
+                "revise la operación previa del documento",
+            ));
+        }
+    }
+
+    Ok((expected_version, depends_on))
+}
+
+struct PendingDraftOp<'a> {
+    action: &'a str,
+    expected_version: i64,
+    depends_on: Vec<OperationId>,
+    payload: Value,
+    draft_state: &'a ClinicalDocumentState,
+}
+
+fn persist_draft_operation(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    op: PendingDraftOp<'_>,
+) -> Result<DocumentDraftSaved> {
+    let created_at = now_millis(clock)?;
+    let tx = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(storage_error)?;
+    let operation_id = record_operation(
+        &tx,
+        &SqliteOperationStore,
+        ids,
+        clock,
+        NewOperation {
+            context: access.context.clone(),
+            depends_on: op.depends_on,
+            action: op.action.to_owned(),
+            entity_type: "clinical_document".to_owned(),
+            entity_key: Value::String(op.draft_state.id.clone()),
+            expected_version: op.expected_version,
+            payload: op.payload.clone(),
+            occurred_at_local: None,
+        },
+    )
+    .map_err(local_error)?;
+
+    let operation_id_str = operation_id.to_string();
+    let local_row = LocalDocumentRow {
+        operation_id: operation_id_str.clone(),
+        document_id: op.draft_state.id.clone(),
+        patient_id: op.draft_state.patient_id.clone(),
+        appointment_id: op.draft_state.appointment_id.clone(),
+        document_type: op.draft_state.document_type,
+        action: op.action.to_owned(),
+        expected_version: op.expected_version,
+        payload: op.payload,
+        draft_state: op.draft_state.clone(),
+        created_at,
+    };
+    SqliteClinicalDocumentRepository::save_local(&tx, &access.context, &local_row)?;
+    tx.commit().map_err(storage_error)?;
+
+    let view =
+        read_document_view(connection, &access.context, &op.draft_state.id)?.ok_or_else(|| {
+            ClinicalDocumentError::internal("no se pudo leer el borrador recién guardado")
+        })?;
+
+    Ok(DocumentDraftSaved {
+        document_id: op.draft_state.id.clone(),
+        operation_id: operation_id_str,
+        view,
+    })
+}
+
+pub fn create_prescription_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    input: &CreatePrescriptionDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "CreatePrescriptionDraft";
+    require_draft(access, ACTION)?;
+    let validated = input.validate()?;
+    let document_id = ids.new_id().to_string();
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    let draft_state = ClinicalDocumentState {
+        id: document_id,
+        account_id: access.context.account_id.as_str().to_owned(),
+        patient_id: validated.patient_id,
+        document_type: DocumentType::Prescription,
+        status: DocumentStatus::Draft,
+        appointment_id: validated.appointment_id,
+        encounter_id: validated.encounter_id,
+        professional_id: None,
+        draft_author_user_id: access.context.user_id.as_str().to_owned(),
+        issued_by_user_id: None,
+        document_number: None,
+        issued_at: None,
+        issued_date: None,
+        issued_time_zone: None,
+        general_instructions: validated.general_instructions,
+        clinical_reason: None,
+        header_snapshot: None,
+        professional_snapshot: None,
+        patient_snapshot: None,
+        template_version: "v1".to_owned(),
+        supersedes_document_id: None,
+        superseded_by_document_id: None,
+        voided_at: None,
+        void_reason: None,
+        prescription_items: build_rx_items(&validated.items, ids),
+        diagnostic_order_items: Vec::new(),
+        artifacts: Vec::new(),
+        created_at: None,
+        updated_at: None,
+        version: 0,
+    };
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version: 0,
+            depends_on: Vec::new(),
+            payload,
+            draft_state: &draft_state,
+        },
+    )
+}
+
+pub fn create_diagnostic_order_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    input: &CreateDiagnosticOrderDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "CreateDiagnosticOrderDraft";
+    require_draft(access, ACTION)?;
+    let validated = input.validate()?;
+    let document_id = ids.new_id().to_string();
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    let draft_state = ClinicalDocumentState {
+        id: document_id,
+        account_id: access.context.account_id.as_str().to_owned(),
+        patient_id: validated.patient_id,
+        document_type: DocumentType::DiagnosticOrder,
+        status: DocumentStatus::Draft,
+        appointment_id: validated.appointment_id,
+        encounter_id: validated.encounter_id,
+        professional_id: None,
+        draft_author_user_id: access.context.user_id.as_str().to_owned(),
+        issued_by_user_id: None,
+        document_number: None,
+        issued_at: None,
+        issued_date: None,
+        issued_time_zone: None,
+        general_instructions: validated.general_instructions,
+        clinical_reason: Some(validated.clinical_reason),
+        header_snapshot: None,
+        professional_snapshot: None,
+        patient_snapshot: None,
+        template_version: "v1".to_owned(),
+        supersedes_document_id: None,
+        superseded_by_document_id: None,
+        voided_at: None,
+        void_reason: None,
+        prescription_items: Vec::new(),
+        diagnostic_order_items: build_order_items(&validated.items, ids),
+        artifacts: Vec::new(),
+        created_at: None,
+        updated_at: None,
+        version: 0,
+    };
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version: 0,
+            depends_on: Vec::new(),
+            payload,
+            draft_state: &draft_state,
+        },
+    )
+}
+
+pub fn update_prescription_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    document_id: &str,
+    base: &DraftEditBase,
+    input: &UpdatePrescriptionDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "UpdatePrescriptionDraft";
+    require_draft(access, ACTION)?;
+    let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
+    let validated = input.validate()?;
+
+    let current = read_document_view(connection, &access.context, &document_id)?
+        .ok_or_else(|| ClinicalDocumentError::not_found("documento clínico no encontrado"))?;
+
+    if current.visible.document_type != DocumentType::Prescription {
+        return Err(ClinicalDocumentError::validation(
+            "el documento no es un récipe médico",
+        ));
+    }
+    if current.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::invalid_state(
+            "solo se pueden editar documentos en estado borrador",
+        ));
+    }
+
+    let (expected_version, depends_on) = resolve_update_base(connection, access, &current, base)?;
+
+    let mut next_state = current.visible;
+    if let Some(appointment_id) = &validated.appointment_id {
+        next_state.appointment_id = appointment_id.clone();
+    }
+    if let Some(encounter_id) = &validated.encounter_id {
+        next_state.encounter_id = encounter_id.clone();
+    }
+    if let Some(items) = &validated.items {
+        next_state.prescription_items = build_rx_items(items, ids);
+    }
+    if let Some(instructions) = &validated.general_instructions {
+        next_state.general_instructions = instructions.clone();
+    }
+
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version,
+            depends_on,
+            payload,
+            draft_state: &next_state,
+        },
+    )
+}
+
+pub fn update_diagnostic_order_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    document_id: &str,
+    base: &DraftEditBase,
+    input: &UpdateDiagnosticOrderDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "UpdateDiagnosticOrderDraft";
+    require_draft(access, ACTION)?;
+    let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
+    let validated = input.validate()?;
+
+    let current = read_document_view(connection, &access.context, &document_id)?
+        .ok_or_else(|| ClinicalDocumentError::not_found("documento clínico no encontrado"))?;
+
+    if current.visible.document_type != DocumentType::DiagnosticOrder {
+        return Err(ClinicalDocumentError::validation(
+            "el documento no es una orden de diagnóstico",
+        ));
+    }
+    if current.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::invalid_state(
+            "solo se pueden editar documentos en estado borrador",
+        ));
+    }
+
+    let (expected_version, depends_on) = resolve_update_base(connection, access, &current, base)?;
+
+    let mut next_state = current.visible;
+    if let Some(appointment_id) = &validated.appointment_id {
+        next_state.appointment_id = appointment_id.clone();
+    }
+    if let Some(encounter_id) = &validated.encounter_id {
+        next_state.encounter_id = encounter_id.clone();
+    }
+    if let Some(reason) = &validated.clinical_reason {
+        next_state.clinical_reason = Some(reason.clone());
+    }
+    if let Some(items) = &validated.items {
+        next_state.diagnostic_order_items = build_order_items(items, ids);
+    }
+    if let Some(instructions) = &validated.general_instructions {
+        next_state.general_instructions = instructions.clone();
+    }
+
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version,
+            depends_on,
+            payload,
+            draft_state: &next_state,
+        },
+    )
+}

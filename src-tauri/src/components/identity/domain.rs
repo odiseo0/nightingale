@@ -77,6 +77,21 @@ impl ClinicalPermissions {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClinicalDocumentAccess {
+    #[default]
+    None,
+    Granted,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClinicalDocumentPermissions {
+    pub clinical_documents_read: ClinicalDocumentAccess,
+    pub clinical_documents_draft: ClinicalDocumentAccess,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountAccess {
     pub context: OperationContext,
@@ -84,6 +99,7 @@ pub struct AccountAccess {
     pub status: AccessStatus,
     pub allowed_actions: Vec<String>,
     pub clinical_permissions: Option<ClinicalPermissions>,
+    pub clinical_document_permissions: Option<ClinicalDocumentPermissions>,
     pub checked_at_millis: i64,
 }
 
@@ -94,6 +110,30 @@ impl AccountAccess {
             .map_or(ClinicalLevel::None, |permissions| {
                 permissions.level(section)
             })
+    }
+
+    pub fn clinical_document_read(&self) -> ClinicalDocumentAccess {
+        self.clinical_document_permissions
+            .map_or(ClinicalDocumentAccess::None, |permissions| {
+                permissions.clinical_documents_read
+            })
+    }
+
+    pub fn clinical_document_draft(&self) -> ClinicalDocumentAccess {
+        self.clinical_document_permissions
+            .map_or(ClinicalDocumentAccess::None, |permissions| {
+                permissions.clinical_documents_draft
+            })
+    }
+
+    pub fn can_read_clinical_documents(&self) -> bool {
+        self.status == AccessStatus::Active
+            && self.clinical_document_read() == ClinicalDocumentAccess::Granted
+    }
+
+    pub fn can_draft_clinical_documents(&self) -> bool {
+        self.status == AccessStatus::Active
+            && self.clinical_document_draft() == ClinicalDocumentAccess::Granted
     }
 
     pub fn allows_offline(&self, action: &str) -> bool {

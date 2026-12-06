@@ -365,6 +365,7 @@ impl OutboxDispatcher<'_> {
             status: response.status,
             allowed_actions: response.allowed_actions,
             clinical_permissions: Some(response.clinical_permissions),
+            clinical_document_permissions: response.clinical_document_permissions,
             checked_at_millis: millis(clock).map_err(DispatchFailure::Local)?,
         };
         self.local(|connection| {

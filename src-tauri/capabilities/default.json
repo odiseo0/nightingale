@@ -225,6 +225,7 @@
     "allow-clinical-get-measurement-series",
     "allow-clinical-get-growth",
     "allow-account-set-member-clinical-permissions",
+    "allow-account-set-member-clinical-document-permissions",
     "allow-account-list-members",
     "allow-account-get-member-clinical-permissions",
     "allow-account-list-invitations",
@@ -238,6 +239,23 @@
     "allow-vademecum-list-products",
     "allow-vademecum-get-product",
     "allow-vademecum-list-monographs",
-    "allow-vademecum-get-monograph"
+    "allow-vademecum-get-monograph",
+    "allow-clinical-documents-list",
+    "allow-clinical-documents-get",
+    "allow-clinical-documents-create-prescription-draft",
+    "allow-clinical-documents-update-prescription-draft",
+    "allow-clinical-documents-create-diagnostic-order-draft",
+    "allow-clinical-documents-update-diagnostic-order-draft",
+    "allow-clinical-documents-emit",
+    "allow-clinical-documents-supersede",
+    "allow-clinical-documents-void",
+    "allow-clinical-documents-check-operation-result",
+    "allow-clinical-documents-get-history",
+    "allow-clinical-documents-download-artifact",
+    "allow-clinical-documents-open-artifact-pdf",
+    "allow-clinical-documents-retry-artifact",
+    "allow-clinical-documents-create-grant",
+    "allow-clinical-documents-list-grants",
+    "allow-clinical-documents-revoke-grant"
 ]
 }

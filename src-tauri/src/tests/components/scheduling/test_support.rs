@@ -95,6 +95,7 @@ fn access_with_role(role: AccessRole) -> AccountAccess {
         role,
         status: AccessStatus::Active,
         clinical_permissions: None,
+        clinical_document_permissions: None,
         checked_at_millis: 1,
         allowed_actions: [
             "CreateScheduleRule",
@@ -119,7 +120,7 @@ pub fn database() -> Connection {
 }
 
 /// Base con la vista de profesional cuyo `professional_user_id` es el usuario
-/// de la sesión (permite bloqueos globales del propietario).
+/// de la sesiÃ³n (permite bloqueos globales del propietario).
 pub fn database_with_professional() -> Connection {
     let mut c = database();
     let tx = c.transaction().unwrap();

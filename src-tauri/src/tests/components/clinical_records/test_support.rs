@@ -41,6 +41,7 @@ pub fn access() -> AccountAccess {
         status: AccessStatus::Active,
         allowed_actions: vec![],
         clinical_permissions: Some(serde_json::from_value(json!({"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write","carePlans":"read_write","declaredMedications":"read_write","diagnosticReports":"read_write","specialtyTemplates":"read_write"})).unwrap()),
+        clinical_document_permissions: None,
         checked_at_millis: 1,
     }
 }

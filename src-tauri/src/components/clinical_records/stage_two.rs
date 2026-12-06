@@ -1150,6 +1150,42 @@ impl ClinicalRecords<'_> {
             }
         }
 
+        if sources.is_none() && self.access.can_read_clinical_documents() {
+            let docs = crate::components::clinical_documents::repository::SqliteClinicalDocumentRepository::list_accepted_for_patient(
+                self.connection,
+                &self.access.context,
+                patient_id,
+            )
+            .map_err(|_| ClinicalError::new("INTERNAL_ERROR", "almacén de documentos clínicos no disponible"))?;
+            for row in docs {
+                if row.status
+                    == crate::components::clinical_documents::domain::DocumentStatus::Draft
+                {
+                    continue;
+                }
+                let occurred_at = row.state.issued_at.or(row.state.issued_date);
+                let date_precision = occurred_at.as_deref().map(|date| {
+                    match date.len() {
+                        4 => "year",
+                        7 => "month",
+                        10 => "day",
+                        _ => "minute",
+                    }
+                    .into()
+                });
+                items.push(HistoryReference {
+                    entity_type: "clinical_document".into(),
+                    entity_id: row.document_id,
+                    patient_id: row.patient_id,
+                    source_section: "clinical_document".into(),
+                    occurred_at,
+                    date_precision,
+                    version: row.version,
+                    record_status: row.status.as_str().into(),
+                });
+            }
+        }
+
         items.sort_by(|a, b| {
             b.occurred_at
                 .cmp(&a.occurred_at)

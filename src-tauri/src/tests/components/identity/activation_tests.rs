@@ -243,7 +243,7 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                         .to_ascii_lowercase()
                         .contains(&format!("authorization: bearer {OIDC_TOKEN}"))
                 );
-                assert_eq!(body(request)["localSchemaVersion"], 15);
+                assert_eq!(body(request)["localSchemaVersion"], 17);
 
                 return (201, issue());
             }
@@ -952,6 +952,12 @@ fn legacy_missing_or_incomplete_clinical_access_stays_ungranted_for_twelve_secti
             }))
             .unwrap(),
         ),
+        clinical_document_permissions: Some(
+            serde_json::from_value(serde_json::json!({
+                "clinicalDocumentsRead":"granted","clinicalDocumentsDraft":"none"
+            }))
+            .unwrap(),
+        ),
         checked_at_millis: 2,
     };
     let tx = connection.transaction().unwrap();
@@ -973,4 +979,20 @@ fn legacy_missing_or_incomplete_clinical_access_stays_ungranted_for_twelve_secti
         access.clinical_level(ClinicalSection::DeclaredMedications),
         ClinicalLevel::None
     );
+    assert!(access.can_read_clinical_documents());
+    assert!(!access.can_draft_clinical_documents());
+
+    // Denial clears cached clinical document permissions too.
+    let tx = connection.transaction().unwrap();
+    SqliteAccessStore
+        .deny_cached_access(&tx, &user, &device, Some(&account))
+        .unwrap();
+    tx.commit().unwrap();
+    let denied = SqliteAccessStore
+        .access(&connection, &account, &user, &device)
+        .unwrap()
+        .unwrap();
+    assert!(denied.clinical_document_permissions.is_none());
+    assert!(!denied.can_read_clinical_documents());
+    assert!(!denied.can_draft_clinical_documents());
 }

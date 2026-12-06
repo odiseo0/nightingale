@@ -52,6 +52,7 @@ pub enum EntityType {
     SpecialtyRecord,
     DentalFinding,
     DentalTreatment,
+    ClinicalDocument,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -165,6 +166,7 @@ impl EntityType {
             Self::SpecialtyRecord => "specialty_record",
             Self::DentalFinding => "dental_finding",
             Self::DentalTreatment => "dental_treatment",
+            Self::ClinicalDocument => "clinical_document",
         }
     }
 

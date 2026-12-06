@@ -1,0 +1,453 @@
+use super::domain::{
+    ClinicalDocumentError, ClinicalDocumentState, DocumentStatus, DocumentType, Result,
+};
+use crate::shared_kernel::id::OperationContext;
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AcceptedDocumentRow {
+    pub document_id: String,
+    pub patient_id: String,
+    pub appointment_id: Option<String>,
+    pub document_type: DocumentType,
+    pub status: DocumentStatus,
+    pub state: ClinicalDocumentState,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalDocumentRow {
+    pub operation_id: String,
+    pub document_id: String,
+    pub patient_id: String,
+    pub appointment_id: Option<String>,
+    pub document_type: DocumentType,
+    pub action: String,
+    pub expected_version: i64,
+    pub payload: Value,
+    pub draft_state: ClinicalDocumentState,
+    pub created_at: i64,
+}
+
+fn storage_error(error: impl std::fmt::Display) -> ClinicalDocumentError {
+    ClinicalDocumentError::internal(error.to_string())
+}
+
+fn parse_doc_type(raw: &str) -> Result<DocumentType> {
+    match raw {
+        "prescription" => Ok(DocumentType::Prescription),
+        "diagnostic_order" => Ok(DocumentType::DiagnosticOrder),
+        _ => Err(ClinicalDocumentError::internal(
+            "tipo de documento almacenado inválido",
+        )),
+    }
+}
+
+fn parse_doc_status(raw: &str) -> Result<DocumentStatus> {
+    match raw {
+        "draft" => Ok(DocumentStatus::Draft),
+        "issued" => Ok(DocumentStatus::Issued),
+        "superseded" => Ok(DocumentStatus::Superseded),
+        "voided" => Ok(DocumentStatus::Voided),
+        _ => Err(ClinicalDocumentError::internal(
+            "estado de documento almacenado inválido",
+        )),
+    }
+}
+
+type RawAcceptedRow = (String, String, Option<String>, String, String, String, i64);
+type RawLocalRow = (
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    String,
+    i64,
+    String,
+    String,
+    i64,
+);
+
+fn read_accepted_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawAcceptedRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+    ))
+}
+
+fn read_local_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RawLocalRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+        r.get(8)?,
+        r.get(9)?,
+    ))
+}
+
+fn map_accepted(raw: RawAcceptedRow) -> Result<AcceptedDocumentRow> {
+    let (document_id, patient_id, appointment_id, document_type, status, state_json, version) = raw;
+    Ok(AcceptedDocumentRow {
+        document_id,
+        patient_id,
+        appointment_id,
+        document_type: parse_doc_type(&document_type)?,
+        status: parse_doc_status(&status)?,
+        state: serde_json::from_str(&state_json).map_err(storage_error)?,
+        version,
+    })
+}
+
+fn map_local(raw: RawLocalRow) -> Result<LocalDocumentRow> {
+    let (
+        operation_id,
+        document_id,
+        patient_id,
+        appointment_id,
+        document_type,
+        action,
+        expected_version,
+        payload_json,
+        draft_state_json,
+        created_at,
+    ) = raw;
+    Ok(LocalDocumentRow {
+        operation_id,
+        document_id,
+        patient_id,
+        appointment_id,
+        document_type: parse_doc_type(&document_type)?,
+        action,
+        expected_version,
+        payload: serde_json::from_str(&payload_json).map_err(storage_error)?,
+        draft_state: serde_json::from_str(&draft_state_json).map_err(storage_error)?,
+        created_at,
+    })
+}
+
+pub struct SqliteClinicalDocumentRepository;
+
+impl SqliteClinicalDocumentRepository {
+    pub fn upsert_accepted(
+        tx: &Transaction,
+        scope: &OperationContext,
+        state: &ClinicalDocumentState,
+    ) -> Result<()> {
+        let state_json = serde_json::to_string(state).map_err(storage_error)?;
+        tx.execute(
+            "INSERT INTO clinical_document_accepted
+                (account_id, user_id, device_id, document_id, patient_id, appointment_id, document_type, status, state, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (account_id, user_id, device_id, document_id) DO UPDATE SET
+                patient_id = excluded.patient_id,
+                appointment_id = excluded.appointment_id,
+                document_type = excluded.document_type,
+                status = excluded.status,
+                state = excluded.state,
+                version = excluded.version
+             WHERE excluded.version >= clinical_document_accepted.version",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                state.id,
+                state.patient_id,
+                state.appointment_id,
+                state.document_type.as_str(),
+                state.status.as_str(),
+                state_json,
+                state.version,
+            ],
+        )
+        .map_err(storage_error)?;
+        Ok(())
+    }
+
+    pub fn remove_accepted(
+        tx: &Transaction,
+        scope: &OperationContext,
+        document_id: &str,
+    ) -> Result<()> {
+        tx.execute(
+            "DELETE FROM clinical_document_accepted
+             WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND document_id = ?4",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                document_id,
+            ],
+        )
+        .map_err(storage_error)?;
+        Ok(())
+    }
+
+    pub fn reset_accepted(tx: &Transaction, scope: &OperationContext) -> Result<()> {
+        tx.execute(
+            "DELETE FROM clinical_document_accepted
+             WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+            ],
+        )
+        .map_err(storage_error)?;
+        Ok(())
+    }
+
+    pub fn get_accepted(
+        connection: &Connection,
+        scope: &OperationContext,
+        document_id: &str,
+    ) -> Result<Option<AcceptedDocumentRow>> {
+        let row = connection
+            .query_row(
+                "SELECT document_id, patient_id, appointment_id, document_type, status, state, version
+                 FROM clinical_document_accepted
+                 WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND document_id = ?4",
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    document_id,
+                ],
+                read_accepted_row,
+            )
+            .optional()
+            .map_err(storage_error)?;
+        row.map(map_accepted).transpose()
+    }
+
+    pub fn list_accepted_for_patient(
+        connection: &Connection,
+        scope: &OperationContext,
+        patient_id: &str,
+    ) -> Result<Vec<AcceptedDocumentRow>> {
+        let mut stmt = connection
+            .prepare(
+                "SELECT document_id, patient_id, appointment_id, document_type, status, state, version
+                 FROM clinical_document_accepted
+                 WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND patient_id = ?4
+                 ORDER BY document_id DESC",
+            )
+            .map_err(storage_error)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    patient_id,
+                ],
+                read_accepted_row,
+            )
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?;
+        rows.into_iter().map(map_accepted).collect()
+    }
+
+    pub fn list_accepted_for_appointment(
+        connection: &Connection,
+        scope: &OperationContext,
+        appointment_id: &str,
+    ) -> Result<Vec<AcceptedDocumentRow>> {
+        let mut stmt = connection
+            .prepare(
+                "SELECT document_id, patient_id, appointment_id, document_type, status, state, version
+                 FROM clinical_document_accepted
+                 WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND appointment_id = ?4
+                 ORDER BY document_id DESC",
+            )
+            .map_err(storage_error)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    appointment_id,
+                ],
+                read_accepted_row,
+            )
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?;
+        rows.into_iter().map(map_accepted).collect()
+    }
+
+    pub fn list_accepted_all(
+        connection: &Connection,
+        scope: &OperationContext,
+    ) -> Result<Vec<AcceptedDocumentRow>> {
+        let mut stmt = connection
+            .prepare(
+                "SELECT document_id, patient_id, appointment_id, document_type, status, state, version
+                 FROM clinical_document_accepted
+                 WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+                 ORDER BY document_id DESC",
+            )
+            .map_err(storage_error)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                ],
+                read_accepted_row,
+            )
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?;
+        rows.into_iter().map(map_accepted).collect()
+    }
+
+    pub fn save_local(
+        tx: &Transaction,
+        scope: &OperationContext,
+        row: &LocalDocumentRow,
+    ) -> Result<()> {
+        let payload_json = serde_json::to_string(&row.payload).map_err(storage_error)?;
+        let draft_json = serde_json::to_string(&row.draft_state).map_err(storage_error)?;
+        tx.execute(
+            "INSERT INTO clinical_document_local
+                (account_id, user_id, device_id, operation_id, document_id, patient_id, appointment_id, document_type, action, expected_version, payload, draft_state, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                row.operation_id,
+                row.document_id,
+                row.patient_id,
+                row.appointment_id,
+                row.document_type.as_str(),
+                row.action,
+                row.expected_version,
+                payload_json,
+                draft_json,
+                row.created_at,
+            ],
+        )
+        .map_err(storage_error)?;
+        Ok(())
+    }
+
+    pub fn list_local_for_document(
+        connection: &Connection,
+        scope: &OperationContext,
+        document_id: &str,
+    ) -> Result<Vec<LocalDocumentRow>> {
+        let mut stmt = connection
+            .prepare(
+                "SELECT operation_id, document_id, patient_id, appointment_id, document_type, action, expected_version, payload, draft_state, created_at
+                 FROM clinical_document_local
+                 WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND document_id = ?4
+                 ORDER BY created_at ASC, operation_id ASC",
+            )
+            .map_err(storage_error)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    document_id,
+                ],
+                read_local_row,
+            )
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?;
+        rows.into_iter().map(map_local).collect()
+    }
+
+    pub fn list_local_for_patient(
+        connection: &Connection,
+        scope: &OperationContext,
+        patient_id: &str,
+    ) -> Result<Vec<LocalDocumentRow>> {
+        let mut stmt = connection
+            .prepare(
+                "SELECT operation_id, document_id, patient_id, appointment_id, document_type, action, expected_version, payload, draft_state, created_at
+                 FROM clinical_document_local
+                 WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND patient_id = ?4
+                 ORDER BY created_at ASC, operation_id ASC",
+            )
+            .map_err(storage_error)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    patient_id,
+                ],
+                read_local_row,
+            )
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?;
+        rows.into_iter().map(map_local).collect()
+    }
+
+    pub fn list_local_all(
+        connection: &Connection,
+        scope: &OperationContext,
+    ) -> Result<Vec<LocalDocumentRow>> {
+        let mut stmt = connection
+            .prepare(
+                "SELECT operation_id, document_id, patient_id, appointment_id, document_type, action, expected_version, payload, draft_state, created_at
+                 FROM clinical_document_local
+                 WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+                 ORDER BY created_at ASC, operation_id ASC",
+            )
+            .map_err(storage_error)?;
+        let rows = stmt
+            .query_map(
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                ],
+                read_local_row,
+            )
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?;
+        rows.into_iter().map(map_local).collect()
+    }
+
+    pub fn delete_local_operation(
+        tx: &Transaction,
+        scope: &OperationContext,
+        operation_id: &str,
+    ) -> Result<()> {
+        tx.execute(
+            "DELETE FROM clinical_document_local
+             WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND operation_id = ?4",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                operation_id,
+            ],
+        )
+        .map_err(storage_error)?;
+        Ok(())
+    }
+}

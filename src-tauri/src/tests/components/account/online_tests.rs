@@ -35,6 +35,7 @@ fn access() -> AccountAccess {
             "SetAccountStatus".into(),
         ],
         clinical_permissions: None,
+        clinical_document_permissions: None,
         checked_at_millis: 1,
     }
 }

@@ -262,7 +262,7 @@ fn upgrade_from_seven_keeps_data_and_failed_eight_rolls_back() {
         connection
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        15
+        17
     );
     assert!(connection.table_exists(None, "schedule_rule_view").unwrap());
     assert!(

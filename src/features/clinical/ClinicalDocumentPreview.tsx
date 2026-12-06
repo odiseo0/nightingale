@@ -1,0 +1,483 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  ArrowsClockwise,
+  CircleNotch,
+  DownloadSimple,
+  FilePdf,
+  Printer,
+  WarningCircle,
+} from "@phosphor-icons/react";
+import {
+  downloadClinicalDocumentArtifact,
+  openClinicalDocumentArtifactPdf,
+  retryClinicalDocumentArtifact,
+  type ClinicalDocumentView,
+  type CopyKind,
+} from "../../shared/api/clinical-documents";
+import {
+  ARTIFACT_STATUS_LABELS,
+  COPY_KIND_LABELS,
+  DOCUMENT_TYPE_LABELS,
+  formatDocumentError,
+  formatHeaderAddress,
+} from "./document-helpers";
+import { formatClinicalKnownDate } from "./record-helpers";
+
+interface Props {
+  view: ClinicalDocumentView;
+  patientName: string;
+  identityLine: string;
+  zone: string;
+  onChanged: () => Promise<void> | void;
+}
+
+const PRESCRIPTION_TABS: Array<{ kind: "pharmacy" | "patient"; label: string }> = [
+  { kind: "pharmacy", label: "Copia farmacia" },
+  { kind: "patient", label: "Copia paciente" },
+];
+
+export default function ClinicalDocumentPreview({
+  view,
+  patientName,
+  identityLine,
+  zone,
+  onChanged,
+}: Props) {
+  const doc = view.visible;
+  const isDraft = doc.status === "draft";
+  const isPrescription = doc.documentType === "prescription";
+
+  const tabBaseId = useId();
+  const [activeRxTab, setActiveRxTab] = useState<"pharmacy" | "patient">("pharmacy");
+  const tabRefs = useRef<Record<"pharmacy" | "patient", HTMLButtonElement | null>>({
+    pharmacy: null,
+    patient: null,
+  });
+
+  const activeObjectUrlsRef = useRef<string[]>([]);
+  const [artifactBusy, setArtifactBusy] = useState<"open" | "download" | "retry" | null>(null);
+  const [artifactNotice, setArtifactNotice] = useState<string | null>(null);
+  const [artifactError, setArtifactError] = useState<string | null>(null);
+
+  const revokeAllObjectUrls = () => {
+    for (const url of activeObjectUrlsRef.current) {
+      URL.revokeObjectURL(url);
+    }
+    activeObjectUrlsRef.current = [];
+  };
+
+  useEffect(() => {
+    setArtifactNotice(null);
+    setArtifactError(null);
+    setArtifactBusy(null);
+    return () => {
+      revokeAllObjectUrls();
+    };
+  }, [doc.id]);
+
+  const activeCopyKind: CopyKind = isPrescription ? activeRxTab : "diagnostic_order";
+  const activeArtifact =
+    doc.artifacts.find((item) => item.copyKind === activeCopyKind) ?? null;
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, current: "pharmacy" | "patient") {
+    let next: "pharmacy" | "patient" | null = null;
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      next = current === "pharmacy" ? "patient" : "pharmacy";
+    } else if (event.key === "Home") {
+      next = "pharmacy";
+    } else if (event.key === "End") {
+      next = "patient";
+    }
+    if (next) {
+      event.preventDefault();
+      setActiveRxTab(next);
+      tabRefs.current[next]?.focus();
+    }
+  }
+
+  async function handleOpenPdf() {
+    if (artifactBusy) return;
+    setArtifactBusy("open");
+    setArtifactError(null);
+    setArtifactNotice(null);
+    try {
+      const result = await openClinicalDocumentArtifactPdf({
+        documentId: doc.id,
+        copyKind: activeCopyKind,
+      });
+      if (result.opened) {
+        setArtifactNotice(`PDF abierto en el visor del sistema (${result.fileName}).`);
+      }
+    } catch (err: unknown) {
+      setArtifactError(formatDocumentError(err));
+    } finally {
+      setArtifactBusy(null);
+    }
+  }
+
+  async function handleDownloadPdf() {
+    if (artifactBusy) return;
+    setArtifactBusy("download");
+    setArtifactError(null);
+    setArtifactNotice(null);
+    try {
+      const file = await downloadClinicalDocumentArtifact({
+        documentId: doc.id,
+        copyKind: activeCopyKind,
+      });
+      const blob = new Blob([new Uint8Array(file.bytes)], {
+        type: file.contentType || "application/pdf",
+      });
+      const url = URL.createObjectURL(blob);
+      activeObjectUrlsRef.current.push(url);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = file.fileName;
+      anchor.style.display = "none";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+        activeObjectUrlsRef.current = activeObjectUrlsRef.current.filter((item) => item !== url);
+      }, 1000);
+      setArtifactNotice(`PDF descargado (${file.fileName}).`);
+    } catch (err: unknown) {
+      setArtifactError(formatDocumentError(err));
+    } finally {
+      setArtifactBusy(null);
+    }
+  }
+
+  async function handleRetryArtifact() {
+    if (artifactBusy) return;
+    setArtifactBusy("retry");
+    setArtifactError(null);
+    setArtifactNotice(null);
+    try {
+      await retryClinicalDocumentArtifact({
+        documentId: doc.id,
+        copyKind: activeCopyKind,
+      });
+      setArtifactNotice("Se solicitó regenerar el PDF. Actualizando estado…");
+      await onChanged();
+    } catch (err: unknown) {
+      setArtifactError(formatDocumentError(err));
+    } finally {
+      setArtifactBusy(null);
+    }
+  }
+
+  const headerLine = doc.headerSnapshot ? formatHeaderAddress(doc.headerSnapshot) : "";
+  const patientDisplay = doc.patientSnapshot?.fullName ?? patientName;
+  const patientMeta =
+    doc.patientSnapshot?.documentLabel ?? (identityLine || "Sin documento registrado");
+  const professionalDisplay = doc.professionalSnapshot?.publicName ?? "Profesional titular";
+  const issuedDisplay = doc.issuedDate
+    ? formatClinicalKnownDate(doc.issuedDate, doc.issuedTimeZone ?? zone)
+    : doc.issuedAt
+      ? formatClinicalKnownDate(doc.issuedAt, doc.issuedTimeZone ?? zone)
+      : null;
+
+  return (
+    <div className="cd-preview-wrap">
+      {isPrescription && (
+        <div
+          className="cd-tablist"
+          role="tablist"
+          aria-label="Copias del récipe"
+        >
+          {PRESCRIPTION_TABS.map((tab) => {
+            const selected = activeRxTab === tab.kind;
+            return (
+              <button
+                key={tab.kind}
+                ref={(el) => {
+                  tabRefs.current[tab.kind] = el;
+                }}
+                id={`${tabBaseId}-${tab.kind}-tab`}
+                type="button"
+                role="tab"
+                className="cd-tab"
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setActiveRxTab(tab.kind)}
+                onKeyDown={(event) => handleTabKeyDown(event, tab.kind)}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!isDraft && (
+        <section className="cd-artifact-strip" aria-label="Archivo PDF privado">
+          <div className="cd-artifact-info">
+            <FilePdf size={18} aria-hidden="true" />
+            <div>
+              <strong>{COPY_KIND_LABELS[activeCopyKind]}</strong>
+              <p className="small muted">
+                {activeArtifact
+                  ? ARTIFACT_STATUS_LABELS[activeArtifact.status]
+                  : "PDF pendiente de generación"}
+                {activeArtifact?.lastErrorCode ? ` · Código: ${activeArtifact.lastErrorCode}` : ""}
+              </p>
+            </div>
+          </div>
+
+          <div className="group">
+            {activeArtifact?.status === "ready" ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn--primary small-button"
+                  disabled={artifactBusy !== null}
+                  onClick={() => void handleOpenPdf()}
+                >
+                  {artifactBusy === "open" ? (
+                    <CircleNotch size={14} aria-hidden="true" />
+                  ) : (
+                    <Printer size={14} aria-hidden="true" />
+                  )}
+                  {artifactBusy === "open" ? "Abriendo…" : "Abrir / imprimir PDF"}
+                </button>
+                <button
+                  type="button"
+                  className="btn small-button"
+                  disabled={artifactBusy !== null}
+                  onClick={() => void handleDownloadPdf()}
+                >
+                  {artifactBusy === "download" ? (
+                    <CircleNotch size={14} aria-hidden="true" />
+                  ) : (
+                    <DownloadSimple size={14} aria-hidden="true" />
+                  )}
+                  {artifactBusy === "download" ? "Descargando…" : "Descargar PDF"}
+                </button>
+              </>
+            ) : activeArtifact?.status === "pending" ? (
+              <button
+                type="button"
+                className="btn small-button"
+                disabled={artifactBusy !== null}
+                onClick={() => void onChanged()}
+              >
+                <ArrowsClockwise size={14} aria-hidden="true" />
+                Actualizar estado
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn small-button"
+                disabled={artifactBusy !== null}
+                onClick={() => void handleRetryArtifact()}
+              >
+                {artifactBusy === "retry" ? (
+                  <CircleNotch size={14} aria-hidden="true" />
+                ) : (
+                  <ArrowsClockwise size={14} aria-hidden="true" />
+                )}
+                {artifactBusy === "retry" ? "Reintentando…" : "Reintentar PDF"}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {artifactError && (
+        <p className="notice small" role="alert">
+          {artifactError}
+        </p>
+      )}
+      {artifactNotice && (
+        <p className="notice small" role="status" aria-live="polite">
+          {artifactNotice}
+        </p>
+      )}
+
+      <article className="cd-sheet" aria-label="Vista previa del documento clínico">
+        {isDraft && (
+          <div className="cd-draft-banner" role="status">
+            <WarningCircle size={18} aria-hidden="true" />
+            <span>BORRADOR — NO EMITIDO</span>
+          </div>
+        )}
+
+        <header className="cd-sheet-header">
+          <div>
+            <p className="cd-sheet-eyebrow">
+              {doc.headerSnapshot?.displayName ?? "Nightingale · Vista previa de borrador"}
+            </p>
+            <h3 className="cd-sheet-title">{DOCUMENT_TYPE_LABELS[doc.documentType]}</h3>
+            {headerLine ? (
+              <p className="small muted">{headerLine}</p>
+            ) : isDraft ? (
+              <p className="small muted">
+                Los datos de sede, número oficial y código de verificación se fijan al emitir.
+              </p>
+            ) : null}
+          </div>
+
+          <div className="cd-sheet-meta">
+            {doc.documentNumber && (
+              <p className="cd-doc-number tabular">{doc.documentNumber}</p>
+            )}
+            {issuedDisplay && (
+              <p className="small muted tabular">Fecha de emisión: {issuedDisplay}</p>
+            )}
+            {isPrescription && (
+              <p className="small cd-copy-tag">{COPY_KIND_LABELS[activeCopyKind]}</p>
+            )}
+          </div>
+        </header>
+
+        <dl className="cd-sheet-parties">
+          <div>
+            <dt>Paciente</dt>
+            <dd>
+              <strong>{patientDisplay}</strong>
+              <span className="small muted">{patientMeta}</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Profesional</dt>
+            <dd>
+              <strong>{professionalDisplay}</strong>
+            </dd>
+          </div>
+        </dl>
+
+        {isPrescription ? (
+          PRESCRIPTION_TABS.map((tab) => {
+            const isActive = activeRxTab === tab.kind;
+            return (
+              <div
+                key={tab.kind}
+                role="tabpanel"
+                aria-labelledby={`${tabBaseId}-${tab.kind}-tab`}
+                hidden={!isActive}
+                tabIndex={isActive ? 0 : undefined}
+              >
+                <div className="cd-panel-body">
+                  {doc.prescriptionItems.length === 0 ? (
+                    <p className="muted">Sin medicamentos registrados.</p>
+                  ) : tab.kind === "pharmacy" ? (
+                    <ol className="cd-rx-list">
+                      {doc.prescriptionItems.map((item) => (
+                        <li key={item.id} className="cd-rx-item">
+                          <div className="cd-rx-item-head">
+                            <strong>
+                              <span className="tabular">{item.position}.</span>{" "}
+                              {item.medicationName}
+                            </strong>
+                            {(item.strength || item.dosageForm || item.quantity) && (
+                              <span className="small muted">
+                                {[item.strength, item.dosageForm, item.quantity ? `Cant.: ${item.quantity}` : null]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </span>
+                            )}
+                          </div>
+                          <p className="cd-prose">{item.dosageInstructions}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <ol className="cd-rx-list">
+                      {doc.prescriptionItems.map((item) => (
+                        <li key={item.id} className="cd-rx-item">
+                          <div className="cd-rx-item-head">
+                            <strong>
+                              <span className="tabular">{item.position}.</span>{" "}
+                              {item.medicationName}
+                            </strong>
+                            {item.strength && (
+                              <span className="small muted">{item.strength}</span>
+                            )}
+                          </div>
+                          <p className="cd-prose">{item.dosageInstructions}</p>
+                          {(item.route || item.frequency || item.duration) && (
+                            <p className="small muted">
+                              {[
+                                item.route ? `Vía: ${item.route}` : null,
+                                item.frequency ? `Frecuencia: ${item.frequency}` : null,
+                                item.duration ? `Duración: ${item.duration}` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                          )}
+                          {item.itemNotes && (
+                            <p className="small cd-prose">Nota: {item.itemNotes}</p>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+
+                  {doc.generalInstructions && (
+                    <div className="cd-instructions-box">
+                      <h4>Indicaciones generales</h4>
+                      <p className="cd-prose">{doc.generalInstructions}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        ) : (
+          <div className="cd-panel-body">
+            {doc.clinicalReason && (
+              <div className="cd-instructions-box">
+                <h4>Motivo clínico</h4>
+                <p className="cd-prose">{doc.clinicalReason}</p>
+              </div>
+            )}
+
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Exámenes solicitados">
+              <table className="data-table cd-order-table">
+                <thead>
+                  <tr>
+                    <th scope="col">#</th>
+                    <th scope="col">Examen</th>
+                    <th scope="col">Indicaciones / notas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {doc.diagnosticOrderItems.map((item) => (
+                    <tr key={item.id}>
+                      <td className="tabular">{item.position}</td>
+                      <th scope="row">{item.examName}</th>
+                      <td>{item.itemNotes || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {doc.generalInstructions && (
+              <div className="cd-instructions-box">
+                <h4>Indicaciones generales</h4>
+                <p className="cd-prose">{doc.generalInstructions}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        <footer className="cd-sheet-footer">
+          <div className="cd-signature-block">
+            <span className="cd-signature-line" aria-hidden="true" />
+            <p className="small">Firma y sello manuscrito del profesional</p>
+            {doc.professionalSnapshot?.publicName && (
+              <p className="small muted">{doc.professionalSnapshot.publicName}</p>
+            )}
+          </div>
+          <p className="small muted">
+            {isDraft ? "Pendiente de emisión" : COPY_KIND_LABELS[activeCopyKind]}
+          </p>
+        </footer>
+      </article>
+    </div>
+  );
+}

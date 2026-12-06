@@ -1,0 +1,592 @@
+import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  ArrowsLeftRight,
+  CheckCircle,
+  ClockCounterClockwise,
+  FileText,
+  Key,
+  NotePencil,
+  PaperPlaneTilt,
+  Plus,
+  Prohibit,
+  WarningCircle,
+  X,
+} from "@phosphor-icons/react";
+import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
+import type { EncounterState, EntityView as ClinicalEntityView } from "../../shared/api/clinical";
+import type {
+  ClinicalDocumentState,
+  ClinicalDocumentView,
+  DocumentDraftSaved,
+  DocumentStatus,
+  DocumentType,
+} from "../../shared/api/clinical-documents";
+import type { IdentifierState } from "../../shared/api/patients";
+import ClinicalDiagnosticOrderEditorModal from "./ClinicalDiagnosticOrderEditorModal";
+import {
+  DocumentGrantsModal,
+  DocumentHistoryModal,
+} from "./ClinicalDocumentGrantsModal";
+import {
+  EmitDocumentModal,
+  SupersedeDocumentModal,
+  VoidDocumentModal,
+} from "./ClinicalDocumentLifecycleModals";
+import ClinicalDocumentPreview from "./ClinicalDocumentPreview";
+import ClinicalPrescriptionEditorModal from "./ClinicalPrescriptionEditorModal";
+import {
+  DOCUMENT_STATUS_META,
+  DOCUMENT_TYPE_SHORT_LABELS,
+  documentDateOf,
+  documentTitleOf,
+  filterClinicalDocuments,
+  itemSummaryLabel,
+  type DocumentFilterState,
+} from "./document-helpers";
+import { formatClinicalKnownDate } from "./record-helpers";
+
+interface Props {
+  patientId: string;
+  patientName: string;
+  identityLine: string;
+  zone: string;
+  role: string;
+  canDraft: boolean;
+  rows: ClinicalDocumentView[];
+  identifiers: IdentifierState[];
+  appointments: AppointmentRow<AppointmentState>[];
+  encounters: ClinicalEntityView<EncounterState>[];
+  error: string | null;
+  selectedId: string | null;
+  initialAppointmentId?: string | null;
+  initialCreateType?: DocumentType | null;
+  onSelectId: (id: string | null) => void;
+  onClearCreateIntent?: () => void;
+  onChanged: () => Promise<void> | void;
+}
+
+function StatusBadge({ status }: { status: DocumentStatus }) {
+  const meta = DOCUMENT_STATUS_META[status];
+  const Icon =
+    status === "issued"
+      ? CheckCircle
+      : status === "superseded"
+        ? ArrowsLeftRight
+        : status === "voided"
+          ? Prohibit
+          : NotePencil;
+  return (
+    <span className="badge cd-status-badge" data-tone={meta.tone}>
+      <Icon size={13} aria-hidden="true" />
+      <span>{meta.label}</span>
+    </span>
+  );
+}
+
+export default function ClinicalDocumentsSection({
+  patientId,
+  patientName,
+  identityLine,
+  zone,
+  role,
+  canDraft,
+  rows,
+  identifiers,
+  appointments,
+  encounters,
+  error,
+  selectedId,
+  initialAppointmentId,
+  initialCreateType,
+  onSelectId,
+  onClearCreateIntent,
+  onChanged,
+}: Props) {
+  const [filter, setFilter] = useState<DocumentFilterState>({
+    documentType: "all",
+    status: "all",
+  });
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  const [rxEditor, setRxEditor] = useState<{
+    open: boolean;
+    mode: "create" | "edit";
+    prefillFrom: ClinicalDocumentState | null;
+  }>({ open: false, mode: "create", prefillFrom: null });
+
+  const [orderEditor, setOrderEditor] = useState<{
+    open: boolean;
+    mode: "create" | "edit";
+    prefillFrom: ClinicalDocumentState | null;
+  }>({ open: false, mode: "create", prefillFrom: null });
+
+  const [emitOpen, setEmitOpen] = useState(false);
+  const [supersedeOpen, setSupersedeOpen] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [grantsOpen, setGrantsOpen] = useState(false);
+
+  const filtered = filterClinicalDocuments(rows, filter);
+  const selectedView =
+    rows.find((row) => row.documentId === selectedId) ??
+    filtered[0] ??
+    null;
+
+  useEffect(() => {
+    setActionNotice(null);
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!canDraft || !initialCreateType) return;
+    if (initialCreateType === "prescription") {
+      setRxEditor({ open: true, mode: "create", prefillFrom: null });
+    } else if (initialCreateType === "diagnostic_order") {
+      setOrderEditor({ open: true, mode: "create", prefillFrom: null });
+    }
+  }, [canDraft, initialCreateType]);
+
+  const hasActiveFilters = filter.documentType !== "all" || filter.status !== "all";
+  const isOwner = role === "owner";
+
+  async function handleDraftSaved(saved: DocumentDraftSaved, message: string) {
+    setRxEditor({ open: false, mode: "create", prefillFrom: null });
+    setOrderEditor({ open: false, mode: "create", prefillFrom: null });
+    onClearCreateIntent?.();
+    await onChanged();
+    onSelectId(saved.documentId);
+    setActionNotice(message);
+  }
+
+  async function handleLifecycleCompleted(message: string) {
+    setEmitOpen(false);
+    setSupersedeOpen(false);
+    setVoidOpen(false);
+    await onChanged();
+    setActionNotice(message);
+  }
+
+  function handleCreateReplacementDraft(original: ClinicalDocumentState) {
+    setSupersedeOpen(false);
+    if (original.documentType === "prescription") {
+      setRxEditor({ open: true, mode: "create", prefillFrom: original });
+    } else {
+      setOrderEditor({ open: true, mode: "create", prefillFrom: original });
+    }
+  }
+
+  return (
+    <section
+      className="chart-section-panel card cd-section"
+      aria-labelledby="clinical-section-title"
+    >
+      <div className="cd-section-head">
+        <div>
+          <h2 id="clinical-section-title" tabIndex={-1}>
+            Documentos clínicos
+          </h2>
+          <p className="small muted">
+            Récipes médicos y órdenes de diagnóstico imprimibles.
+          </p>
+        </div>
+
+        {canDraft && (
+          <div className="group">
+            <button
+              type="button"
+              className="btn btn--primary small-button"
+              onClick={() =>
+                setRxEditor({ open: true, mode: "create", prefillFrom: null })
+              }
+            >
+              <Plus size={14} aria-hidden="true" />
+              Nuevo récipe
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() =>
+                setOrderEditor({ open: true, mode: "create", prefillFrom: null })
+              }
+            >
+              <FileText size={14} aria-hidden="true" />
+              Nueva orden
+            </button>
+          </div>
+        )}
+      </div>
+
+      {initialAppointmentId && (
+        <div className="notice cd-context-banner" role="status">
+          <div>
+            <strong>Contexto de cita vinculado</strong>
+            <p className="small muted">
+              {initialCreateType
+                ? `Preparado para crear ${DOCUMENT_TYPE_SHORT_LABELS[initialCreateType].toLowerCase()} vinculado a la cita seleccionada.`
+                : "Los nuevos borradores se vincularán por defecto a la cita seleccionada."}
+            </p>
+          </div>
+          {onClearCreateIntent && (
+            <button
+              type="button"
+              className="btn btn--subtle small-button"
+              onClick={onClearCreateIntent}
+            >
+              <X size={14} aria-hidden="true" />
+              Quitar vínculo
+            </button>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+
+      {actionNotice && (
+        <p className="notice small" role="status" aria-live="polite">
+          {actionNotice}
+        </p>
+      )}
+
+      <search className="cd-filter-bar" aria-label="Filtrar documentos clínicos">
+        <div className="cd-filter-group" role="group" aria-label="Tipo de documento">
+          {(
+            [
+              ["all", "Todos"],
+              ["prescription", "Récipes"],
+              ["diagnostic_order", "Órdenes"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="btn cd-chip"
+              aria-pressed={filter.documentType === value}
+              onClick={() =>
+                setFilter((prev) => ({ ...prev, documentType: value }))
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="cd-filter-group" role="group" aria-label="Estado del documento">
+          {(
+            [
+              ["all", "Todos"],
+              ["draft", "Borrador"],
+              ["issued", "Emitido"],
+              ["superseded", "Sustituido"],
+              ["voided", "Anulado"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="btn cd-chip"
+              aria-pressed={filter.status === value}
+              onClick={() => setFilter((prev) => ({ ...prev, status: value }))}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {hasActiveFilters && (
+          <button
+            type="button"
+            className="btn btn--subtle small-button"
+            onClick={() => setFilter({ documentType: "all", status: "all" })}
+          >
+            Limpiar filtros
+          </button>
+        )}
+      </search>
+
+      {rows.length === 0 ? (
+        <div className="cd-empty-state">
+          <p className="muted">
+            Aún no hay documentos clínicos registrados para este paciente.
+          </p>
+          {canDraft && (
+            <div className="group">
+              <button
+                type="button"
+                className="btn btn--primary small-button"
+                onClick={() =>
+                  setRxEditor({ open: true, mode: "create", prefillFrom: null })
+                }
+              >
+                <Plus size={14} aria-hidden="true" />
+                Nuevo récipe
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() =>
+                  setOrderEditor({ open: true, mode: "create", prefillFrom: null })
+                }
+              >
+                <FileText size={14} aria-hidden="true" />
+                Nueva orden
+              </button>
+            </div>
+          )}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="cd-empty-state">
+          <p className="muted">Ningún documento coincide con los filtros activos.</p>
+          <button
+            type="button"
+            className="btn btn--subtle small-button"
+            onClick={() => setFilter({ documentType: "all", status: "all" })}
+          >
+            Limpiar filtros
+          </button>
+        </div>
+      ) : (
+        <div className="cd-master-detail">
+          <ol className="cd-master-list" aria-label="Lista de documentos clínicos">
+            {filtered.map((item) => {
+              const doc = item.visible;
+              const isSelected = selectedView?.documentId === item.documentId;
+              const dateIso = documentDateOf(doc);
+              return (
+                <li key={item.documentId}>
+                  <button
+                    type="button"
+                    className="cd-master-item"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectId(item.documentId)}
+                  >
+                    <div className="cd-master-item-top">
+                      <strong className="tabular">{documentTitleOf(doc)}</strong>
+                      <StatusBadge status={doc.status} />
+                    </div>
+                    <div className="cd-master-item-meta small muted">
+                      <span>{DOCUMENT_TYPE_SHORT_LABELS[doc.documentType]}</span>
+                      <span>{itemSummaryLabel(doc)}</span>
+                      {dateIso && (
+                        <time className="tabular" dateTime={dateIso}>
+                          {formatClinicalKnownDate(dateIso, doc.issuedTimeZone ?? zone)}
+                        </time>
+                      )}
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+
+          {selectedView && (
+            <div className="cd-detail-pane">
+              {selectedView.visible.status === "superseded" && (
+                <div className="notice cd-chain-banner" role="status">
+                  <div>
+                    <ArrowsLeftRight size={16} aria-hidden="true" />
+                    <span>Este documento fue sustituido por una versión posterior.</span>
+                  </div>
+                  {selectedView.visible.supersededByDocumentId && (
+                    <button
+                      type="button"
+                      className="btn btn--subtle small-button"
+                      onClick={() =>
+                        onSelectId(selectedView.visible.supersededByDocumentId)
+                      }
+                    >
+                      Ver documento sustituto
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {selectedView.visible.supersedesDocumentId && (
+                <div className="notice cd-chain-banner small" role="status">
+                  <span>Sustituye a un documento anterior.</span>
+                  <button
+                    type="button"
+                    className="btn btn--subtle small-button"
+                    onClick={() =>
+                      onSelectId(selectedView.visible.supersedesDocumentId)
+                    }
+                  >
+                    Ver documento anterior
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {selectedView.visible.status === "voided" && (
+                <div className="notice cd-chain-banner" role="status">
+                  <div>
+                    <WarningCircle size={16} aria-hidden="true" />
+                    <span>
+                      Documento anulado
+                      {selectedView.visible.voidReason
+                        ? ` — Motivo: ${selectedView.visible.voidReason}`
+                        : "."}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="cd-detail-actions" role="group" aria-label="Acciones del documento">
+                {selectedView.visible.status === "draft" && canDraft && (
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() => {
+                      if (selectedView.visible.documentType === "prescription") {
+                        setRxEditor({ open: true, mode: "edit", prefillFrom: null });
+                      } else {
+                        setOrderEditor({ open: true, mode: "edit", prefillFrom: null });
+                      }
+                    }}
+                  >
+                    <NotePencil size={14} aria-hidden="true" />
+                    Editar borrador
+                  </button>
+                )}
+
+                {selectedView.visible.status === "draft" && isOwner && (
+                  <button
+                    type="button"
+                    className="btn btn--primary small-button"
+                    onClick={() => setEmitOpen(true)}
+                  >
+                    <PaperPlaneTilt size={14} aria-hidden="true" />
+                    Emitir
+                  </button>
+                )}
+
+                {selectedView.visible.status === "issued" && isOwner && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn small-button"
+                      onClick={() => setSupersedeOpen(true)}
+                    >
+                      <ArrowsLeftRight size={14} aria-hidden="true" />
+                      Sustituir
+                    </button>
+                    <button
+                      type="button"
+                      className="btn small-button"
+                      onClick={() => setVoidOpen(true)}
+                    >
+                      <Prohibit size={14} aria-hidden="true" />
+                      Anular
+                    </button>
+                    <button
+                      type="button"
+                      className="btn small-button"
+                      onClick={() => setGrantsOpen(true)}
+                    >
+                      <Key size={14} aria-hidden="true" />
+                      Accesos del paciente
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={() => setHistoryOpen(true)}
+                >
+                  <ClockCounterClockwise size={14} aria-hidden="true" />
+                  Historial
+                </button>
+              </div>
+
+              <ClinicalDocumentPreview
+                view={selectedView}
+                patientName={patientName}
+                identityLine={identityLine}
+                zone={zone}
+                onChanged={onChanged}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      <ClinicalPrescriptionEditorModal
+        open={rxEditor.open}
+        patientId={patientId}
+        zone={zone}
+        mode={rxEditor.mode}
+        editingView={rxEditor.mode === "edit" ? selectedView : null}
+        prefillFrom={rxEditor.prefillFrom}
+        initialAppointmentId={initialAppointmentId}
+        appointments={appointments}
+        encounters={encounters}
+        onClose={() => {
+          setRxEditor({ open: false, mode: "create", prefillFrom: null });
+          if (initialCreateType === "prescription") onClearCreateIntent?.();
+        }}
+        onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
+      />
+
+      <ClinicalDiagnosticOrderEditorModal
+        open={orderEditor.open}
+        patientId={patientId}
+        zone={zone}
+        mode={orderEditor.mode}
+        editingView={orderEditor.mode === "edit" ? selectedView : null}
+        prefillFrom={orderEditor.prefillFrom}
+        initialAppointmentId={initialAppointmentId}
+        appointments={appointments}
+        encounters={encounters}
+        onClose={() => {
+          setOrderEditor({ open: false, mode: "create", prefillFrom: null });
+          if (initialCreateType === "diagnostic_order") onClearCreateIntent?.();
+        }}
+        onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
+      />
+
+      <EmitDocumentModal
+        open={emitOpen}
+        view={selectedView}
+        identifiers={identifiers}
+        onClose={() => setEmitOpen(false)}
+        onCompleted={(msg) => void handleLifecycleCompleted(msg)}
+      />
+
+      <SupersedeDocumentModal
+        open={supersedeOpen}
+        view={selectedView}
+        allRows={rows}
+        onCreateReplacementDraft={handleCreateReplacementDraft}
+        onClose={() => setSupersedeOpen(false)}
+        onCompleted={(msg) => void handleLifecycleCompleted(msg)}
+      />
+
+      <VoidDocumentModal
+        open={voidOpen}
+        view={selectedView}
+        onClose={() => setVoidOpen(false)}
+        onCompleted={(msg) => void handleLifecycleCompleted(msg)}
+      />
+
+      <DocumentHistoryModal
+        open={historyOpen}
+        view={selectedView}
+        zone={zone}
+        onClose={() => setHistoryOpen(false)}
+      />
+
+      <DocumentGrantsModal
+        open={grantsOpen}
+        view={selectedView}
+        zone={zone}
+        isOwner={isOwner}
+        onClose={() => setGrantsOpen(false)}
+      />
+    </section>
+  );
+}

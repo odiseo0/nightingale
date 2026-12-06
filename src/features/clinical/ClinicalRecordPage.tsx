@@ -7,6 +7,7 @@ import {
   CheckCircle,
   CircleNotch,
   ClockCounterClockwise,
+  FileText,
   ListBullets,
   NotePencil,
   PencilSimple,
@@ -24,6 +25,11 @@ import {
 } from "../../shared/api/appointments";
 import * as api from "../../shared/api/clinical";
 import {
+  listClinicalDocuments,
+  type ClinicalDocumentView,
+  type DocumentType,
+} from "../../shared/api/clinical-documents";
+import {
   getPatient,
   listPatientIdentifiers,
   visibleOf as visiblePatientOf,
@@ -34,6 +40,7 @@ import ClinicalBackgroundSection from "./ClinicalBackgroundSection";
 import ClinicalCarePlansSection from "./ClinicalCarePlansSection";
 import ClinicalDentalSection from "./ClinicalDentalSection";
 import ClinicalDiagnosticReportsSection from "./ClinicalDiagnosticReportsSection";
+import ClinicalDocumentsSection from "./ClinicalDocumentsSection";
 import ClinicalHistoryPanel from "./ClinicalHistoryPanel";
 import ClinicalMeasurementsSection from "./ClinicalMeasurementsSection";
 import ClinicalMedicationsSection from "./ClinicalMedicationsSection";
@@ -81,6 +88,8 @@ function renderSectionGlyph(glyph: ChartGlyph) {
       return <CalendarBlank {...props} />;
     case "edit":
       return <NotePencil {...props} />;
+    case "file":
+      return <FileText {...props} />;
     case "chart":
       return <ChartBar {...props} />;
     default:
@@ -105,6 +114,9 @@ export default function ClinicalRecordPage() {
   const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
   const [identifiers, setIdentifiers] = useState<IdentifierState[]>([]);
   const [permissions, setPermissions] = useState<api.ClinicalPermissions | null>(null);
+  const [clinicalDocumentPermissions, setClinicalDocumentPermissions] =
+    useState<api.ClinicalDocumentPermissions | null>(null);
+  const [clinicalDocuments, setClinicalDocuments] = useState<ClinicalDocumentView[]>([]);
 
   const [clinicalProfile, setClinicalProfile] = useState<api.ClinicalProfileState | null>(null);
   const [clinicalProfileView, setClinicalProfileView] =
@@ -149,6 +161,8 @@ export default function ClinicalRecordPage() {
     setPatientProfile(null);
     setIdentifiers([]);
     setPermissions(null);
+    setClinicalDocumentPermissions(null);
+    setClinicalDocuments([]);
     setClinicalProfile(null);
     setClinicalProfileView(null);
     setConditions([]);
@@ -215,9 +229,11 @@ export default function ClinicalRecordPage() {
       );
 
       const perms = accessRes.clinicalPermissions;
+      const docPerms = accessRes.clinicalDocumentPermissions ?? null;
       setPermissions(perms);
+      setClinicalDocumentPermissions(docPerms);
 
-      if (!hasAnyClinicalRead(perms)) {
+      if (!hasAnyClinicalRead(perms, docPerms)) {
         setLoadState("ready");
         return;
       }
@@ -377,6 +393,15 @@ export default function ClinicalRecordPage() {
         }
       }
 
+      if (docPerms?.clinicalDocumentsRead === "granted") {
+        try {
+          const docRows = await listClinicalDocuments({ patientId });
+          setClinicalDocuments(docRows);
+        } catch (err: unknown) {
+          nextErrors.clinicalDocuments = clinicalErrorMessage(err);
+        }
+      }
+
       try {
         const hist = (await api.getClinicalHistory({
           patientId,
@@ -413,9 +438,14 @@ export default function ClinicalRecordPage() {
 
   const requestedSection = searchParams.get("seccion");
   const selectedRecordId = searchParams.get("registro");
+  const initialAppointmentId = searchParams.get("cita");
+  const rawCreate = searchParams.get("crear");
+  const initialCreateType: DocumentType | null =
+    rawCreate === "prescription" || rawCreate === "diagnostic_order" ? rawCreate : null;
   const { section: activeSection, denied: sectionDenied } = resolveRequestedSection(
     requestedSection,
     permissions,
+    clinicalDocumentPermissions,
   );
 
   function selectSection(section: ChartSectionId, recordId?: string, fromHistory = false) {
@@ -440,6 +470,13 @@ export default function ClinicalRecordPage() {
     setSearchParams(next, { replace: false });
   }
 
+  function clearCreateIntent() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("cita");
+    next.delete("crear");
+    setSearchParams(next, { replace: true });
+  }
+
   const patientName = fullPatientName(patientProfile);
   const identityLine = clinicalIdentityLine(patientProfile, identifiers);
   const birthDate = clinicalProfile?.birthDate ?? patientProfile?.birthDate ?? null;
@@ -448,7 +485,11 @@ export default function ClinicalRecordPage() {
     canReadSection(permissions?.encounters ?? "none") &&
     (findPediatricEncounters(encounters).length > 0 ||
       isInfantEligibleForFirstPediatricVisit(birthDate, todayIso));
-  const navGroups = visibleChartSectionGroups(permissions, showPediatric);
+  const navGroups = visibleChartSectionGroups(
+    permissions,
+    showPediatric,
+    clinicalDocumentPermissions,
+  );
 
   const canWriteNotes = canWriteChartSection(permissions, "notes");
   const canWriteEncounters = canWriteChartSection(permissions, "encounters");
@@ -540,7 +581,8 @@ export default function ClinicalRecordPage() {
         </div>
       )}
 
-      {loadState === "ready" && permissions && !hasAnyClinicalRead(permissions) && (
+      {loadState === "ready" &&
+        !hasAnyClinicalRead(permissions, clinicalDocumentPermissions) && (
         <div className="state-block" role="alert">
           <h2>Acceso restringido</h2>
           <p className="muted">
@@ -553,7 +595,9 @@ export default function ClinicalRecordPage() {
         </div>
       )}
 
-      {loadState === "ready" && permissions && hasAnyClinicalRead(permissions) && (
+      {loadState === "ready" &&
+        permissions &&
+        hasAnyClinicalRead(permissions, clinicalDocumentPermissions) && (
         <div className="clinical-chart" data-clinical-workspace>
           <nav
             className="chart-navigation"
@@ -662,6 +706,7 @@ export default function ClinicalRecordPage() {
                 patientId={patientId}
                 zone={zone}
                 permissions={permissions}
+                clinicalDocumentPermissions={clinicalDocumentPermissions}
                 localHistory={history}
                 localError={sectionErrors.history ?? null}
                 onOpenReference={(targetSection, entityId) =>
@@ -796,6 +841,28 @@ export default function ClinicalRecordPage() {
                 selectedId={selectedRecordId}
                 onSelectId={selectRecordInCurrentSection}
                 onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
+                onChanged={loadClinicalRecord}
+              />
+            ) : activeSection === "clinicalDocuments" ? (
+              <ClinicalDocumentsSection
+                patientId={patientId}
+                patientName={patientName}
+                identityLine={identityLine}
+                zone={zone}
+                role={role}
+                canDraft={
+                  clinicalDocumentPermissions?.clinicalDocumentsDraft === "granted"
+                }
+                rows={clinicalDocuments}
+                identifiers={identifiers}
+                appointments={appointments}
+                encounters={encounters}
+                error={sectionErrors.clinicalDocuments ?? null}
+                selectedId={selectedRecordId}
+                initialAppointmentId={initialAppointmentId}
+                initialCreateType={initialCreateType}
+                onSelectId={selectRecordInCurrentSection}
+                onClearCreateIntent={clearCreateIntent}
                 onChanged={loadClinicalRecord}
               />
             ) : activeSection === "specialtyTemplates" ? (

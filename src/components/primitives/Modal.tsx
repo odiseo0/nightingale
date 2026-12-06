@@ -12,6 +12,8 @@ interface Props {
   labelledBy?: string;
   /** Usar alertdialog para confirmaciones que exigen una decisión. */
   alert?: boolean;
+  /** Política de cierre nativo (`any`, `closerequest`, `none`). */
+  closedBy?: "any" | "closerequest" | "none";
   maxWidth?: number;
   /** Restaura el foco al elemento disparador al cerrar el diálogo. */
   restoreFocus?: boolean;
@@ -36,11 +38,13 @@ export default function Modal({
   label,
   labelledBy,
   alert = false,
+  closedBy,
   maxWidth = 440,
   restoreFocus = true,
   initialFocusRef,
   children,
 }: Props) {
+  const effectiveClosedBy = closedBy ?? (alert ? "closerequest" : "any");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -85,7 +89,7 @@ export default function Modal({
       role={alert ? "alertdialog" : undefined}
       aria-label={effectiveLabelledBy ? undefined : label}
       aria-labelledby={effectiveLabelledBy}
-      {...({ closedby: alert ? "closerequest" : "any" } as Record<string, string>)}
+      {...({ closedby: effectiveClosedBy } as Record<string, string>)}
       style={{ "--modal-max-width": `${maxWidth}px` } as CSSProperties}
       onCancel={(event) => {
         event.preventDefault();
@@ -93,7 +97,7 @@ export default function Modal({
       }}
       onPointerDown={(event) => {
         const dialog = dialogRef.current;
-        if (alert || !dialog || "closedBy" in HTMLDialogElement.prototype) {
+        if (effectiveClosedBy !== "any" || !dialog || "closedBy" in HTMLDialogElement.prototype) {
           pressedOutsideRef.current = false;
           return;
         }
@@ -103,7 +107,7 @@ export default function Modal({
         const dialog = dialogRef.current;
         const wasOutside = pressedOutsideRef.current;
         pressedOutsideRef.current = false;
-        if (alert || !dialog || "closedBy" in HTMLDialogElement.prototype) return;
+        if (effectiveClosedBy !== "any" || !dialog || "closedBy" in HTMLDialogElement.prototype) return;
         if (wasOutside && isOutsideDialogBox(event.clientX, event.clientY, dialog)) {
           onClose();
         }

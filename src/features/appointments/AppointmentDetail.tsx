@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarBlank, Info, MapPin, Phone } from "@phosphor-icons/react";
+import { CalendarBlank, FileText, Info, MapPin, Phone, Plus } from "@phosphor-icons/react";
 import {
   getAppointment,
   getHistory,
@@ -14,8 +14,18 @@ import {
   getClinicalAccess,
   listAllergies,
   listEncounters,
+  type ClinicalDocumentPermissions,
   type ClinicalPermissions,
 } from "../../shared/api/clinical";
+import {
+  listClinicalDocuments,
+  type ClinicalDocumentView,
+} from "../../shared/api/clinical-documents";
+import {
+  DOCUMENT_STATUS_META,
+  DOCUMENT_TYPE_SHORT_LABELS,
+  documentTitleOf,
+} from "../clinical/document-helpers";
 import {
   listPatientContacts,
   listPatientIdentifiers,
@@ -76,6 +86,8 @@ export default function AppointmentDetail({
     phone: string;
   } | null>(null);
   const [permissions, setPermissions] = useState<ClinicalPermissions | null>(null);
+  const [docPermissions, setDocPermissions] = useState<ClinicalDocumentPermissions | null>(null);
+  const [appointmentDocs, setAppointmentDocs] = useState<ClinicalDocumentView[]>([]);
   const [allergies, setAllergies] = useState<ActiveAllergySummary[]>([]);
   const [encounterPrep, setEncounterPrep] = useState<EncounterPreparation>({
     hasLinkedEncounter: false,
@@ -107,6 +119,8 @@ export default function AppointmentDetail({
     setDocumentNumber(null);
     setResponsiblePhone(null);
     setPermissions(null);
+    setDocPermissions(null);
+    setAppointmentDocs([]);
     setAllergies([]);
     setEncounterPrep({ hasLinkedEncounter: false, linkedEncounterId: null, previousEncounter: null });
     setError(null);
@@ -189,11 +203,26 @@ export default function AppointmentDetail({
     let cancelled = false;
 
     void getClinicalAccess()
-      .then(async ({ clinicalPermissions }) => {
+      .then(async ({ clinicalPermissions, clinicalDocumentPermissions }) => {
         if (cancelled) return;
         setPermissions(clinicalPermissions);
+        setDocPermissions(clinicalDocumentPermissions ?? null);
 
         const tasks: Promise<void>[] = [];
+        if (clinicalDocumentPermissions?.clinicalDocumentsRead === "granted") {
+          tasks.push(
+            listClinicalDocuments({
+              patientId: targetPatientId,
+              appointmentId: targetAppointmentId,
+            })
+              .then((docs) => {
+                if (!cancelled) setAppointmentDocs(docs);
+              })
+              .catch(() => {
+                if (!cancelled) setAppointmentDocs([]);
+              }),
+          );
+        }
         if (clinicalPermissions.allergies !== "none") {
           tasks.push(
             listAllergies(targetPatientId)
@@ -274,6 +303,8 @@ export default function AppointmentDetail({
   const canReadAllergies = Boolean(permissions && permissions.allergies !== "none");
   const canReadEncounters = Boolean(permissions && permissions.encounters !== "none");
   const canWriteEncounters = Boolean(permissions && permissions.encounters === "read_write");
+  const canReadDocuments = docPermissions?.clinicalDocumentsRead === "granted";
+  const canDraftDocuments = docPermissions?.clinicalDocumentsDraft === "granted";
 
   function openClinicalRecord(mode: "view" | "record") {
     if (!state) return;
@@ -431,6 +462,67 @@ export default function AppointmentDetail({
           </dd>
         </div>
       </dl>
+
+      {canReadDocuments && (
+        <section
+          className="appointment-documents"
+          aria-labelledby="appointment-documents-title"
+        >
+          <div className="appointment-documents-head">
+            <h3 id="appointment-documents-title">Documentos de esta cita</h3>
+            {canDraftDocuments && (
+              <div className="group">
+                <Link
+                  className="btn btn--subtle small-button"
+                  to={`/paciente/${state.patientId}/clinica?seccion=clinicalDocuments&cita=${state.appointmentId}&crear=prescription`}
+                  onClick={onNavigateAway}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Nuevo récipe
+                </Link>
+                <Link
+                  className="btn btn--subtle small-button"
+                  to={`/paciente/${state.patientId}/clinica?seccion=clinicalDocuments&cita=${state.appointmentId}&crear=diagnostic_order`}
+                  onClick={onNavigateAway}
+                >
+                  <FileText size={14} aria-hidden="true" />
+                  Nueva orden
+                </Link>
+              </div>
+            )}
+          </div>
+
+          {appointmentDocs.length === 0 ? (
+            <p className="small muted">Sin documentos clínicos vinculados a esta cita.</p>
+          ) : (
+            <ul className="appointment-documents-list" role="list">
+              {appointmentDocs.map((item) => {
+                const doc = item.visible;
+                const statusMeta = DOCUMENT_STATUS_META[doc.status];
+                return (
+                  <li key={item.documentId}>
+                    <Link
+                      to={`/paciente/${state.patientId}/clinica?seccion=clinicalDocuments&registro=${item.documentId}`}
+                      onClick={onNavigateAway}
+                    >
+                      <span>
+                        <strong className="tabular">{documentTitleOf(doc)}</strong>
+                        {" · "}
+                        <span className="small muted">
+                          {DOCUMENT_TYPE_SHORT_LABELS[doc.documentType]}
+                        </span>
+                      </span>
+                      <span className="badge" data-tone={statusMeta.tone}>
+                        {statusMeta.label}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
 
       <LifecycleActions
         row={row}

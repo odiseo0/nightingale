@@ -3,6 +3,7 @@ import type {
   AllergyState,
   AllergyType,
   AllergyVerificationStatus,
+  ClinicalDocumentPermissions,
   ClinicalLevel,
   ClinicalPermissions,
   ConditionClinicalStatus,
@@ -32,6 +33,7 @@ export type ChartSectionId =
   | "carePlans"
   | "diagnosticReports"
   | "specialtyTemplates"
+  | "clinicalDocuments"
   | "dental"
   | "pediatric";
 
@@ -45,6 +47,7 @@ export type ChartGlyph =
   | "check"
   | "calendar"
   | "edit"
+  | "file"
   | "chart";
 
 export interface ChartSectionItem {
@@ -84,6 +87,7 @@ export const CHART_SECTION_GROUPS: ChartSectionGroup[] = [
       { id: "declaredMedications", label: "Medicación", glyph: "list" },
       { id: "carePlans", label: "Planes de cuidados", glyph: "check" },
       { id: "diagnosticReports", label: "Informes diagnósticos", glyph: "inbox" },
+      { id: "clinicalDocuments", label: "Documentos clínicos", glyph: "file" },
       { id: "specialtyTemplates", label: "Registros de especialidad", glyph: "menu" },
       { id: "dental", label: "Odontograma", glyph: "chart" },
     ],
@@ -104,7 +108,11 @@ const ALL_CHART_SECTIONS = new Set<ChartSectionId>([
   "pediatric",
 ]);
 
-export function hasAnyClinicalRead(permissions: ClinicalPermissions | null): boolean {
+export function hasAnyClinicalRead(
+  permissions: ClinicalPermissions | null,
+  docPermissions: ClinicalDocumentPermissions | null = null,
+): boolean {
+  if (docPermissions?.clinicalDocumentsRead === "granted") return true;
   if (!permissions) return false;
   return Object.values(permissions).some((level) => level !== "none");
 }
@@ -112,7 +120,13 @@ export function hasAnyClinicalRead(permissions: ClinicalPermissions | null): boo
 export function permissionKeyForSection(
   section: ChartSectionId,
 ): keyof ClinicalPermissions | null {
-  if (section === "overview" || section === "history") return null;
+  if (
+    section === "overview" ||
+    section === "history" ||
+    section === "clinicalDocuments"
+  ) {
+    return null;
+  }
   if (section === "dental") return "specialtyTemplates";
   if (section === "pediatric") return "encounters";
   return section;
@@ -121,18 +135,26 @@ export function permissionKeyForSection(
 export function sectionLevel(
   permissions: ClinicalPermissions | null,
   section: ChartSectionId,
+  docPermissions: ClinicalDocumentPermissions | null = null,
 ): ClinicalLevel {
+  if (section === "clinicalDocuments") {
+    return docPermissions?.clinicalDocumentsRead === "granted" ? "read" : "none";
+  }
+  if (section === "overview" || section === "history") {
+    return hasAnyClinicalRead(permissions, docPermissions) ? "read" : "none";
+  }
   if (!permissions) return "none";
   const key = permissionKeyForSection(section);
-  if (!key) return hasAnyClinicalRead(permissions) ? "read" : "none";
+  if (!key) return "none";
   return permissions[key] ?? "none";
 }
 
 export function canReadChartSection(
   permissions: ClinicalPermissions | null,
   section: ChartSectionId,
+  docPermissions: ClinicalDocumentPermissions | null = null,
 ): boolean {
-  return sectionLevel(permissions, section) !== "none";
+  return sectionLevel(permissions, section, docPermissions) !== "none";
 }
 
 export function canWriteChartSection(
@@ -145,8 +167,9 @@ export function canWriteChartSection(
 export function visibleChartSectionGroups(
   permissions: ClinicalPermissions | null,
   includePediatric = false,
+  docPermissions: ClinicalDocumentPermissions | null = null,
 ): ChartSectionGroup[] {
-  if (!hasAnyClinicalRead(permissions)) return [];
+  if (!hasAnyClinicalRead(permissions, docPermissions)) return [];
   return CHART_SECTION_GROUPS.map((group, idx) => {
     const baseItems =
       idx === 0 && includePediatric
@@ -154,7 +177,9 @@ export function visibleChartSectionGroups(
         : group.items;
     return {
       ...group,
-      items: baseItems.filter((item) => canReadChartSection(permissions, item.id)),
+      items: baseItems.filter((item) =>
+        canReadChartSection(permissions, item.id, docPermissions),
+      ),
     };
   }).filter((group) => group.items.length > 0);
 }
@@ -162,17 +187,18 @@ export function visibleChartSectionGroups(
 export function resolveRequestedSection(
   requested: string | null | undefined,
   permissions: ClinicalPermissions | null,
+  docPermissions: ClinicalDocumentPermissions | null = null,
 ): { section: ChartSectionId; denied: boolean } {
   const candidate =
     requested && ALL_CHART_SECTIONS.has(requested as ChartSectionId)
       ? (requested as ChartSectionId)
       : "overview";
-  if (!hasAnyClinicalRead(permissions)) {
+  if (!hasAnyClinicalRead(permissions, docPermissions)) {
     return { section: candidate, denied: true };
   }
   return {
     section: candidate,
-    denied: !canReadChartSection(permissions, candidate),
+    denied: !canReadChartSection(permissions, candidate, docPermissions),
   };
 }
 
@@ -240,7 +266,12 @@ export const SECTION_REVIEW_LABELS: Record<InformationStatus, string> = {
 
 export const HISTORY_SOURCE_LABELS: Record<
   string,
-  { label: string; plural: string; targetSection: ChartSectionId; permissionKey: keyof ClinicalPermissions }
+  {
+    label: string;
+    plural: string;
+    targetSection: ChartSectionId;
+    permissionKey: keyof ClinicalPermissions | null;
+  }
 > = {
   profile: {
     label: "Perfil clínico",
@@ -307,6 +338,12 @@ export const HISTORY_SOURCE_LABELS: Record<
     plural: "Informes diagnósticos",
     targetSection: "diagnosticReports",
     permissionKey: "diagnosticReports",
+  },
+  clinical_document: {
+    label: "Documento clínico",
+    plural: "Documentos clínicos",
+    targetSection: "clinicalDocuments",
+    permissionKey: null,
   },
   specialty_record: {
     label: "Registro de especialidad",

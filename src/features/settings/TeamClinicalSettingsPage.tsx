@@ -6,11 +6,14 @@ import {
   getMemberClinicalPermissions,
   listAccountInvitations,
   listAccountMembers,
+  setMemberClinicalDocumentPermissions,
   setMemberClinicalPermissions,
   setMembershipStatus,
   type AccountCommandError,
   type AccountInvitation,
   type AccountMember,
+  type ClinicalDocumentAccess,
+  type ClinicalDocumentPermissions,
   type ClinicalPermissions,
 } from "../../shared/api/account";
 import {
@@ -35,6 +38,11 @@ const initial: ClinicalPermissions = {
   specialtyTemplates: "read_write",
 };
 
+const initialDocPermissions: ClinicalDocumentPermissions = {
+  clinicalDocumentsRead: "none",
+  clinicalDocumentsDraft: "none",
+};
+
 /** T41 · Equipo, membresías, invitaciones y permisos clínicos por sección (online y exclusivo del propietario). */
 export default function TeamClinicalSettingsPage() {
   const [role, setRole] = useState("assistant");
@@ -44,6 +52,10 @@ export default function TeamClinicalSettingsPage() {
   const [userId, setUserId] = useState("");
   const [version, setVersion] = useState(1);
   const [permissions, setPermissions] = useState(initial);
+  const [docPermissions, setDocPermissions] = useState<ClinicalDocumentPermissions>(
+    initialDocPermissions,
+  );
+  const [docBusy, setDocBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [pendingOperationId, setPendingOperationId] = useState<string | null>(null);
@@ -148,6 +160,35 @@ export default function TeamClinicalSettingsPage() {
       setError(clinicalErrorMessage(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function submitDocPermissions(event: FormEvent) {
+    event.preventDefault();
+    if (!userId.trim()) return;
+    setDocBusy(true);
+    setMessage("");
+    setError("");
+    setPendingOperationId(null);
+    try {
+      const result = await setMemberClinicalDocumentPermissions({
+        userId,
+        expectedMembershipVersion: version,
+        clinicalDocumentPermissions: docPermissions,
+      });
+      setMessage(
+        result.status === "accepted"
+          ? "Permisos de documentos clínicos aceptados por Nightingale API."
+          : "El cambio de permisos de documentos requiere revisión antes de reintentar.",
+      );
+      if (result.status === "accepted" && role === "owner") {
+        await loadTeam();
+      }
+    } catch (err: unknown) {
+      setPendingOperationId((err as AccountCommandError | null)?.operationId ?? null);
+      setError(clinicalErrorMessage(err));
+    } finally {
+      setDocBusy(false);
     }
   }
 
@@ -339,6 +380,66 @@ export default function TeamClinicalSettingsPage() {
             type="submit"
           >
             {busy ? "Guardando..." : "Guardar permisos online"}
+          </button>
+        </div>
+      </form>
+
+      <form
+        className="chart-section-panel card clinical-editor-form"
+        onSubmit={submitDocPermissions}
+      >
+        <h2>Documentos clínicos (récipes y órdenes)</h2>
+        <p className="small muted">
+          Permisos online independientes de la historia clínica. Los asistentes solo pueden leer
+          documentos o preparar borradores; emitir, sustituir, anular y otorgar accesos al paciente
+          son exclusivos del profesional titular.
+        </p>
+
+        <div className="clinical-editor-grid">
+          <div className="field">
+            <label htmlFor="team-doc-read">Lectura de documentos clínicos</label>
+            <select
+              id="team-doc-read"
+              value={docPermissions.clinicalDocumentsRead}
+              disabled={role !== "owner"}
+              onChange={(event) =>
+                setDocPermissions((prev) => ({
+                  ...prev,
+                  clinicalDocumentsRead: event.target.value as ClinicalDocumentAccess,
+                }))
+              }
+            >
+              <option value="none">Sin acceso</option>
+              <option value="granted">Permitido</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="team-doc-draft">Borradores de documentos clínicos</label>
+            <select
+              id="team-doc-draft"
+              value={docPermissions.clinicalDocumentsDraft}
+              disabled={role !== "owner"}
+              onChange={(event) =>
+                setDocPermissions((prev) => ({
+                  ...prev,
+                  clinicalDocumentsDraft: event.target.value as ClinicalDocumentAccess,
+                }))
+              }
+            >
+              <option value="none">Sin acceso</option>
+              <option value="granted">Permitido</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="dialog-actions">
+          <button
+            className="btn btn--primary"
+            disabled={role !== "owner" || docBusy || !userId.trim()}
+            type="submit"
+          >
+            {docBusy ? "Guardando..." : "Guardar permisos de documentos"}
           </button>
         </div>
       </form>

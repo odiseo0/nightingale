@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 import { ArrowRight, CaretLeft, CaretRight, CircleNotch, CloudArrowDown } from "@phosphor-icons/react";
 import {
   getRemoteClinicalHistory,
+  type ClinicalDocumentPermissions,
   type ClinicalPermissions,
   type HistoryPage,
   type HistoryReference,
@@ -19,6 +20,7 @@ interface Props {
   patientId: string;
   zone: string;
   permissions: ClinicalPermissions;
+  clinicalDocumentPermissions?: ClinicalDocumentPermissions | null;
   localHistory: HistoryPage | null;
   localError: string | null;
   onOpenReference: (targetSection: ChartSectionId, entityId: string) => void;
@@ -30,6 +32,10 @@ function statusLabelForReference(status: string): { label: string; tone: "neutra
   if (status === "entered-in-error") return { label: "Anulada por error", tone: "neutral" };
   if (status === "confirmed" || status === "valid") return { label: "Vigente", tone: "neutral" };
   if (status === "refuted") return { label: "Descartada", tone: "neutral" };
+  if (status === "issued") return { label: "Emitido", tone: "neutral" };
+  if (status === "superseded") return { label: "Sustituido", tone: "amber" };
+  if (status === "voided") return { label: "Anulado", tone: "neutral" };
+  if (status === "draft") return { label: "Borrador", tone: "amber" };
   return { label: status, tone: "amber" };
 }
 
@@ -38,6 +44,7 @@ export default function ClinicalHistoryPanel({
   patientId,
   zone,
   permissions,
+  clinicalDocumentPermissions = null,
   localHistory,
   localError,
   onOpenReference,
@@ -62,7 +69,7 @@ export default function ClinicalHistoryPanel({
   const [remoteError, setRemoteError] = useState<string | null>(null);
 
   const readableSourceOptions = Object.entries(HISTORY_SOURCE_LABELS).filter(([, meta]) =>
-    canReadChartSection(permissions, meta.targetSection),
+    canReadChartSection(permissions, meta.targetSection, clinicalDocumentPermissions),
   );
 
   const activeItems = remoteItems ?? localHistory?.items ?? [];

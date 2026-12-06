@@ -33,6 +33,21 @@
           "title": "Allowedactions",
           "type": "array"
         },
+        "billingPermissions": {
+          "$ref": "#/$defs/BillingPermissions",
+          "default": {
+            "billingCharges": "none",
+            "billingRead": "none",
+            "billingReview": "none"
+          }
+        },
+        "clinicalDocumentPermissions": {
+          "$ref": "#/$defs/ClinicalDocumentPermissions",
+          "default": {
+            "clinicalDocumentsDraft": "none",
+            "clinicalDocumentsRead": "none"
+          }
+        },
         "clinicalPermissions": {
           "$ref": "#/$defs/ClinicalPermissions"
         },
@@ -137,6 +152,50 @@
       "title": "AccountDeviceResponse",
       "type": "object"
     },
+    "AccountHeaderSnapshot": {
+      "properties": {
+        "accountId": {
+          "format": "uuid7",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "displayName": {
+          "title": "Displayname",
+          "type": "string"
+        },
+        "locationAddress": {
+          "title": "Locationaddress",
+          "type": "string"
+        },
+        "locationCity": {
+          "title": "Locationcity",
+          "type": "string"
+        },
+        "locationCountry": {
+          "title": "Locationcountry",
+          "type": "string"
+        },
+        "locationName": {
+          "title": "Locationname",
+          "type": "string"
+        },
+        "locationState": {
+          "title": "Locationstate",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountId",
+        "displayName",
+        "locationName",
+        "locationAddress",
+        "locationCity",
+        "locationState",
+        "locationCountry"
+      ],
+      "title": "AccountHeaderSnapshot",
+      "type": "object"
+    },
     "AccountResponse": {
       "properties": {
         "createdAt": {
@@ -192,6 +251,16 @@
           "format": "uuid7",
           "title": "Owneruserid",
           "type": "string"
+        },
+        "reminderIncludeAppointmentLink": {
+          "default": true,
+          "title": "Reminderincludeappointmentlink",
+          "type": "boolean"
+        },
+        "remindersEnabled": {
+          "default": true,
+          "title": "Remindersenabled",
+          "type": "boolean"
         },
         "status": {
           "enum": [
@@ -341,6 +410,45 @@
         "correlationId"
       ],
       "title": "ApiError",
+      "type": "object"
+    },
+    "AppointmentBookingReasonResponse": {
+      "properties": {
+        "accountId": {
+          "format": "uuid7",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "appointmentId": {
+          "format": "uuid7",
+          "title": "Appointmentid",
+          "type": "string"
+        },
+        "bookingReason": {
+          "anyOf": [
+            {
+              "maxLength": 240,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bookingreason"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "appointmentId",
+        "accountId",
+        "version"
+      ],
+      "title": "AppointmentBookingReasonResponse",
       "type": "object"
     },
     "AppointmentHistoryProjection": {
@@ -755,6 +863,154 @@
       "title": "AppointmentResponse",
       "type": "object"
     },
+    "ApprovalRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "bcvRateId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bcvrateid"
+        },
+        "expectedVersion": {
+          "minimum": 1.0,
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "verifiedAmount": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Verifiedamount"
+        },
+        "verifiedCurrency": {
+          "enum": [
+            "VES",
+            "USD"
+          ],
+          "title": "Verifiedcurrency",
+          "type": "string"
+        },
+        "verifiedPaidOn": {
+          "format": "date",
+          "title": "Verifiedpaidon",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "verifiedPaidOn",
+        "verifiedAmount",
+        "verifiedCurrency"
+      ],
+      "title": "ApprovalRequest",
+      "type": "object"
+    },
+    "ApprovalResult": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "balance": {
+          "title": "Balance"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "decision": {
+          "title": "Decision",
+          "type": "string"
+        },
+        "duplicate": {
+          "default": false,
+          "title": "Duplicate",
+          "type": "boolean"
+        },
+        "paymentId": {
+          "format": "uuid",
+          "title": "Paymentid",
+          "type": "string"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reportId",
+        "decision",
+        "paymentId",
+        "amount",
+        "currency",
+        "balance"
+      ],
+      "title": "ApprovalResult",
+      "type": "object"
+    },
+    "ApprovalResultResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "const": "approved",
+          "default": "approved",
+          "title": "Decision",
+          "type": "string"
+        },
+        "duplicate": {
+          "default": false,
+          "title": "Duplicate",
+          "type": "boolean"
+        },
+        "grantedPeriod": {
+          "$ref": "#/$defs/GrantedPeriodResult"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "subscription": {
+          "$ref": "#/$defs/SubscriptionStateView"
+        }
+      },
+      "required": [
+        "reportId",
+        "grantedPeriod",
+        "subscription"
+      ],
+      "title": "ApprovalResultResponse",
+      "type": "object"
+    },
+    "ArtifactStatus": {
+      "enum": [
+        "pending",
+        "ready",
+        "failed"
+      ],
+      "type": "string"
+    },
     "AuditEventResponse": {
       "properties": {
         "accountId": {
@@ -974,6 +1230,622 @@
         "availableIntervals"
       ],
       "title": "AvailabilityResponse",
+      "type": "object"
+    },
+    "BalanceView": {
+      "additionalProperties": false,
+      "properties": {
+        "outstanding": {
+          "title": "Outstanding",
+          "type": "string"
+        },
+        "paid": {
+          "title": "Paid",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "unpaid",
+            "partially_paid",
+            "paid"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "paid",
+        "outstanding",
+        "state"
+      ],
+      "title": "BalanceView",
+      "type": "object"
+    },
+    "BcvRateCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "rateDate": {
+          "format": "date",
+          "title": "Ratedate",
+          "type": "string"
+        },
+        "rateVesPerUsd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Ratevesperusd"
+        },
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "rateDate",
+        "rateVesPerUsd",
+        "source"
+      ],
+      "title": "BcvRateCreateRequest",
+      "type": "object"
+    },
+    "BcvRatePage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/BcvRateResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "BcvRatePage",
+      "type": "object"
+    },
+    "BcvRateResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "rateDate": {
+          "format": "date",
+          "title": "Ratedate",
+          "type": "string"
+        },
+        "rateId": {
+          "format": "uuid",
+          "title": "Rateid",
+          "type": "string"
+        },
+        "rateVesPerUsd": {
+          "title": "Ratevesperusd",
+          "type": "string"
+        },
+        "registeredAt": {
+          "format": "date-time",
+          "title": "Registeredat",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rateId",
+        "rateDate",
+        "rateVesPerUsd",
+        "source",
+        "registeredAt"
+      ],
+      "title": "BcvRateResponse",
+      "type": "object"
+    },
+    "BillingAccess": {
+      "enum": [
+        "none",
+        "granted"
+      ],
+      "type": "string"
+    },
+    "BillingApprovalRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "internalNote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Internalnote"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "referenceLast4": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Referencelast4"
+        },
+        "verifiedAmount": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Verifiedamount"
+        },
+        "verifiedCurrency": {
+          "title": "Verifiedcurrency",
+          "type": "string"
+        },
+        "verifiedPaidOn": {
+          "format": "date",
+          "title": "Verifiedpaidon",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "verifiedPaidOn",
+        "verifiedAmount",
+        "verifiedCurrency",
+        "method"
+      ],
+      "title": "BillingApprovalRequest",
+      "type": "object"
+    },
+    "BillingMetricsResponse": {
+      "description": "D28 panel: charged/outstanding by issue date, collected by approval\n(registration) date; totals always per currency, never revalued.",
+      "properties": {
+        "annulments": {
+          "items": {
+            "$ref": "#/$defs/CurrencyAmount"
+          },
+          "title": "Annulments",
+          "type": "array"
+        },
+        "basisChargedBy": {
+          "default": "issueDate",
+          "title": "Basischargedby",
+          "type": "string"
+        },
+        "basisCollectedBy": {
+          "default": "approvalDate",
+          "title": "Basiscollectedby",
+          "type": "string"
+        },
+        "charged": {
+          "items": {
+            "$ref": "#/$defs/CurrencyAmount"
+          },
+          "title": "Charged",
+          "type": "array"
+        },
+        "collected": {
+          "items": {
+            "$ref": "#/$defs/CurrencyAmount"
+          },
+          "title": "Collected",
+          "type": "array"
+        },
+        "from_": {
+          "format": "date-time",
+          "title": "From",
+          "type": "string"
+        },
+        "outstanding": {
+          "items": {
+            "$ref": "#/$defs/CurrencyAmount"
+          },
+          "title": "Outstanding",
+          "type": "array"
+        },
+        "paidCharges": {
+          "title": "Paidcharges",
+          "type": "integer"
+        },
+        "partiallyPaid": {
+          "title": "Partiallypaid",
+          "type": "integer"
+        },
+        "pendingReview": {
+          "title": "Pendingreview",
+          "type": "integer"
+        },
+        "until": {
+          "format": "date-time",
+          "title": "Until",
+          "type": "string"
+        }
+      },
+      "required": [
+        "charged",
+        "collected",
+        "outstanding",
+        "pendingReview",
+        "partiallyPaid",
+        "paidCharges",
+        "annulments",
+        "from_",
+        "until"
+      ],
+      "title": "BillingMetricsResponse",
+      "type": "object"
+    },
+    "BillingPaymentProjection": {
+      "additionalProperties": false,
+      "description": "Financial delta/snapshot projection by reference (§16.1); never bytes,\nbank data, internal notes or conversion internals.",
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "chargeId": {
+          "format": "uuid",
+          "title": "Chargeid",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "patient_report",
+            "staff_entry"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "paidOn": {
+          "format": "date",
+          "title": "Paidon",
+          "type": "string"
+        },
+        "patientId": {
+          "format": "uuid",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "paymentId": {
+          "format": "uuid",
+          "title": "Paymentid",
+          "type": "string"
+        },
+        "registeredBy": {
+          "format": "uuid",
+          "title": "Registeredby",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "annulled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "title": "Updatedat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "paymentId",
+        "chargeId",
+        "patientId",
+        "origin",
+        "amount",
+        "currency",
+        "status",
+        "paidOn",
+        "registeredBy",
+        "updatedAt"
+      ],
+      "title": "BillingPaymentProjection",
+      "type": "object"
+    },
+    "BillingPermissions": {
+      "description": "Financial actions of D27; assistants get nothing until granted explicitly.",
+      "properties": {
+        "billingCharges": {
+          "$ref": "#/$defs/BillingAccess",
+          "default": "none"
+        },
+        "billingRead": {
+          "$ref": "#/$defs/BillingAccess",
+          "default": "none"
+        },
+        "billingReview": {
+          "$ref": "#/$defs/BillingAccess",
+          "default": "none"
+        }
+      },
+      "title": "BillingPermissions",
+      "type": "object"
+    },
+    "BillingRateCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "rateDate": {
+          "format": "date",
+          "title": "Ratedate",
+          "type": "string"
+        },
+        "rateVesPerUsd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Ratevesperusd"
+        },
+        "source": {
+          "minLength": 1,
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "rateDate",
+        "rateVesPerUsd",
+        "source"
+      ],
+      "title": "BillingRateCreateRequest",
+      "type": "object"
+    },
+    "BillingRateResponse": {
+      "properties": {
+        "rateDate": {
+          "format": "date",
+          "title": "Ratedate",
+          "type": "string"
+        },
+        "rateId": {
+          "format": "uuid",
+          "title": "Rateid",
+          "type": "string"
+        },
+        "rateVesPerUsd": {
+          "title": "Ratevesperusd",
+          "type": "string"
+        },
+        "registeredAt": {
+          "format": "date-time",
+          "title": "Registeredat",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rateId",
+        "rateDate",
+        "rateVesPerUsd",
+        "source",
+        "registeredAt"
+      ],
+      "title": "BillingRateResponse",
+      "type": "object"
+    },
+    "BillingRejectionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "internalNote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Internalnote"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "reason"
+      ],
+      "title": "BillingRejectionRequest",
+      "type": "object"
+    },
+    "Body_submitPatientPaymentReport": {
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Amount"
+        },
+        "capture": {
+          "contentMediaType": "application/octet-stream",
+          "title": "Capture",
+          "type": "string"
+        },
+        "chargeId": {
+          "format": "uuid",
+          "title": "Chargeid",
+          "type": "string"
+        },
+        "currency": {
+          "enum": [
+            "USD",
+            "VES"
+          ],
+          "title": "Currency",
+          "type": "string"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "paidOn": {
+          "format": "date",
+          "title": "Paidon",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "referenceLast4": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Referencelast4"
+        }
+      },
+      "required": [
+        "operationId",
+        "chargeId",
+        "paidOn",
+        "amount",
+        "currency",
+        "method",
+        "capture"
+      ],
+      "title": "Body_submitPatientPaymentReport",
+      "type": "object"
+    },
+    "Body_uploadPaymentReportEvidence": {
+      "properties": {
+        "file": {
+          "contentMediaType": "application/octet-stream",
+          "title": "File",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "title": "Body_uploadPaymentReportEvidence",
+      "type": "object"
+    },
+    "CancellationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "minimum": 1.0,
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion"
+      ],
+      "title": "CancellationRequest",
       "type": "object"
     },
     "CapabilitiesResponse": {
@@ -2441,8 +3313,576 @@
       "title": "ChangePage",
       "type": "object"
     },
+    "ChargeResponse": {
+      "additionalProperties": false,
+      "description": "Authorized projection of a charge; drafts never reach the patient (§15.4).",
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "appointmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Appointmentid"
+        },
+        "balance": {
+          "$ref": "#/$defs/BalanceView"
+        },
+        "cancelledAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cancelledat"
+        },
+        "chargeId": {
+          "format": "uuid",
+          "title": "Chargeid",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "encounterId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Encounterid"
+        },
+        "issuedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issuedat"
+        },
+        "patientId": {
+          "format": "uuid",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "priceSource": {
+          "enum": [
+            "offer",
+            "base",
+            "manual"
+          ],
+          "title": "Pricesource",
+          "type": "string"
+        },
+        "serviceId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Serviceid"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "issued",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chargeId",
+        "patientId",
+        "description",
+        "amount",
+        "currency",
+        "priceSource",
+        "status",
+        "balance",
+        "createdAt",
+        "version"
+      ],
+      "title": "ChargeResponse",
+      "type": "object"
+    },
     "ClinicalDate": {
       "type": "string"
+    },
+    "ClinicalDocumentAccess": {
+      "enum": [
+        "none",
+        "granted"
+      ],
+      "type": "string"
+    },
+    "ClinicalDocumentArtifactResponse": {
+      "properties": {
+        "byteSize": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bytesize"
+        },
+        "contentType": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Contenttype"
+        },
+        "copyKind": {
+          "$ref": "#/$defs/CopyKind"
+        },
+        "id": {
+          "format": "uuid7",
+          "title": "Id",
+          "type": "string"
+        },
+        "lastErrorCode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lasterrorcode"
+        },
+        "status": {
+          "$ref": "#/$defs/ArtifactStatus"
+        },
+        "templateVersion": {
+          "title": "Templateversion",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "copyKind",
+        "templateVersion",
+        "status"
+      ],
+      "title": "ClinicalDocumentArtifactResponse",
+      "type": "object"
+    },
+    "ClinicalDocumentHistoryResponse": {
+      "properties": {
+        "actorUserId": {
+          "format": "uuid7",
+          "title": "Actoruserid",
+          "type": "string"
+        },
+        "documentId": {
+          "format": "uuid7",
+          "title": "Documentid",
+          "type": "string"
+        },
+        "eventKind": {
+          "$ref": "#/$defs/DocumentEventKind"
+        },
+        "id": {
+          "format": "uuid7",
+          "title": "Id",
+          "type": "string"
+        },
+        "occurredAt": {
+          "format": "date-time",
+          "title": "Occurredat",
+          "type": "string"
+        },
+        "operationId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Operationid"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "documentId",
+        "version",
+        "eventKind",
+        "actorUserId",
+        "occurredAt"
+      ],
+      "title": "ClinicalDocumentHistoryResponse",
+      "type": "object"
+    },
+    "ClinicalDocumentPermissions": {
+      "description": "Printable clinical document permissions of D29; assistants may only read or draft.",
+      "properties": {
+        "clinicalDocumentsDraft": {
+          "$ref": "#/$defs/ClinicalDocumentAccess",
+          "default": "none"
+        },
+        "clinicalDocumentsRead": {
+          "$ref": "#/$defs/ClinicalDocumentAccess",
+          "default": "none"
+        }
+      },
+      "title": "ClinicalDocumentPermissions",
+      "type": "object"
+    },
+    "ClinicalDocumentResponse": {
+      "properties": {
+        "accountId": {
+          "format": "uuid7",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "appointmentId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Appointmentid"
+        },
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/ClinicalDocumentArtifactResponse"
+          },
+          "title": "Artifacts",
+          "type": "array"
+        },
+        "clinicalReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clinicalreason"
+        },
+        "createdAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Createdat"
+        },
+        "diagnosticOrderItems": {
+          "items": {
+            "$ref": "#/$defs/DiagnosticOrderItemResponse"
+          },
+          "title": "Diagnosticorderitems",
+          "type": "array"
+        },
+        "documentNumber": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Documentnumber"
+        },
+        "documentType": {
+          "$ref": "#/$defs/DocumentType"
+        },
+        "draftAuthorUserId": {
+          "format": "uuid7",
+          "title": "Draftauthoruserid",
+          "type": "string"
+        },
+        "encounterId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Encounterid"
+        },
+        "generalInstructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Generalinstructions"
+        },
+        "headerSnapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccountHeaderSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "format": "uuid7",
+          "title": "Id",
+          "type": "string"
+        },
+        "issuedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issuedat"
+        },
+        "issuedByUserId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issuedbyuserid"
+        },
+        "issuedDate": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issueddate"
+        },
+        "issuedTimeZone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Issuedtimezone"
+        },
+        "patientId": {
+          "format": "uuid7",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "patientSnapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatientSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prescriptionItems": {
+          "items": {
+            "$ref": "#/$defs/PrescriptionItemResponse"
+          },
+          "title": "Prescriptionitems",
+          "type": "array"
+        },
+        "professionalId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Professionalid"
+        },
+        "professionalSnapshot": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProfessionalSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/DocumentStatus"
+        },
+        "supersededByDocumentId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supersededbydocumentid"
+        },
+        "supersedesDocumentId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supersedesdocumentid"
+        },
+        "templateVersion": {
+          "title": "Templateversion",
+          "type": "string"
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Updatedat"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "voidReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Voidreason"
+        },
+        "voidedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Voidedat"
+        }
+      },
+      "required": [
+        "id",
+        "accountId",
+        "patientId",
+        "documentType",
+        "status",
+        "draftAuthorUserId",
+        "templateVersion",
+        "createdAt",
+        "updatedAt",
+        "version"
+      ],
+      "title": "ClinicalDocumentResponse",
+      "type": "object"
     },
     "ClinicalEntryType": {
       "enum": [
@@ -2456,7 +3896,8 @@
         "declared_medication",
         "care_plan",
         "diagnostic_report",
-        "specialty_record"
+        "specialty_record",
+        "clinical_document"
       ],
       "type": "string"
     },
@@ -2522,7 +3963,7 @@
           "type": "string"
         },
         "sourceSection": {
-          "$ref": "#/$defs/ClinicalSection"
+          "$ref": "#/$defs/HistorySection"
         }
       },
       "required": [
@@ -3115,6 +4556,58 @@
         "version"
       ],
       "title": "ContactResponse",
+      "type": "object"
+    },
+    "CopyKind": {
+      "enum": [
+        "pharmacy",
+        "patient",
+        "diagnostic_order"
+      ],
+      "type": "string"
+    },
+    "CurrencyAmount": {
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "currency",
+        "amount"
+      ],
+      "title": "CurrencyAmount",
+      "type": "object"
+    },
+    "CurrentPeriodView": {
+      "additionalProperties": false,
+      "properties": {
+        "endsAt": {
+          "format": "date-time",
+          "title": "Endsat",
+          "type": "string"
+        },
+        "periodicity": {
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "startsAt": {
+          "format": "date-time",
+          "title": "Startsat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "startsAt",
+        "endsAt",
+        "periodicity"
+      ],
+      "title": "CurrentPeriodView",
       "type": "object"
     },
     "DeclaredMedicationHistoryResponse": {
@@ -4287,6 +5780,42 @@
       "title": "DeviceTokenIssued",
       "type": "object"
     },
+    "DiagnosticOrderItemResponse": {
+      "properties": {
+        "examName": {
+          "title": "Examname",
+          "type": "string"
+        },
+        "id": {
+          "format": "uuid7",
+          "title": "Id",
+          "type": "string"
+        },
+        "itemNotes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Itemnotes"
+        },
+        "position": {
+          "minimum": 1.0,
+          "title": "Position",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "examName"
+      ],
+      "title": "DiagnosticOrderItemResponse",
+      "type": "object"
+    },
     "DiagnosticReportHistoryResponse": {
       "additionalProperties": false,
       "properties": {
@@ -4782,6 +6311,281 @@
       "title": "DiagnosticReportResultResponse",
       "type": "object"
     },
+    "DirectPaymentRequest": {
+      "additionalProperties": false,
+      "description": "Cash or other payment received directly by the practice (staff_entry);\nnever a simulated patient report (D26).",
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Amount"
+        },
+        "currency": {
+          "enum": [
+            "USD",
+            "VES"
+          ],
+          "title": "Currency",
+          "type": "string"
+        },
+        "evidenceNote": {
+          "minLength": 1,
+          "title": "Evidencenote",
+          "type": "string"
+        },
+        "expectedVersion": {
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "method": {
+          "minLength": 1,
+          "title": "Method",
+          "type": "string"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "paidOn": {
+          "format": "date",
+          "title": "Paidon",
+          "type": "string"
+        },
+        "referenceLast4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Referencelast4"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "paidOn",
+        "amount",
+        "currency",
+        "method",
+        "evidenceNote"
+      ],
+      "title": "DirectPaymentRequest",
+      "type": "object"
+    },
+    "DocumentEventKind": {
+      "enum": [
+        "created",
+        "updated",
+        "issued",
+        "superseded",
+        "voided"
+      ],
+      "type": "string"
+    },
+    "DocumentGrantAction": {
+      "enum": [
+        "read_document",
+        "download_pdf"
+      ],
+      "type": "string"
+    },
+    "DocumentGrantCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/DocumentGrantAction"
+          },
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array"
+        },
+        "documentId": {
+          "format": "uuid7",
+          "title": "Documentid",
+          "type": "string"
+        },
+        "operationId": {
+          "format": "uuid7",
+          "title": "Operationid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "documentId",
+        "actions"
+      ],
+      "title": "DocumentGrantCreateRequest",
+      "type": "object"
+    },
+    "DocumentGrantIssuedResponse": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/DocumentGrantAction"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "duplicate": {
+          "default": false,
+          "title": "Duplicate",
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "title": "Expiresat",
+          "type": "string"
+        },
+        "grantId": {
+          "format": "uuid7",
+          "title": "Grantid",
+          "type": "string"
+        },
+        "secret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Secret"
+        }
+      },
+      "required": [
+        "grantId",
+        "actions",
+        "expiresAt"
+      ],
+      "title": "DocumentGrantIssuedResponse",
+      "type": "object"
+    },
+    "DocumentGrantResponse": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/DocumentGrantAction"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "appointmentId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Appointmentid"
+        },
+        "documentId": {
+          "format": "uuid7",
+          "title": "Documentid",
+          "type": "string"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "title": "Expiresat",
+          "type": "string"
+        },
+        "grantId": {
+          "format": "uuid7",
+          "title": "Grantid",
+          "type": "string"
+        },
+        "patientId": {
+          "format": "uuid7",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "revokedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revokedat"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "revoked",
+            "expired"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "grantId",
+        "patientId",
+        "documentId",
+        "actions",
+        "expiresAt",
+        "status"
+      ],
+      "title": "DocumentGrantResponse",
+      "type": "object"
+    },
+    "DocumentStatus": {
+      "enum": [
+        "draft",
+        "issued",
+        "superseded",
+        "voided"
+      ],
+      "type": "string"
+    },
+    "DocumentType": {
+      "enum": [
+        "prescription",
+        "diagnostic_order"
+      ],
+      "type": "string"
+    },
+    "ExpiringSubscription": {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "format": "uuid",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "endsAt": {
+          "format": "date-time",
+          "title": "Endsat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountId",
+        "endsAt"
+      ],
+      "title": "ExpiringSubscription",
+      "type": "object"
+    },
     "FieldError": {
       "properties": {
         "code": {
@@ -4808,6 +6612,274 @@
         "code"
       ],
       "title": "FieldError",
+      "type": "object"
+    },
+    "GrantCreateRequest": {
+      "additionalProperties": false,
+      "description": "Staff request for a limited patient link; the client operationId becomes\nthe grant id, so a retry never creates a second grant.",
+      "properties": {
+        "actions": {
+          "items": {
+            "enum": [
+              "read_charge",
+              "submit_report",
+              "read_result",
+              "read_receipt"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array"
+        },
+        "appointmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Appointmentid"
+        },
+        "chargeId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Chargeid"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "patientId": {
+          "format": "uuid",
+          "title": "Patientid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "patientId",
+        "actions"
+      ],
+      "title": "GrantCreateRequest",
+      "type": "object"
+    },
+    "GrantIssuedResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "enum": [
+              "read_charge",
+              "submit_report",
+              "read_result",
+              "read_receipt"
+            ],
+            "type": "string"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "duplicate": {
+          "default": false,
+          "title": "Duplicate",
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "title": "Expiresat",
+          "type": "string"
+        },
+        "grantId": {
+          "format": "uuid",
+          "title": "Grantid",
+          "type": "string"
+        },
+        "secret": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Secret"
+        }
+      },
+      "required": [
+        "grantId",
+        "secret",
+        "actions",
+        "expiresAt"
+      ],
+      "title": "GrantIssuedResponse",
+      "type": "object"
+    },
+    "GrantResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "enum": [
+              "read_charge",
+              "submit_report",
+              "read_result",
+              "read_receipt"
+            ],
+            "type": "string"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "appointmentId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Appointmentid"
+        },
+        "chargeId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Chargeid"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "title": "Expiresat",
+          "type": "string"
+        },
+        "grantId": {
+          "format": "uuid",
+          "title": "Grantid",
+          "type": "string"
+        },
+        "patientId": {
+          "format": "uuid",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "revokedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revokedat"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "expired",
+            "revoked"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "grantId",
+        "patientId",
+        "actions",
+        "expiresAt",
+        "status"
+      ],
+      "title": "GrantResponse",
+      "type": "object"
+    },
+    "GrantedPeriodResult": {
+      "additionalProperties": false,
+      "properties": {
+        "endsAt": {
+          "format": "date-time",
+          "title": "Endsat",
+          "type": "string"
+        },
+        "periodicity": {
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "sequence": {
+          "minimum": 1.0,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "startsAt": {
+          "format": "date-time",
+          "title": "Startsat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "startsAt",
+        "endsAt",
+        "periodicity",
+        "sequence"
+      ],
+      "title": "GrantedPeriodResult",
+      "type": "object"
+    },
+    "GrantedPeriodView": {
+      "additionalProperties": false,
+      "properties": {
+        "endsAt": {
+          "format": "date-time",
+          "title": "Endsat",
+          "type": "string"
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "sequence": {
+          "minimum": 1.0,
+          "title": "Sequence",
+          "type": "integer"
+        },
+        "startsAt": {
+          "format": "date-time",
+          "title": "Startsat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "startsAt",
+        "endsAt",
+        "periodicity",
+        "sequence"
+      ],
+      "title": "GrantedPeriodView",
       "type": "object"
     },
     "GrowthPoint": {
@@ -4909,6 +6981,17 @@
       ],
       "title": "GrowthResponse",
       "type": "object"
+    },
+    "HistorySection": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ClinicalSection"
+        },
+        {
+          "const": "clinical_documents",
+          "type": "string"
+        }
+      ]
     },
     "InvitationAcceptRequest": {
       "additionalProperties": false,
@@ -5185,6 +7268,52 @@
       "title": "MeasurementSummaryResponse",
       "type": "object"
     },
+    "MemberBillingPermissionsResponse": {
+      "properties": {
+        "billingPermissions": {
+          "$ref": "#/$defs/BillingPermissions"
+        },
+        "membershipVersion": {
+          "title": "Membershipversion",
+          "type": "integer"
+        },
+        "userId": {
+          "format": "uuid7",
+          "title": "Userid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId",
+        "billingPermissions",
+        "membershipVersion"
+      ],
+      "title": "MemberBillingPermissionsResponse",
+      "type": "object"
+    },
+    "MemberClinicalDocumentPermissionsResponse": {
+      "properties": {
+        "clinicalDocumentPermissions": {
+          "$ref": "#/$defs/ClinicalDocumentPermissions"
+        },
+        "membershipVersion": {
+          "title": "Membershipversion",
+          "type": "integer"
+        },
+        "userId": {
+          "format": "uuid7",
+          "title": "Userid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId",
+        "clinicalDocumentPermissions",
+        "membershipVersion"
+      ],
+      "title": "MemberClinicalDocumentPermissionsResponse",
+      "type": "object"
+    },
     "MemberClinicalPermissionsResponse": {
       "properties": {
         "clinicalPermissions": {
@@ -5272,6 +7401,60 @@
         "version"
       ],
       "title": "MemberResponse",
+      "type": "object"
+    },
+    "Money-Input": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Amount"
+        },
+        "currency": {
+          "enum": [
+            "USD",
+            "VES"
+          ],
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "title": "Money",
+      "type": "object"
+    },
+    "Money-Output": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "enum": [
+            "USD",
+            "VES"
+          ],
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "title": "Money",
       "type": "object"
     },
     "Monograph": {
@@ -6378,7 +8561,28 @@
           "$ref": "#/$defs/ServiceResponse"
         },
         {
+          "$ref": "#/$defs/ServicePriceResponse"
+        },
+        {
           "$ref": "#/$defs/ServiceOfferResponse"
+        },
+        {
+          "$ref": "#/$defs/ServiceOfferPriceResponse"
+        },
+        {
+          "$ref": "#/$defs/MemberBillingPermissionsResponse"
+        },
+        {
+          "$ref": "#/$defs/MemberClinicalDocumentPermissionsResponse"
+        },
+        {
+          "$ref": "#/$defs/ChargeResponse"
+        },
+        {
+          "$ref": "#/$defs/ClinicalDocumentResponse"
+        },
+        {
+          "$ref": "#/$defs/BillingPaymentProjection"
         },
         {
           "$ref": "#/$defs/ScheduleRuleResponse"
@@ -6391,6 +8595,9 @@
         },
         {
           "$ref": "#/$defs/AppointmentResponse"
+        },
+        {
+          "$ref": "#/$defs/AppointmentBookingReasonResponse"
         },
         {
           "$ref": "#/$defs/ClinicalProfileResponse"
@@ -6456,6 +8663,532 @@
           "$ref": "#/$defs/DentalTreatmentResponse"
         }
       ]
+    },
+    "OperatorCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "enum": [
+              "review",
+              "catalog",
+              "rates",
+              "operators",
+              "metrics"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Actions",
+          "type": "array",
+          "uniqueItems": true
+        },
+        "displayName": {
+          "minLength": 1,
+          "title": "Displayname",
+          "type": "string"
+        },
+        "oidcIssuer": {
+          "minLength": 1,
+          "title": "Oidcissuer",
+          "type": "string"
+        },
+        "oidcSubject": {
+          "minLength": 1,
+          "title": "Oidcsubject",
+          "type": "string"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "oidcIssuer",
+        "oidcSubject",
+        "displayName",
+        "actions"
+      ],
+      "title": "OperatorCreateRequest",
+      "type": "object"
+    },
+    "OperatorPage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OperatorView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "OperatorPage",
+      "type": "object"
+    },
+    "OperatorPaymentReportDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "format": "uuid",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declared": {
+          "$ref": "#/$defs/src__api__subscriptions__domain__reports__DeclaredPayment"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/src__api__subscriptions__domain__reports__EvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Plancode",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "referenceWarnings": {
+          "items": {
+            "$ref": "#/$defs/src__api__subscriptions__domain__reports__ReferenceWarning"
+          },
+          "title": "Referencewarnings",
+          "type": "array"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "resubmissions": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Resubmissions",
+          "type": "array"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewOutcomeView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "submittedBy": {
+          "format": "uuid",
+          "title": "Submittedby",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reportId",
+        "accountId",
+        "planCode",
+        "periodicity",
+        "status",
+        "declared",
+        "submittedBy",
+        "createdAt",
+        "version"
+      ],
+      "title": "OperatorPaymentReportDetail",
+      "type": "object"
+    },
+    "OperatorPaymentReportPage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OperatorPaymentReportView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "OperatorPaymentReportPage",
+      "type": "object"
+    },
+    "OperatorPaymentReportView": {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "format": "uuid",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declared": {
+          "$ref": "#/$defs/src__api__subscriptions__domain__reports__DeclaredPayment"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/src__api__subscriptions__domain__reports__EvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Plancode",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "submittedBy": {
+          "format": "uuid",
+          "title": "Submittedby",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reportId",
+        "accountId",
+        "planCode",
+        "periodicity",
+        "status",
+        "declared",
+        "submittedBy",
+        "createdAt",
+        "version"
+      ],
+      "title": "OperatorPaymentReportView",
+      "type": "object"
+    },
+    "OperatorPlanPage": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/OperatorPlanView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "OperatorPlanPage",
+      "type": "object"
+    },
+    "OperatorPlanResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/OperatorPlanView"
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "title": "OperatorPlanResponse",
+      "type": "object"
+    },
+    "OperatorPlanVersionView": {
+      "additionalProperties": false,
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "currency": {
+          "const": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "price30DUsd": {
+          "title": "Price30Dusd",
+          "type": "string"
+        },
+        "priceYearUsd": {
+          "title": "Priceyearusd",
+          "type": "string"
+        },
+        "seatLimit": {
+          "minimum": 1.0,
+          "title": "Seatlimit",
+          "type": "integer"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "seatLimit",
+        "price30DUsd",
+        "priceYearUsd",
+        "currency",
+        "createdAt"
+      ],
+      "title": "OperatorPlanVersionView",
+      "type": "object"
+    },
+    "OperatorPlanView": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "available",
+            "retired"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        },
+        "versions": {
+          "items": {
+            "$ref": "#/$defs/OperatorPlanVersionView"
+          },
+          "title": "Versions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "description",
+        "status",
+        "version",
+        "versions"
+      ],
+      "title": "OperatorPlanView",
+      "type": "object"
+    },
+    "OperatorResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "operator": {
+          "$ref": "#/$defs/OperatorView"
+        }
+      },
+      "required": [
+        "operator"
+      ],
+      "title": "OperatorResponse",
+      "type": "object"
+    },
+    "OperatorTokenIssued": {
+      "additionalProperties": false,
+      "properties": {
+        "accessToken": {
+          "title": "Accesstoken",
+          "type": "string"
+        },
+        "issuedAt": {
+          "format": "date-time",
+          "title": "Issuedat",
+          "type": "string"
+        },
+        "operatorId": {
+          "format": "uuid",
+          "title": "Operatorid",
+          "type": "string"
+        },
+        "tokenType": {
+          "const": "Bearer",
+          "default": "Bearer",
+          "title": "Tokentype",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accessToken",
+        "operatorId",
+        "issuedAt"
+      ],
+      "title": "OperatorTokenIssued",
+      "type": "object"
+    },
+    "OperatorView": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Actions",
+          "type": "array"
+        },
+        "displayName": {
+          "title": "Displayname",
+          "type": "string"
+        },
+        "operatorId": {
+          "format": "uuid",
+          "title": "Operatorid",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "revoked"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "operatorId",
+        "displayName",
+        "actions",
+        "status",
+        "version"
+      ],
+      "title": "OperatorView",
+      "type": "object"
     },
     "PaginatedResponse_AccountDeviceResponse_": {
       "properties": {
@@ -6565,6 +9298,28 @@
         "total"
       ],
       "title": "PaginatedResponse[AuditEventResponse]",
+      "type": "object"
+    },
+    "PaginatedResponse_BillingRateResponse_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/BillingRateResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[BillingRateResponse]",
       "type": "object"
     },
     "PaginatedResponse_CarePlanActionHistoryResponse_": {
@@ -6741,6 +9496,72 @@
         "total"
       ],
       "title": "PaginatedResponse[CarePlanReviewResponse]",
+      "type": "object"
+    },
+    "PaginatedResponse_ChargeResponse_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ChargeResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[ChargeResponse]",
+      "type": "object"
+    },
+    "PaginatedResponse_ClinicalDocumentHistoryResponse_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ClinicalDocumentHistoryResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[ClinicalDocumentHistoryResponse]",
+      "type": "object"
+    },
+    "PaginatedResponse_ClinicalDocumentResponse_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ClinicalDocumentResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[ClinicalDocumentResponse]",
       "type": "object"
     },
     "PaginatedResponse_ClinicalHistoryEntry_": {
@@ -7051,6 +9872,50 @@
       "title": "PaginatedResponse[DiagnosticReportResultResponse]",
       "type": "object"
     },
+    "PaginatedResponse_DocumentGrantResponse_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/DocumentGrantResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[DocumentGrantResponse]",
+      "type": "object"
+    },
+    "PaginatedResponse_GrantResponse_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/GrantResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[GrantResponse]",
+      "type": "object"
+    },
     "PaginatedResponse_InvitationResponse_": {
       "properties": {
         "items": {
@@ -7203,6 +10068,28 @@
         "total"
       ],
       "title": "PaginatedResponse[PatientBirthDateChangeResponse]",
+      "type": "object"
+    },
+    "PaginatedResponse_PatientClinicalDocumentView_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/PatientClinicalDocumentView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[PatientClinicalDocumentView]",
       "type": "object"
     },
     "PaginatedResponse_PatientConditionHistoryResponse_": {
@@ -7491,6 +10378,28 @@
       "title": "PaginatedResponse[PatientProfileResponse]",
       "type": "object"
     },
+    "PaginatedResponse_PaymentReportResponse_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/PaymentReportResponse"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[PaymentReportResponse]",
+      "type": "object"
+    },
     "PaginatedResponse_ProfessionalResponse_": {
       "properties": {
         "items": {
@@ -7511,6 +10420,28 @@
         "total"
       ],
       "title": "PaginatedResponse[ProfessionalResponse]",
+      "type": "object"
+    },
+    "PaginatedResponse_ReviewItem_": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ReviewItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "minimum": 0.0,
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PaginatedResponse[ReviewItem]",
       "type": "object"
     },
     "PaginatedResponse_ScheduleBlockResponse_": {
@@ -8266,6 +11197,211 @@
         "changedAt"
       ],
       "title": "PatientBirthDateChangeResponse",
+      "type": "object"
+    },
+    "PatientChargePage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/PatientChargeView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PatientChargePage",
+      "type": "object"
+    },
+    "PatientChargeView": {
+      "additionalProperties": false,
+      "description": "Minimal patient projection (§9.3): no internal notes, no other charges,\nno clinical content.",
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "balanceState": {
+          "enum": [
+            "unpaid",
+            "partially_paid",
+            "paid"
+          ],
+          "title": "Balancestate",
+          "type": "string"
+        },
+        "chargeId": {
+          "format": "uuid",
+          "title": "Chargeid",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "issuedAt": {
+          "format": "date-time",
+          "title": "Issuedat",
+          "type": "string"
+        },
+        "outstanding": {
+          "title": "Outstanding",
+          "type": "string"
+        },
+        "reviewState": {
+          "anyOf": [
+            {
+              "enum": [
+                "pending",
+                "approved",
+                "rejected"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reviewstate"
+        }
+      },
+      "required": [
+        "chargeId",
+        "description",
+        "amount",
+        "currency",
+        "outstanding",
+        "balanceState",
+        "issuedAt"
+      ],
+      "title": "PatientChargeView",
+      "type": "object"
+    },
+    "PatientClinicalDocumentView": {
+      "description": "Safe patient projection for granted documents (D30 / CD-O10): no drafts or internal history.",
+      "properties": {
+        "accountDisplayName": {
+          "title": "Accountdisplayname",
+          "type": "string"
+        },
+        "availableCopies": {
+          "items": {
+            "$ref": "#/$defs/CopyKind"
+          },
+          "title": "Availablecopies",
+          "type": "array"
+        },
+        "clinicalReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Clinicalreason"
+        },
+        "diagnosticOrderItems": {
+          "items": {
+            "$ref": "#/$defs/DiagnosticOrderItemResponse"
+          },
+          "title": "Diagnosticorderitems",
+          "type": "array"
+        },
+        "documentNumber": {
+          "title": "Documentnumber",
+          "type": "string"
+        },
+        "documentType": {
+          "$ref": "#/$defs/DocumentType"
+        },
+        "generalInstructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Generalinstructions"
+        },
+        "id": {
+          "format": "uuid7",
+          "title": "Id",
+          "type": "string"
+        },
+        "issuedDate": {
+          "format": "date",
+          "title": "Issueddate",
+          "type": "string"
+        },
+        "prescriptionItems": {
+          "items": {
+            "$ref": "#/$defs/PrescriptionItemResponse"
+          },
+          "title": "Prescriptionitems",
+          "type": "array"
+        },
+        "professionalPublicName": {
+          "title": "Professionalpublicname",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "issued",
+            "superseded",
+            "voided"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "supersededByDocumentId": {
+          "anyOf": [
+            {
+              "format": "uuid7",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supersededbydocumentid"
+        },
+        "voidReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Voidreason"
+        }
+      },
+      "required": [
+        "id",
+        "documentType",
+        "status",
+        "documentNumber",
+        "issuedDate",
+        "accountDisplayName",
+        "professionalPublicName"
+      ],
+      "title": "PatientClinicalDocumentView",
       "type": "object"
     },
     "PatientConditionHistoryResponse": {
@@ -10168,6 +13304,1084 @@
       "title": "PatientProfileResponse",
       "type": "object"
     },
+    "PatientReportDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declaredAmount": {
+          "title": "Declaredamount",
+          "type": "string"
+        },
+        "declaredCurrency": {
+          "title": "Declaredcurrency",
+          "type": "string"
+        },
+        "declaredMethod": {
+          "title": "Declaredmethod",
+          "type": "string"
+        },
+        "declaredPaidOn": {
+          "format": "date",
+          "title": "Declaredpaidon",
+          "type": "string"
+        },
+        "duplicate": {
+          "default": false,
+          "title": "Duplicate",
+          "type": "boolean"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PatientReportResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reportId",
+        "status",
+        "declaredPaidOn",
+        "declaredAmount",
+        "declaredCurrency",
+        "declaredMethod",
+        "createdAt"
+      ],
+      "title": "PatientReportDetail",
+      "type": "object"
+    },
+    "PatientReportPage": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/PatientReportView"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "total": {
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "title": "PatientReportPage",
+      "type": "object"
+    },
+    "PatientReportResult": {
+      "additionalProperties": false,
+      "description": "Visible outcome only: never the internal note nor the reviewer identity.",
+      "properties": {
+        "decidedAt": {
+          "format": "date-time",
+          "title": "Decidedat",
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "approved",
+            "rejected"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "paymentAmount": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Paymentamount"
+        },
+        "paymentCurrency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Paymentcurrency"
+        },
+        "paymentPaidOn": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Paymentpaidon"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "decision",
+        "decidedAt"
+      ],
+      "title": "PatientReportResult",
+      "type": "object"
+    },
+    "PatientReportView": {
+      "additionalProperties": false,
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declaredAmount": {
+          "title": "Declaredamount",
+          "type": "string"
+        },
+        "declaredCurrency": {
+          "title": "Declaredcurrency",
+          "type": "string"
+        },
+        "declaredMethod": {
+          "title": "Declaredmethod",
+          "type": "string"
+        },
+        "declaredPaidOn": {
+          "format": "date",
+          "title": "Declaredpaidon",
+          "type": "string"
+        },
+        "duplicate": {
+          "default": false,
+          "title": "Duplicate",
+          "type": "boolean"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reportId",
+        "status",
+        "declaredPaidOn",
+        "declaredAmount",
+        "declaredCurrency",
+        "declaredMethod",
+        "createdAt"
+      ],
+      "title": "PatientReportView",
+      "type": "object"
+    },
+    "PatientSnapshot": {
+      "properties": {
+        "birthDate": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Birthdate"
+        },
+        "documentLabel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Documentlabel"
+        },
+        "fullName": {
+          "title": "Fullname",
+          "type": "string"
+        },
+        "patientId": {
+          "format": "uuid7",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "sexAtBirth": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Sexatbirth"
+        }
+      },
+      "required": [
+        "patientId",
+        "fullName"
+      ],
+      "title": "PatientSnapshot",
+      "type": "object"
+    },
+    "PaymentAnnulmentRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "reason"
+      ],
+      "title": "PaymentAnnulmentRequest",
+      "type": "object"
+    },
+    "PaymentReportCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "declaredAmount": {
+          "$ref": "#/$defs/Money-Input"
+        },
+        "declaredMethod": {
+          "minLength": 1,
+          "title": "Declaredmethod",
+          "type": "string"
+        },
+        "declaredNote": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Declarednote"
+        },
+        "declaredPaidOn": {
+          "format": "date",
+          "title": "Declaredpaidon",
+          "type": "string"
+        },
+        "declaredReferenceLast4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Declaredreferencelast4"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Plancode",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        }
+      },
+      "required": [
+        "operationId",
+        "planCode",
+        "periodicity",
+        "declaredPaidOn",
+        "declaredAmount",
+        "declaredMethod"
+      ],
+      "title": "PaymentReportCreateRequest",
+      "type": "object"
+    },
+    "PaymentReportDetailResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declared": {
+          "$ref": "#/$defs/src__api__subscriptions__domain__reports__DeclaredPayment"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/src__api__subscriptions__domain__reports__EvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Plancode",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewOutcomeView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reportId",
+        "planCode",
+        "periodicity",
+        "status",
+        "declared",
+        "createdAt",
+        "version"
+      ],
+      "title": "PaymentReportDetailResponse",
+      "type": "object"
+    },
+    "PaymentReportResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declared": {
+          "$ref": "#/$defs/src__api__subscriptions__domain__reports__DeclaredPayment"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/src__api__subscriptions__domain__reports__EvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Plancode",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reportId",
+        "planCode",
+        "periodicity",
+        "status",
+        "declared",
+        "createdAt",
+        "version"
+      ],
+      "title": "PaymentReportResponse",
+      "type": "object"
+    },
+    "PaymentResponse": {
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "balance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BalanceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "chargeId": {
+          "format": "uuid",
+          "title": "Chargeid",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "exchangeRate": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exchangerate"
+        },
+        "exchangeRateDate": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exchangeratedate"
+        },
+        "exchangeRateSource": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Exchangeratesource"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "patient_report",
+            "staff_entry"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "paidOn": {
+          "format": "date",
+          "title": "Paidon",
+          "type": "string"
+        },
+        "paymentId": {
+          "format": "uuid",
+          "title": "Paymentid",
+          "type": "string"
+        },
+        "referenceLast4": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Referencelast4"
+        },
+        "registeredBy": {
+          "format": "uuid",
+          "title": "Registeredby",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "paymentId",
+        "chargeId",
+        "origin",
+        "amount",
+        "currency",
+        "paidOn",
+        "method",
+        "status",
+        "registeredBy",
+        "createdAt",
+        "version"
+      ],
+      "title": "PaymentResponse",
+      "type": "object"
+    },
+    "PendingReportsSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0.0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "oldestCreatedAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Oldestcreatedat"
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "title": "PendingReportsSummary",
+      "type": "object"
+    },
+    "PlanChangeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "minimum": 1.0,
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "planCode": {
+          "title": "Plancode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "planCode"
+      ],
+      "title": "PlanChangeRequest",
+      "type": "object"
+    },
+    "PlanPeriodicityCount": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0.0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "periodicity": {
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "title": "Plancode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "planCode",
+        "periodicity",
+        "count"
+      ],
+      "title": "PlanPeriodicityCount",
+      "type": "object"
+    },
+    "PlanRetirementRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "minimum": 1.0,
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion"
+      ],
+      "title": "PlanRetirementRequest",
+      "type": "object"
+    },
+    "PlanStatusCount": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0.0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "planCode": {
+          "title": "Plancode",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "planCode",
+        "status",
+        "count"
+      ],
+      "title": "PlanStatusCount",
+      "type": "object"
+    },
+    "PlanSummaryView": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "name"
+      ],
+      "title": "PlanSummaryView",
+      "type": "object"
+    },
+    "PlanVersionCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "minimum": 1.0,
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "price30DUsd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Price30Dusd"
+        },
+        "priceYearUsd": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Priceyearusd"
+        },
+        "seatLimit": {
+          "minimum": 1.0,
+          "title": "Seatlimit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "seatLimit",
+        "price30DUsd",
+        "priceYearUsd"
+      ],
+      "title": "PlanVersionCreateRequest",
+      "type": "object"
+    },
+    "PlanVersionSummaryView": {
+      "additionalProperties": false,
+      "properties": {
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "price30DUsd": {
+          "title": "Price30Dusd",
+          "type": "string"
+        },
+        "priceYearUsd": {
+          "title": "Priceyearusd",
+          "type": "string"
+        },
+        "seatLimit": {
+          "minimum": 1.0,
+          "title": "Seatlimit",
+          "type": "integer"
+        },
+        "version": {
+          "minimum": 1.0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "seatLimit",
+        "price30DUsd",
+        "priceYearUsd",
+        "currency"
+      ],
+      "title": "PlanVersionSummaryView",
+      "type": "object"
+    },
+    "PrescriptionItemResponse": {
+      "properties": {
+        "dosageForm": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dosageform"
+        },
+        "dosageInstructions": {
+          "title": "Dosageinstructions",
+          "type": "string"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration"
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Frequency"
+        },
+        "id": {
+          "format": "uuid7",
+          "title": "Id",
+          "type": "string"
+        },
+        "itemNotes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Itemnotes"
+        },
+        "medicationName": {
+          "title": "Medicationname",
+          "type": "string"
+        },
+        "position": {
+          "minimum": 1.0,
+          "title": "Position",
+          "type": "integer"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Quantity"
+        },
+        "route": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Route"
+        },
+        "strength": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Strength"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "medicationName",
+        "dosageInstructions"
+      ],
+      "title": "PrescriptionItemResponse",
+      "type": "object"
+    },
+    "PriceResolutionResponse": {
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "resolvedAt": {
+          "format": "date-time",
+          "title": "Resolvedat",
+          "type": "string"
+        },
+        "serviceId": {
+          "format": "uuid",
+          "title": "Serviceid",
+          "type": "string"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "serviceId",
+        "source",
+        "amount",
+        "currency",
+        "resolvedAt"
+      ],
+      "title": "PriceResolutionResponse",
+      "type": "object"
+    },
     "ProfessionalResponse": {
       "properties": {
         "createdAt": {
@@ -10231,6 +14445,187 @@
       "title": "ProfessionalResponse",
       "type": "object"
     },
+    "ProfessionalSnapshot": {
+      "properties": {
+        "professionalId": {
+          "format": "uuid7",
+          "title": "Professionalid",
+          "type": "string"
+        },
+        "publicName": {
+          "title": "Publicname",
+          "type": "string"
+        },
+        "userId": {
+          "format": "uuid7",
+          "title": "Userid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "professionalId",
+        "userId",
+        "publicName"
+      ],
+      "title": "ProfessionalSnapshot",
+      "type": "object"
+    },
+    "QrVerificationResponse": {
+      "description": "Minimal public QR verification projection (D30 / CD-O09): no patient/clinical data.",
+      "properties": {
+        "accountDisplayName": {
+          "title": "Accountdisplayname",
+          "type": "string"
+        },
+        "documentNumber": {
+          "title": "Documentnumber",
+          "type": "string"
+        },
+        "documentType": {
+          "$ref": "#/$defs/DocumentType"
+        },
+        "issuedDate": {
+          "format": "date",
+          "title": "Issueddate",
+          "type": "string"
+        },
+        "professionalPublicName": {
+          "title": "Professionalpublicname",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "issued",
+            "superseded",
+            "voided"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "documentNumber",
+        "documentType",
+        "status",
+        "issuedDate",
+        "accountDisplayName",
+        "professionalPublicName"
+      ],
+      "title": "QrVerificationResponse",
+      "type": "object"
+    },
+    "QuoteRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Plancode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "planCode",
+        "periodicity"
+      ],
+      "title": "QuoteRequest",
+      "type": "object"
+    },
+    "QuoteResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "amountUsd": {
+          "title": "Amountusd",
+          "type": "string"
+        },
+        "amountVes": {
+          "title": "Amountves",
+          "type": "string"
+        },
+        "bcvRate": {
+          "title": "Bcvrate",
+          "type": "string"
+        },
+        "bcvRateDate": {
+          "format": "date",
+          "title": "Bcvratedate",
+          "type": "string"
+        },
+        "bcvRateSource": {
+          "title": "Bcvratesource",
+          "type": "string"
+        },
+        "periodicity": {
+          "enum": [
+            "days_30",
+            "year_1"
+          ],
+          "title": "Periodicity",
+          "type": "string"
+        },
+        "planCode": {
+          "enum": [
+            "independent",
+            "small_practice",
+            "medical_center"
+          ],
+          "title": "Plancode",
+          "type": "string"
+        },
+        "planVersion": {
+          "minimum": 1.0,
+          "title": "Planversion",
+          "type": "integer"
+        },
+        "quoteId": {
+          "format": "uuid",
+          "title": "Quoteid",
+          "type": "string"
+        },
+        "quotedAt": {
+          "format": "date-time",
+          "title": "Quotedat",
+          "type": "string"
+        },
+        "roundingRule": {
+          "const": "ROUND_HALF_UP",
+          "default": "ROUND_HALF_UP",
+          "title": "Roundingrule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "quoteId",
+        "planCode",
+        "planVersion",
+        "periodicity",
+        "amountUsd",
+        "bcvRate",
+        "bcvRateDate",
+        "bcvRateSource",
+        "amountVes",
+        "quotedAt"
+      ],
+      "title": "QuoteResponse",
+      "type": "object"
+    },
     "ReadyResponse": {
       "properties": {
         "database": {
@@ -10287,6 +14682,64 @@
         "entered-in-error"
       ],
       "type": "string"
+    },
+    "RejectionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedVersion": {
+          "minimum": 1.0,
+          "title": "Expectedversion",
+          "type": "integer"
+        },
+        "operationId": {
+          "format": "uuid",
+          "title": "Operationid",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operationId",
+        "expectedVersion",
+        "reason"
+      ],
+      "title": "RejectionRequest",
+      "type": "object"
+    },
+    "RejectionResultResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "decision": {
+          "const": "rejected",
+          "default": "rejected",
+          "title": "Decision",
+          "type": "string"
+        },
+        "duplicate": {
+          "default": false,
+          "title": "Duplicate",
+          "type": "boolean"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reportId",
+        "reason"
+      ],
+      "title": "RejectionResultResponse",
+      "type": "object"
     },
     "RelationshipResponse": {
       "properties": {
@@ -10521,6 +14974,296 @@
         "version"
       ],
       "title": "ReportAttachmentResponse",
+      "type": "object"
+    },
+    "ReviewDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "chargeId": {
+          "format": "uuid",
+          "title": "Chargeid",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declared": {
+          "$ref": "#/$defs/src__api__billing__domain__payments__DeclaredPayment"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/src__api__billing__application__review_cases__EvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "patientId": {
+          "format": "uuid",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "referenceWarnings": {
+          "items": {
+            "$ref": "#/$defs/src__api__billing__application__review_cases__ReferenceWarning"
+          },
+          "title": "Referencewarnings",
+          "type": "array"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "resubmissions": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Resubmissions",
+          "type": "array"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reportId",
+        "chargeId",
+        "patientId",
+        "status",
+        "declared",
+        "createdAt",
+        "version"
+      ],
+      "title": "ReviewDetail",
+      "type": "object"
+    },
+    "ReviewItem": {
+      "additionalProperties": false,
+      "properties": {
+        "chargeId": {
+          "format": "uuid",
+          "title": "Chargeid",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "title": "Createdat",
+          "type": "string"
+        },
+        "declared": {
+          "$ref": "#/$defs/src__api__billing__domain__payments__DeclaredPayment"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/src__api__billing__application__review_cases__EvidenceView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "patientId": {
+          "format": "uuid",
+          "title": "Patientid",
+          "type": "string"
+        },
+        "previousReportId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Previousreportid"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reportId",
+        "chargeId",
+        "patientId",
+        "status",
+        "declared",
+        "createdAt",
+        "version"
+      ],
+      "title": "ReviewItem",
+      "type": "object"
+    },
+    "ReviewOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "decidedAt": {
+          "format": "date-time",
+          "title": "Decidedat",
+          "type": "string"
+        },
+        "decision": {
+          "title": "Decision",
+          "type": "string"
+        },
+        "internalNote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Internalnote"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "reviewerId": {
+          "format": "uuid",
+          "title": "Reviewerid",
+          "type": "string"
+        },
+        "verifiedAmount": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verifiedamount"
+        },
+        "verifiedCurrency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verifiedcurrency"
+        },
+        "verifiedPaidOn": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verifiedpaidon"
+        }
+      },
+      "required": [
+        "decision",
+        "reviewerId",
+        "decidedAt"
+      ],
+      "title": "ReviewOutcome",
+      "type": "object"
+    },
+    "ReviewOutcomeView": {
+      "additionalProperties": false,
+      "properties": {
+        "decidedAt": {
+          "format": "date-time",
+          "title": "Decidedat",
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "approved",
+            "rejected"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "grantedPeriod": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GrantedPeriodView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "decision",
+        "decidedAt"
+      ],
+      "title": "ReviewOutcomeView",
       "type": "object"
     },
     "ScheduleBlockResponse": {
@@ -10822,6 +15565,54 @@
       "title": "ScheduleRuleResponse",
       "type": "object"
     },
+    "SeatOverrun": {
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "format": "uuid",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "limit": {
+          "minimum": 1.0,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "used": {
+          "minimum": 0.0,
+          "title": "Used",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "accountId",
+        "used",
+        "limit"
+      ],
+      "title": "SeatOverrun",
+      "type": "object"
+    },
+    "SeatUsageView": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "minimum": 1.0,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "used": {
+          "minimum": 0.0,
+          "title": "Used",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "used",
+        "limit"
+      ],
+      "title": "SeatUsageView",
+      "type": "object"
+    },
     "SeriesPointResponse": {
       "additionalProperties": false,
       "properties": {
@@ -10937,6 +15728,75 @@
       "title": "SeriesResponse",
       "type": "object"
     },
+    "ServiceOfferPriceResponse": {
+      "properties": {
+        "accountId": {
+          "format": "uuid7",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "createdAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Createdat"
+        },
+        "currency": {
+          "enum": [
+            "USD",
+            "VES"
+          ],
+          "title": "Currency",
+          "type": "string"
+        },
+        "professionalId": {
+          "format": "uuid7",
+          "title": "Professionalid",
+          "type": "string"
+        },
+        "serviceId": {
+          "format": "uuid7",
+          "title": "Serviceid",
+          "type": "string"
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Updatedat"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "accountId",
+        "professionalId",
+        "serviceId",
+        "amount",
+        "currency",
+        "createdAt",
+        "updatedAt",
+        "version"
+      ],
+      "title": "ServiceOfferPriceResponse",
+      "type": "object"
+    },
     "ServiceOfferResponse": {
       "properties": {
         "accountId": {
@@ -11040,6 +15900,69 @@
         "version"
       ],
       "title": "ServiceOfferResponse",
+      "type": "object"
+    },
+    "ServicePriceResponse": {
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "createdAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Createdat"
+        },
+        "currency": {
+          "enum": [
+            "USD",
+            "VES"
+          ],
+          "title": "Currency",
+          "type": "string"
+        },
+        "professionalId": {
+          "format": "uuid7",
+          "title": "Professionalid",
+          "type": "string"
+        },
+        "serviceId": {
+          "format": "uuid7",
+          "title": "Serviceid",
+          "type": "string"
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Updatedat"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "professionalId",
+        "serviceId",
+        "amount",
+        "currency",
+        "createdAt",
+        "updatedAt",
+        "version"
+      ],
+      "title": "ServicePriceResponse",
       "type": "object"
     },
     "ServiceResponse": {
@@ -11722,6 +16645,152 @@
       "title": "SpecialtyTemplateResponse",
       "type": "object"
     },
+    "SubscriptionMetricsResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "accountsByPlan": {
+          "items": {
+            "$ref": "#/$defs/PlanStatusCount"
+          },
+          "title": "Accountsbyplan",
+          "type": "array"
+        },
+        "expiringSoon": {
+          "items": {
+            "$ref": "#/$defs/ExpiringSubscription"
+          },
+          "title": "Expiringsoon",
+          "type": "array"
+        },
+        "generatedAt": {
+          "format": "date-time",
+          "title": "Generatedat",
+          "type": "string"
+        },
+        "pendingReports": {
+          "$ref": "#/$defs/PendingReportsSummary"
+        },
+        "periodsByPlan": {
+          "items": {
+            "$ref": "#/$defs/PlanPeriodicityCount"
+          },
+          "title": "Periodsbyplan",
+          "type": "array"
+        },
+        "seatsOverLimit": {
+          "items": {
+            "$ref": "#/$defs/SeatOverrun"
+          },
+          "title": "Seatsoverlimit",
+          "type": "array"
+        },
+        "verifiedAmounts": {
+          "items": {
+            "$ref": "#/$defs/VerifiedAmount"
+          },
+          "title": "Verifiedamounts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "accountsByPlan",
+        "expiringSoon",
+        "pendingReports",
+        "periodsByPlan",
+        "verifiedAmounts",
+        "seatsOverLimit",
+        "generatedAt"
+      ],
+      "title": "SubscriptionMetricsResponse",
+      "type": "object"
+    },
+    "SubscriptionResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "currentPeriod": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CurrentPeriodView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graceEndsAt": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Graceendsat"
+        },
+        "plan": {
+          "$ref": "#/$defs/PlanSummaryView"
+        },
+        "planVersion": {
+          "$ref": "#/$defs/PlanVersionSummaryView"
+        },
+        "seats": {
+          "$ref": "#/$defs/SeatUsageView"
+        },
+        "status": {
+          "enum": [
+            "pending_activation",
+            "active",
+            "grace",
+            "suspended",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "subscriptionVersion": {
+          "minimum": 1.0,
+          "title": "Subscriptionversion",
+          "type": "integer"
+        },
+        "updatedAt": {
+          "format": "date-time",
+          "title": "Updatedat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plan",
+        "planVersion",
+        "status",
+        "seats",
+        "subscriptionVersion",
+        "updatedAt"
+      ],
+      "title": "SubscriptionResponse",
+      "type": "object"
+    },
+    "SubscriptionStateView": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "subscriptionVersion": {
+          "minimum": 1.0,
+          "title": "Subscriptionversion",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "subscriptionVersion"
+      ],
+      "title": "SubscriptionStateView",
+      "type": "object"
+    },
     "SyncChange": {
       "properties": {
         "changeKind": {
@@ -12217,6 +17286,271 @@
       ],
       "title": "VademecumReferenceSource",
       "type": "object"
+    },
+    "VerifiedAmount": {
+      "additionalProperties": false,
+      "properties": {
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "string"
+        }
+      },
+      "required": [
+        "currency",
+        "total"
+      ],
+      "title": "VerifiedAmount",
+      "type": "object"
+    },
+    "src__api__billing__application__review_cases__EvidenceView": {
+      "additionalProperties": false,
+      "properties": {
+        "contentType": {
+          "title": "Contenttype",
+          "type": "string"
+        },
+        "sha256": {
+          "title": "Sha256",
+          "type": "string"
+        },
+        "sizeBytes": {
+          "title": "Sizebytes",
+          "type": "integer"
+        },
+        "uploadedAt": {
+          "format": "date-time",
+          "title": "Uploadedat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contentType",
+        "sizeBytes",
+        "sha256",
+        "uploadedAt"
+      ],
+      "title": "EvidenceView",
+      "type": "object"
+    },
+    "src__api__billing__application__review_cases__ReferenceWarning": {
+      "additionalProperties": false,
+      "description": "A partial-reference coincidence only warns the reviewer; it never\nrejects or deletes anything by itself (§10.5).",
+      "properties": {
+        "declaredAmount": {
+          "title": "Declaredamount",
+          "type": "string"
+        },
+        "declaredPaidOn": {
+          "format": "date",
+          "title": "Declaredpaidon",
+          "type": "string"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reportId",
+        "status",
+        "declaredPaidOn",
+        "declaredAmount"
+      ],
+      "title": "ReferenceWarning",
+      "type": "object"
+    },
+    "src__api__billing__domain__payments__DeclaredPayment": {
+      "additionalProperties": false,
+      "description": "What the patient states; immutable after submission (§10.4, D26).",
+      "properties": {
+        "amount": {
+          "title": "Amount",
+          "type": "string"
+        },
+        "currency": {
+          "enum": [
+            "USD",
+            "VES"
+          ],
+          "title": "Currency",
+          "type": "string"
+        },
+        "method": {
+          "minLength": 1,
+          "title": "Method",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "paidOn": {
+          "format": "date",
+          "title": "Paidon",
+          "type": "string"
+        },
+        "referenceLast4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Referencelast4"
+        }
+      },
+      "required": [
+        "paidOn",
+        "amount",
+        "currency",
+        "method"
+      ],
+      "title": "DeclaredPayment",
+      "type": "object"
+    },
+    "src__api__subscriptions__domain__reports__DeclaredPayment": {
+      "additionalProperties": false,
+      "description": "What the client states; immutable after submission (§12.5).",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money-Output"
+        },
+        "method": {
+          "minLength": 1,
+          "title": "Method",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "paidOn": {
+          "format": "date",
+          "title": "Paidon",
+          "type": "string"
+        },
+        "referenceLast4": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Referencelast4"
+        }
+      },
+      "required": [
+        "paidOn",
+        "amount",
+        "method"
+      ],
+      "title": "DeclaredPayment",
+      "type": "object"
+    },
+    "src__api__subscriptions__domain__reports__EvidenceView": {
+      "additionalProperties": false,
+      "properties": {
+        "contentType": {
+          "title": "Contenttype",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "sizeBytes": {
+          "exclusiveMinimum": 0.0,
+          "title": "Sizebytes",
+          "type": "integer"
+        },
+        "uploadedAt": {
+          "format": "date-time",
+          "title": "Uploadedat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "contentType",
+        "sizeBytes",
+        "sha256",
+        "uploadedAt"
+      ],
+      "title": "EvidenceView",
+      "type": "object"
+    },
+    "src__api__subscriptions__domain__reports__ReferenceWarning": {
+      "additionalProperties": false,
+      "description": "Partial-reference coincidences only warn the operator; they never\nreject or delete anything by themselves (§12.6, D24).",
+      "properties": {
+        "accountId": {
+          "format": "uuid",
+          "title": "Accountid",
+          "type": "string"
+        },
+        "declaredAmount": {
+          "$ref": "#/$defs/Money-Output"
+        },
+        "declaredPaidOn": {
+          "format": "date",
+          "title": "Declaredpaidon",
+          "type": "string"
+        },
+        "reportId": {
+          "format": "uuid",
+          "title": "Reportid",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reportId",
+        "accountId",
+        "status",
+        "declaredPaidOn",
+        "declaredAmount"
+      ],
+      "title": "ReferenceWarning",
+      "type": "object"
     }
   },
   "$id": "urn:nightingale:public-models:1.3",
@@ -12234,7 +17568,7 @@
       "pydantic": "2.14.1",
       "sqlalchemy": "2.1.6"
     },
-    "sourceHead": "6bf5dbfc8de399670d8d7b59f4569bbd4e4094db",
-    "sourceSha256": "bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc"
+    "sourceHead": "7ede8abf138814947ebdb6617daf830429373b1d",
+    "sourceSha256": "00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde"
   }
 }

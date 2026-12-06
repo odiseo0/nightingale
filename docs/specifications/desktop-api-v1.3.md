@@ -42,23 +42,23 @@ Las formas HTTP, nombres de acciones, campos, enumerados y reglas del servidor s
 
 ### 3.1 Fuente contractual fija
 
-La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-11-22 y este origen verificable:
+La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-12-06 y este origen verificable:
 
 | Dato | Valor fijado |
 |---|---|
-| Fuente | Árbol de `nightingale-api` en HEAD `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, incluido el trabajo aceptado y todavía no commitado de `P-20261122-01-vademecum-read-api` |
-| Generación | Exportación oficial completa desde las fuentes actuales mediante `scripts/export_contracts.py`; no es una publicación commitada de API |
+| Fuente | Árbol de `nightingale-api` en commit `7ede8abf138814947ebdb6617daf830429373b1d` (`Implement clinical documents (P-20261117-04-clinical-documents)`) |
+| Generación | Exportación oficial completa en `.tmp/contracts-review-20261206` mediante `scripts/export_contracts.py` (mismos cuerpos JSON y `sourceSha256` que la carpeta publicada en API, actualizando `sourceHead`) |
 | `contractVersion` | `1` |
 | `modelRevision` | `api-v1.3` |
-| `sourceHead` del manifiesto | `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db` |
-| `sourceSha256` | `bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc` |
-| Rutas OpenAPI | 117 |
-| Esquemas HTTP | 205 |
-| Acciones de escritura por lote | 104 |
-| Secciones de `ClinicalPermissions` | 12 |
-| Proyecciones de sincronización | 37 |
+| `sourceHead` del manifiesto | `7ede8abf138814947ebdb6617daf830429373b1d` |
+| `sourceSha256` | `00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde` |
+| Rutas OpenAPI | 168 |
+| Esquemas HTTP | 323 |
+| Acciones de escritura por lote | 120 (15 online-only) |
+| Permisos | 12 secciones de `ClinicalPermissions` + 2 permisos de `ClinicalDocumentPermissions` |
+| Proyecciones de sincronización | 45 |
 
-El paquete publicado en API conservaba una huella de fuentes anterior y no superó `--check` al inicio de esta importación. La nueva exportación oficial produjo contenido público idéntico y actualizó únicamente la procedencia embebida; el escritorio fija esa salida comprobada. La guía portable y los ejemplos proceden del mismo árbol. No se afirmará que este corte sea un release o commit de API. Como la revisión no cambió respecto del corte anterior, los consumidores deberán fijar también origen y huellas.
+El paquete publicado en `nightingale-api/contracts/api-v1/` conservaba `sourceHead=846d5b2a9cc9391dd5675acfcbb7a42768d97736` y falló `--check`; la salida oficial renovada produjo cuerpos JSON y `sourceSha256` idénticos y actualizó `sourceHead`. El corte anterior del 2026-11-22 (`6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 rutas, 205 esquemas, 104 acciones, 37 proyecciones) se conserva como referencia histórica. Como `modelRevision` no cambió respecto de cortes anteriores, los consumidores deberán fijar también origen y huellas.
 
 Los artefactos normativos son:
 
@@ -96,27 +96,25 @@ La narrativa histórica de `docs-for-desktop/docs/api-v1.md` también contiene d
 5. Si una forma nueva del servidor exige cambiar este documento, primero se recibirá la exportación completa y después se revisará el impacto en el escritorio.
 6. Los planes históricos conservan su alcance y evidencia. Este documento no reabre ni amplía retroactivamente sus tareas.
 
-## 4. Delta contractual del corte 2026-11-22
+## 4. Delta contractual del corte 2026-12-06
 
-La comparación estructural se realizó entre la copia fija del escritorio del 2026-11-18 y la exportación oficial actual. No se retiraron rutas, acciones, esquemas ni modelos de estado anteriores.
+La comparación estructural se realizó entre la copia fija del escritorio del 2026-11-22 y la exportación oficial del 2026-12-06 (`sourceHead=7ede8abf138814947ebdb6617daf830429373b1d`). No se retiraron rutas, acciones, esquemas ni modelos de estado anteriores.
 
-| Aspecto | Corte 2026-11-18 | Corte 2026-11-22 | Obligación del escritorio |
+| Aspecto | Corte 2026-11-22 | Corte 2026-12-06 | Obligación del escritorio |
 |---|---:|---:|---|
 | Versión del contrato remoto | 1 | 1 | Conservar envoltorio y compatibilidad. |
 | Revisión de modelos | `api-v1.3` | `api-v1.3` | Fijar también origen y huellas. |
-| Rutas OpenAPI | 113 | 117 | Incorporar cuatro lecturas online de vademecum. |
-| Esquemas HTTP | 176 | 205 | Incorporar 29 esquemas de vademecum y cambios de modelos existentes. |
-| Acciones por lote | 104 | 104 | Conservar el catálogo y actualizar `CorrectDiagnosticReport`. |
-| Acciones online-only | 11 | 11 | No cambia el catálogo de operaciones por lote. |
-| `ClinicalPermissions` | 12 campos | 12 campos | No añadir permiso de vademecum ni `clinicalAnalytics`. |
-| Proyecciones | 37 tipos | 37 tipos | Actualizar modelos de respuesta sin añadir vademecum a sync. |
-| Informes | Corrección con motivo | Corrección con motivo y conjunto vigente completo de resultados | Sustituir resultados en una aceptación; el payload anterior ya no es válido. |
-| Cuidados | Evaluación sin estado de nota | `evaluationNote` requerido y anulable en estado/historia | Conservar la nota enviada por `EvaluateCarePlanGoal`. |
-| Adjuntos | Sin `patientId` en la respuesta | `patientId` requerido | Validar el vínculo por ficha y proyectar el modelo completo. |
-| Series | `points` sin total | `total` requerido y parámetros `page`/`shows` | Aplicar paginación y conservar el total filtrado. |
-| Vademecum | No disponible | Cuatro GET autenticados, online y de solo lectura | Mostrar contexto, advertencias, fuentes y revisión sin inferencias clínicas. |
+| Rutas OpenAPI | 117 | 168 | +51 rutas (12 de documentos clínicos; 39 de facturación/suscripciones/operador fuera del alcance actual del escritorio). |
+| Esquemas HTTP | 205 | 323 | +118 esquemas (documentos clínicos, concesiones, QR, facturación, suscripciones y operador). |
+| Acciones por lote | 104 | 120 | +16 acciones: 8 de documentos clínicos (4 borradores offline + 4 online-only) y 8 de facturación/precios (fuera de alcance actual). |
+| Acciones online-only | 11 | 15 | +4: `EmitClinicalDocument`, `SupersedeClinicalDocument`, `VoidClinicalDocument`, `SetMemberClinicalDocumentPermissions`. |
+| Permisos de documentos | No publicado | `ClinicalDocumentPermissions` | Dos campos (`clinicalDocumentsRead`, `clinicalDocumentsDraft`: `none`/`granted`) en `AccessResponse`. |
+| Proyecciones | 37 tipos | 45 tipos | +8 (`clinical_document`, `appointment_booking_reason`, y 6 de facturación/precios/suscripciones). |
+| `ClinicalEntryType` | 11 valores | 12 valores | Incorpora `clinical_document` para referencias en timeline. |
 
 ### 4.1 Delta histórico hasta el corte anterior
+
+El corte 2026-11-22 avanzó desde el 2026-11-18: 113→117 rutas (cuatro lecturas online de vademecum), 176→205 esquemas, 104 acciones con actualización de `CorrectDiagnosticReport`, `evaluationNote` en objetivos, `patientId` en adjuntos y paginación/`total` en series.
 
 El corte 2026-11-18 avanzó desde el 2026-11-16: 78→113 rutas, 127→176 esquemas, 66→104 acciones, ocho→doce permisos y 25→37 proyecciones. Incorporó las 35 lecturas y 38 acciones de Etapa 3, adjuntos y analítica individual.
 
@@ -171,8 +169,8 @@ El vademecum es contenido de referencia global. No se convertirá en medicación
 ### 5.4.1 Documentos clínicos incluidos (alcance aprobado el 2026-12-06)
 
 - Récipes (con copia para farmacia y copia con posología para el paciente) y órdenes de diagnóstico imprimibles con espacio para firma y sello manuscritos sobre papel.
-- Instantáneas inmutables al emitir, numeración legible por tipo, sustitución/anulación sin borrado, PDF privado recuperable y código QR de verificación mínima sin contenido clínico público.
-- Sujetos al contrato oficial que publique Nightingale API (`P-20261117-04-clinical-documents`) y a un plan de implementación propio en escritorio bajo permisos explícitos de documento/profesional (sin heredar emisión de `notes` ni convertir récipes en medicación declarada).
+- Instantáneas inmutables al emitir, numeración legible por tipo (`REC-YYYY-NNNNNN` / `ORD-YYYY-NNNNNN`), sustitución/anulación sin borrado, PDF privado recuperable y código QR de verificación mínima sin contenido clínico público.
+- El contrato oficial (`P-20261117-04-clinical-documents`) ya forma parte de la copia importada el 2026-12-06; su consumidor e interfaz de escritorio quedan definidos en el plan borrador [P-20261206-02-clinical-documents-desktop](../../tasks/P-20261206-02-clinical-documents-desktop/plan.md) bajo permisos explícitos de documento/profesional (sin heredar emisión de `notes` ni convertir récipes en medicación declarada) y permanecen pendientes de implementación en Rust/SQLite/React.
 
 ### 5.5 Exclusiones
 

@@ -6,15 +6,15 @@ Nightingale API posee la fuente editable: `src.application:app`, los esquemas Py
 
 | Campo | Valor |
 |---|---|
-| Corte | 2026-11-22 |
+| Corte | 2026-12-06 |
 | Contrato / revisión | `1` / `api-v1.3` |
-| API HEAD | `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db` |
-| `sourceHead` | `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db` |
-| `sourceSha256` | `bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc` |
-| Rutas / esquemas / acciones | 117 / 205 / 104 |
-| Permisos clínicos / proyecciones | 12 / 37 |
+| API HEAD | `7ede8abf138814947ebdb6617daf830429373b1d` |
+| `sourceHead` | `7ede8abf138814947ebdb6617daf830429373b1d` |
+| `sourceSha256` | `00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde` |
+| Rutas / esquemas / acciones | 168 / 323 / 120 (15 online-only) |
+| Permisos clínicos / documentos / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos / 45 proyecciones |
 
-Este corte procede de una exportación oficial del árbol actual de API e incluye el trabajo aceptado y todavía no commitado de `P-20261122-01-vademecum-read-api`. No es un release commitado. El paquete publicado en API tenía una huella de fuentes anterior y falló `--check`; la salida oficial renovada conservó idéntico contenido público y actualizó la procedencia embebida.
+Este corte procede de una exportación oficial completa generada en `nightingale-api/.tmp/contracts-review-20261206` sobre el commit `7ede8abf138814947ebdb6617daf830429373b1d` (`Implement clinical documents (P-20261117-04-clinical-documents)`), porque la copia publicada en `nightingale-api/contracts/api-v1/` conservaba el `sourceHead` anterior (`846d5b2a9cc9391dd5675acfcbb7a42768d97736`) y falló `--check`. La salida oficial renovada conservó idénticos cuerpos JSON y `sourceSha256`, actualizó únicamente la procedencia embebida y superó su propio `--check`; la guía `nightingale-api.md` y `examples.json` proceden del mismo árbol de API. El corte anterior (`2026-11-22`, `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 / 205 / 104, 37 proyecciones) queda como referencia histórica.
 
 ## Propiedad de los archivos
 

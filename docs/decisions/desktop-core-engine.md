@@ -3,9 +3,9 @@
 **Estado:** Aprobado por el usuario en C01 el 2026-10-29.
 **Fecha:** 2026-10-29  
 **Plan:** [P-20261029-03-core-engine](../../tasks/P-20261029-03-core-engine/plan.md)  
-**Contrato remoto:** Nightingale API v1, revisión fija `api-v1.3`, corte 2026-11-22, `sourceHead=6bf5dbfc8de399670d8d7b59f4569bbd4e4094db` y `sourceSha256=bb2e5556d2ff61c5d9e97cfdb157fae99eab9519bca96f59904dc6fccf5fe7dc`. La exportación incluye trabajo aceptado de vademecum aún no commitado en API y no constituye un release.
+**Contrato remoto:** Nightingale API v1, revisión fija `api-v1.3`, corte 2026-12-06, `sourceHead=7ede8abf138814947ebdb6617daf830429373b1d` y `sourceSha256=00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde`.
 
-El nuevo corte mantiene la arquitectura de esta decisión y amplía el objetivo a Etapas clínicas 1–3 y vademecum online: 117 rutas, 205 esquemas, 104 acciones, doce permisos y 37 proyecciones. No cambia los propietarios ni acredita actualización del motor. La implementación actual sigue siendo la evidencia del corte anterior; modelos, proyectores, permisos, adaptadores online y pruebas del nuevo alcance requieren planes posteriores.
+El corte actual amplía el catálogo publicado a 168 rutas, 323 esquemas, 120 acciones (15 online-only), doce permisos clínicos, dos permisos de documentos clínicos y 45 proyecciones (corte histórico anterior 2026-11-22: 117 rutas, 205 esquemas, 104 acciones y 37 proyecciones). No cambia los propietarios ni acredita implementación automática de nuevos consumidores; modelos, proyectores, permisos, adaptadores online y pruebas de documentos clínicos requieren su propio plan aprobado.
 
 ## Contexto
 

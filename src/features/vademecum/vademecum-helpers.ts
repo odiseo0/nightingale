@@ -1,0 +1,234 @@
+import type {
+  AdverseEffectType,
+  AdverseFrequency,
+  AlertSeverity,
+  ExtractionMethod,
+  IndicationType,
+  IngredientLinkStatus,
+  IngredientResolution,
+  InteractionType,
+  PopulationStatus,
+  ReviewStatus,
+  Trimester,
+  VademecumCommandError,
+} from "../../shared/api/vademecum";
+
+export type BadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
+
+export interface LabelMeta {
+  label: string;
+  tone: BadgeTone;
+}
+
+export const INGREDIENT_LINK_STATUS_META: Record<IngredientLinkStatus, LabelMeta> = {
+  complete: { label: "Vinculación completa", tone: "success" },
+  unlinked: { label: "Sin vínculo a monografía", tone: "neutral" },
+  missing_ingredient: { label: "Principio activo faltante", tone: "warning" },
+  historical_complete: { label: "Vínculo histórico completo", tone: "info" },
+  product_reference: { label: "Referencia por producto", tone: "info" },
+  inferred_complete: { label: "Vínculo inferido completo", tone: "warning" },
+  combination_only: { label: "Solo combinación", tone: "info" },
+  historical_partial: { label: "Vínculo histórico parcial", tone: "warning" },
+  inferred_partial: { label: "Vínculo inferido parcial", tone: "warning" },
+  partial: { label: "Vinculación parcial", tone: "warning" },
+};
+
+export const INGREDIENT_RESOLUTION_META: Record<IngredientResolution, LabelMeta> = {
+  source_text: { label: "Texto fuente del registro", tone: "success" },
+  historical_product_match: { label: "Coincidencia histórica de producto", tone: "info" },
+  unresolved: { label: "Sin resolver", tone: "warning" },
+  product_name_inference: { label: "Inferencia por nombre comercial", tone: "warning" },
+  product_reference: { label: "Referencia documental de producto", tone: "info" },
+};
+
+export const REVIEW_STATUS_META: Record<ReviewStatus, LabelMeta> = {
+  pending_local_review: { label: "Pendiente de revisión local", tone: "warning" },
+  reviewed: { label: "Revisada", tone: "success" },
+};
+
+export const ALERT_SEVERITY_META: Record<AlertSeverity, LabelMeta> = {
+  informational: { label: "Informativa", tone: "info" },
+  important: { label: "Importante", tone: "warning" },
+  critical: { label: "Crítica", tone: "danger" },
+};
+
+export const INDICATION_TYPE_META: Record<IndicationType, LabelMeta> = {
+  primary: { label: "Principal", tone: "info" },
+  secondary: { label: "Secundaria", tone: "neutral" },
+  off_label: { label: "Fuera de indicación", tone: "warning" },
+};
+
+export const ADVERSE_FREQUENCY_META: Record<AdverseFrequency, LabelMeta> = {
+  very_common: { label: "Muy frecuente (≥ 1/10)", tone: "danger" },
+  common: { label: "Frecuente (≥ 1/100 a < 1/10)", tone: "warning" },
+  uncommon: { label: "Poco frecuente (≥ 1/1000 a < 1/100)", tone: "info" },
+  rare: { label: "Rara (≥ 1/10 000 a < 1/1000)", tone: "neutral" },
+  very_rare: { label: "Muy rara (< 1/10 000)", tone: "neutral" },
+  unknown: { label: "Frecuencia no conocida", tone: "neutral" },
+};
+
+export const ADVERSE_EFFECT_TYPE_META: Record<AdverseEffectType, string> = {
+  systemic: "Sistémico",
+  localized: "Localizado",
+  unspecified: "No especificado",
+};
+
+export const INTERACTION_TYPE_META: Record<InteractionType, LabelMeta> = {
+  drug: { label: "Fármaco", tone: "info" },
+  food: { label: "Alimento", tone: "warning" },
+  laboratory: { label: "Laboratorio", tone: "neutral" },
+  other: { label: "Otra", tone: "neutral" },
+};
+
+export const POPULATION_STATUS_META: Record<PopulationStatus, LabelMeta> = {
+  contraindicated: { label: "Contraindicado", tone: "danger" },
+  not_recommended: { label: "No recomendado", tone: "danger" },
+  assess_risk_benefit: { label: "Evaluar riesgo / beneficio", tone: "warning" },
+  dose_adjustment_required: { label: "Requiere ajuste de dosis", tone: "warning" },
+  no_adjustment: { label: "Sin ajuste necesario", tone: "success" },
+  no_data: { label: "Sin datos disponibles", tone: "neutral" },
+  review_required: { label: "Requiere revisión", tone: "warning" },
+};
+
+export const TRIMESTER_META: Record<Trimester, string> = {
+  "1T": "1.er trimestre",
+  "2T": "2.º trimestre",
+  "3T": "3.er trimestre",
+};
+
+export const EXTRACTION_METHOD_META: Record<ExtractionMethod, string> = {
+  manual: "Curación manual",
+  source_section: "Sección de fuente",
+  source_summary: "Resumen de fuente",
+  automated_table_extraction: "Extracción automática de tabla",
+};
+
+const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const DATE_FORMATTER = new Intl.DateTimeFormat("es-ES", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+/**
+ * Formats ISO dates (`YYYY-MM-DD` without UTC day drift) for display.
+ */
+export function formatVademecumDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const trimmed = value.trim();
+  if (!trimmed) return "—";
+
+  const dateOnly = DATE_ONLY_PATTERN.exec(trimmed);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]) - 1;
+    const day = Number(dateOnly[3]);
+    const localDate = new Date(year, month, day);
+    if (!Number.isNaN(localDate.getTime())) {
+      return DATE_FORMATTER.format(localDate);
+    }
+    return trimmed;
+  }
+
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return DATE_FORMATTER.format(parsed);
+  }
+  return trimmed;
+}
+
+export interface VademecumErrorInfo {
+  title: string;
+  detail: string;
+  retryable: boolean;
+}
+
+function isVademecumCommandError(error: unknown): error is VademecumCommandError {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof (error as { code: unknown }).code === "string" &&
+    "message" in error &&
+    typeof (error as { message: unknown }).message === "string"
+  );
+}
+
+/**
+ * Maps online-only IPC errors to clear Spanish messages without hiding details.
+ */
+export function formatVademecumError(error: unknown): VademecumErrorInfo {
+  if (isVademecumCommandError(error)) {
+    const code = error.code.toLowerCase();
+    const message = error.message.trim();
+
+    if (code.includes("offline") || code.includes("network") || code.includes("connect")) {
+      return {
+        title: "Consulta en línea no disponible",
+        detail:
+          message ||
+          "El Vademecum requiere conexión activa con Nightingale API. No se almacena copia local.",
+        retryable: true,
+      };
+    }
+    if (code.includes("timeout")) {
+      return {
+        title: "Tiempo de espera agotado",
+        detail: message || "El servidor tardó demasiado en responder. Inténtalo nuevamente.",
+        retryable: true,
+      };
+    }
+    if (code.includes("unauth") || code.includes("session") || code.includes("token")) {
+      return {
+        title: "Sesión requerida o vencida",
+        detail:
+          message ||
+          "Inicia sesión o reconecta tu dispositivo para consultar el Vademecum en línea.",
+        retryable: false,
+      };
+    }
+    if (code.includes("not_found")) {
+      return {
+        title: "Registro no encontrado",
+        detail: message || "No se encontró el elemento solicitado en el catálogo vigente.",
+        retryable: false,
+      };
+    }
+    return {
+      title: "No se pudo consultar el Vademecum",
+      detail: message || `Error del servicio (${error.code}).`,
+      retryable: true,
+    };
+  }
+
+  if (error instanceof Error) {
+    return {
+      title: "No se pudo consultar el Vademecum",
+      detail: error.message || "Error inesperado al consultar el catálogo en línea.",
+      retryable: true,
+    };
+  }
+
+  if (typeof error === "string" && error.trim()) {
+    return {
+      title: "No se pudo consultar el Vademecum",
+      detail: error.trim(),
+      retryable: true,
+    };
+  }
+
+  return {
+    title: "No se pudo consultar el Vademecum",
+    detail: "Error inesperado al consultar el catálogo en línea.",
+    retryable: true,
+  };
+}
+
+export function monographDetailUrl(monographId: string): string {
+  return `/vademecum/monografia/${encodeURIComponent(monographId)}`;
+}
+
+export function productDetailUrl(registrationNumber: string): string {
+  return `/vademecum/producto?registro=${encodeURIComponent(registrationNumber)}`;
+}

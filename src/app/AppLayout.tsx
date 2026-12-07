@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   ArrowsClockwise,
+  BookOpenText,
   CalendarBlank,
   CaretDown,
   Gear,
@@ -230,6 +231,14 @@ export default function AppLayout() {
             <Users size={18} aria-hidden="true" />
             <span>Pacientes</span>
           </Link>
+          <Link
+            to="/vademecum"
+            className="nav-link"
+            aria-current={workArea === "vademecum" ? "page" : undefined}
+          >
+            <BookOpenText size={18} aria-hidden="true" />
+            <span>Vademecum</span>
+          </Link>
           <div className="nav-separator" aria-hidden="true" />
           <Link
             to="/configuracion"
@@ -326,6 +335,7 @@ export default function AppLayout() {
           <li>Agenda: día, semana y mes de citas con detalle y acciones del ciclo.</li>
           <li>Pacientes: directorio, ficha administrativa, registro y registro clínico.</li>
           <li>Por revisar: aparece solo cuando un conflicto o rechazo necesita tu decisión.</li>
+          <li>Vademecum: consulta en línea del catálogo venezolano de referencia (solo lectura).</li>
           <li>Configuración: cuenta, servicios, horarios y permisos clínicos.</li>
         </ul>
         <div className="toolbar">

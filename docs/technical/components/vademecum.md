@@ -63,8 +63,21 @@ inválida; nunca se colapsan a un estado normal. Las URL son datos: nada las
 abre en esta etapa.
 
 Cliente TypeScript: `src/shared/api/vademecum.ts` expone únicamente las cuatro
-invocaciones tipadas. Sin `fetch`, caché, almacenamiento local, página React ni
-autorización del lado del cliente.
+invocaciones tipadas. Sin `fetch`, caché ni almacenamiento local en SQLite,
+Outbox, `localStorage` o `sessionStorage`.
+
+Interfaz React (`src/features/vademecum/`): accesible para titulares y
+asistentes con sesión activa (sin compuerta por permisos clínicos ni rol).
+Expone `/vademecum` (`VademecumPage`, pestañas de monografías y productos con
+orden exacto del servidor y paginación), `/vademecum/monografia/:monographId`
+(`VademecumMonographPage` + `VademecumSafetyPanel`, índice sticky con
+scrollspy seguro para `HashRouter`, las 11 secciones clínicas, perfil
+farmacológico en `<details>`, productos venezolanos vinculados y trazabilidad de
+fuentes/revisión) y `/vademecum/producto` (`VademecumProductPage`, ficha de
+registro sanitario venezolano y vinculación). `VademecumCatalogBanner` muestra
+de forma permanente `medicalNotice`, `registryCutoffDate`, `schemaVersion` y
+`sourceSha256`; todas las URLs de fuentes permanecen como texto seleccionable sin
+apertura automática ni acciones clínicas sobre pacientes.
 
 Pruebas (30, datos ficticios):
 

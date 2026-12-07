@@ -21,6 +21,9 @@ import TeamClinicalSettingsPage from "./features/settings/TeamClinicalSettingsPa
 import ClinicalTemplateSettingsPage from "./features/settings/ClinicalTemplateSettingsPage";
 import CommunicationsSettingsPage from "./features/settings/CommunicationsSettingsPage";
 import DevicesSettingsPage from "./features/settings/DevicesSettingsPage";
+import VademecumMonographPage from "./features/vademecum/VademecumMonographPage";
+import VademecumPage from "./features/vademecum/VademecumPage";
+import VademecumProductPage from "./features/vademecum/VademecumProductPage";
 import "./App.css";
 
 // createHashRouter (data router) habilita la API oficial de bloqueo de
@@ -42,6 +45,9 @@ const router = createHashRouter([
       { path: "/cita/nueva", element: <AppointmentEditorPage /> },
       { path: "/cita/:appointmentId/reprogramar", element: <ReschedulePage /> },
       { path: "/cita/:appointmentId", element: <AppointmentPage /> },
+      { path: "/vademecum", element: <VademecumPage /> },
+      { path: "/vademecum/monografia/:monographId", element: <VademecumMonographPage /> },
+      { path: "/vademecum/producto", element: <VademecumProductPage /> },
       { path: "/cambios", element: <SyncReviewPage /> },
       { path: "/acceso", element: <AccessPage /> },
       { path: "/diagnostico", element: <DiagnosticsPage /> },

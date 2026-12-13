@@ -1,95 +1,108 @@
 # Task List: P-20261206-01-clinical-research-alignment
 
-**Plan:** [plan.md](plan.md)  
-**Plan status:** Draft  
-**Updated:** 2026-12-06
+**Plan:** [plan.md](plan.md)
+**Plan status:** Completed (C01–C02 accepted by user on 2026-12-11)
+**Updated:** 2026-12-11
 
-## T01: Map NotebookLM clinical capabilities against Open Design and desktop-api-v1.3
-
-**Status:** Todo
-
-**Description:** Produce a structured gap and alignment matrix comparing every item in the NotebookLM research (Pediatrics Blocks 1–4, Dentistry Blocks 1–4, 3 Additional Ideas, 4 Deepening Lines, Agenda–Clinical synergy) against `P-20261126-01-open-design-desktop`, `c01-contract-differences.md`, and `docs/specifications/desktop-api-v1.3.md`, clearly separating active `C11`/`C12` blockers from post-Open-Design future backlog.
-
-**Acceptance criteria:**
-- [ ] Active `C11`/`C12` contract blockers (including `valid_tooth_fdi` 1..=5 temporal parity in `dentistry.rs`) are traced cleanly without altering `P-20261126-01` task definitions.
-- [ ] All post-Open-Design capabilities, the 3 Additional Ideas, and the 4 Deepening Lines are listed with their owning repository (`nightingale-api` vs. `nightingale`).
-- [ ] No source code, SQLite migration, or generated contract file is modified.
-
-**Verification:**
-- [ ] Focused check: verify all cited paths in `docs/` and `tasks/` exist.
-- [ ] Git check: `git status --short` shows documentation/planning changes only.
-- [ ] Manual check: confirm zero overlap or task renumbering in `P-20261126-01-open-design-desktop`.
-
-**Dependencies:** None
+**Hard prerequisite for checkpoint closure:** `nightingale-api/tasks/P-20261206-01-specialty-clinical-research` **`C02` accepted**.
 
 ---
 
-## T02: Record future clinical UX surfaces in `docs/design-master-plan.md`
+## T01: Cross-map clinical domains against current desktop baseline and Extend-vs-New matrix
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Add a dedicated future-scope section to `docs/design-master-plan.md`, strictly labeled `Propuesta UX` and `Pendiente`, capturing the visual surfaces from the research that are outside Open Design v2 (3-layer odontogram, 6-point periodontogram, 5-phase + Plan A/B/C alternatives view, session/lab traceability, systemic cross-check panel, neurodevelopment milestones/questionnaires, corrected gestational age, assisted dosing UI, printable deliverables, sub-specialties, odontopediatría, and Agenda–Clinical suggestion prompts).
+**Description:** Produce a structured gap and alignment matrix comparing `nightingale-api/docs/specialty-clinical-domains.md` and the 12 NotebookLM sources (Pediatrics Blocks 1–4, Dentistry Blocks 1–4, 3 Additional Ideas, 4 Deepening Lines, Agenda–Clinical synergy) against the **current** desktop baseline (`P-20261126-01-open-design-desktop` `C02–C15` including `evidence-t31/t33/t34/t35/t36/t45`, `P-20261206-02-clinical-documents-desktop`, `P-20261206-03-vademecum-desktop-ui`, `c01-contract-differences.md`, and `docs/specifications/desktop-api-v1.3.md`), classifying each capability as `Covered`, `Extend existing module`, `New typed module`, `C11/C12 contract gap`, or `Pending SC-Oxx`.
 
 **Acceptance criteria:**
-- [ ] Every added entry carries explicit `Propuesta UX` / `Pendiente` provenance per `docs/design-master-plan.md` §2.
-- [ ] Explicitly states that Open Design v2 precedence for `P-20261126-01` remains unchanged and no design/UI work is authorized by the note.
-- [ ] Preserves existing Spanish typography, sync-invisibility, and Hub/Vademecum boundary rules.
+- [x] Real code gaps are traced accurately without altering completed plans: `valid_tooth_fdi` `1..=5` temporal parity bug in `src-tauri/src/components/clinical_records/dentistry.rs`, `pediatric-helpers.ts`, `specialty-helpers.ts`, missing account-level module activation, pediatric measurements/LMS gaps, and `specialty="pediatrics"`.
+- [x] All capabilities, 3 Additional Ideas, and 4 Deepening Lines list their owning repository (`nightingale-api` vs. `nightingale`) and whether they extend an existing module or require a new typed module.
+- [x] No source code, SQLite migration, or generated contract file is modified.
 
 **Verification:**
-- [ ] Formatting check: `git diff --check`.
-- [ ] Link check: verify all relative markdown links in `docs/design-master-plan.md`.
-- [ ] Manual check: confirm no conflict with `P-20261126-01-open-design-desktop/plan.md`.
+- [x] Focused check: verified all cited paths in `docs/`, `tasks/`, `src/`, and `src-tauri/` exist.
+- [x] Git check: `git status --short` shows documentation/planning changes only.
+- [x] Manual check: confirmed zero edits to `P-20261126-01`, `P-20261206-02`, or `P-20261206-03`.
+
+**Evidence:** Recorded in [docs/specifications/specialty-clinical-modules.md](../../docs/specifications/specialty-clinical-modules.md) §2.
+
+**Dependencies:** `nightingale-api/docs/specialty-clinical-domains.md`
+
+---
+
+## T02: Record future specialty UX surfaces in `docs/design-master-plan.md`
+
+**Status:** Done
+
+**Description:** Add a dedicated conceptual future-scope section to `docs/design-master-plan.md` (§35), strictly labeled `Propuesta UX` and `Pendiente` and compliant with §1 (no backlog, priorities, or task ordering), capturing: per-account specialty module activation settings, Pediatrics module surfaces (age-contextual well-child flow, LMS curves with corrected age/velocity/channel-crossing cues, immunization schedule view, neurodevelopment/screeners, clinician-confirmed weight-based dosing calculator with Vademecum strictly as side reference, printable parent deliverables), Dentistry module surfaces (3-layer + mixed-dentition odontogram, keyboard-first 6-point periodontogram, 5-phase + Plan A/B/C comparison without billing, session & dental lab traceability, comparative imaging, systemic cross-check banner), Odontopediatría composition, and editable Agenda–Clinical prompts.
+
+**Acceptance criteria:**
+- [x] Every added entry carries explicit `Propuesta UX` / `Pendiente` provenance per `docs/design-master-plan.md` §2 and obeys §1 (no backlog, tasks, priorities, or dates).
+- [x] Explicitly preserves Open Design v2 precedence, per-account module visibility (with read-only historical preservation on deactivation), Vademecum read-only separation, and Hub/WhatsApp clinical exclusions.
+- [x] Preserves Spanish typography and sync-invisibility rules.
+
+**Verification:**
+- [x] Formatting check: `git diff --check`.
+- [x] Link check: verified relative markdown links in `docs/design-master-plan.md`.
+- [x] Manual check: confirmed zero conflict with `P-20261126-01-open-design-desktop/plan.md`.
+
+**Evidence:** Recorded in [docs/design-master-plan.md](../../docs/design-master-plan.md) §35.
 
 **Dependencies:** T01
 
 ---
 
-## C01: UX Scope and Open Design Non-Interference Review
+## C01: UX Scope, §1 Compliance, and Per-Account Isolation Review
 
-**Status:** Todo
+**Status:** Done (accepted by user on 2026-12-11)
 
-**Description:** Pause after T02 for user review of the alignment matrix and `docs/design-master-plan.md` additions before documenting native/offline architecture checks and future `Draft` plans.
+**Description:** Pause for user review of the alignment matrix (`specialty-clinical-modules.md` §2) and `docs/design-master-plan.md` §35 additions before accepting Fase 0 desktop deliverables.
 
 **Verification:**
-- [ ] Manual check: user confirms `Propuesta UX` / `Pendiente` boundaries and non-interference with `P-20261126-01`.
+- [x] Manual check: user confirms `Propuesta UX` / `Pendiente` boundaries, §1 compliance, Vademecum vs. dosing separation, and per-account module isolation.
 
 **Dependencies:** T02
 
 ---
 
-## T03: Document local-first, offline, and sync architecture checks per future block
+## T03: Draft `docs/specifications/specialty-clinical-modules.md` (architecture checks and clinical verification)
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Document the required `tasks/README.md` architecture checks (component owner, Rust use case, SQLite local state, offline guarantees, sync/contract dependency on `nightingale-api`, and Hub/Vademecum exclusions) for each future clinical block identified in T01–T02.
+**Description:** Create a dedicated specification draft `docs/specifications/specialty-clinical-modules.md` (keeping `docs/technical/components/clinical-records.md` clean) documenting: (1) all `tasks/README.md` §§94–111 architecture checks per module (Rust owner, SQLite state/Outbox/restart durability, account module gating + read-only historical preservation, `nightingale-api` contract prerequisites, verified SHA-256 offline LMS asset option under `SC-O06`, Hub/WhatsApp/Vademecum exclusions); and (2) the desktop clinical testing & verification strategy (oracle parity with `WHO anthro`, `CDC SAS/R`, and `CDC CDSi`; offline/reconnect/permission-revocation matrix; keyboard-first/a11y checks; and the 6 timed end-to-end clinical consultation scenarios).
 
 **Acceptance criteria:**
-- [ ] Each future block explicitly names its Rust owner (`clinical_records`, `appointments`, `identity`, `sync`), local vs. online-only behavior, and `nightingale-api` contract prerequisites.
-- [ ] Explicitly preserves the prohibitions on PostgreSQL access from desktop, clinical content in Patient Hub/WhatsApp, and Vademecum clinical inference.
-- [ ] No empty Rust modules, SQLite migrations, or IPC stubs are created.
+- [x] Each module explicitly names its Rust owner (`clinical_records`, `appointments`, `identity`, `sync`, `accounts`), local vs. online-only behavior, and `nightingale-api` contract prerequisites.
+- [x] Explicitly preserves prohibitions on desktop PostgreSQL access, clinical content in Patient Hub/WhatsApp, and automated dosing/prescribing from Vademecum.
+- [x] Includes concrete oracle parity criteria, edge-case test fixtures, and the 6 timed clinical scenarios.
+- [x] No empty Rust modules, SQLite migrations, or IPC stubs are created.
 
 **Verification:**
-- [ ] Architecture check: verify alignment against `docs/master-plan.md`, `docs/technical-architecture.md`, and `tasks/README.md` §§94–111.
-- [ ] Git check: `git diff --check`.
+- [x] Architecture check: verified alignment against `docs/master-plan.md`, `docs/technical-architecture.md`, and `tasks/README.md` §§94–111.
+- [x] Git check: `git diff --check`.
 
-**Dependencies:** C01
+**Evidence:** Recorded in [docs/specifications/specialty-clinical-modules.md](../../docs/specifications/specialty-clinical-modules.md) §§3–4.
+
+**Dependencies:** C01 (drafted early under `/goal` for unified review; C01 remains `Todo` for user acceptance)
 
 ---
 
-## T04: Prepare dependency-ordered `Draft` successor plan references
+## T04: Record dependency-ordered Successor Implementation Roadmap
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Record the dependency-ordered sequence of future implementation plans (post-API `C11`/`C12` uplift consumer, desktop clinical-documents consumer after `nightingale-api/P-20261117-04`, and Advanced Pediatrics / Dentistry / Cross-Specialty expansion plans) so future sessions can pick up any approved slice cleanly without reopening completed or active plans.
+**Description:** Record in `docs/specifications/specialty-clinical-modules.md` §5 the dependency-ordered sequence of future desktop implementation slices so subsequent sessions can create and approve one slice at a time without creating premature empty `tasks/` folders or duplicating already-completed work (`P-20261206-02` clinical documents and `P-20261206-03` vademecum UI): Slice 1 (Account module activation + `C11`/`C12` contract uplift + `valid_tooth_fdi` Rust fix + core anthropometry/LMS), Slice 2 (Pediatrics module `2A–2D`), Slice 3 (Dentistry module `3A–3D`), and Slice 4 (Odontopediatría + Agenda $\leftrightarrow$ Clinical synergy + field validation + 3rd contrast specialty).
 
 **Acceptance criteria:**
-- [ ] Each future slice names exact prerequisites (`nightingale-api` contract export, `Oxx`/`SC-Oxx` decision closure, or `P-20261126-01` checkpoint).
-- [ ] Active plans (`P-20261126-01`, `P-20261123-01`, `P-20261123-02`) remain untouched.
-- [ ] All generated `Draft` artifacts follow `tasks/README.md` naming and status rules.
+- [x] Each slice names exact prerequisites (`nightingale-api` contract export, `SC-O01`–`SC-O06` resolution, and oracle/clinical checks).
+- [x] Completed and active plans (`P-20261126-01`, `P-20261206-02`, `P-20261206-03`, `P-20261123-01`, `P-20261123-02`) remain untouched.
+- [x] No premature `tasks/` folders are created.
 
 **Verification:**
-- [ ] Link check: verify all cross-plan and cross-repo references.
-- [ ] Git check: `git status --short` and `git diff --check`.
+- [x] Link check: verified all cross-plan and cross-repo references.
+- [x] Git check: `git status --short` and `git diff --check`.
+
+**Evidence:** Recorded in [docs/specifications/specialty-clinical-modules.md](../../docs/specifications/specialty-clinical-modules.md) §5.
 
 **Dependencies:** T03
 
@@ -97,13 +110,13 @@
 
 ## C02: Final Documentary Alignment Review
 
-**Status:** Todo
+**Status:** Done (accepted by user on 2026-12-11)
 
-**Description:** Run final link and formatting checks across modified documentation/planning files and deliver the complete alignment summary, open decision dependencies, and next recommended steps to the user.
+**Description:** Deliver the complete alignment summary, open decision dependencies (`SC-O01`–`SC-O06`), baseline health verification evidence, and recommended first implementation slice to the user for formal acceptance alongside `nightingale-api` `C02`.
 
 **Verification:**
-- [ ] `git diff --check` passes cleanly.
-- [ ] `git status --short` confirms only approved planning/documentation paths changed.
-- [ ] User reviews and decides whether to approve either documentary plan for execution.
+- [x] `git diff --check` passes cleanly.
+- [x] `git status --short` confirms only approved planning/documentation paths changed.
+- [x] User accepts `nightingale-api/P-20261206-01` `C01`–`C02` and this alignment plan's `C01`–`C02`.
 
 **Dependencies:** T04

@@ -1550,3 +1550,32 @@ Guardar localmente no equivale a aceptación compartida; solicitar cambio no res
 Toda superficie define tarea, contexto, estados, permisos, offline, contenido, responsive, accesibilidad y verificación. Laws of UX se aplica siempre de forma contextual. Los planes pequeños se crean bajo `tasks/` y no se ejecutan sin aprobación.
 
 Patient Hub conserva su propio repositorio y autoridad de experiencia. Este documento no implementa su web ni sus reglas. Tampoco implementa el escritorio: es la fuente de verdad UI/UX aprobada para derivar trabajo posterior igualmente sujeto a revisión.
+
+## 35. Superficies futuras de módulos clínicos de especialidad (Propuesta UX · Pendiente)
+
+> **Alcance normativo (§1 y §2):** Esta sección registra únicamente superficies conceptuales etiquetadas como **Propuesta UX** y **Pendiente** para módulos clínicos especializados futuros, alineadas con la especificación [specialty-clinical-modules.md](specifications/specialty-clinical-modules.md). No modifica la precedencia de [Open Design](../design-reference/open-design/prototype-v2/index.html) para `P-20261126-01-open-design-desktop`, no introduce backlog, prioridades ni orden de implementación (§1), y no autoriza desarrollo visual ni cambios de contrato sin planes aprobados.
+
+### 35.1 Activación modular por cuenta en Configuración (`Propuesta UX · Pendiente`)
+
+- **Selector de módulos clínicos habilitados:** superficie en Configuración para activar o desactivar módulos base (`Pediatría`, `Odontología`) y sub-especialidades autorizadas por la cuenta (`Neonatología`, `Medicina del Adolescente`, `Ortodoncia`, `Endodoncia`, `Odontopediatría`).
+- **Aislamiento de navegación y captura:** una cuenta muestra en navegación, accesos rápidos y vistas de captura únicamente los módulos activos. Si un módulo se desactiva, sus vistas de nueva captura se ocultan, conservando el historial previo accesible en solo lectura bajo los permisos clínicos vigentes.
+
+### 35.2 Módulo de Pediatría (`Propuesta UX · Pendiente`)
+
+- **Flujo contextual Niño Sano vs. Morbilidad:** al abrir la ficha desde una consulta preventiva, la superficie prioriza por edad exacta los bloques aplicables (antropometría, vacunas del hito, hitos de neurodesarrollo y tamizaje correspondiente) para reducir clics repetitivos; en morbilidad prioriza signos vitales por edad, calculadora ponderal y hoja de signos de alarma.
+- **Crecimiento OMS/CDC y edad corregida:** gráficas interactivas y tablas accesibles (`tabular-nums`, Mulish) para los cinco indicadores (P/E, L/T-E con indicador de salto $0.7\text{ cm}$ a los 24 meses, P/L-T, IMC/E, PC/E), mostrando edad cronológica y edad gestacional corregida hasta los 24 meses en prematuros, velocidad de crecimiento y avisos discretos de cruce de $\ge 2$ carriles sin diagnosticar automáticamente.
+- **Esquema de inmunizaciones:** vista de calendario, distinción visual entre dosis administradas en consultorio y reportadas históricamente, y señales informativas no bloqueantes para intervalos mínimos, *catch-up* y separación de 28 días en vacunas vivas.
+- **Neurodesarrollo y tamizajes puntuados:** registro rápido por cuatro esferas, señal de regresión de habilidades y formularios tipados con puntaje de referencia (`ASQ-3`, `M-CHAT-R/F`, `PHQ-9A`, `Edimburgo`).
+- **Calculadora aritmética ponderal y entregables:** panel transparente y editable donde el pediatra ingresa fármaco, dosis ponderal ($\text{mg/kg/día}$ o $\text{mg/kg/dosis}$), concentración comercial y techo adulto para obtener $\text{ml}$ por toma (redondeo a $0.5\text{ ml}$) y total de frascos antes de confirmar en documentos clínicos. El Vademecum permanece únicamente como panel o enlace lateral de lectura, sin autollenar dosis. Entregables imprimibles locales para padres (plan en $\text{ml}$ fijo vs. condicional, signos de alarma y guías anticipatorias), excluidos de Patient Hub público y WhatsApp.
+
+### 35.3 Módulo de Odontología (`Propuesta UX · Pendiente`)
+
+- **Odontograma de tres capas temporales y dentición mixta:** selector y vista simultánea para dentición permanente (`11–48`), temporal (`51–85`) y mixta (`6–12 años`), separando visualmente la capa inicial preexistente (inmutable), hallazgos activos (rojo) y tratamientos realizados (azul), con navegación espacial por teclado.
+- **Periodontograma de 6 puntos orientado a teclado:** matriz rápida por diente (3 puntos vestibulares, 3 linguales/palatinos) con avance automático numérico por teclado para sondaje, margen/recesión, NIC calculado, sangrado (`BOP`), supuración, movilidad y furca, más comparativa longitudinal.
+- **Plan terapéutico en 5 fases y alternativas `Plan A / B / C`:** organización biológica en cinco fases (Urgencia, Higiénica/Periodontal, Restauradora/Endodóntica, Rehabilitadora/Protésica, Mantenimiento), comparador clínico de alternativas elegidas y descartadas sin costos ni cobros, y señal visible para tratamientos provisionales pendientes de cierre.
+- **Trazabilidad por sesión, laboratorio dental, imagenología y cruce sistémico:** ficha técnica de sesión (anestesia/carpules, aislamiento, materiales/tono/conductometría/implante), tablero de trabajos en laboratorio dental ligado a citas, visor comparativo de imagenología por pieza, consentimientos informados específicos imprimibles y franja discreta de cruce sistémico (alergias, embarazo, anticoagulantes, bifosfonatos) en procedimientos invasivos o prescripción.
+
+### 35.4 Composición Odontopediatría y sinergia Agenda $\leftrightarrow$ Clínica (`Propuesta UX · Pendiente`)
+
+- **Odontopediatría:** compone en una misma ficha el odontograma de dentición mixta, prevención por edad y el calculador de tope ponderal ($\text{mg/kg}$) para anestésicos locales según el peso vigente del paciente.
+- **Sinergia Agenda $\leftrightarrow$ Clínica:** sugerencias editables y confirmables explícitamente para agendar próximo control pediátrico, refuerzo vacunal, prueba de laboratorio dental o retiro de provisional, manteniendo invisible la sincronización normal y sin copiar contenido clínico a citas ni a `appointment_histories`.

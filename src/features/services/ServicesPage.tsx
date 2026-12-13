@@ -174,7 +174,7 @@ export default function ServicesPage() {
         </div>
         <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input type="checkbox" checked={showInactive} onChange={(e) => void toggleShowInactive(e.target.checked)} />
-          <span className="muted" style={{ fontSize: 14 }}>Mostrar inactivos</span>
+          <span className="muted">Mostrar inactivos</span>
         </label>
       </div>
 
@@ -224,7 +224,7 @@ export default function ServicesPage() {
         {(editor.kind === "new-service" || editor.kind === "edit-service") && (
           <form className="card" style={{ padding: 16, display: "grid", gap: 12, marginBottom: 12 }}
             onSubmit={(e) => void submitService(e)}>
-            <p className="muted" style={{ fontSize: 13 }}>
+            <p className="muted" style={{ fontSize: 12 }}>
               <Lock size={14} aria-hidden="true" style={{ verticalAlign: -2 }} />{" "}
               Cambiar un servicio no modifica las citas anteriores: conservan sus datos guardados.
             </p>
@@ -312,7 +312,7 @@ export default function ServicesPage() {
       {(editor.kind === "offer" || editor.kind === "edit-offer") && (
         <form className="card" style={{ padding: 16, display: "grid", gap: 12, margin: "12px 0" }}
           onSubmit={(e) => void submitOffer(e)}>
-          <p className="muted" style={{ fontSize: 13 }}>
+          <p className="muted" style={{ fontSize: 12 }}>
             Ajuste de duración de la oferta en esta cuenta (vacío = duración base del servicio).
             Las citas existentes conservan su duración guardada.
           </p>

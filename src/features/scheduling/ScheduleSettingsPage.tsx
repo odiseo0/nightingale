@@ -276,7 +276,7 @@ export default function ScheduleSettingsPage() {
         </div>
         {editor === "exception" && (
           <form className="card" style={{ padding: 16, display: "grid", gap: 12, marginBottom: 12 }} onSubmit={(e) => void submitException(e)}>
-            <p className="muted" style={{ fontSize: 13 }}>Una excepción cambia la atención de un día concreto: cierre total o horario de reemplazo.</p>
+            <p className="muted" style={{ fontSize: 12 }}>Una excepción cambia la atención de un día concreto: cierre total o horario de reemplazo.</p>
             <div className="toolbar">
               <label className="field-label">
                 Fecha
@@ -364,7 +364,7 @@ export default function ScheduleSettingsPage() {
         </div>
         {editor === "block" && (
           <form className="card" style={{ padding: 16, display: "grid", gap: 12, marginBottom: 12 }} onSubmit={(e) => void submitBlock(e)}>
-            <p className="muted" style={{ fontSize: 13 }}>
+            <p className="muted" style={{ fontSize: 12 }}>
               Un bloqueo impide reservar en un intervalo concreto. El bloqueo global solo lo gestiona el
               profesional propio; el proceso local valida el permiso.
             </p>
@@ -392,7 +392,7 @@ export default function ScheduleSettingsPage() {
             <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <input type="checkbox" checked={blockDraft.global}
                 onChange={(e) => setBlockDraft({ ...blockDraft, global: e.target.checked })} />
-              <span style={{ fontSize: 14 }}>Bloqueo global (toda la cuenta, solo profesional propio)</span>
+              <span>Bloqueo global (toda la cuenta, solo profesional propio)</span>
             </label>
             <div className="toolbar">
               <button type="submit" className="btn btn--primary" disabled={saving}>Guardar bloqueo</button>

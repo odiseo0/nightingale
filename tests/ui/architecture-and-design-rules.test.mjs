@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
+const ROOT = process.cwd();
+
+function walk(dir, exts) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) {
+      out.push(...walk(full, exts));
+    } else if (!exts || exts.some((ext) => full.endsWith(ext))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function stripRustCfgTest(source) {
+  const idx = source.indexOf("#[cfg(test)]");
+  return idx === -1 ? source : source.slice(0, idx);
+}
+
+test("frontend package.json has no SQL drivers or non-Phosphor icon libraries", () => {
+  const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  const forbidden = [
+    "pg",
+    "better-sqlite3",
+    "sqlite3",
+    "@tauri-apps/plugin-sql",
+    "lucide-react",
+    "@heroicons/react",
+    "react-icons",
+    "@mui/icons-material",
+    "@fortawesome/fontawesome-svg-core",
+  ];
+  for (const name of forbidden) {
+    assert.equal(deps[name], undefined, `Forbidden package in package.json: ${name}`);
+  }
+});
+
+test("frontend src/ never calls fetch(), imports SQL drivers, or uses non-Phosphor icons", () => {
+  const files = walk(path.join(ROOT, "src"), [".ts", ".tsx"]);
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    const rel = path.relative(ROOT, file);
+    assert.doesNotMatch(text, /\bfetch\s*\(/, `Direct fetch() in ${rel}`);
+    assert.doesNotMatch(
+      text,
+      /from\s+["'](?:pg|better-sqlite3|sqlite3|@tauri-apps\/plugin-sql|lucide-react|@heroicons|react-icons|@mui\/icons|@fortawesome)/,
+      `Forbidden import in ${rel}`,
+    );
+  }
+});
+
+test("design system rules: 4px font scale >= 12px, no #fff, no emojis, no forbidden fonts", () => {
+  const files = walk(path.join(ROOT, "src"), [".css", ".ts", ".tsx"]);
+  const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    const rel = path.relative(ROOT, file);
+    assert.doesNotMatch(text, /#fff\b|#ffffff\b/i, `Pure white #fff/#ffffff in ${rel}`);
+    assert.doesNotMatch(
+      text,
+      /font-size:\s*(11|13|14|15)px|fontSize:\s*(11|13|14|15)\b/,
+      `Off-scale font size in ${rel}`,
+    );
+    if (file.endsWith(".tsx")) {
+      assert.equal(emojiRe.test(text), false, `Raw emoji in ${rel}`);
+    }
+    if (file.endsWith(".css")) {
+      assert.doesNotMatch(
+        text,
+        /font-family:[^;]*(?:\bInter\b|Berkeley Mono|\bRoboto\b|\bArial\b)/i,
+        `Forbidden font family in ${rel}`,
+      );
+    }
+  }
+});
+
+test("Rust domain modules have no framework/storage/HTTP dependencies and Cargo.toml has no Postgres crates", () => {
+  const cargoToml = readFileSync(path.join(ROOT, "src-tauri/Cargo.toml"), "utf8");
+  assert.doesNotMatch(
+    cargoToml,
+    /^\s*(?:postgres|tokio-postgres|sqlx|diesel)\s*=/m,
+    "Forbidden PostgreSQL crate in src-tauri/Cargo.toml",
+  );
+
+  const compRoot = path.join(ROOT, "src-tauri/src/components");
+  for (const comp of readdirSync(compRoot)) {
+    const compDir = path.join(compRoot, comp);
+    if (!statSync(compDir).isDirectory()) continue;
+    const candidates = [
+      path.join(compDir, "domain.rs"),
+      ...walk(path.join(compDir, "domain"), [".rs"]),
+    ].filter((p) => existsSync(p));
+    for (const file of candidates) {
+      const prod = stripRustCfgTest(readFileSync(file, "utf8"));
+      const rel = path.relative(ROOT, file);
+      assert.doesNotMatch(prod, /\btauri::/, `tauri:: in domain ${rel}`);
+      assert.doesNotMatch(prod, /\brusqlite::/, `rusqlite:: in domain ${rel}`);
+      assert.doesNotMatch(prod, /\breqwest::/, `reqwest:: in domain ${rel}`);
+    }
+  }
+});
+
+test("generated contract JSONs match manifest.json SHA-256 digests", () => {
+  const contractDir = path.join(ROOT, "docs/contracts/api-v1");
+  const manifest = JSON.parse(readFileSync(path.join(contractDir, "manifest.json"), "utf8"));
+  assert.ok(manifest.files && typeof manifest.files === "object", "manifest.files must exist");
+  for (const [name, meta] of Object.entries(manifest.files)) {
+    const filePath = path.join(contractDir, name);
+    assert.equal(existsSync(filePath), true, `Missing contract artifact: ${name}`);
+    if (meta && typeof meta.sha256 === "string") {
+      const actual = createHash("sha256").update(readFileSync(filePath)).digest("hex");
+      assert.equal(actual, meta.sha256, `Contract SHA-256 mismatch for ${name}`);
+    }
+  }
+});
+
+test("AGENTS.md local relative links resolve to existing files", { skip: process.env.SKIP_AGENTS_LINK_CHECK === "1" }, () => {
+  const agentsPath = path.join(ROOT, "AGENTS.md");
+  const text = readFileSync(agentsPath, "utf8");
+  for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+    const target = match[1].split("#")[0];
+    if (!target || target.startsWith("http://") || target.startsWith("https://")) continue;
+    assert.equal(
+      existsSync(path.resolve(ROOT, target)),
+      true,
+      `Broken relative link in AGENTS.md: ${target}`,
+    );
+  }
+});

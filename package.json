@@ -11,7 +11,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "quality": "pnpm build && cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked",
+    "test:ui": "node --test tests/ui/*.test.mjs",
+    "quality": "pnpm build && pnpm test:ui && cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked",
     "build:desktop": "tauri build --debug --no-bundle",
     "preview": "vite preview",
     "tauri": "tauri"

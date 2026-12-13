@@ -238,7 +238,7 @@ export default function AccessPage() {
               detail={ruleCount === null ? "Sin datos de horario descargados." : `${ruleCount} regla(s) de horario activas.`}
             />
           </ul>
-          <p className="muted" style={{ fontSize: 13, marginTop: 12 }}>
+          <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
             La gestión detallada de cuenta, servicios y horarios vive en Configuración (planes
             siguientes); mientras tanto puedes revisarla en{" "}
             <Link to="/desarrollo">Desarrollo</Link>. No hace falta completar nada más para abrir la agenda.
@@ -257,7 +257,7 @@ function PreparationStep({ ok, title, detail }: { ok: boolean; title: string; de
         : <Warning size={18} aria-hidden="true" style={{ color: "var(--color-text-tertiary)", flexShrink: 0, marginTop: 2 }} />}
       <div>
         <p style={{ fontWeight: 600 }}>{title}</p>
-        <p className="muted" style={{ fontSize: 13 }}>{detail}</p>
+        <p className="muted" style={{ fontSize: 12 }}>{detail}</p>
       </div>
     </li>
   );

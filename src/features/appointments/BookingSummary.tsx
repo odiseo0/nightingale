@@ -93,7 +93,7 @@ export default function BookingSummary({
       {!canSave && !saving && (
         <p className="muted">Falta: {missing.join(", ")}.</p>
       )}
-      <p className="muted" style={{ fontSize: 13 }}>
+      <p className="muted" style={{ fontSize: 12 }}>
         Guardar registra la cita en este equipo; no confirma una reserva aceptada
         ni envía ningún mensaje.
       </p>

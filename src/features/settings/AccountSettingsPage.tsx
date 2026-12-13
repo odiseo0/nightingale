@@ -334,7 +334,7 @@ export default function AccountSettingsPage() {
         </div>
         <div>
           <p style={{ fontWeight: 600 }}>Tema</p>
-          <p className="muted" style={{ fontSize: 14 }}>
+          <p className="muted" style={{ fontSize: 12 }}>
             Claro (único tema implementado). Otras opciones llegarán con la decisión de diseño correspondiente.
           </p>
         </div>

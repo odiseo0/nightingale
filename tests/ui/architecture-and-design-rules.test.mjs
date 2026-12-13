@@ -34,6 +34,8 @@ test("frontend package.json has no SQL drivers or non-Phosphor icon libraries", 
     "better-sqlite3",
     "sqlite3",
     "@tauri-apps/plugin-sql",
+    "tsx",
+    "ts-node",
     "lucide-react",
     "@heroicons/react",
     "react-icons",
@@ -66,11 +68,13 @@ test("design system rules: 4px font scale >= 12px, no #fff, no emojis, no forbid
     const text = readFileSync(file, "utf8");
     const rel = path.relative(ROOT, file);
     assert.doesNotMatch(text, /#fff\b|#ffffff\b/i, `Pure white #fff/#ffffff in ${rel}`);
-    assert.doesNotMatch(
-      text,
-      /font-size:\s*(11|13|14|15)px|fontSize:\s*(11|13|14|15)\b/,
-      `Off-scale font size in ${rel}`,
-    );
+    for (const m of text.matchAll(/(?:font-size:\s*(\d+)px|fontSize:\s*(\d+)\b)/g)) {
+      const px = Number(m[1] ?? m[2]);
+      assert.ok(px >= 12 && px % 4 === 0, `Off-scale or sub-12px font size (${px}px) in ${rel}`);
+    }
+    if (file.endsWith(".ts") || file.endsWith(".tsx")) {
+      assert.doesNotMatch(text, /\bdark:[a-zA-Z0-9_/-]+/, `Dark-mode class in ${rel}`);
+    }
     if (file.endsWith(".tsx")) {
       assert.equal(emojiRe.test(text), false, `Raw emoji in ${rel}`);
     }
@@ -124,7 +128,7 @@ test("generated contract JSONs match manifest.json SHA-256 digests", () => {
   }
 });
 
-test("AGENTS.md local relative links resolve to existing files", { skip: process.env.SKIP_AGENTS_LINK_CHECK === "1" }, () => {
+test("AGENTS.md local relative links resolve to existing files", () => {
   const agentsPath = path.join(ROOT, "AGENTS.md");
   const text = readFileSync(agentsPath, "utf8");
   for (const match of text.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {

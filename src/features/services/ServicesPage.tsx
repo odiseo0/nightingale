@@ -183,7 +183,7 @@ export default function ServicesPage() {
 
       {professional && (
         <section className="card" style={{ padding: 16 }} aria-labelledby="profesional-titulo">
-          <h2 id="profesional-titulo" style={{ fontSize: 18, marginBottom: 8 }}>Perfil profesional</h2>
+          <h2 id="profesional-titulo" style={{ fontSize: 20, marginBottom: 8 }}>Perfil profesional</h2>
           {editor.kind === "professional" ? (
             <form className="toolbar" onSubmit={(e) => void submitProfessional(e)}>
               <label className="field-label">
@@ -211,7 +211,7 @@ export default function ServicesPage() {
 
       <section aria-labelledby="catalogo-titulo">
         <div className="page-header">
-          <h2 id="catalogo-titulo" style={{ fontSize: 18 }}>Catálogo de servicios</h2>
+          <h2 id="catalogo-titulo" style={{ fontSize: 20 }}>Catálogo de servicios</h2>
           {canManage && editor.kind !== "new-service" && (
             <button type="button" className="btn btn--primary"
               onClick={() => { setEditor({ kind: "new-service" }); setNewName(""); setNewDuration("30"); }}>
@@ -329,7 +329,7 @@ export default function ServicesPage() {
       )}
 
       <section aria-labelledby="ofertas-titulo" style={{ marginTop: 20 }}>
-        <h2 id="ofertas-titulo" style={{ fontSize: 18, marginBottom: 8 }}>Ofertas de esta cuenta</h2>
+        <h2 id="ofertas-titulo" style={{ fontSize: 20, marginBottom: 8 }}>Ofertas de esta cuenta</h2>
         {visibleOffers.length === 0 ? (
           <p className="muted">Sin ofertas en los datos disponibles.</p>
         ) : (

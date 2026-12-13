@@ -144,7 +144,7 @@ export default function AccessPage() {
 
       {/* Acceso */}
       <section className="card" style={{ padding: 16 }} aria-labelledby="acceso-titulo">
-        <h2 id="acceso-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Acceso</h2>
+        <h2 id="acceso-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Acceso</h2>
         {!core?.signedIn ? (
           <div className="toolbar">
             <button
@@ -215,7 +215,7 @@ export default function AccessPage() {
       {/* Preparación */}
       {ready && (
         <section className="card" style={{ padding: 16 }} aria-labelledby="preparacion-titulo">
-          <h2 id="preparacion-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Preparación de la consulta</h2>
+          <h2 id="preparacion-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Preparación de la consulta</h2>
           <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 8 }}>
             <PreparationStep
               ok={Boolean(accountLabel)}

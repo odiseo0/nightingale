@@ -78,7 +78,7 @@ export default function DiagnosticsPage() {
       </div>
 
       <section className="card" style={{ padding: 16 }} aria-labelledby="app-titulo">
-        <h2 id="app-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Aplicación</h2>
+        <h2 id="app-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Aplicación</h2>
         <dl className="fact-grid">
           <div><dt>Versión de la app</dt><dd className="num">{diagnostics?.appVersion ?? "—"}</dd></div>
           <div><dt>Sistema operativo</dt><dd className="num">{diagnostics?.platform ?? "—"}</dd></div>
@@ -89,7 +89,7 @@ export default function DiagnosticsPage() {
       </section>
 
       <section className="card" style={{ padding: 16 }} aria-labelledby="sesion-titulo">
-        <h2 id="sesion-titulo" style={{ fontSize: 18, marginBottom: 12 }}>Sesión y sincronización local</h2>
+        <h2 id="sesion-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Sesión y sincronización local</h2>
         <dl className="fact-grid">
           <div>
             <dt>Sesión</dt>

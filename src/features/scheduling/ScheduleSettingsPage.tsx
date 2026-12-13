@@ -174,7 +174,7 @@ export default function ScheduleSettingsPage() {
       {/* Reglas */}
       <section aria-labelledby="reglas-titulo">
         <div className="page-header">
-          <h2 id="reglas-titulo" style={{ fontSize: 18 }}>Reglas semanales</h2>
+          <h2 id="reglas-titulo" style={{ fontSize: 20 }}>Reglas semanales</h2>
           {editor !== "rule" && (
             <button type="button" className="btn btn--primary"
               onClick={() => { setEditor("rule"); setRuleDraft({ weekday: "2", start: "09:00", end: "12:00", validFrom: "", validUntil: "" }); }}>
@@ -265,7 +265,7 @@ export default function ScheduleSettingsPage() {
       {/* Excepciones */}
       <section aria-labelledby="excepciones-titulo" style={{ marginTop: 24 }}>
         <div className="page-header">
-          <h2 id="excepciones-titulo" style={{ fontSize: 18 }}>Excepciones por fecha</h2>
+          <h2 id="excepciones-titulo" style={{ fontSize: 20 }}>Excepciones por fecha</h2>
           {editor !== "exception" && (
             <button type="button" className="btn"
               onClick={() => { setEditor("exception"); setExceptionDraft({ date: "", kind: "closed", start: "09:00", end: "12:00" }); }}>
@@ -353,7 +353,7 @@ export default function ScheduleSettingsPage() {
       {/* Bloqueos */}
       <section aria-labelledby="bloqueos-titulo" style={{ marginTop: 24 }}>
         <div className="page-header">
-          <h2 id="bloqueos-titulo" style={{ fontSize: 18 }}>Bloqueos</h2>
+          <h2 id="bloqueos-titulo" style={{ fontSize: 20 }}>Bloqueos</h2>
           {editor !== "block" && (
             <button type="button" className="btn"
               onClick={() => { setEditor("block"); setBlockDraft({ start: "", end: "", reason: "vacation", global: false }); }}>

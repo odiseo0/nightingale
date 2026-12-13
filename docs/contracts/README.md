@@ -6,15 +6,15 @@ Nightingale API posee la fuente editable: `src.application:app`, los esquemas Py
 
 | Campo | Valor |
 |---|---|
-| Corte | 2026-12-06 |
+| Corte | 2026-12-13 |
 | Contrato / revisión | `1` / `api-v1.3` |
-| API HEAD | `7ede8abf138814947ebdb6617daf830429373b1d` |
+| API HEAD / árbol | `7ede8abf138814947ebdb6617daf830429373b1d` (+ cambios locales `P-20261213-01-pediatrics-module-api` verificados en `sourceSha256`) |
 | `sourceHead` | `7ede8abf138814947ebdb6617daf830429373b1d` |
-| `sourceSha256` | `00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde` |
-| Rutas / esquemas / acciones | 168 / 323 / 120 (15 online-only) |
-| Permisos clínicos / documentos / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos / 45 proyecciones |
+| `sourceSha256` | `09a7e19ef49578dc9a9911c39573f8588e8935fc528d3060136fe1671c821b6d` |
+| Rutas / esquemas / acciones | 174 / 347 / 128 (16 online-only) |
+| Permisos clínicos / documentos / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos / 47 proyecciones |
 
-Este corte procede de una exportación oficial completa generada en `nightingale-api/.tmp/contracts-review-20261206` sobre el commit `7ede8abf138814947ebdb6617daf830429373b1d` (`Implement clinical documents (P-20261117-04-clinical-documents)`), porque la copia publicada en `nightingale-api/contracts/api-v1/` conservaba el `sourceHead` anterior (`846d5b2a9cc9391dd5675acfcbb7a42768d97736`) y falló `--check`. La salida oficial renovada conservó idénticos cuerpos JSON y `sourceSha256`, actualizó únicamente la procedencia embebida y superó su propio `--check`; la guía `nightingale-api.md` y `examples.json` proceden del mismo árbol de API. El corte anterior (`2026-11-22`, `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 / 205 / 104, 37 proyecciones) queda como referencia histórica.
+Este corte procede de la exportación oficial completa generada en `nightingale-api/contracts/api-v1/` tras aceptar `C03` de `nightingale-api/tasks/P-20261213-01-pediatrics-module-api` (`sourceSha256=09a7e19ef49578dc9a9911c39573f8588e8935fc528d3060136fe1671c821b6d`, validada con `scripts/export_contracts.py --check`). Incorpora las capacidades de Pediatría Fase 2 (`2A–2D`): `GrowthResponse.{velocityGPerDay,signals}`, `GET /analytics/pediatric-vitals` (FC/FR por edad y PA AAP 2017), trazabilidad extendida en inmunizaciones (`cvxCode`, `manufacturer`, `expirationDate`, `fundingSource`, `adverseEventNote`, `contraindicationNote`) y `GET /immunizations/schedule-evaluation` (`CDC CDSi`), neurodesarrollo en 4 esferas y tamizajes puntuados (`Record/Update/InvalidatePediatricDevelopmentEvaluation`, `Record/Update/InvalidatePediatricScreening`, 4 rutas GET y proyecciones `sync`), y metadatos ponderales opcionales + `parent_guidance` en `clinical_documents`. Los cortes anteriores (`2026-12-12`, `a3300d3530620709fe275b762bfdbc232f51d1d1d9b25043b9110651b4cb6b1f`, 168 / 324 / 122; `2026-12-06`, `00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde`, 168 / 323 / 120; y `2026-11-22`, `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 / 205 / 104) quedan como referencia histórica.
 
 ## Propiedad de los archivos
 

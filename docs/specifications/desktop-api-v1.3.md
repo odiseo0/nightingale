@@ -42,23 +42,23 @@ Las formas HTTP, nombres de acciones, campos, enumerados y reglas del servidor s
 
 ### 3.1 Fuente contractual fija
 
-La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-12-06 y este origen verificable:
+La referencia remota es la copia completa de [Nightingale API v1.3](../contracts/api-v1/nightingale-api.md), con corte 2026-12-12 (`nightingale-api/P-20261211-01-specialty-core-foundation`) y este origen verificable:
 
 | Dato | Valor fijado |
 |---|---|
-| Fuente | Árbol de `nightingale-api` en commit `7ede8abf138814947ebdb6617daf830429373b1d` (`Implement clinical documents (P-20261117-04-clinical-documents)`) |
-| Generación | Exportación oficial completa en `.tmp/contracts-review-20261206` mediante `scripts/export_contracts.py` (mismos cuerpos JSON y `sourceSha256` que la carpeta publicada en API, actualizando `sourceHead`) |
+| Fuente | Árbol de `nightingale-api` tras `C03` de `P-20261211-01-specialty-core-foundation` (base commit `7ede8abf138814947ebdb6617daf830429373b1d`) |
+| Generación | Exportación oficial completa en `nightingale-api/contracts/api-v1/` mediante `scripts/export_contracts.py` (`--check` verificado) |
 | `contractVersion` | `1` |
 | `modelRevision` | `api-v1.3` |
 | `sourceHead` del manifiesto | `7ede8abf138814947ebdb6617daf830429373b1d` |
-| `sourceSha256` | `00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde` |
+| `sourceSha256` | `a3300d3530620709fe275b762bfdbc232f51d1d1d9b25043b9110651b4cb6b1f` |
 | Rutas OpenAPI | 168 |
-| Esquemas HTTP | 323 |
-| Acciones de escritura por lote | 120 (15 online-only) |
+| Esquemas HTTP | 324 |
+| Acciones de escritura por lote | 122 (16 online-only) |
 | Permisos | 12 secciones de `ClinicalPermissions` + 2 permisos de `ClinicalDocumentPermissions` |
 | Proyecciones de sincronización | 45 |
 
-El paquete publicado en `nightingale-api/contracts/api-v1/` conservaba `sourceHead=846d5b2a9cc9391dd5675acfcbb7a42768d97736` y falló `--check`; la salida oficial renovada produjo cuerpos JSON y `sourceSha256` idénticos y actualizó `sourceHead`. El corte anterior del 2026-11-22 (`6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 rutas, 205 esquemas, 104 acciones, 37 proyecciones) se conserva como referencia histórica. Como `modelRevision` no cambió respecto de cortes anteriores, los consumidores deberán fijar también origen y huellas.
+El corte anterior del 2026-12-06 (`00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde`, 168 rutas, 323 esquemas, 120 acciones) y el corte 2026-11-22 (`6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 rutas, 205 esquemas, 104 acciones, 37 proyecciones) se conservan como referencia histórica. Como `modelRevision` no cambió respecto de cortes anteriores, los consumidores deberán fijar también origen y huellas.
 
 Los artefactos normativos son:
 
@@ -96,9 +96,11 @@ La narrativa histórica de `docs-for-desktop/docs/api-v1.md` también contiene d
 5. Si una forma nueva del servidor exige cambiar este documento, primero se recibirá la exportación completa y después se revisará el impacto en el escritorio.
 6. Los planes históricos conservan su alcance y evidencia. Este documento no reabre ni amplía retroactivamente sus tareas.
 
-## 4. Delta contractual del corte 2026-12-06
+## 4. Delta contractual de los cortes 2026-12-06 y 2026-12-12
 
-La comparación estructural se realizó entre la copia fija del escritorio del 2026-11-22 y la exportación oficial del 2026-12-06 (`sourceHead=7ede8abf138814947ebdb6617daf830429373b1d`). No se retiraron rutas, acciones, esquemas ni modelos de estado anteriores.
+El corte 2026-12-12 (`sourceSha256=a3300d3530620709fe275b762bfdbc232f51d1d1d9b25043b9110651b4cb6b1f`) añade sobre 2026-12-06: 1 esquema (`SpecialtyModule`), 2 acciones (`UpdateAccountSpecialtyModules` online-only [16 total] y `SetPatientPerinatalProfile` offline-allowed [122 total]), `AccountResponse.enabledSpecialtyModules`, ampliación de `MeasurementKind` (`length`, `height`, `head_circumference`, `respiratory_rate`), campos perinatales en `ClinicalProfileResponse`, `GrowthPoint` en días (`ageDays`, `correctedAgeDays`, `xValue`, `xUnit`, `percentile`, `lengthHeightAdjustmentCm`), el indicador `head_circumference_for_age` y `specialty="pediatrics"` en plantillas.
+
+La comparación estructural base se realizó entre la copia fija del escritorio del 2026-11-22 y la exportación oficial del 2026-12-06 (`sourceHead=7ede8abf138814947ebdb6617daf830429373b1d`). No se retiraron rutas, acciones, esquemas ni modelos de estado anteriores.
 
 | Aspecto | Corte 2026-11-22 | Corte 2026-12-06 | Obligación del escritorio |
 |---|---:|---:|---|

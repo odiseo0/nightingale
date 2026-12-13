@@ -233,8 +233,8 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(css, /prefers-reduced-motion: no-preference/);
   assert.match(css, /\.phone-links:not\(\[hidden\]\)/);
   assert.match(css, /\.modal\s*\{[^}]*margin:\s*auto/);
-  assert.match(css, /\.modal::backdrop\s*\{[^}]*overflow:\s*hidden/);
-  assert.match(css, /\.modal::backdrop\s*\{[^}]*overscroll-behavior:\s*contain/);
+  assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overflow:\s*hidden/);
+  assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overscroll-behavior:\s*contain/);
   assert.doesNotMatch(css, /font-size:\s*(11|13|14|15)px/);
   assert.doesNotMatch(css, /#fff\b|#ffffff\b/i);
 });

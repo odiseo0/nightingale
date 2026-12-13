@@ -23,6 +23,18 @@ fn ipc_bases_reject_ambiguity_scope_and_unknown_fields() {
 fn clinical_commands_are_registered_with_specific_permissions() {
     let commands = [
         "clinical_set_sex_at_birth",
+        "clinical_set_perinatal_profile",
+        "clinical_compute_local_growth",
+        "clinical_compute_local_pediatric_vitals",
+        "clinical_evaluate_local_immunization_schedule",
+        "clinical_list_pediatric_development",
+        "clinical_record_pediatric_development",
+        "clinical_update_pediatric_development",
+        "clinical_invalidate_pediatric_development",
+        "clinical_list_pediatric_screenings",
+        "clinical_record_pediatric_screening",
+        "clinical_update_pediatric_screening",
+        "clinical_invalidate_pediatric_screening",
         "clinical_create_condition",
         "clinical_update_condition",
         "clinical_invalidate_condition",

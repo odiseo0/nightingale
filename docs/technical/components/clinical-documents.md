@@ -103,3 +103,9 @@ cargo test --workspace --locked tests::components::clinical_documents
 pnpm quality
 pnpm build:desktop
 ```
+
+## Extensiones pediátricas (`2D`, `P-20261213-01-pediatrics-module-desktop`)
+
+- **Migración `0022_clinical_documents_parent_guidance.sql`:** amplía el `CHECK` de `document_type` en `clinical_document_accepted` y `clinical_document_local` para aceptar `"parent_guidance"` conservando los borradores y vistas previas existentes.
+- **Metadatos ponderales editables (`PrescriptionItemInput` / `PrescriptionItemResponse`):** añade `weightKgBasis`, `mgPerKgBasis`, `scheduleKind` (`fixed` | `conditional`), `conditionText` (obligatorio cuando es `conditional`) y `bottlesCount` (`1..=99`). La calculadora aritmética de 4 pasos (`src/features/clinical/pediatric-dosing-helpers.ts`) en `ClinicalPrescriptionEditorModal.tsx` permanece **100% aislada de `vademecum`** (`SC-O02`): no importa ni consulta monografías y todo campo queda editable por el médico.
+- **Entregables para padres y separación fijo/condicional (`ClinicalDocumentPreview.tsx`):** la pestaña `Copia paciente` separa medicamentos de horario fijo vs. condicionales y presenta `safetyNettingNotes` (*signos de alarma*) y `anticipatoryGuidanceNotes` (*guías anticipatorias*), además de soportar la proyección de documentos `parent_guidance` (`copyKind = "parent_guidance"`).

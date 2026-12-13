@@ -4,8 +4,10 @@ import { CircleNotch, Lock } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   getAccountView, getPreferences, setPreference, updateAccountDetails, updateAccountPolicy,
-  type AccountScreen, type AccountView, type HourFormat,
+  updateAccountSpecialtyModules,
+  type AccountScreen, type AccountView, type HourFormat, type SpecialtyModule,
 } from "../../shared/api/account";
+import { toggleSpecialtyModule } from "../clinical/record-helpers";
 import { setDisplayHourFormat } from "../appointments/presentation";
 
 /** S12 · Cuenta: datos compartidos (canal remoto) y preferencias del
@@ -15,6 +17,7 @@ export default function AccountSettingsPage() {
   const [phase, setPhase] = useState<"loading" | "ready" | "no-session" | "error">("loading");
   const [form, setForm] = useState<Record<string, string>>({});
   const [grace, setGrace] = useState("");
+  const [modules, setModules] = useState<SpecialtyModule[]>([]);
   const [showInactive, setShowInactive] = useState(false);
   const [hourFormat, setHourFormat] = useState<HourFormat>("24");
   const [saving, setSaving] = useState<string | null>(null);
@@ -43,6 +46,7 @@ export default function AccountSettingsPage() {
           locationCountry: account.locationCountry,
         });
         setGrace(String(account.policy.noShowGraceMinutes));
+        setModules(account.enabledSpecialtyModules ?? []);
       }
       setPhase(view.account ? "ready" : "no-session");
     } catch {
@@ -62,8 +66,13 @@ export default function AccountSettingsPage() {
     locationState: account.locationState,
     locationCountry: account.locationCountry,
   } : null;
+  const originalModules = account?.enabledSpecialtyModules ?? [];
+  const modulesDirty = account !== null
+    && (modules.length !== originalModules.length
+      || modules.some((item, idx) => item !== originalModules[idx]));
   const dirty = (original !== null && JSON.stringify(form) !== JSON.stringify(original))
-    || (account !== null && grace !== String(account.policy.noShowGraceMinutes));
+    || (account !== null && grace !== String(account.policy.noShowGraceMinutes))
+    || modulesDirty;
   dirtyRef.current = dirty;
   const blocker = useBlocker(() => dirtyRef.current && !savedRef.current);
 
@@ -96,6 +105,14 @@ export default function AccountSettingsPage() {
       const newGrace = Number(grace);
       if (newGrace !== account.policy.noShowGraceMinutes) {
         const result = await updateAccountPolicy({ expectedVersion: currentVersion, noShowGraceMinutes: newGrace });
+        messages.push(resultMessage(result.status, result.refreshStatus));
+        if (typeof result.entityVersion === "number") currentVersion = result.entityVersion;
+      }
+      if (modulesDirty) {
+        const result = await updateAccountSpecialtyModules({
+          expectedVersion: currentVersion,
+          enabledSpecialtyModules: modules,
+        });
         messages.push(resultMessage(result.status, result.refreshStatus));
       }
       setNotice(messages.length > 0 ? messages.join(" ") : "Sin cambios que guardar.");
@@ -227,6 +244,62 @@ export default function AccountSettingsPage() {
             <input type="number" className="input-text" min={0} value={grace}
               onChange={(e) => setGrace(e.target.value)} />
           </label>
+          <fieldset className="specialty-modules-group" aria-describedby="specialty-modules-hint">
+            <legend>Módulos clínicos de la cuenta</legend>
+            <p id="specialty-modules-hint" className="muted specialty-modules-hint">
+              Activa solo los módulos que usa tu consulta. Desactivar un módulo oculta la captura activa y conserva los registros históricos en solo lectura.
+            </p>
+            <div className="specialty-modules-clusters">
+              {(
+                [
+                  [
+                    { id: "pediatrics", label: "Pediatría", parent: null, parentLabel: null },
+                    { id: "neonatology", label: "Neonatología", parent: "pediatrics", parentLabel: "Pediatría" },
+                    { id: "adolescent_medicine", label: "Medicina del Adolescente", parent: "pediatrics", parentLabel: "Pediatría" },
+                  ],
+                  [
+                    { id: "dentistry", label: "Odontología", parent: null, parentLabel: null },
+                    { id: "orthodontics", label: "Ortodoncia", parent: "dentistry", parentLabel: "Odontología" },
+                    { id: "endodontics", label: "Endodoncia", parent: "dentistry", parentLabel: "Odontología" },
+                  ],
+                  [
+                    { id: "pediatric_dentistry", label: "Odontopediatría · Activa Pediatría y Odontología", parent: null, parentLabel: null },
+                  ],
+                ] as { id: SpecialtyModule; label: string; parent: SpecialtyModule | null; parentLabel: string | null }[][]
+              ).map((cluster, clusterIdx) => (
+                <div key={clusterIdx} className="specialty-module-cluster">
+                  {cluster.map((item) => {
+                    const parentMissing = item.parent !== null && !modules.includes(item.parent);
+                    const inputId = `specialty-module-${item.id}`;
+                    const depId = `specialty-module-dep-${item.id}`;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`specialty-module-row${item.parent ? " specialty-module-row--child" : ""}`}
+                        data-disabled={parentMissing ? "true" : undefined}
+                      >
+                        <input
+                          id={inputId}
+                          name={`specialtyModule_${item.id}`}
+                          type="checkbox"
+                          checked={modules.includes(item.id)}
+                          disabled={parentMissing}
+                          aria-describedby={parentMissing ? depId : undefined}
+                          onChange={(e) => setModules((prev) => toggleSpecialtyModule(prev, item.id, e.target.checked))}
+                        />
+                        <label htmlFor={inputId}>{item.label}</label>
+                        {parentMissing && item.parentLabel && (
+                          <span id={depId} className="specialty-module-dep">
+                            Requiere {item.parentLabel}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </fieldset>
           <div className="toolbar">
             <button type="submit" className="btn btn--primary" disabled={!dirty}>
               <Lock size={16} aria-hidden="true" />

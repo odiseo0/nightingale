@@ -344,8 +344,8 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
-        // Only `dentistry` is published by the contract.
-        if input.specialty != "dentistry" {
+        // `dentistry` and `pediatrics` are published by the contract (api-v1.3, 2026-12-12).
+        if !matches!(input.specialty.as_str(), "dentistry" | "pediatrics") {
             return Err(ClinicalError::validation());
         }
 

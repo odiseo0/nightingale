@@ -75,7 +75,11 @@ export default function ClinicalDocumentPreview({
     };
   }, [doc.id]);
 
-  const activeCopyKind: CopyKind = isPrescription ? activeRxTab : "diagnostic_order";
+  const activeCopyKind: CopyKind = isPrescription
+    ? activeRxTab
+    : doc.documentType === "parent_guidance"
+      ? "parent_guidance"
+      : "diagnostic_order";
   const activeArtifact =
     doc.artifacts.find((item) => item.copyKind === activeCopyKind) ?? null;
 
@@ -384,42 +388,111 @@ export default function ClinicalDocumentPreview({
                       ))}
                     </ol>
                   ) : (
-                    <ol className="cd-rx-list">
-                      {doc.prescriptionItems.map((item) => (
-                        <li key={item.id} className="cd-rx-item">
-                          <div className="cd-rx-item-head">
-                            <strong>
-                              <span className="tabular">{item.position}.</span>{" "}
-                              {item.medicationName}
-                            </strong>
-                            {item.strength && (
-                              <span className="small muted">{item.strength}</span>
+                    <>
+                      {(() => {
+                        const fixedItems = doc.prescriptionItems.filter(
+                          (item) => item.scheduleKind !== "conditional",
+                        );
+                        const conditionalItems = doc.prescriptionItems.filter(
+                          (item) => item.scheduleKind === "conditional",
+                        );
+                        const renderPatientItem = (item: (typeof doc.prescriptionItems)[number]) => (
+                          <li key={item.id} className="cd-rx-item">
+                            <div className="cd-rx-item-head">
+                              <strong>
+                                <span className="tabular">{item.position}.</span>{" "}
+                                {item.medicationName}
+                              </strong>
+                              {(item.strength || item.bottlesCount) && (
+                                <span className="small muted tabular-nums">
+                                  {[
+                                    item.strength,
+                                    item.bottlesCount ? `${item.bottlesCount} frasco(s)` : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </span>
+                              )}
+                            </div>
+                            {item.scheduleKind === "conditional" && item.conditionText && (
+                              <p className="small">
+                                <span className="badge" data-tone="amber">
+                                  Condicional
+                                </span>{" "}
+                                {item.conditionText}
+                              </p>
+                            )}
+                            <p className="cd-prose">{item.dosageInstructions}</p>
+                            {(item.route || item.frequency || item.duration) && (
+                              <p className="small muted">
+                                {[
+                                  item.route ? `Vía: ${item.route}` : null,
+                                  item.frequency ? `Frecuencia: ${item.frequency}` : null,
+                                  item.duration ? `Duración: ${item.duration}` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </p>
+                            )}
+                            {(item.weightKgBasis || item.mgPerKgBasis) && (
+                              <p className="small muted tabular-nums">
+                                Referencia ponderal:{" "}
+                                {[
+                                  item.weightKgBasis ? `${item.weightKgBasis} kg` : null,
+                                  item.mgPerKgBasis ? `${item.mgPerKgBasis} mg/kg` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </p>
+                            )}
+                            {item.itemNotes && (
+                              <p className="small cd-prose">Nota: {item.itemNotes}</p>
+                            )}
+                          </li>
+                        );
+
+                        return (
+                          <div className="cd-panel-body">
+                            {fixedItems.length > 0 && (
+                              <section aria-label="Medicamentos de horario fijo">
+                                <h4 className="cd-rx-group-title">Medicamentos de horario fijo</h4>
+                                <ol className="cd-rx-list">{fixedItems.map(renderPatientItem)}</ol>
+                              </section>
+                            )}
+                            {conditionalItems.length > 0 && (
+                              <section aria-label="Medicamentos condicionales">
+                                <h4 className="cd-rx-group-title">
+                                  Medicamentos condicionales (solo si aplica)
+                                </h4>
+                                <ol className="cd-rx-list">
+                                  {conditionalItems.map(renderPatientItem)}
+                                </ol>
+                              </section>
                             )}
                           </div>
-                          <p className="cd-prose">{item.dosageInstructions}</p>
-                          {(item.route || item.frequency || item.duration) && (
-                            <p className="small muted">
-                              {[
-                                item.route ? `Vía: ${item.route}` : null,
-                                item.frequency ? `Frecuencia: ${item.frequency}` : null,
-                                item.duration ? `Duración: ${item.duration}` : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          )}
-                          {item.itemNotes && (
-                            <p className="small cd-prose">Nota: {item.itemNotes}</p>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
+                        );
+                      })()}
+                    </>
                   )}
 
                   {doc.generalInstructions && (
                     <div className="cd-instructions-box">
                       <h4>Indicaciones generales</h4>
                       <p className="cd-prose">{doc.generalInstructions}</p>
+                    </div>
+                  )}
+
+                  {tab.kind === "patient" && doc.safetyNettingNotes && (
+                    <div className="cd-instructions-box">
+                      <h4>Signos de alarma (safety-netting)</h4>
+                      <p className="cd-prose">{doc.safetyNettingNotes}</p>
+                    </div>
+                  )}
+
+                  {tab.kind === "patient" && doc.anticipatoryGuidanceNotes && (
+                    <div className="cd-instructions-box">
+                      <h4>Guías anticipatorias</h4>
+                      <p className="cd-prose">{doc.anticipatoryGuidanceNotes}</p>
                     </div>
                   )}
                 </div>

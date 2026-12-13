@@ -98,6 +98,16 @@ pub async fn execute(
                 )
                 .await?
             }
+            AccountChange::SpecialtyModules(patch) => {
+                application::update_account_specialty_modules(
+                    &remote,
+                    &access,
+                    expected_version,
+                    patch,
+                    &UuidV7Generator,
+                )
+                .await?
+            }
             AccountChange::Status(status) => {
                 application::set_account_status(
                     &remote,

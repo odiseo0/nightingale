@@ -4,7 +4,8 @@ use crate::shared_kernel::{
     id::AccountId,
     reference_data::{is_country_code, is_time_zone},
 };
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountStatus {
@@ -140,6 +141,95 @@ impl AccountPolicyPatch {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpecialtyModule {
+    Pediatrics,
+    Dentistry,
+    Neonatology,
+    AdolescentMedicine,
+    Orthodontics,
+    Endodontics,
+    PediatricDentistry,
+}
+
+impl SpecialtyModule {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pediatrics => "pediatrics",
+            Self::Dentistry => "dentistry",
+            Self::Neonatology => "neonatology",
+            Self::AdolescentMedicine => "adolescent_medicine",
+            Self::Orthodontics => "orthodontics",
+            Self::Endodontics => "endodontics",
+            Self::PediatricDentistry => "pediatric_dentistry",
+        }
+    }
+
+    pub fn parent(self) -> Option<Self> {
+        match self {
+            Self::Neonatology | Self::AdolescentMedicine => Some(Self::Pediatrics),
+            Self::Orthodontics | Self::Endodontics => Some(Self::Dentistry),
+            Self::Pediatrics | Self::Dentistry | Self::PediatricDentistry => None,
+        }
+    }
+}
+
+impl TryFrom<&str> for SpecialtyModule {
+    type Error = NightingaleError;
+
+    fn try_from(value: &str) -> Result<Self> {
+        match value {
+            "pediatrics" => Ok(Self::Pediatrics),
+            "dentistry" => Ok(Self::Dentistry),
+            "neonatology" => Ok(Self::Neonatology),
+            "adolescent_medicine" => Ok(Self::AdolescentMedicine),
+            "orthodontics" => Ok(Self::Orthodontics),
+            "endodontics" => Ok(Self::Endodontics),
+            "pediatric_dentistry" => Ok(Self::PediatricDentistry),
+            _ => Err(NightingaleError::validation(
+                "módulo de especialidad inválido",
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecialtyModulesPatch(Vec<SpecialtyModule>);
+
+impl SpecialtyModulesPatch {
+    pub fn new(modules: Vec<SpecialtyModule>) -> Result<Self> {
+        let mut seen = BTreeSet::new();
+        for module in &modules {
+            if !seen.insert(*module) {
+                return Err(NightingaleError::validation(
+                    "los módulos de especialidad no admiten duplicados",
+                ));
+            }
+        }
+        for module in &modules {
+            if let Some(parent) = module.parent()
+                && !seen.contains(&parent)
+            {
+                return Err(NightingaleError::validation(
+                    "una subespecialidad requiere su módulo padre activo",
+                ));
+            }
+        }
+        Ok(Self(modules))
+    }
+
+    pub fn modules(&self) -> &[SpecialtyModule] {
+        &self.0
+    }
+
+    pub fn to_payload(&self) -> serde_json::Value {
+        serde_json::json!({
+            "enabledSpecialtyModules": self.0.iter().map(|m| m.as_str()).collect::<Vec<_>>()
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountView {
     pub account_id: AccountId,
@@ -152,6 +242,7 @@ pub struct AccountView {
     pub location_country: String,
     pub policy: AccountPolicy,
     pub status: AccountStatus,
+    pub enabled_specialty_modules: Vec<SpecialtyModule>,
     pub version: i64,
     pub updated_at: Option<String>,
 }
@@ -373,5 +464,26 @@ mod tests {
                 hour_format: HourFormat::H12,
             }
         );
+    }
+
+    #[test]
+    fn specialty_modules_validate_catalog_duplicates_and_parents() {
+        let valid = SpecialtyModulesPatch::new(vec![
+            SpecialtyModule::Pediatrics,
+            SpecialtyModule::Neonatology,
+            SpecialtyModule::PediatricDentistry,
+        ])
+        .unwrap();
+        assert_eq!(valid.modules().len(), 3);
+        assert!(
+            SpecialtyModulesPatch::new(vec![
+                SpecialtyModule::Pediatrics,
+                SpecialtyModule::Pediatrics,
+            ])
+            .is_err()
+        );
+        assert!(SpecialtyModulesPatch::new(vec![SpecialtyModule::Neonatology]).is_err());
+        assert!(SpecialtyModulesPatch::new(vec![SpecialtyModule::Orthodontics]).is_err());
+        assert!(SpecialtyModule::try_from("cardiology").is_err());
     }
 }

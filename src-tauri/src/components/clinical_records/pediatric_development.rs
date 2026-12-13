@@ -1,0 +1,876 @@
+//! Pediatric 4-sphere neurodevelopment evaluations (with non-blocking
+//! regression red flags) and scored screenings (Fase 2, 2C / SC-O03 / SC-O05).
+
+use super::application::{
+    ClinicalRecords, EditBase, EntityView, Mutation, MutationOutcome, Section, apply_patch,
+    next_version,
+};
+use super::domain::{ClinicalError, RecordStatus, Result, validate_instant, validate_present_text};
+use crate::components::identity::domain::ClinicalLevel;
+use crate::shared_kernel::{Clock, IdGenerator};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub use crate::components::sync::adapters::remote_models::{
+    ScreeningInstrumentCode, ScreeningRiskBand, SphereStatus,
+};
+
+const REGRESSION_SIGNAL_TEXT: &str =
+    "Regresión de hitos documentada: señal informativa para evaluación clínica prioritaria.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricDevelopmentAssessment {
+    pub assessment_id: String,
+    pub patient_id: String,
+    pub encounter_id: Option<String>,
+    pub assessed_at: String,
+    pub age_months_at_assessment: i64,
+    pub gross_motor_status: SphereStatus,
+    pub fine_motor_status: SphereStatus,
+    pub language_hearing_status: SphereStatus,
+    pub social_adaptive_status: SphereStatus,
+    pub regression_detected: bool,
+    pub regression_notes: Option<String>,
+    pub summary_notes: Option<String>,
+    pub red_flag_signal: Option<String>,
+    pub record_status: RecordStatus,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricScreening {
+    pub screening_id: String,
+    pub patient_id: String,
+    pub encounter_id: Option<String>,
+    pub instrument_code: ScreeningInstrumentCode,
+    pub screened_at: String,
+    pub raw_score: Option<String>,
+    pub risk_band: ScreeningRiskBand,
+    pub domain_summary: Option<String>,
+    pub follow_up_note: Option<String>,
+    pub record_status: RecordStatus,
+    pub correction_reason: Option<String>,
+    pub version: i64,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewPediatricDevelopmentAssessment {
+    pub patient_id: String,
+    pub encounter_id: Option<String>,
+    pub assessed_at: Option<String>,
+    pub age_months_at_assessment: i64,
+    pub gross_motor_status: SphereStatus,
+    pub fine_motor_status: SphereStatus,
+    pub language_hearing_status: SphereStatus,
+    pub social_adaptive_status: SphereStatus,
+    #[serde(default)]
+    pub regression_detected: bool,
+    pub regression_notes: Option<String>,
+    pub summary_notes: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewPediatricScreening {
+    pub patient_id: String,
+    pub encounter_id: Option<String>,
+    pub instrument_code: ScreeningInstrumentCode,
+    pub screened_at: Option<String>,
+    pub raw_score: Option<String>,
+    pub risk_band: ScreeningRiskBand,
+    pub domain_summary: Option<String>,
+    pub follow_up_note: Option<String>,
+}
+
+fn draft<T: Serialize>(value: &T) -> Result<Value> {
+    serde_json::to_value(value).map_err(|_| ClinicalError::validation())
+}
+
+fn development_not_found() -> ClinicalError {
+    ClinicalError::new(
+        "NOT_FOUND",
+        "la evaluación de neurodesarrollo no está disponible",
+    )
+}
+
+fn screening_not_found() -> ClinicalError {
+    ClinicalError::new("NOT_FOUND", "el tamizaje pediátrico no está disponible")
+}
+
+fn red_flag_signal(regression_detected: bool) -> Option<String> {
+    regression_detected.then(|| REGRESSION_SIGNAL_TEXT.to_owned())
+}
+
+fn validate_text_len(value: Option<&str>, max_len: usize) -> Result<()> {
+    validate_present_text(value)?;
+    if value.is_some_and(|text| text.chars().count() > max_len) {
+        return Err(ClinicalError::validation());
+    }
+    Ok(())
+}
+
+fn validate_development(assessment: &PediatricDevelopmentAssessment) -> Result<()> {
+    validate_instant(&assessment.assessed_at)?;
+    if !(0..=240).contains(&assessment.age_months_at_assessment) {
+        return Err(ClinicalError::validation());
+    }
+    validate_text_len(assessment.regression_notes.as_deref(), 1000)?;
+    validate_text_len(assessment.summary_notes.as_deref(), 2000)?;
+    validate_text_len(assessment.correction_reason.as_deref(), 500)?;
+    Ok(())
+}
+
+fn instrument_max_score(code: ScreeningInstrumentCode) -> Option<f64> {
+    match code {
+        ScreeningInstrumentCode::MchatRf => Some(20.0),
+        ScreeningInstrumentCode::Phq9a => Some(27.0),
+        ScreeningInstrumentCode::Epds => Some(30.0),
+        _ => None,
+    }
+}
+
+fn validate_screening(screening: &PediatricScreening) -> Result<()> {
+    validate_instant(&screening.screened_at)?;
+    if let Some(raw) = screening.raw_score.as_deref() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err(ClinicalError::validation());
+        }
+        let parsed: f64 = trimmed.parse().map_err(|_| ClinicalError::validation())?;
+        if !parsed.is_finite() || parsed < 0.0 {
+            return Err(ClinicalError::validation());
+        }
+        if let Some(max) = instrument_max_score(screening.instrument_code)
+            && parsed > max
+        {
+            return Err(ClinicalError::validation());
+        }
+    }
+    validate_text_len(screening.domain_summary.as_deref(), 1000)?;
+    validate_text_len(screening.follow_up_note.as_deref(), 1000)?;
+    validate_text_len(screening.correction_reason.as_deref(), 500)?;
+    Ok(())
+}
+
+fn development_payload(item: &PediatricDevelopmentAssessment) -> Value {
+    json!({
+        "patientId": item.patient_id,
+        "encounterId": item.encounter_id,
+        "assessedAt": item.assessed_at,
+        "ageMonthsAtAssessment": item.age_months_at_assessment,
+        "grossMotorStatus": item.gross_motor_status,
+        "fineMotorStatus": item.fine_motor_status,
+        "languageHearingStatus": item.language_hearing_status,
+        "socialAdaptiveStatus": item.social_adaptive_status,
+        "regressionDetected": item.regression_detected,
+        "regressionNotes": item.regression_notes,
+        "summaryNotes": item.summary_notes,
+    })
+}
+
+fn screening_payload(item: &PediatricScreening) -> Value {
+    json!({
+        "patientId": item.patient_id,
+        "encounterId": item.encounter_id,
+        "instrumentCode": item.instrument_code,
+        "screenedAt": item.screened_at,
+        "rawScore": item.raw_score,
+        "riskBand": item.risk_band,
+        "domainSummary": item.domain_summary,
+        "followUpNote": item.follow_up_note,
+    })
+}
+
+impl ClinicalRecords<'_> {
+    pub fn pediatric_development_view(&self, assessment_id: &str) -> Result<EntityView> {
+        self.authorize(Section::Encounters, ClinicalLevel::Read)?;
+        super::application::read_entity_kind(
+            self.connection,
+            &self.access.context,
+            "clinical_pediatric_development_view",
+            "pediatric_development_assessment",
+            assessment_id,
+        )
+    }
+
+    fn visible_development(&self, assessment_id: &str) -> Result<PediatricDevelopmentAssessment> {
+        self.pediatric_development_view(assessment_id)?
+            .visible()
+            .cloned()
+            .map(|state| serde_json::from_value(state).map_err(|_| ClinicalError::validation()))
+            .transpose()?
+            .ok_or_else(development_not_found)
+    }
+
+    pub fn list_pediatric_development(
+        &self,
+        patient_id: &str,
+        include_invalidated: bool,
+    ) -> Result<Vec<EntityView>> {
+        self.authorize(Section::Encounters, ClinicalLevel::Read)?;
+        let view = super::adapters::outbound::stage_three_view("pediatric_development_assessment")
+            .ok_or_else(ClinicalError::validation)?;
+        let ids = super::adapters::outbound::list_stage_three_ids(
+            self.connection,
+            &self.access.context,
+            view,
+            Some(patient_id),
+            None,
+        )?;
+        let mut results = Vec::new();
+        for id in ids {
+            let entity_view = self.pediatric_development_view(&id)?;
+            if let Some(state) = entity_view.visible() {
+                let parsed: PediatricDevelopmentAssessment = serde_json::from_value(state.clone())
+                    .map_err(|_| ClinicalError::validation())?;
+                if include_invalidated || parsed.record_status == RecordStatus::Valid {
+                    results.push(entity_view);
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    pub fn record_pediatric_development(
+        &mut self,
+        input: NewPediatricDevelopmentAssessment,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let assessed_at = input
+            .assessed_at
+            .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339());
+        let id = ids.new_id().to_string();
+        let item = PediatricDevelopmentAssessment {
+            assessment_id: id.clone(),
+            patient_id: input.patient_id,
+            encounter_id: input.encounter_id,
+            assessed_at,
+            age_months_at_assessment: input.age_months_at_assessment,
+            gross_motor_status: input.gross_motor_status,
+            fine_motor_status: input.fine_motor_status,
+            language_hearing_status: input.language_hearing_status,
+            social_adaptive_status: input.social_adaptive_status,
+            regression_detected: input.regression_detected,
+            regression_notes: input.regression_notes,
+            summary_notes: input.summary_notes,
+            red_flag_signal: red_flag_signal(input.regression_detected),
+            record_status: RecordStatus::Valid,
+            correction_reason: None,
+            version: 1,
+        };
+        validate_development(&item)?;
+        self.mutate(
+            Mutation {
+                section: Section::Encounters,
+                action: "RecordPediatricDevelopmentAssessment".into(),
+                entity_type: "pediatric_development_assessment".into(),
+                entity_id: id,
+                patient_id: Some(item.patient_id.clone()),
+                review: None,
+                depends_on: vec![],
+                base: None,
+                payload: development_payload(&item),
+                draft: draft(&item)?,
+            },
+            ids,
+            clock,
+        )
+    }
+
+    pub fn update_pediatric_development(
+        &mut self,
+        assessment_id: &str,
+        base: EditBase,
+        patch: Value,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let mut current = self.visible_development(assessment_id)?;
+        if current.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::validation());
+        }
+        let before = draft(&current)?;
+        let mut state = before.clone();
+        let payload = apply_patch(
+            &mut state,
+            &patch,
+            &[
+                "assessedAt",
+                "ageMonthsAtAssessment",
+                "grossMotorStatus",
+                "fineMotorStatus",
+                "languageHearingStatus",
+                "socialAdaptiveStatus",
+                "regressionDetected",
+                "regressionNotes",
+                "summaryNotes",
+                "correctionReason",
+            ],
+            &[
+                "assessedAt",
+                "ageMonthsAtAssessment",
+                "grossMotorStatus",
+                "fineMotorStatus",
+                "languageHearingStatus",
+                "socialAdaptiveStatus",
+                "regressionDetected",
+            ],
+        )?;
+        if state == before {
+            return Ok(MutationOutcome::NoChanges);
+        }
+        current = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+        current.red_flag_signal = red_flag_signal(current.regression_detected);
+        validate_development(&current)?;
+        current.version = next_version(current.version, &Some(base.clone()))?;
+        self.mutate(
+            Mutation {
+                section: Section::Encounters,
+                action: "UpdatePediatricDevelopmentAssessment".into(),
+                entity_type: "pediatric_development_assessment".into(),
+                entity_id: assessment_id.to_owned(),
+                patient_id: Some(current.patient_id.clone()),
+                review: None,
+                depends_on: vec![],
+                base: Some(base),
+                payload,
+                draft: draft(&current)?,
+            },
+            ids,
+            clock,
+        )
+    }
+
+    pub fn invalidate_pediatric_development(
+        &mut self,
+        assessment_id: &str,
+        base: EditBase,
+        correction_reason: Option<String>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let mut current = self.visible_development(assessment_id)?;
+        if current.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::validation());
+        }
+        validate_text_len(correction_reason.as_deref(), 500)?;
+        current.record_status = RecordStatus::EnteredInError;
+        current.correction_reason = correction_reason.clone();
+        current.version = next_version(current.version, &Some(base.clone()))?;
+        let payload = correction_reason
+            .map(|r| json!({ "correctionReason": r }))
+            .unwrap_or_else(|| json!({}));
+        self.mutate(
+            Mutation {
+                section: Section::Encounters,
+                action: "InvalidatePediatricDevelopmentAssessment".into(),
+                entity_type: "pediatric_development_assessment".into(),
+                entity_id: assessment_id.to_owned(),
+                patient_id: Some(current.patient_id.clone()),
+                review: None,
+                depends_on: vec![],
+                base: Some(base),
+                payload,
+                draft: draft(&current)?,
+            },
+            ids,
+            clock,
+        )
+    }
+
+    pub fn pediatric_screening_view(&self, screening_id: &str) -> Result<EntityView> {
+        self.authorize(Section::Encounters, ClinicalLevel::Read)?;
+        super::application::read_entity_kind(
+            self.connection,
+            &self.access.context,
+            "clinical_pediatric_screening_view",
+            "pediatric_screening",
+            screening_id,
+        )
+    }
+
+    fn visible_screening(&self, screening_id: &str) -> Result<PediatricScreening> {
+        self.pediatric_screening_view(screening_id)?
+            .visible()
+            .cloned()
+            .map(|state| serde_json::from_value(state).map_err(|_| ClinicalError::validation()))
+            .transpose()?
+            .ok_or_else(screening_not_found)
+    }
+
+    pub fn list_pediatric_screenings(
+        &self,
+        patient_id: &str,
+        include_invalidated: bool,
+    ) -> Result<Vec<EntityView>> {
+        self.authorize(Section::Encounters, ClinicalLevel::Read)?;
+        let view = super::adapters::outbound::stage_three_view("pediatric_screening")
+            .ok_or_else(ClinicalError::validation)?;
+        let ids = super::adapters::outbound::list_stage_three_ids(
+            self.connection,
+            &self.access.context,
+            view,
+            Some(patient_id),
+            None,
+        )?;
+        let mut results = Vec::new();
+        for id in ids {
+            let entity_view = self.pediatric_screening_view(&id)?;
+            if let Some(state) = entity_view.visible() {
+                let parsed: PediatricScreening = serde_json::from_value(state.clone())
+                    .map_err(|_| ClinicalError::validation())?;
+                if include_invalidated || parsed.record_status == RecordStatus::Valid {
+                    results.push(entity_view);
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    pub fn record_pediatric_screening(
+        &mut self,
+        input: NewPediatricScreening,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let screened_at = input
+            .screened_at
+            .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339());
+        let id = ids.new_id().to_string();
+        let item = PediatricScreening {
+            screening_id: id.clone(),
+            patient_id: input.patient_id,
+            encounter_id: input.encounter_id,
+            instrument_code: input.instrument_code,
+            screened_at,
+            raw_score: input.raw_score,
+            risk_band: input.risk_band,
+            domain_summary: input.domain_summary,
+            follow_up_note: input.follow_up_note,
+            record_status: RecordStatus::Valid,
+            correction_reason: None,
+            version: 1,
+        };
+        validate_screening(&item)?;
+        self.mutate(
+            Mutation {
+                section: Section::Encounters,
+                action: "RecordPediatricScreening".into(),
+                entity_type: "pediatric_screening".into(),
+                entity_id: id,
+                patient_id: Some(item.patient_id.clone()),
+                review: None,
+                depends_on: vec![],
+                base: None,
+                payload: screening_payload(&item),
+                draft: draft(&item)?,
+            },
+            ids,
+            clock,
+        )
+    }
+
+    pub fn update_pediatric_screening(
+        &mut self,
+        screening_id: &str,
+        base: EditBase,
+        patch: Value,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let mut current = self.visible_screening(screening_id)?;
+        if current.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::validation());
+        }
+        let before = draft(&current)?;
+        let mut state = before.clone();
+        let payload = apply_patch(
+            &mut state,
+            &patch,
+            &[
+                "instrumentCode",
+                "screenedAt",
+                "rawScore",
+                "riskBand",
+                "domainSummary",
+                "followUpNote",
+                "correctionReason",
+            ],
+            &["instrumentCode", "screenedAt", "riskBand"],
+        )?;
+        if state == before {
+            return Ok(MutationOutcome::NoChanges);
+        }
+        current = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+        validate_screening(&current)?;
+        current.version = next_version(current.version, &Some(base.clone()))?;
+        self.mutate(
+            Mutation {
+                section: Section::Encounters,
+                action: "UpdatePediatricScreening".into(),
+                entity_type: "pediatric_screening".into(),
+                entity_id: screening_id.to_owned(),
+                patient_id: Some(current.patient_id.clone()),
+                review: None,
+                depends_on: vec![],
+                base: Some(base),
+                payload,
+                draft: draft(&current)?,
+            },
+            ids,
+            clock,
+        )
+    }
+
+    pub fn invalidate_pediatric_screening(
+        &mut self,
+        screening_id: &str,
+        base: EditBase,
+        correction_reason: Option<String>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let mut current = self.visible_screening(screening_id)?;
+        if current.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::validation());
+        }
+        validate_text_len(correction_reason.as_deref(), 500)?;
+        current.record_status = RecordStatus::EnteredInError;
+        current.correction_reason = correction_reason.clone();
+        current.version = next_version(current.version, &Some(base.clone()))?;
+        let payload = correction_reason
+            .map(|r| json!({ "correctionReason": r }))
+            .unwrap_or_else(|| json!({}));
+        self.mutate(
+            Mutation {
+                section: Section::Encounters,
+                action: "InvalidatePediatricScreening".into(),
+                entity_type: "pediatric_screening".into(),
+                entity_id: screening_id.to_owned(),
+                patient_id: Some(current.patient_id.clone()),
+                review: None,
+                depends_on: vec![],
+                base: Some(base),
+                payload,
+                draft: draft(&current)?,
+            },
+            ids,
+            clock,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::identity::domain::{AccessRole, AccessStatus, AccountAccess};
+    use crate::components::sync::{
+        adapters::outbound::SqliteOperationStore,
+        application::OperationStore,
+        remote::{RemoteProjector, SyncChange},
+    };
+    use crate::shared_kernel::{
+        SystemClock, UuidV7Generator,
+        id::{OperationContext, OperationId},
+    };
+    use serde_json::json;
+
+    fn test_access(encounters_level: &str) -> (OperationContext, AccountAccess) {
+        let scope: OperationContext = serde_json::from_value(json!({
+            "accountId": "019a1234-0000-7000-8000-000000000001",
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "deviceId": "019a1234-0000-7000-8000-000000000003",
+            "permissionEpoch": 1
+        }))
+        .unwrap();
+        let perms: crate::components::identity::domain::ClinicalPermissions =
+            serde_json::from_value(json!({
+                "clinicalProfile": "none", "conditions": "none", "allergies": "none",
+                "encounters": encounters_level, "notes": "none", "measurements": "none",
+                "immunizations": "none", "antecedents": "none", "carePlans": "none",
+                "declaredMedications": "none", "diagnosticReports": "none", "specialtyTemplates": "none"
+            }))
+            .unwrap();
+        let access = AccountAccess {
+            context: scope.clone(),
+            role: AccessRole::Owner,
+            status: AccessStatus::Active,
+            allowed_actions: vec![],
+            clinical_permissions: Some(perms),
+            clinical_document_permissions: None,
+            checked_at_millis: 1,
+        };
+        (scope, access)
+    }
+
+    #[test]
+    fn development_and_screenings_validate_contracts_permissions_bounds_and_sync_projection() {
+        let mut conn = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+        let (scope, rw_access) = test_access("read_write");
+        let patient = "019a1234-0000-7000-8000-000000000011";
+        conn.execute(
+            "INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Child','2024-12-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            rusqlite::params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), patient],
+        )
+        .unwrap();
+
+        let mut records = ClinicalRecords {
+            connection: &mut conn,
+            access: &rw_access,
+        };
+
+        // 1. Record 4-sphere neurodevelopment with regression red flag
+        let MutationOutcome::Saved {
+            operation_id: dev_op,
+        } = records
+            .record_pediatric_development(
+                NewPediatricDevelopmentAssessment {
+                    patient_id: patient.into(),
+                    encounter_id: None,
+                    assessed_at: Some("2026-12-13T10:00:00Z".into()),
+                    age_months_at_assessment: 24,
+                    gross_motor_status: SphereStatus::Expected,
+                    fine_motor_status: SphereStatus::Monitor,
+                    language_hearing_status: SphereStatus::Concern,
+                    social_adaptive_status: SphereStatus::Expected,
+                    regression_detected: true,
+                    regression_notes: Some("Dejó de decir palabras previas".into()),
+                    summary_notes: Some("Seguimiento en 4 semanas".into()),
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap()
+        else {
+            panic!("expected Saved");
+        };
+
+        let dev_list = records.list_pediatric_development(patient, false).unwrap();
+        assert_eq!(dev_list.len(), 1);
+        let dev_id = dev_list[0].visible().unwrap()["assessmentId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            dev_list[0].visible().unwrap()["redFlagSignal"]
+                .as_str()
+                .is_some()
+        );
+
+        // 2. Reject out-of-bounds M-CHAT-R/F > 20
+        assert!(
+            records
+                .record_pediatric_screening(
+                    NewPediatricScreening {
+                        patient_id: patient.into(),
+                        encounter_id: None,
+                        instrument_code: ScreeningInstrumentCode::MchatRf,
+                        screened_at: Some("2026-12-13T10:05:00Z".into()),
+                        raw_score: Some("21".into()),
+                        risk_band: ScreeningRiskBand::High,
+                        domain_summary: None,
+                        follow_up_note: None,
+                    },
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .is_err()
+        );
+
+        // 3. Record valid M-CHAT-R/F screening & update & invalidate
+        let MutationOutcome::Saved {
+            operation_id: scr_op,
+        } = records
+            .record_pediatric_screening(
+                NewPediatricScreening {
+                    patient_id: patient.into(),
+                    encounter_id: None,
+                    instrument_code: ScreeningInstrumentCode::MchatRf,
+                    screened_at: Some("2026-12-13T10:05:00Z".into()),
+                    raw_score: Some("4".into()),
+                    risk_band: ScreeningRiskBand::Medium,
+                    domain_summary: Some("Riesgo moderado; entrevista de seguimiento".into()),
+                    follow_up_note: Some("Aplicar entrevista R/F".into()),
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap()
+        else {
+            panic!("expected Saved");
+        };
+        let scr_id = records.list_pediatric_screenings(patient, false).unwrap()[0]
+            .visible()
+            .unwrap()["screeningId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let MutationOutcome::Saved {
+            operation_id: scr_upd_op,
+        } = records
+            .update_pediatric_screening(
+                &scr_id,
+                EditBase::LocalOperation(OperationId::try_from(scr_op).unwrap()),
+                json!({ "rawScore": "2", "riskBand": "low" }),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap()
+        else {
+            panic!("expected Saved");
+        };
+
+        // 4. Validate all pending Outbox envelopes deserialize as valid OperationEnvelope
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../../docs/contracts/api-v1/accepted-operations.schema.json"
+        ))
+        .unwrap();
+        let capabilities: Value = serde_json::from_str(include_str!(
+            "../../../../docs/contracts/api-v1/capabilities.json"
+        ))
+        .unwrap();
+        for op in SqliteOperationStore.list_pending(&conn, 20).unwrap() {
+            let env = op.envelope().unwrap();
+            let model = capabilities["payloadModels"][&env.action].as_str().unwrap();
+            let model_name = model.rsplit('.').next().unwrap();
+            assert!(
+                schema["$defs"][model_name].is_object(),
+                "missing schema def for {}",
+                env.action
+            );
+        }
+
+        // 5. Invalidate assessment (entered-in-error is terminal)
+        let mut records = ClinicalRecords {
+            connection: &mut conn,
+            access: &rw_access,
+        };
+        records
+            .invalidate_pediatric_development(
+                &dev_id,
+                EditBase::LocalOperation(OperationId::try_from(dev_op).unwrap()),
+                Some("Error de captura".into()),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap();
+        assert_eq!(
+            records
+                .list_pediatric_development(patient, false)
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            records
+                .list_pediatric_development(patient, true)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            records
+                .invalidate_pediatric_development(
+                    &dev_id,
+                    EditBase::LocalOperation(OperationId::try_from(scr_upd_op).unwrap()),
+                    Some("No debe permitir".into()),
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .is_err()
+        );
+
+        // 6. Verify Read-only & None permissions
+        let (_, ro_access) = test_access("read");
+        let mut ro_records = ClinicalRecords {
+            connection: &mut conn,
+            access: &ro_access,
+        };
+        assert_eq!(
+            ro_records
+                .list_pediatric_screenings(patient, false)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            ro_records
+                .record_pediatric_screening(
+                    NewPediatricScreening {
+                        patient_id: patient.into(),
+                        encounter_id: None,
+                        instrument_code: ScreeningInstrumentCode::Epds,
+                        screened_at: None,
+                        raw_score: Some("8".into()),
+                        risk_band: ScreeningRiskBand::Low,
+                        domain_summary: None,
+                        follow_up_note: None,
+                    },
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .is_err()
+        );
+
+        let (_, none_access) = test_access("none");
+        let none_records = ClinicalRecords {
+            connection: &mut conn,
+            access: &none_access,
+        };
+        assert!(
+            none_records
+                .list_pediatric_development(patient, false)
+                .is_err()
+        );
+
+        // 7. Verify Sync RemoteProjector installs accepted view without losing provisional intent
+        let accepted_id = "019a1234-0000-7000-8000-000000000099";
+        let sync_change: SyncChange = serde_json::from_value(json!({
+            "entityType": "pediatric_development_assessment",
+            "entityKey": accepted_id,
+            "entityVersion": 1,
+            "changeKind": "upsert",
+            "state": {
+                "assessmentId": accepted_id,
+                "patientId": patient,
+                "encounterId": null,
+                "assessedAt": "2026-12-10T09:00:00Z",
+                "ageMonthsAtAssessment": 23,
+                "grossMotorStatus": "expected",
+                "fineMotorStatus": "expected",
+                "languageHearingStatus": "expected",
+                "socialAdaptiveStatus": "expected",
+                "regressionDetected": false,
+                "regressionNotes": null,
+                "summaryNotes": null,
+                "redFlagSignal": null,
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "createdAt": "2026-12-10T09:00:00Z",
+                "updatedAt": "2026-12-10T09:00:00Z",
+                "version": 1
+            }
+        }))
+        .unwrap();
+        let translated = sync_change.translate(&scope).unwrap();
+        let tx = conn.transaction().unwrap();
+        super::super::adapters::projector::ClinicalProjector
+            .project(&tx, &scope, &translated)
+            .unwrap();
+        tx.commit().unwrap();
+        let rw_records = ClinicalRecords {
+            connection: &mut conn,
+            access: &rw_access,
+        };
+        let all_after_sync = rw_records
+            .list_pediatric_development(patient, true)
+            .unwrap();
+        assert_eq!(all_after_sync.len(), 2);
+    }
+}

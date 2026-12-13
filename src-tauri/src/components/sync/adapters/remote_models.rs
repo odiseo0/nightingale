@@ -58,6 +58,8 @@ pub struct AccountResponse {
     pub location_name: String,
     pub location_state: String,
     pub no_show_grace_minutes: i64,
+    #[serde(default)]
+    pub enabled_specialty_modules: Vec<String>,
     #[serde(default = "default_true")]
     pub reminders_enabled: bool,
     #[serde(default = "default_true")]
@@ -542,6 +544,7 @@ pub struct AppointmentBookingReasonResponse {
 pub enum RemoteDocumentType {
     Prescription,
     DiagnosticOrder,
+    ParentGuidance,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -559,6 +562,7 @@ pub enum RemoteCopyKind {
     Pharmacy,
     Patient,
     DiagnosticOrder,
+    ParentGuidance,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -623,6 +627,16 @@ pub struct RemotePrescriptionItemResponse {
     pub quantity: Option<String>,
     #[serde(default)]
     pub item_notes: Option<String>,
+    #[serde(default)]
+    pub weight_kg_basis: Option<String>,
+    #[serde(default)]
+    pub mg_per_kg_basis: Option<String>,
+    #[serde(default)]
+    pub schedule_kind: Option<String>,
+    #[serde(default)]
+    pub condition_text: Option<String>,
+    #[serde(default)]
+    pub bottles_count: Option<i64>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -677,6 +691,10 @@ pub struct ClinicalDocumentResponse {
     pub issued_time_zone: Option<String>,
     #[serde(default)]
     pub general_instructions: Option<String>,
+    #[serde(default)]
+    pub safety_netting_notes: Option<String>,
+    #[serde(default)]
+    pub anticipatory_guidance_notes: Option<String>,
     #[serde(default)]
     pub clinical_reason: Option<String>,
     #[serde(default)]
@@ -748,6 +766,8 @@ pub enum RemoteState {
     SpecialtyRecord(SpecialtyRecordResponse),
     DentalFinding(DentalFindingResponse),
     DentalTreatment(DentalTreatmentResponse),
+    PediatricDevelopmentAssessment(PediatricDevelopmentAssessmentResponse),
+    PediatricScreening(PediatricScreeningResponse),
     ClinicalDocument(Box<ClinicalDocumentResponse>),
 }
 
@@ -792,6 +812,8 @@ impl RemoteState {
             Self::SpecialtyRecord(state) => state.version,
             Self::DentalFinding(state) => state.version,
             Self::DentalTreatment(state) => state.version,
+            Self::PediatricDevelopmentAssessment(state) => state.version,
+            Self::PediatricScreening(state) => state.version,
             Self::ClinicalDocument(state) => state.version,
         }
     }
@@ -844,6 +866,8 @@ impl RemoteState {
             Self::SpecialtyRecord(state) => serde_json::json!(state.record_id),
             Self::DentalFinding(state) => serde_json::json!(state.finding_id),
             Self::DentalTreatment(state) => serde_json::json!(state.treatment_id),
+            Self::PediatricDevelopmentAssessment(state) => serde_json::json!(state.assessment_id),
+            Self::PediatricScreening(state) => serde_json::json!(state.screening_id),
             Self::ClinicalDocument(state) => serde_json::json!(state.id),
         }
     }

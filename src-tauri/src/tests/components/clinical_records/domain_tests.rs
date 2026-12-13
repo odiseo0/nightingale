@@ -82,6 +82,40 @@ fn age_uses_fact_date_and_measurement_units_and_ranges_are_fixed() {
         )
         .is_err()
     );
+    assert!(validate_measurement(MeasurementKind::Length, Some(50.2), None, None, "cm").is_ok());
+    assert!(validate_measurement(MeasurementKind::Length, Some(15.0), None, None, "cm").is_err());
+    assert!(validate_measurement(MeasurementKind::Height, Some(120.0), None, None, "cm").is_ok());
+    assert!(validate_measurement(MeasurementKind::Height, Some(40.0), None, None, "cm").is_err());
+    assert!(
+        validate_measurement(
+            MeasurementKind::HeadCircumference,
+            Some(34.5),
+            None,
+            None,
+            "cm"
+        )
+        .is_ok()
+    );
+    assert!(
+        validate_measurement(
+            MeasurementKind::RespiratoryRate,
+            Some(40.0),
+            None,
+            None,
+            "/min"
+        )
+        .is_ok()
+    );
+    assert!(
+        validate_measurement(
+            MeasurementKind::RespiratoryRate,
+            Some(121.0),
+            None,
+            None,
+            "/min"
+        )
+        .is_err()
+    );
 }
 
 #[test]

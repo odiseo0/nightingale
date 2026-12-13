@@ -129,6 +129,14 @@ enum Query {
     Growth {
         indicator: super::super::analytics::GrowthIndicator,
     },
+    PediatricVitals,
+    ImmunizationScheduleEvaluation,
+    PediatricDevelopmentHistory {
+        assessment: String,
+    },
+    PediatricScreeningHistory {
+        screening: String,
+    },
     BirthChanges,
     LastVisit,
     Summary,
@@ -306,6 +314,20 @@ async fn execute(app: AppHandle, patient: String, query: Query) -> Result<Value,
             online.measurement_series(&patient, kind, page, shows).await
         }
         Query::Growth { indicator } => online.growth(&patient, indicator).await,
+        Query::PediatricVitals => online.pediatric_vitals(&patient).await,
+        Query::ImmunizationScheduleEvaluation => {
+            online.immunization_schedule_evaluation(&patient).await
+        }
+        Query::PediatricDevelopmentHistory { assessment } => {
+            online
+                .pediatric_development_history(&patient, &assessment)
+                .await
+        }
+        Query::PediatricScreeningHistory { screening } => {
+            online
+                .pediatric_screening_history(&patient, &screening)
+                .await
+        }
         Query::BirthChanges => online.birth_date_changes(&patient).await,
         Query::LastVisit => online.last_visit(&patient).await,
         Query::Summary => online.measurement_summary(&patient).await,
@@ -929,4 +951,58 @@ pub async fn clinical_get_growth(
     let value = execute(app, request.patient_id, Query::Growth { indicator }).await?;
 
     super::super::analytics::growth_from_value(value)
+}
+
+#[tauri::command]
+pub async fn clinical_get_pediatric_vitals(
+    app: AppHandle,
+    request: RemoteRequest,
+) -> Result<super::super::analytics::PediatricVitalsResponseDto, ClinicalError> {
+    let value = execute(app, request.patient_id, Query::PediatricVitals).await?;
+    super::super::analytics::pediatric_vitals_from_value(value)
+}
+
+#[tauri::command]
+pub async fn clinical_evaluate_immunization_schedule(
+    app: AppHandle,
+    request: RemoteRequest,
+) -> Result<
+    super::super::immunization_rules::ImmunizationScheduleEvaluationResponseDto,
+    ClinicalError,
+> {
+    let value = execute(
+        app,
+        request.patient_id,
+        Query::ImmunizationScheduleEvaluation,
+    )
+    .await?;
+    super::super::immunization_rules::schedule_evaluation_from_value(value)
+}
+
+#[tauri::command]
+pub async fn clinical_get_remote_pediatric_development_history(
+    app: AppHandle,
+    request: RemoteRequest,
+) -> Result<Value, ClinicalError> {
+    let assessment = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    execute(
+        app,
+        request.patient_id,
+        Query::PediatricDevelopmentHistory { assessment },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn clinical_get_remote_pediatric_screening_history(
+    app: AppHandle,
+    request: RemoteRequest,
+) -> Result<Value, ClinicalError> {
+    let screening = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    execute(
+        app,
+        request.patient_id,
+        Query::PediatricScreeningHistory { screening },
+    )
+    .await
 }

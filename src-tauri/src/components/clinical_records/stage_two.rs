@@ -661,6 +661,18 @@ pub struct NewImmunization {
     pub body_site: Option<String>,
     pub location_text: Option<String>,
     pub administrator_name: Option<String>,
+    #[serde(default)]
+    pub cvx_code: Option<String>,
+    #[serde(default)]
+    pub manufacturer: Option<String>,
+    #[serde(default)]
+    pub expiration_date: Option<String>,
+    #[serde(default)]
+    pub funding_source: Option<String>,
+    #[serde(default)]
+    pub adverse_event_note: Option<String>,
+    #[serde(default)]
+    pub contraindication_note: Option<String>,
     pub captured_at_local: Option<String>,
 }
 
@@ -898,7 +910,15 @@ impl ClinicalRecords<'_> {
                 input.body_site.as_deref(),
                 input.location_text.as_deref(),
                 input.administrator_name.as_deref(),
+                input.manufacturer.as_deref(),
+                input.adverse_event_note.as_deref(),
+                input.contraindication_note.as_deref(),
             ],
+        )?;
+        validate_immunization_extended(
+            input.cvx_code.as_deref(),
+            input.expiration_date.as_deref(),
+            input.funding_source.as_deref(),
         )?;
         let captured_at_local = input
             .captured_at_local
@@ -922,6 +942,12 @@ impl ClinicalRecords<'_> {
             body_site: input.body_site,
             location_text: input.location_text,
             administrator_name: input.administrator_name,
+            cvx_code: input.cvx_code,
+            manufacturer: input.manufacturer,
+            expiration_date: input.expiration_date,
+            funding_source: input.funding_source,
+            adverse_event_note: input.adverse_event_note,
+            contraindication_note: input.contraindication_note,
             captured_at_local,
             record_status: RecordStatus::Valid,
             correction_reason: None,
@@ -969,6 +995,12 @@ impl ClinicalRecords<'_> {
                 "bodySite",
                 "locationText",
                 "administratorName",
+                "cvxCode",
+                "manufacturer",
+                "expirationDate",
+                "fundingSource",
+                "adverseEventNote",
+                "contraindicationNote",
                 "capturedAtLocal",
                 "correctionReason",
             ],
@@ -998,7 +1030,15 @@ impl ClinicalRecords<'_> {
                 immunization.body_site.as_deref(),
                 immunization.location_text.as_deref(),
                 immunization.administrator_name.as_deref(),
+                immunization.manufacturer.as_deref(),
+                immunization.adverse_event_note.as_deref(),
+                immunization.contraindication_note.as_deref(),
             ],
+        )?;
+        validate_immunization_extended(
+            immunization.cvx_code.as_deref(),
+            immunization.expiration_date.as_deref(),
+            immunization.funding_source.as_deref(),
         )?;
         validate_instant(&immunization.captured_at_local)?;
         immunization.version = next_version(immunization.version, &Some(base.clone()))?;
@@ -1066,12 +1106,36 @@ fn validate_immunization(
         Ok(())
     }
 }
+
+fn validate_immunization_extended(
+    cvx_code: Option<&str>,
+    expiration_date: Option<&str>,
+    funding_source: Option<&str>,
+) -> Result<()> {
+    if let Some(cvx) = cvx_code
+        && (cvx.is_empty() || cvx.len() > 6 || !cvx.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(ClinicalError::validation());
+    }
+    if let Some(exp) = expiration_date
+        && chrono::NaiveDate::parse_from_str(exp, "%Y-%m-%d").is_err()
+    {
+        return Err(ClinicalError::validation());
+    }
+    if let Some(src) = funding_source
+        && !matches!(src, "public" | "private" | "unknown")
+    {
+        return Err(ClinicalError::validation());
+    }
+    Ok(())
+}
+
 fn measurement_payload(v: &Measurement) -> Value {
     json!({"patientId":v.patient_id,"encounterId":v.encounter_id,"kind":v.kind,"measuredAt":v.measured_at,"capturedAtLocal":v.captured_at_local,"method":v.method,"bodySite":v.body_site,"value":v.value,"systolicValue":v.systolic_value,"diastolicValue":v.diastolic_value,"unit":v.unit})
 }
 
 fn immunization_payload(v: &Immunization) -> Value {
-    json!({"patientId":v.patient_id,"vaccineName":v.vaccine_name,"occurrenceDate":v.occurrence_date,"encounterId":v.encounter_id,"recordKind":v.record_kind,"sourceType":v.source_type,"productName":v.product_name,"doseDescription":v.dose_description,"lotNumber":v.lot_number,"route":v.route,"bodySite":v.body_site,"locationText":v.location_text,"administratorName":v.administrator_name,"capturedAtLocal":v.captured_at_local})
+    json!({"patientId":v.patient_id,"vaccineName":v.vaccine_name,"occurrenceDate":v.occurrence_date,"encounterId":v.encounter_id,"recordKind":v.record_kind,"sourceType":v.source_type,"productName":v.product_name,"doseDescription":v.dose_description,"lotNumber":v.lot_number,"route":v.route,"bodySite":v.body_site,"locationText":v.location_text,"administratorName":v.administrator_name,"cvxCode":v.cvx_code,"manufacturer":v.manufacturer,"expirationDate":v.expiration_date,"fundingSource":v.funding_source.as_deref().unwrap_or("unknown"),"adverseEventNote":v.adverse_event_note,"contraindicationNote":v.contraindication_note,"capturedAtLocal":v.captured_at_local})
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]

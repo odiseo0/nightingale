@@ -6,6 +6,7 @@ use super::domain::*;
 use crate::shared_kernel::{Clock, IdGenerator};
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{OptionalExtension, params};
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 #[derive(serde::Deserialize)]
@@ -13,6 +14,29 @@ use serde_json::{Value, json};
 pub struct SexAtBirthInput {
     pub patient_id: String,
     pub sex: Option<SexAtBirth>,
+    pub source: Option<SourceType>,
+    pub as_of: NaiveDate,
+}
+
+/// Keeps "field absent" (unchanged) apart from "field null" (cleared), as the API does.
+fn present<'de, D, T>(deserializer: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerinatalProfileInput {
+    pub patient_id: String,
+    #[serde(default, deserialize_with = "present")]
+    pub gestational_age_weeks: Option<Option<u8>>,
+    #[serde(default, deserialize_with = "present")]
+    pub gestational_age_days: Option<Option<u8>>,
+    #[serde(default, deserialize_with = "present")]
+    pub birth_weight_g: Option<Option<u16>>,
     pub source: Option<SourceType>,
     pub as_of: NaiveDate,
 }
@@ -126,6 +150,116 @@ impl ClinicalRecords<'_> {
                 depends_on: vec![],
                 base,
                 payload,
+                draft: serde_json::to_value(draft).map_err(|_| ClinicalError::validation())?,
+            },
+            ids,
+            clock,
+        )
+    }
+
+    pub fn set_perinatal_profile(
+        &mut self,
+        input: PerinatalProfileInput,
+        base: Option<EditBase>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let PerinatalProfileInput {
+            patient_id,
+            gestational_age_weeks,
+            gestational_age_days,
+            birth_weight_g,
+            source,
+            as_of,
+        } = input;
+
+        if gestational_age_weeks.is_none()
+            && gestational_age_days.is_none()
+            && birth_weight_g.is_none()
+        {
+            return Err(ClinicalError::validation());
+        }
+
+        let current = self.profile(&patient_id, as_of)?;
+        let version = next_version(current.version, &base)?;
+        let source = source.unwrap_or(SourceType::Unknown);
+
+        let next_weeks = match gestational_age_weeks {
+            Some(v) => v,
+            None => current.gestational_age_weeks,
+        };
+        let next_days = match gestational_age_days {
+            Some(v) => v,
+            None => current.gestational_age_days,
+        };
+        let next_birth_weight = match birth_weight_g {
+            Some(v) => v,
+            None => current.birth_weight_g,
+        };
+
+        if let Some(w) = next_weeks
+            && !(22..=44).contains(&w)
+        {
+            return Err(ClinicalError::validation());
+        }
+        if let Some(d) = next_days
+            && !(0..=6).contains(&d)
+        {
+            return Err(ClinicalError::validation());
+        }
+        if let Some(g) = next_birth_weight
+            && !(200..=7000).contains(&g)
+        {
+            return Err(ClinicalError::validation());
+        }
+        if next_days.is_some() && next_weeks.is_none() {
+            return Err(ClinicalError::validation());
+        }
+
+        if current.version == 0 {
+            if next_weeks.is_none() && next_days.is_none() && next_birth_weight.is_none() {
+                return Ok(MutationOutcome::NoChanges);
+            }
+        } else if current.gestational_age_weeks == next_weeks
+            && current.gestational_age_days == next_days
+            && current.birth_weight_g == next_birth_weight
+            && current.source_type == Some(source)
+        {
+            return Ok(MutationOutcome::NoChanges);
+        }
+
+        let mut payload_map = serde_json::Map::new();
+        if let Some(v) = gestational_age_weeks {
+            payload_map.insert("gestationalAgeWeeks".into(), json!(v));
+        }
+        if let Some(v) = gestational_age_days {
+            payload_map.insert("gestationalAgeDays".into(), json!(v));
+        }
+        if let Some(v) = birth_weight_g {
+            payload_map.insert("birthWeightG".into(), json!(v));
+        }
+        payload_map.insert("sourceType".into(), json!(source));
+
+        let draft = ClinicalProfile {
+            source_type: Some(source),
+            gestational_age_weeks: next_weeks,
+            gestational_age_days: next_days,
+            birth_weight_g: next_birth_weight,
+            version,
+            ..current
+        };
+
+        self.mutate(
+            Mutation {
+                section: Section::Profile,
+                action: "SetPatientPerinatalProfile".into(),
+                entity_type: "patient_clinical_profile".into(),
+                entity_id: patient_id.clone(),
+                patient_id: Some(patient_id),
+                review: None,
+                depends_on: vec![],
+                base,
+                payload: Value::Object(payload_map),
                 draft: serde_json::to_value(draft).map_err(|_| ClinicalError::validation())?,
             },
             ids,
@@ -520,7 +654,7 @@ impl ClinicalRecords<'_> {
         )
     }
 
-    fn patient_reference(&self, patient_id: &str) -> Result<(Option<String>, i64)> {
+    pub(super) fn patient_reference(&self, patient_id: &str) -> Result<(Option<String>, i64)> {
         self.connection.query_row(
             "SELECT birth_date,version FROM patient_profile_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND patient_id=?4",
             params![self.access.context.account_id.as_str(),self.access.context.user_id.as_str(),self.access.context.device_id.as_str(),patient_id],

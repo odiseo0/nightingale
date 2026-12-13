@@ -4,12 +4,17 @@ pub mod application;
 pub mod care;
 pub mod dentistry;
 pub mod domain;
+pub mod immunization_rules;
 pub mod medication;
+pub mod pediatric_development;
 pub mod reports;
 pub mod specialty;
 mod stage_one;
 mod stage_two;
-pub use stage_one::{NewAllergy, NewCondition, ReviewInput, SexAtBirthInput};
+pub mod who_lms;
+pub use stage_one::{
+    NewAllergy, NewCondition, PerinatalProfileInput, ReviewInput, SexAtBirthInput,
+};
 pub use stage_two::{
     EncounterLink, HistoryPage, HistoryReference, LastVisit, NewAntecedent, NewEncounter,
     NewImmunization, NewMeasurement, NewNote,

@@ -39,6 +39,7 @@ interface Props {
   patientName: string;
   zone: string;
   writable: boolean;
+  moduleInactive?: boolean;
   canReadEncounters: boolean;
   encounters: EntityView<EncounterState>[];
   rows: EntityView<DentalFindingState>[];
@@ -55,6 +56,7 @@ export default function ClinicalDentalSection({
   patientName,
   zone,
   writable,
+  moduleInactive = false,
   canReadEncounters,
   encounters,
   rows,
@@ -244,6 +246,11 @@ export default function ClinicalDentalSection({
         </div>
       </div>
 
+      {moduleInactive && (
+        <p className="notice" role="status">
+          El módulo de Odontología está desactivado en esta cuenta. Los registros históricos se conservan en solo lectura.
+        </p>
+      )}
       {error && (
         <p className="notice" role="alert">
           {error}

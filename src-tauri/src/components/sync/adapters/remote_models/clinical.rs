@@ -121,6 +121,10 @@ pub enum MeasurementKind {
     OxygenSaturation,
     HeartRate,
     BloodPressure,
+    Length,
+    Height,
+    HeadCircumference,
+    RespiratoryRate,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -138,6 +142,12 @@ pub struct ClinicalProfileResponse {
     pub age_years: Option<i64>,
     #[serde(default)]
     pub birth_date: Option<String>,
+    #[serde(default)]
+    pub gestational_age_weeks: Option<i64>,
+    #[serde(default)]
+    pub gestational_age_days: Option<i64>,
+    #[serde(default)]
+    pub birth_weight_g: Option<i64>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -328,6 +338,18 @@ pub struct PatientImmunizationResponse {
     pub location_text: Option<String>,
     #[serde(default)]
     pub administrator_name: Option<String>,
+    #[serde(default)]
+    pub cvx_code: Option<String>,
+    #[serde(default)]
+    pub manufacturer: Option<String>,
+    #[serde(default)]
+    pub expiration_date: Option<String>,
+    #[serde(default)]
+    pub funding_source: Option<String>,
+    #[serde(default)]
+    pub adverse_event_note: Option<String>,
+    #[serde(default)]
+    pub contraindication_note: Option<String>,
     pub captured_at_local: String,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
@@ -367,4 +389,94 @@ pub struct MemberClinicalPermissionsResponse {
     pub user_id: ProjectionId,
     pub clinical_permissions: ClinicalPermissions,
     pub membership_version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SphereStatus {
+    Expected,
+    Monitor,
+    Concern,
+    NotEvaluated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreeningInstrumentCode {
+    MchatRf,
+    Asq3,
+    Phq9a,
+    Epds,
+    NewbornMetabolic,
+    NewbornHearing,
+    NewbornPulseOx,
+    RedReflex,
+    VisualAcuity,
+    Audiometry,
+    #[serde(rename = "hemoglobin_12m")]
+    Hemoglobin12m,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreeningRiskBand {
+    Low,
+    Medium,
+    High,
+    Pass,
+    Refer,
+    NotApplicable,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricDevelopmentAssessmentResponse {
+    pub assessment_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    pub assessed_at: String,
+    pub age_months_at_assessment: i64,
+    pub gross_motor_status: SphereStatus,
+    pub fine_motor_status: SphereStatus,
+    pub language_hearing_status: SphereStatus,
+    pub social_adaptive_status: SphereStatus,
+    #[serde(default)]
+    pub regression_detected: bool,
+    #[serde(default)]
+    pub regression_notes: Option<String>,
+    #[serde(default)]
+    pub summary_notes: Option<String>,
+    #[serde(default)]
+    pub red_flag_signal: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricScreeningResponse {
+    pub screening_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    pub instrument_code: ScreeningInstrumentCode,
+    pub screened_at: String,
+    #[serde(default)]
+    pub raw_score: Option<String>,
+    pub risk_band: ScreeningRiskBand,
+    #[serde(default)]
+    pub domain_summary: Option<String>,
+    #[serde(default)]
+    pub follow_up_note: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
 }

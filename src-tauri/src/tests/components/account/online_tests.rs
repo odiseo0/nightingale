@@ -574,3 +574,54 @@ fn communications_policy_patch_team_invitations_devices_and_receipt_lookup() {
         )));
     });
 }
+
+#[test]
+fn update_account_specialty_modules_refreshes_access_and_submits_payload() {
+    use crate::components::account::domain::{SpecialtyModule, SpecialtyModulesPatch};
+
+    tauri::async_runtime::block_on(async {
+        let server = TestApi::new(2, |request| {
+            if request.starts_with("GET ") {
+                let mut access = access_response();
+                access["allowedActions"] = json!(["UpdateAccountSpecialtyModules"]);
+                (200, access)
+            } else {
+                (200, reply(request, "accepted", None))
+            }
+        });
+        let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+        let token = Secret::new("synthetic-secret".into()).unwrap();
+        let mut acc = access();
+        acc.allowed_actions
+            .push("UpdateAccountSpecialtyModules".into());
+        let remote = OnlineAccount {
+            http: &http,
+            token: &token,
+            scope: &acc.context,
+        };
+        let patch = SpecialtyModulesPatch::new(vec![
+            SpecialtyModule::Pediatrics,
+            SpecialtyModule::Dentistry,
+        ])
+        .unwrap();
+        let result = application::update_account_specialty_modules(
+            &remote,
+            &acc,
+            4,
+            patch,
+            &UuidV7Generator,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, MutationStatus::Accepted);
+
+        let requests = server.finish();
+        let op = operation(&requests[1]);
+        assert_eq!(op["action"], "UpdateAccountSpecialtyModules");
+        assert_eq!(op["expectedVersion"], 4);
+        assert_eq!(
+            op["payload"],
+            json!({"enabledSpecialtyModules": ["pediatrics", "dentistry"]})
+        );
+    });
+}

@@ -10,6 +10,9 @@ import {
   type ImmunizationState,
 } from "../../shared/api/clinical";
 import ClinicalGrowthPanel from "./ClinicalGrowthPanel";
+import ClinicalImmunizationSchedulePanel from "./ClinicalImmunizationSchedulePanel";
+import ClinicalPediatricDevelopmentPanel from "./ClinicalPediatricDevelopmentPanel";
+import ClinicalPediatricVitalsPanel from "./ClinicalPediatricVitalsPanel";
 import ClinicalPediatricVisitModal from "./ClinicalPediatricVisitModal";
 import {
   activeAllergiesOf,
@@ -30,6 +33,7 @@ interface Props {
   identityLine: string;
   birthDate: string | null;
   zone: string;
+  canReadEncounters?: boolean;
   canWriteEncounters: boolean;
   canReadConditions: boolean;
   canReadAllergies: boolean;
@@ -37,6 +41,7 @@ interface Props {
   canWriteMeasurements: boolean;
   canReadImmunizations: boolean;
   canWriteImmunizations: boolean;
+  moduleInactive?: boolean;
   encounters: EntityView<EncounterState>[];
   conditions: EntityView<ConditionState>[];
   allergies: EntityView<AllergyState>[];
@@ -52,6 +57,7 @@ export default function ClinicalPediatricSection({
   identityLine,
   birthDate,
   zone,
+  canReadEncounters = true,
   canWriteEncounters,
   canReadConditions,
   canReadAllergies,
@@ -59,6 +65,7 @@ export default function ClinicalPediatricSection({
   canWriteMeasurements,
   canReadImmunizations,
   canWriteImmunizations,
+  moduleInactive = false,
   encounters,
   conditions,
   allergies,
@@ -125,6 +132,12 @@ export default function ClinicalPediatricSection({
           </div>
         </header>
 
+        {moduleInactive && (
+          <p className="notice" role="status">
+            El módulo de Pediatría está desactivado en esta cuenta. Los registros históricos se conservan en solo lectura.
+          </p>
+        )}
+
         <dl className="pediatric-context">
           <div>
             <dt>Acompañante del último control</dt>
@@ -169,12 +182,15 @@ export default function ClinicalPediatricSection({
         </dl>
 
         {canReadMeasurements && (
-          <ClinicalGrowthPanel
-            patientId={patientId}
-            zone={zone}
-            birthDate={birthDate}
-            onJumpToRecord={onJumpToRecord}
-          />
+          <>
+            <ClinicalGrowthPanel
+              patientId={patientId}
+              zone={zone}
+              birthDate={birthDate}
+              onJumpToRecord={onJumpToRecord}
+            />
+            <ClinicalPediatricVitalsPanel patientId={patientId} zone={zone} />
+          </>
         )}
 
         <div className="pediatric-continuity">
@@ -238,6 +254,21 @@ export default function ClinicalPediatricSection({
             </section>
           )}
         </div>
+
+        {canReadImmunizations && (
+          <ClinicalImmunizationSchedulePanel patientId={patientId} />
+        )}
+
+        {canReadEncounters && (
+          <ClinicalPediatricDevelopmentPanel
+            patientId={patientId}
+            birthDate={birthDate}
+            zone={zone}
+            canReadEncounters={canReadEncounters}
+            canWriteEncounters={canWriteEncounters}
+            moduleInactive={moduleInactive}
+          />
+        )}
       </div>
 
       <ClinicalPediatricVisitModal

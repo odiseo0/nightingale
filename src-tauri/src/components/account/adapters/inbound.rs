@@ -7,7 +7,7 @@ use super::super::{
     },
     domain::{
         AccountDetailsPatch, AccountPolicyPatch, AccountStatus, AccountView, HourFormat,
-        Preference, PreferenceKey, Preferences, Theme,
+        Preference, PreferenceKey, Preferences, SpecialtyModule, SpecialtyModulesPatch, Theme,
     },
 };
 use super::{desktop, outbound::SqliteAccountRepository};
@@ -65,6 +65,7 @@ pub struct AccountViewDto {
     pub location_country: String,
     pub policy: AccountPolicyDto,
     pub status: String,
+    pub enabled_specialty_modules: Vec<String>,
     pub version: i64,
     pub updated_at: Option<String>,
 }
@@ -86,6 +87,11 @@ impl From<AccountView> for AccountViewDto {
                 reminder_include_appointment_link: view.policy.reminder_include_appointment_link(),
             },
             status: view.status.as_str().to_owned(),
+            enabled_specialty_modules: view
+                .enabled_specialty_modules
+                .into_iter()
+                .map(|m| m.as_str().to_owned())
+                .collect(),
             version: view.version,
             updated_at: view.updated_at,
         }
@@ -154,6 +160,13 @@ pub struct PolicyRequest {
 pub struct StatusRequest {
     pub expected_version: i64,
     pub status: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SpecialtyModulesRequest {
+    pub expected_version: i64,
+    pub enabled_specialty_modules: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -343,6 +356,24 @@ pub async fn account_set_status(
         app,
         request.expected_version,
         AccountChange::Status(AccountStatus::try_from(request.status.as_str())?),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn account_update_specialty_modules(
+    app: AppHandle,
+    request: SpecialtyModulesRequest,
+) -> Result<AccountMutationResult> {
+    let modules = request
+        .enabled_specialty_modules
+        .iter()
+        .map(|item| SpecialtyModule::try_from(item.as_str()))
+        .collect::<crate::shared_kernel::Result<Vec<_>>>()?;
+    desktop::execute(
+        app,
+        request.expected_version,
+        AccountChange::SpecialtyModules(SpecialtyModulesPatch::new(modules)?),
     )
     .await
 }
@@ -712,6 +743,21 @@ mod tests {
             permissions: valid.clinical_document_permissions,
         };
         assert_eq!(change.action(), "SetMemberClinicalDocumentPermissions");
+
+        assert!(
+            serde_json::from_value::<SpecialtyModulesRequest>(json!({
+                "expectedVersion": 1,
+                "enabledSpecialtyModules": ["pediatrics"],
+                "accountId": "other"
+            }))
+            .is_err()
+        );
+        let mods: SpecialtyModulesRequest = serde_json::from_value(json!({
+            "expectedVersion": 3,
+            "enabledSpecialtyModules": ["pediatrics", "dentistry"]
+        }))
+        .unwrap();
+        assert_eq!(mods.enabled_specialty_modules.len(), 2);
     }
 
     #[test]
@@ -727,6 +773,7 @@ mod tests {
             "account_set_preference",
             "account_update_details",
             "account_update_policy",
+            "account_update_specialty_modules",
             "account_set_status",
             "account_set_member_clinical_permissions",
             "account_set_member_clinical_document_permissions",

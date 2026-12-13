@@ -3448,6 +3448,7 @@ dialog::backdrop {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .clinical-entry-fields {
@@ -3937,6 +3938,10 @@ dialog::backdrop {
   border-block-end: 1px solid var(--color-border);
 }
 
+.measurement-table td {
+  font-variant-numeric: tabular-nums;
+}
+
 .measurement-table tbody th {
   font-weight: 500;
 }
@@ -4397,16 +4402,32 @@ dialog::backdrop {
 .pediatric-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
   margin-block: 12px 0;
   padding-block-end: 12px;
   border-block-end: 1px solid var(--color-border);
 }
 
+.pediatric-tabs .btn {
+  min-block-size: 36px;
+}
+
 .pediatric-tabs .btn[aria-pressed="true"] {
   background: var(--color-accent-soft);
   color: var(--color-on-accent-soft);
-  border-color: transparent;
+  border-color: var(--color-accent-primary);
+  box-shadow: inset 0 -2px 0 var(--color-accent-primary);
+}
+
+.pediatric-growth .care-overview strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.pediatric-growth-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 8px;
 }
 
 .pediatric-figure {
@@ -4475,6 +4496,225 @@ dialog::backdrop {
 .pediatric-table-wrap {
   overflow-x: auto;
   margin-block-start: 8px;
+}
+
+.pediatric-table-wrap:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pediatric-signals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.pediatric-signals > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+
+.pediatric-vitals,
+.pediatric-immunization-schedule,
+.pediatric-development {
+  display: grid;
+  gap: 12px;
+  padding-block-start: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.pediatric-forms-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.pediatric-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.pediatric-sphere-grid {
+  display: grid;
+  gap: 6px;
+}
+
+.cd-dosing-calc {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+}
+
+.cd-dosing-calc > legend {
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  padding: 0 4px;
+}
+
+.cd-dosing-steps {
+  display: grid;
+  gap: 8px;
+}
+
+.cd-rx-group-title {
+  margin: 0 0 8px;
+  font-size: var(--type-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.pediatric-vitals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.pediatric-vital-card {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+}
+
+.pediatric-vital-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pediatric-vital-head h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--type-base);
+}
+
+.pediatric-vital-value {
+  margin: 0;
+  font-size: var(--type-title-m);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.pediatric-vital-note {
+  margin: 0;
+  font-size: var(--type-small);
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.specialty-modules-group {
+  border: 0;
+  margin: 0;
+  padding: 8px 0 0;
+  display: grid;
+  gap: 12px;
+}
+
+.specialty-modules-group > legend {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  padding: 0;
+}
+
+.specialty-modules-hint {
+  margin: 0;
+  max-inline-size: 60ch;
+  font-size: var(--type-small);
+  line-height: 1.67;
+}
+
+.specialty-modules-clusters {
+  display: grid;
+  gap: 12px;
+}
+
+.specialty-module-cluster {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+}
+
+.specialty-module-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+}
+
+.specialty-module-row--child {
+  padding-inline-start: 24px;
+}
+
+.specialty-module-row input[type="checkbox"] {
+  inline-size: 18px;
+  block-size: 18px;
+  accent-color: var(--color-accent-primary);
+  flex: none;
+}
+
+.specialty-module-row[data-disabled="true"] label {
+  color: var(--color-text-secondary);
+}
+
+.specialty-module-dep {
+  font-size: var(--type-small);
+  color: var(--color-text-tertiary);
+}
+
+.perinatal-fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 12px;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+  background: var(--color-surface-secondary);
+}
+
+.perinatal-fieldset > legend {
+  font-family: var(--font-display);
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  padding-inline: 4px;
+}
+
+.perinatal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 12px;
+}
+
+.perinatal-hint {
+  margin: 0;
+  max-inline-size: 60ch;
 }
 
 /* ---- Documentos clínicos imprimibles (P-20261206-02) ---- */

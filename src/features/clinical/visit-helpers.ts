@@ -61,6 +61,38 @@ export const MEASUREMENT_DEFINITIONS: Record<MeasurementKind, MeasurementDefinit
     max: 100,
     paired: false,
   },
+  length: {
+    label: "Longitud",
+    displayUnit: "cm",
+    ucumUnit: "cm",
+    min: 20,
+    max: 130,
+    paired: false,
+  },
+  height: {
+    label: "Talla (de pie)",
+    displayUnit: "cm",
+    ucumUnit: "cm",
+    min: 45,
+    max: 250,
+    paired: false,
+  },
+  head_circumference: {
+    label: "Perímetro cefálico",
+    displayUnit: "cm",
+    ucumUnit: "cm",
+    min: 15,
+    max: 80,
+    paired: false,
+  },
+  respiratory_rate: {
+    label: "Frecuencia respiratoria",
+    displayUnit: "rpm",
+    ucumUnit: "/min",
+    min: 4,
+    max: 120,
+    paired: false,
+  },
 };
 
 export const MEASUREMENT_WINDOW_LABELS: Record<MeasurementWindow, string> = {

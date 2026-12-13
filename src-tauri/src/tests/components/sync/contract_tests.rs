@@ -74,13 +74,13 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde"
+        "09a7e19ef49578dc9a9911c39573f8588e8935fc528d3060136fe1671c821b6d"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        120
+        128
     );
 
     for action in administrative_actions {
@@ -1549,11 +1549,25 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "IssuePatientCharge",
         "CancelPatientCharge",
     ];
+    let specialty_foundation = [
+        "UpdateAccountSpecialtyModules",
+        "SetPatientPerinatalProfile",
+    ];
+    let pediatrics_fase2 = [
+        "RecordPediatricDevelopmentAssessment",
+        "UpdatePediatricDevelopmentAssessment",
+        "InvalidatePediatricDevelopmentAssessment",
+        "RecordPediatricScreening",
+        "UpdatePediatricScreening",
+        "InvalidatePediatricScreening",
+    ];
     for action in administrative
         .into_iter()
         .chain(previous_clinical)
         .chain(clinical_documents)
         .chain(billing_and_pricing)
+        .chain(specialty_foundation)
+        .chain(pediatrics_fase2)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1563,7 +1577,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 actions"
     );
 }
 
@@ -1784,7 +1798,7 @@ fn stage3_projection_models_and_changed_response_fields_match_fixed_schema() {
     let pressure = json!({"measurementKind":"blood_pressure","measuredAt":"2026-11-01T08:00:00Z","unit":"mmHg","value":null,"systolicValue":"110","diastolicValue":"70","sourceMeasurementId":entity,"sourceVersion":2});
     check(&root, pressure_schema, &pressure, "SeriesPointResponse").unwrap();
     let growth_schema = &root["components"]["schemas"]["GrowthResponse"];
-    let growth = json!({"patientId":patient,"indicator":"weight_for_age","referenceVersion":"Synthetic reference","points":[{"measuredAt":"2026-11-01T08:00:00Z","value":"3.250","ageMonths":2,"sourceMeasurementId":entity,"sourceVersion":1,"zScore":null,"limitExplanation":null}]});
+    let growth = json!({"patientId":patient,"indicator":"weight_for_age","referenceCode":"who2006","referenceVersion":"Synthetic reference","referenceSha256":null,"usesCorrectedAge":false,"points":[{"measuredAt":"2026-11-01T08:00:00Z","value":"3.250","ageDays":61,"correctedAgeDays":null,"xValue":"61","xUnit":"days","sourceMeasurementId":entity,"sourceVersion":1,"zScore":null,"percentile":null,"lengthHeightAdjustmentCm":null,"limitExplanation":null}]});
     check(&root, growth_schema, &growth, "GrowthResponse").unwrap();
     let indicator = &root["paths"]["/v1/accounts/{account_id}/patients/{patient_id}/analytics/growth"]
         ["get"]["parameters"];
@@ -1805,7 +1819,8 @@ fn stage3_projection_models_and_changed_response_fields_match_fixed_schema() {
             "weight_for_age",
             "length_height_for_age",
             "weight_for_length",
-            "bmi_for_age"
+            "bmi_for_age",
+            "head_circumference_for_age"
         ]
     );
     let series_route = &root["paths"]["/v1/accounts/{account_id}/patients/{patient_id}/analytics/series"]
@@ -1956,6 +1971,25 @@ fn clinical_documents_actions_permissions_and_routes_match_fixed_bundle() {
             true,
             json!({
                 "clinicalDocumentPermissions": doc_permissions
+            }),
+        ),
+        (
+            "UpdateAccountSpecialtyModules",
+            1,
+            true,
+            json!({
+                "enabledSpecialtyModules": ["pediatrics", "dentistry"]
+            }),
+        ),
+        (
+            "SetPatientPerinatalProfile",
+            0,
+            false,
+            json!({
+                "gestationalAgeWeeks": 34,
+                "gestationalAgeDays": 3,
+                "birthWeightG": 2100,
+                "sourceType": "unknown"
             }),
         ),
     ];
@@ -2133,4 +2167,65 @@ fn clinical_documents_actions_permissions_and_routes_match_fixed_bundle() {
     let mut extra = doc_state;
     extra["unexpected"] = json!(true);
     assert!(serde_json::from_value::<RemoteState>(envelope(extra)).is_err());
+}
+
+#[test]
+fn pediatrics_fase2_routes_actions_and_immunization_fields_match_fixed_bundle() {
+    let root = contract();
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let public_models: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/public-models.schema.json"
+    ))
+    .unwrap();
+
+    for path in [
+        "/v1/accounts/{account_id}/patients/{patient_id}/analytics/pediatric-vitals",
+        "/v1/accounts/{account_id}/patients/{patient_id}/immunizations/schedule-evaluation",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-development",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-development/{assessment_id}/history",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-screenings",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-screenings/{screening_id}/history",
+    ] {
+        assert!(
+            root["paths"][path]["get"].is_object(),
+            "missing GET path {path}"
+        );
+    }
+
+    for action in [
+        "RecordPediatricDevelopmentAssessment",
+        "UpdatePediatricDevelopmentAssessment",
+        "InvalidatePediatricDevelopmentAssessment",
+        "RecordPediatricScreening",
+        "UpdatePediatricScreening",
+        "InvalidatePediatricScreening",
+    ] {
+        assert!(
+            capabilities["operationCatalog"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action)),
+            "missing batch action {action}"
+        );
+    }
+
+    let imm_props = public_models["$defs"]["PatientImmunizationResponse"]["properties"]
+        .as_object()
+        .unwrap();
+    for field in [
+        "cvxCode",
+        "manufacturer",
+        "expirationDate",
+        "fundingSource",
+        "adverseEventNote",
+        "contraindicationNote",
+    ] {
+        assert!(
+            imm_props.contains_key(field),
+            "missing immunization property {field}"
+        );
+    }
 }

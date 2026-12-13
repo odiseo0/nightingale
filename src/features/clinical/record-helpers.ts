@@ -1,3 +1,4 @@
+import type { SpecialtyModule } from "../../shared/api/account.ts";
 import type {
   AllergyClinicalStatus,
   AllergyState,
@@ -164,10 +165,58 @@ export function canWriteChartSection(
   return sectionLevel(permissions, section) === "read_write";
 }
 
+export const SPECIALTY_SUBMODULE_PARENTS: Partial<Record<SpecialtyModule, SpecialtyModule>> = {
+  neonatology: "pediatrics",
+  adolescent_medicine: "pediatrics",
+  orthodontics: "dentistry",
+  endodontics: "dentistry",
+};
+
+export function isPediatricsModuleEnabled(
+  modules: readonly SpecialtyModule[] | null | undefined,
+): boolean {
+  if (!modules?.length) return false;
+  return modules.includes("pediatrics") || modules.includes("pediatric_dentistry");
+}
+
+export function isDentistryModuleEnabled(
+  modules: readonly SpecialtyModule[] | null | undefined,
+): boolean {
+  if (!modules?.length) return false;
+  return modules.includes("dentistry") || modules.includes("pediatric_dentistry");
+}
+
+export function toggleSpecialtyModule(
+  current: readonly SpecialtyModule[],
+  module: SpecialtyModule,
+  enabled: boolean,
+): SpecialtyModule[] {
+  const next = new Set<SpecialtyModule>(current);
+  if (enabled) {
+    const parent = SPECIALTY_SUBMODULE_PARENTS[module];
+    if (parent && !next.has(parent)) {
+      return [...current];
+    }
+    next.add(module);
+  } else {
+    next.delete(module);
+    for (const [sub, parent] of Object.entries(SPECIALTY_SUBMODULE_PARENTS) as [
+      SpecialtyModule,
+      SpecialtyModule,
+    ][]) {
+      if (parent === module) {
+        next.delete(sub);
+      }
+    }
+  }
+  return Array.from(next);
+}
+
 export function visibleChartSectionGroups(
   permissions: ClinicalPermissions | null,
   includePediatric = false,
   docPermissions: ClinicalDocumentPermissions | null = null,
+  includeDental = true,
 ): ChartSectionGroup[] {
   if (!hasAnyClinicalRead(permissions, docPermissions)) return [];
   return CHART_SECTION_GROUPS.map((group, idx) => {
@@ -177,9 +226,10 @@ export function visibleChartSectionGroups(
         : group.items;
     return {
       ...group,
-      items: baseItems.filter((item) =>
-        canReadChartSection(permissions, item.id, docPermissions),
-      ),
+      items: baseItems.filter((item) => {
+        if (item.id === "dental" && !includeDental) return false;
+        return canReadChartSection(permissions, item.id, docPermissions);
+      }),
     };
   }).filter((group) => group.items.length > 0);
 }

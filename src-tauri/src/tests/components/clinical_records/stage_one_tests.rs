@@ -3,7 +3,9 @@ use crate::components::clinical_records::application::{
     ClinicalRecords, EditBase, MutationOutcome, Section,
 };
 use crate::components::clinical_records::domain::*;
-use crate::components::clinical_records::{NewAllergy, NewCondition, ReviewInput, SexAtBirthInput};
+use crate::components::clinical_records::{
+    NewAllergy, NewCondition, PerinatalProfileInput, ReviewInput, SexAtBirthInput,
+};
 use crate::components::sync::application::record_operation;
 use crate::shared_kernel::id::OperationId;
 use crate::shared_kernel::{SystemClock, UuidV7Generator};
@@ -1428,4 +1430,95 @@ fn allergies_in_entered_in_error_reject_updates_and_new_invalidations() {
             .unwrap(),
         2
     );
+}
+
+#[test]
+fn perinatal_profile_preserves_sex_at_birth_validates_ranges_and_queues_outbox() {
+    let db = Database::new();
+    let mut connection = db.open();
+    seed_patient(&connection);
+    let access = access();
+    let date = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+
+    // Days without weeks are rejected.
+    let bad = ClinicalRecords {
+        connection: &mut connection,
+        access: &access,
+    }
+    .set_perinatal_profile(
+        PerinatalProfileInput {
+            patient_id: PATIENT.into(),
+            gestational_age_weeks: None,
+            gestational_age_days: Some(Some(3)),
+            birth_weight_g: None,
+            source: None,
+            as_of: date,
+        },
+        None,
+        &UuidV7Generator,
+        &SystemClock,
+    );
+    assert_eq!(bad.unwrap_err().code, "VALIDATION_ERROR");
+
+    // First create with sex_at_birth, then update perinatal preserving sex_at_birth.
+    let sex_id = saved_id(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access,
+        }
+        .set_sex_at_birth(
+            SexAtBirthInput {
+                patient_id: PATIENT.into(),
+                sex: Some(SexAtBirth::Female),
+                source: Some(SourceType::Professional),
+                as_of: date,
+            },
+            None,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap(),
+    );
+
+    let peri_id = saved_id(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access,
+        }
+        .set_perinatal_profile(
+            PerinatalProfileInput {
+                patient_id: PATIENT.into(),
+                gestational_age_weeks: Some(Some(34)),
+                gestational_age_days: Some(Some(3)),
+                birth_weight_g: Some(Some(2100)),
+                source: None,
+                as_of: date,
+            },
+            Some(EditBase::LocalOperation(
+                OperationId::try_from(sex_id).unwrap(),
+            )),
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap(),
+    );
+
+    let profile = ClinicalRecords {
+        connection: &mut connection,
+        access: &access,
+    }
+    .profile(PATIENT, date)
+    .unwrap();
+    assert_eq!(profile.sex_at_birth, Some(SexAtBirth::Female));
+    assert_eq!(profile.gestational_age_weeks, Some(34));
+    assert_eq!(profile.gestational_age_days, Some(3));
+    assert_eq!(profile.birth_weight_g, Some(2100));
+    assert_eq!(profile.version, 2);
+
+    let payload = outbox_payload(&connection, "SetPatientPerinatalProfile");
+    assert_eq!(payload["gestationalAgeWeeks"], 34);
+    assert_eq!(payload["gestationalAgeDays"], 3);
+    assert_eq!(payload["birthWeightG"], 2100);
+    assert_eq!(payload["sourceType"], "unknown");
+    assert_ne!(peri_id, "");
 }

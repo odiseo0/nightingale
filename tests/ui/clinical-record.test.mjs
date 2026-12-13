@@ -9,9 +9,12 @@ import {
   filterHistoryReferences,
   formatClinicalAge,
   hasAnyClinicalRead,
+  isDentistryModuleEnabled,
   isEditableRisk,
+  isPediatricsModuleEnabled,
   isValidClinicalDate,
   resolveRequestedSection,
+  toggleSpecialtyModule,
   visibleChartSectionGroups,
 } from "../../src/features/clinical/record-helpers.ts";
 
@@ -66,6 +69,39 @@ test("permisos independientes por sección ocultan secciones denegadas y bloquea
     "specialtyTemplates",
     "dental",
   ]);
+});
+
+test("módulos por cuenta aíslan Odontología y Pediatría y conservan submódulos con padre", () => {
+  const full = {
+    ...emptyPermissions,
+    encounters: "read_write",
+    specialtyTemplates: "read_write",
+  };
+
+  assert.equal(isDentistryModuleEnabled(["dentistry"]), true);
+  assert.equal(isPediatricsModuleEnabled(["dentistry"]), false);
+  assert.equal(isPediatricsModuleEnabled(["pediatrics"]), true);
+  assert.equal(isDentistryModuleEnabled(["pediatrics"]), false);
+  assert.equal(isPediatricsModuleEnabled(["pediatric_dentistry"]), true);
+  assert.equal(isDentistryModuleEnabled(["pediatric_dentistry"]), true);
+
+  assert.deepEqual(toggleSpecialtyModule([], "neonatology", true), []);
+  assert.deepEqual(
+    toggleSpecialtyModule(["pediatrics", "neonatology"], "pediatrics", false),
+    [],
+  );
+
+  const pedOnlyIds = visibleChartSectionGroups(full, true, null, false).flatMap((g) =>
+    g.items.map((i) => i.id),
+  );
+  assert.equal(pedOnlyIds.includes("pediatric"), true);
+  assert.equal(pedOnlyIds.includes("dental"), false);
+
+  const dentalOnlyIds = visibleChartSectionGroups(full, false, null, true).flatMap((g) =>
+    g.items.map((i) => i.id),
+  );
+  assert.equal(dentalOnlyIds.includes("dental"), true);
+  assert.equal(dentalOnlyIds.includes("pediatric"), false);
 });
 
 test("condiciones y alergias activas excluyen refutadas, anuladas e inactivas", () => {

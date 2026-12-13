@@ -12,6 +12,7 @@ import {
   type AntecedentState,
   type EncounterState,
   type EntityView,
+  type ImmunizationFundingSource,
   type ImmunizationRecordKind,
   type ImmunizationState,
   type SourceType,
@@ -83,6 +84,14 @@ export function ClinicalBackgroundEditorModal({
   const [bodySite, setBodySite] = useState("");
   const [locationText, setLocationText] = useState("");
   const [administratorName, setAdministratorName] = useState("");
+  const [cvxCode, setCvxCode] = useState("");
+  const [manufacturer, setManufacturer] = useState("");
+  const [expirationDate, setExpirationDate] = useState("");
+  const [fundingSource, setFundingSource] = useState<"" | ImmunizationFundingSource>("");
+  const [adverseEventNote, setAdverseEventNote] = useState("");
+  const [contraindicationNote, setContraindicationNote] = useState("");
+  const [cvxError, setCvxError] = useState<string | null>(null);
+  const [expirationError, setExpirationError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -111,6 +120,14 @@ export function ClinicalBackgroundEditorModal({
       setBodySite(currentImm.bodySite ?? "");
       setLocationText(currentImm.locationText ?? "");
       setAdministratorName(currentImm.administratorName ?? "");
+      setCvxCode(currentImm.cvxCode ?? "");
+      setManufacturer(currentImm.manufacturer ?? "");
+      setExpirationDate(currentImm.expirationDate ?? "");
+      setFundingSource(currentImm.fundingSource ?? "");
+      setAdverseEventNote(currentImm.adverseEventNote ?? "");
+      setContraindicationNote(currentImm.contraindicationNote ?? "");
+      setCvxError(null);
+      setExpirationError(null);
     } else if (!isVaccine && currentAnt) {
       setCategory(currentAnt.category);
       setRelatedPerson(currentAnt.relatedPersonDescription ?? "");
@@ -134,6 +151,14 @@ export function ClinicalBackgroundEditorModal({
       setBodySite("");
       setLocationText("");
       setAdministratorName("");
+      setCvxCode("");
+      setManufacturer("");
+      setExpirationDate("");
+      setFundingSource("");
+      setAdverseEventNote("");
+      setContraindicationNote("");
+      setCvxError(null);
+      setExpirationError(null);
     }
   }, [open, isVaccine, currentAnt, currentImm]);
 
@@ -148,6 +173,8 @@ export function ClinicalBackgroundEditorModal({
     }
 
     if (isVaccine) {
+      setCvxError(null);
+      setExpirationError(null);
       const cleanName = vaccineName.trim();
       if (!cleanName) {
         setError("Escribe el nombre de la vacuna.");
@@ -159,6 +186,20 @@ export function ClinicalBackgroundEditorModal({
       }
       if (recordKind === "administered_here" && !encounterId) {
         setError("Selecciona la atención en la que se administró la vacuna.");
+        return;
+      }
+      const cleanCvx = cvxCode.trim();
+      if (cleanCvx && !/^\d{1,6}$/.test(cleanCvx)) {
+        const msg = "El código CVX debe tener entre 1 y 6 dígitos numéricos.";
+        setCvxError(msg);
+        setError(msg);
+        return;
+      }
+      const cleanExp = expirationDate.trim();
+      if (cleanExp && !/^\d{4}-\d{2}-\d{2}$/.test(cleanExp)) {
+        const msg = "La fecha de vencimiento debe usar formato AAAA-MM-DD.";
+        setExpirationError(msg);
+        setError(msg);
         return;
       }
     } else {
@@ -198,6 +239,12 @@ export function ClinicalBackgroundEditorModal({
             bodySite: bodySite.trim() || null,
             locationText: locationText.trim() || null,
             administratorName: administratorName.trim() || null,
+            cvxCode: cvxCode.trim() || null,
+            manufacturer: manufacturer.trim() || null,
+            expirationDate: expirationDate.trim() || null,
+            fundingSource: fundingSource || null,
+            adverseEventNote: adverseEventNote.trim() || null,
+            contraindicationNote: contraindicationNote.trim() || null,
           };
           if (next.vaccineName !== currentImm.vaccineName) patch.vaccineName = next.vaccineName;
           if (next.occurrenceDate !== currentImm.occurrenceDate) patch.occurrenceDate = next.occurrenceDate;
@@ -210,6 +257,12 @@ export function ClinicalBackgroundEditorModal({
           if (next.bodySite !== (currentImm.bodySite ?? null)) patch.bodySite = next.bodySite;
           if (next.locationText !== (currentImm.locationText ?? null)) patch.locationText = next.locationText;
           if (next.administratorName !== (currentImm.administratorName ?? null)) patch.administratorName = next.administratorName;
+          if (next.cvxCode !== (currentImm.cvxCode ?? null)) patch.cvxCode = next.cvxCode;
+          if (next.manufacturer !== (currentImm.manufacturer ?? null)) patch.manufacturer = next.manufacturer;
+          if (next.expirationDate !== (currentImm.expirationDate ?? null)) patch.expirationDate = next.expirationDate;
+          if (next.fundingSource !== (currentImm.fundingSource ?? null)) patch.fundingSource = next.fundingSource;
+          if (next.adverseEventNote !== (currentImm.adverseEventNote ?? null)) patch.adverseEventNote = next.adverseEventNote;
+          if (next.contraindicationNote !== (currentImm.contraindicationNote ?? null)) patch.contraindicationNote = next.contraindicationNote;
           if (Object.keys(patch).length > 0) {
             await updateImmunization(currentImm.immunizationId, base, patch);
           }
@@ -228,6 +281,12 @@ export function ClinicalBackgroundEditorModal({
             bodySite: bodySite.trim() || null,
             locationText: locationText.trim() || null,
             administratorName: administratorName.trim() || null,
+            cvxCode: cvxCode.trim() || null,
+            manufacturer: manufacturer.trim() || null,
+            expirationDate: expirationDate.trim() || null,
+            fundingSource: fundingSource || null,
+            adverseEventNote: adverseEventNote.trim() || null,
+            contraindicationNote: contraindicationNote.trim() || null,
             capturedAtLocal: new Date().toISOString(),
           });
         }
@@ -508,6 +567,101 @@ export function ClinicalBackgroundEditorModal({
                   onChange={(e) => setAdministratorName(e.target.value)}
                 />
               </label>
+
+              <fieldset className="specialty-modules-group">
+                <legend>Trazabilidad y farmacovigilancia (opcional)</legend>
+                <div className="field">
+                  <label htmlFor="imm-cvx-code">Código CVX</label>
+                  <input
+                    id="imm-cvx-code"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={cvxCode}
+                    aria-invalid={cvxError ? true : undefined}
+                    aria-describedby={cvxError ? "imm-cvx-error" : undefined}
+                    placeholder="Ej. 146"
+                    onChange={(e) => {
+                      setCvxCode(e.target.value);
+                      if (cvxError) setCvxError(null);
+                    }}
+                  />
+                  {cvxError && (
+                    <span id="imm-cvx-error" className="field-error small" role="alert">
+                      {cvxError}
+                    </span>
+                  )}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="imm-manufacturer">Fabricante / laboratorio</label>
+                  <input
+                    id="imm-manufacturer"
+                    type="text"
+                    maxLength={120}
+                    value={manufacturer}
+                    onChange={(e) => setManufacturer(e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="imm-expiration-date">Fecha de vencimiento</label>
+                  <input
+                    id="imm-expiration-date"
+                    type="date"
+                    value={expirationDate}
+                    aria-invalid={expirationError ? true : undefined}
+                    aria-describedby={expirationError ? "imm-expiration-error" : undefined}
+                    onChange={(e) => {
+                      setExpirationDate(e.target.value);
+                      if (expirationError) setExpirationError(null);
+                    }}
+                  />
+                  {expirationError && (
+                    <span id="imm-expiration-error" className="field-error small" role="alert">
+                      {expirationError}
+                    </span>
+                  )}
+                </div>
+
+                <div className="field">
+                  <label htmlFor="imm-funding-source">Origen / financiamiento</label>
+                  <select
+                    id="imm-funding-source"
+                    value={fundingSource}
+                    onChange={(e) =>
+                      setFundingSource(e.target.value as "" | ImmunizationFundingSource)
+                    }
+                  >
+                    <option value="">Sin especificar</option>
+                    <option value="public">Público / programa nacional</option>
+                    <option value="private">Privado</option>
+                    <option value="unknown">Desconocido</option>
+                  </select>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="imm-adverse-event">ESAVI / evento adverso</label>
+                  <input
+                    id="imm-adverse-event"
+                    type="text"
+                    maxLength={240}
+                    value={adverseEventNote}
+                    onChange={(e) => setAdverseEventNote(e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="imm-contraindication">Contraindicación documentada</label>
+                  <input
+                    id="imm-contraindication"
+                    type="text"
+                    maxLength={240}
+                    value={contraindicationNote}
+                    onChange={(e) => setContraindicationNote(e.target.value)}
+                  />
+                </div>
+              </fieldset>
             </div>
           </details>
         )}

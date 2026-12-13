@@ -365,6 +365,22 @@ fn specialty_records_validate_values_and_keep_the_applied_version_immutable() {
                 .unwrap_err()
         });
         assert_eq!(outcome.code, "VALIDATION_ERROR");
+
+        let ped_tpl = with_records(&access(), &db, |records| {
+            records
+            .create_specialty_template(
+                serde_json::from_value::<NewSpecialtyTemplate>(json!({
+                    "name": "PED-CONTROL-SANO",
+                    "specialty": "pediatrics",
+                    "fields": [{"fieldKey":"peso","label":"Peso","fieldKind":"number","displayOrder":1,"required":true}]
+                }))
+                .unwrap(),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap()
+        });
+        assert!(matches!(ped_tpl, MutationOutcome::Saved { .. }));
     }
 
     // Update keeps the applied version (3) and re-validates against the

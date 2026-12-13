@@ -82,7 +82,11 @@ fn draft<T: Serialize>(value: &T) -> Result<Value> {
 pub fn valid_tooth_fdi(tooth_fdi: i64) -> bool {
     let quadrant = tooth_fdi.div_euclid(10);
     let tooth = tooth_fdi.rem_euclid(10);
-    (1..=8).contains(&quadrant) && (1..=8).contains(&tooth)
+    match quadrant {
+        1..=4 => (1..=8).contains(&tooth),
+        5..=8 => (1..=5).contains(&tooth),
+        _ => false,
+    }
 }
 
 fn finding_payload(finding: &DentalFinding) -> Value {

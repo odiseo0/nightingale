@@ -45,6 +45,8 @@ fn sample_state(
         issued_date: None,
         issued_time_zone: None,
         general_instructions: Some("Tomar con agua".into()),
+        safety_netting_notes: None,
+        anticipatory_guidance_notes: None,
         clinical_reason: None,
         header_snapshot: None,
         professional_snapshot: None,
@@ -73,6 +75,8 @@ fn domain_validates_prescription_and_diagnostic_order_inputs() {
             encounter_id: None,
             items: vec![],
             general_instructions: None,
+            safety_netting_notes: None,
+            anticipatory_guidance_notes: None,
         }
         .validate()
         .is_err()
@@ -92,8 +96,15 @@ fn domain_validates_prescription_and_diagnostic_order_inputs() {
                 duration: None,
                 quantity: None,
                 item_notes: None,
+                weight_kg_basis: None,
+                mg_per_kg_basis: None,
+                schedule_kind: Default::default(),
+                condition_text: None,
+                bottles_count: None,
             }],
             general_instructions: None,
+            safety_netting_notes: None,
+            anticipatory_guidance_notes: None,
         }
         .validate()
         .is_err()
@@ -104,6 +115,8 @@ fn domain_validates_prescription_and_diagnostic_order_inputs() {
             encounter_id: None,
             items: None,
             general_instructions: None,
+            safety_netting_notes: None,
+            anticipatory_guidance_notes: None,
         }
         .validate()
         .is_err()
@@ -505,8 +518,15 @@ fn t05_local_drafts_create_update_chain_clear_filter_and_survive_reopen() {
                     duration: None,
                     quantity: None,
                     item_notes: None,
+                    weight_kg_basis: None,
+                    mg_per_kg_basis: None,
+                    schedule_kind: Default::default(),
+                    condition_text: None,
+                    bottles_count: None,
                 }],
                 general_instructions: None,
+                safety_netting_notes: None,
+                anticipatory_guidance_notes: None,
             },
         );
         assert_eq!(denied.unwrap_err().code, "PERMISSION_DENIED");
@@ -530,8 +550,15 @@ fn t05_local_drafts_create_update_chain_clear_filter_and_survive_reopen() {
                     duration: None,
                     quantity: None,
                     item_notes: None,
+                    weight_kg_basis: None,
+                    mg_per_kg_basis: None,
+                    schedule_kind: Default::default(),
+                    condition_text: None,
+                    bottles_count: None,
                 }],
                 general_instructions: Some("Tomar con alimentos".into()),
+                safety_netting_notes: None,
+                anticipatory_guidance_notes: None,
             },
         )
         .unwrap();

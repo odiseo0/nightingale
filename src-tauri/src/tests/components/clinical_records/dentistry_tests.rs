@@ -83,10 +83,13 @@ fn visible_treatment(records: &ClinicalRecords<'_>, id: &str) -> DentalTreatment
 
 #[test]
 fn fdi_teeth_validate_permanent_and_primary_quadrants() {
-    for valid in [11, 18, 26, 38, 41, 48, 55, 65, 71, 88] {
+    for valid in [11, 18, 26, 38, 41, 48, 51, 55, 65, 71, 85] {
         assert!(valid_tooth_fdi(valid), "FDI {valid} must be valid");
     }
-    for invalid in [0, 9, 10, 19, 29, 49, 50, 89, 99, -1, 260] {
+    // Primary quadrants 5–8 only have teeth 1–5, matching API `_valid_fdi`.
+    for invalid in [
+        0, 9, 10, 19, 29, 49, 50, 56, 58, 66, 78, 88, 89, 99, -1, 260,
+    ] {
         assert!(!valid_tooth_fdi(invalid), "FDI {invalid} must be invalid");
     }
 

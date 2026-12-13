@@ -239,6 +239,13 @@ pub struct ClinicalProfile {
     pub patient_version: i64,
     pub age_as_of: String,
     pub age_years: Option<u32>,
+    // Perinatal data; `default` keeps profiles stored before these fields readable.
+    #[serde(default)]
+    pub gestational_age_weeks: Option<u8>,
+    #[serde(default)]
+    pub gestational_age_days: Option<u8>,
+    #[serde(default)]
+    pub birth_weight_g: Option<u16>,
 }
 
 impl ClinicalProfile {
@@ -252,6 +259,9 @@ impl ClinicalProfile {
             patient_version,
             age_as_of,
             age_years: None,
+            gestational_age_weeks: None,
+            gestational_age_days: None,
+            birth_weight_g: None,
         }
     }
 }
@@ -310,6 +320,10 @@ pub enum MeasurementKind {
     OxygenSaturation,
     HeartRate,
     BloodPressure,
+    Length,
+    Height,
+    HeadCircumference,
+    RespiratoryRate,
 }
 
 pub fn validate_measurement(
@@ -325,6 +339,10 @@ pub fn validate_measurement(
         MeasurementKind::OxygenSaturation => "%",
         MeasurementKind::HeartRate => "/min",
         MeasurementKind::BloodPressure => "mm[Hg]",
+        MeasurementKind::Length | MeasurementKind::Height | MeasurementKind::HeadCircumference => {
+            "cm"
+        }
+        MeasurementKind::RespiratoryRate => "/min",
     };
 
     if unit != expected_unit
@@ -354,6 +372,11 @@ pub fn validate_measurement(
                     MeasurementKind::Temperature => 20.0..=45.0,
                     MeasurementKind::OxygenSaturation => 0.0..=100.0,
                     MeasurementKind::HeartRate => 1.0..=300.0,
+                    // Same closed ranges as the API (domain/measurements.py RANGES).
+                    MeasurementKind::Length => 20.0..=130.0,
+                    MeasurementKind::Height => 45.0..=250.0,
+                    MeasurementKind::HeadCircumference => 15.0..=80.0,
+                    MeasurementKind::RespiratoryRate => 4.0..=120.0,
                     MeasurementKind::BloodPressure => unreachable!(),
                 })
                 .contains(&v)
@@ -475,6 +498,18 @@ pub struct Immunization {
     pub body_site: Option<String>,
     pub location_text: Option<String>,
     pub administrator_name: Option<String>,
+    #[serde(default)]
+    pub cvx_code: Option<String>,
+    #[serde(default)]
+    pub manufacturer: Option<String>,
+    #[serde(default)]
+    pub expiration_date: Option<String>,
+    #[serde(default)]
+    pub funding_source: Option<String>,
+    #[serde(default)]
+    pub adverse_event_note: Option<String>,
+    #[serde(default)]
+    pub contraindication_note: Option<String>,
     pub captured_at_local: String,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,

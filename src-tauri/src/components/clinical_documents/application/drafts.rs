@@ -71,6 +71,11 @@ fn build_rx_items(
             duration: item.duration.clone(),
             quantity: item.quantity.clone(),
             item_notes: item.item_notes.clone(),
+            weight_kg_basis: item.weight_kg_basis.clone(),
+            mg_per_kg_basis: item.mg_per_kg_basis.clone(),
+            schedule_kind: item.schedule_kind,
+            condition_text: item.condition_text.clone(),
+            bottles_count: item.bottles_count,
         })
         .collect()
 }
@@ -245,6 +250,8 @@ pub fn create_prescription_draft(
         issued_date: None,
         issued_time_zone: None,
         general_instructions: validated.general_instructions,
+        safety_netting_notes: validated.safety_netting_notes,
+        anticipatory_guidance_notes: validated.anticipatory_guidance_notes,
         clinical_reason: None,
         header_snapshot: None,
         professional_snapshot: None,
@@ -307,6 +314,8 @@ pub fn create_diagnostic_order_draft(
         issued_date: None,
         issued_time_zone: None,
         general_instructions: validated.general_instructions,
+        safety_netting_notes: None,
+        anticipatory_guidance_notes: None,
         clinical_reason: Some(validated.clinical_reason),
         header_snapshot: None,
         professional_snapshot: None,
@@ -381,6 +390,12 @@ pub fn update_prescription_draft(
     }
     if let Some(instructions) = &validated.general_instructions {
         next_state.general_instructions = instructions.clone();
+    }
+    if let Some(safety) = &validated.safety_netting_notes {
+        next_state.safety_netting_notes = safety.clone();
+    }
+    if let Some(guidance) = &validated.anticipatory_guidance_notes {
+        next_state.anticipatory_guidance_notes = guidance.clone();
     }
 
     let payload = serde_json::to_value(&validated)

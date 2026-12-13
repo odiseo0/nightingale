@@ -1,6 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type AccountStatus = "active" | "inactive";
+export type SpecialtyModule =
+  | "pediatrics"
+  | "dentistry"
+  | "neonatology"
+  | "adolescent_medicine"
+  | "orthodontics"
+  | "endodontics"
+  | "pediatric_dentistry";
 export type Theme = "system" | "light" | "dark";
 export type HourFormat = "24" | "12";
 export interface Preferences { theme: Theme; servicesShowInactive: boolean; hourFormat: HourFormat }
@@ -19,6 +27,7 @@ export interface AccountView {
     reminderIncludeAppointmentLink: boolean;
   };
   status: AccountStatus;
+  enabledSpecialtyModules?: SpecialtyModule[];
   version: number;
   updatedAt: string | null;
 }
@@ -53,6 +62,10 @@ export const updateAccountPolicy = (request: {
 }) => invoke<AccountMutationResult>("account_update_policy", { request });
 export const setAccountStatus = (request: { expectedVersion: number; status: AccountStatus }) =>
   invoke<AccountMutationResult>("account_set_status", { request });
+export const updateAccountSpecialtyModules = (request: {
+  expectedVersion: number;
+  enabledSpecialtyModules: SpecialtyModule[];
+}) => invoke<AccountMutationResult>("account_update_specialty_modules", { request });
 
 export type ClinicalDocumentAccess = "none" | "granted";
 export interface ClinicalDocumentPermissions {

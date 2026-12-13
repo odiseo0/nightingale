@@ -251,6 +251,58 @@ export default function ClinicalBackgroundSection({
                   <dd>{selectedState.administratorName}</dd>
                 </div>
               )}
+              {selectedState.cvxCode && (
+                <div>
+                  <dt>Código CVX</dt>
+                  <dd className="tabular-nums">{selectedState.cvxCode}</dd>
+                </div>
+              )}
+              {selectedState.manufacturer && (
+                <div>
+                  <dt>Fabricante</dt>
+                  <dd>{selectedState.manufacturer}</dd>
+                </div>
+              )}
+              {selectedState.expirationDate && (
+                <div>
+                  <dt>Vencimiento</dt>
+                  <dd className="tabular-nums">{selectedState.expirationDate}</dd>
+                </div>
+              )}
+              {selectedState.fundingSource && (
+                <div>
+                  <dt>Origen / financiamiento</dt>
+                  <dd>
+                    {selectedState.fundingSource === "public"
+                      ? "Público"
+                      : selectedState.fundingSource === "private"
+                        ? "Privado"
+                        : "Desconocido"}
+                  </dd>
+                </div>
+              )}
+              {selectedState.adverseEventNote && (
+                <div>
+                  <dt>ESAVI</dt>
+                  <dd>
+                    <span className="badge" data-tone="amber">
+                      ESAVI registrado
+                    </span>{" "}
+                    {selectedState.adverseEventNote}
+                  </dd>
+                </div>
+              )}
+              {selectedState.contraindicationNote && (
+                <div>
+                  <dt>Contraindicación</dt>
+                  <dd>
+                    <span className="badge" data-tone="amber">
+                      Contraindicación
+                    </span>{" "}
+                    {selectedState.contraindicationNote}
+                  </dd>
+                </div>
+              )}
             </dl>
           ) : (
             <dl className="clinical-entry-fields">

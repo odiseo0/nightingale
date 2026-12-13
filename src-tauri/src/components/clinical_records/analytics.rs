@@ -17,6 +17,7 @@ pub enum GrowthIndicator {
     LengthHeightForAge,
     WeightForLength,
     BmiForAge,
+    HeadCircumferenceForAge,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,15 +55,33 @@ pub struct GrowthPointDto {
     pub measured_at: String,
     /// Decimal string exactly as returned.
     pub value: String,
-    pub age_months: i64,
+    pub age_days: i64,
+    #[serde(default)]
+    pub corrected_age_days: Option<i64>,
+    pub x_value: String,
+    pub x_unit: String,
     /// Optional reference data: absence and null stay distinguishable from a
     /// numeric string, and no percentile or band is derived locally.
-    #[serde(deserialize_with = "required_nullable")]
+    #[serde(default)]
     pub z_score: Option<String>,
-    #[serde(deserialize_with = "required_nullable")]
+    #[serde(default)]
+    pub percentile: Option<String>,
+    #[serde(default)]
+    pub length_height_adjustment_cm: Option<String>,
+    #[serde(default)]
     pub limit_explanation: Option<String>,
     pub source_measurement_id: String,
     pub source_version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GrowthSignalDto {
+    pub code: String,
+    pub severity: String,
+    pub message: String,
+    #[serde(default)]
+    pub measured_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,9 +89,75 @@ pub struct GrowthPointDto {
 pub struct GrowthResponseDto {
     pub patient_id: String,
     pub indicator: GrowthIndicator,
-    pub points: Vec<GrowthPointDto>,
-    #[serde(deserialize_with = "required_nullable")]
+    #[serde(default)]
+    pub reference_code: Option<String>,
+    #[serde(default)]
     pub reference_version: Option<String>,
+    #[serde(default)]
+    pub reference_sha256: Option<String>,
+    #[serde(default)]
+    pub uses_corrected_age: bool,
+    #[serde(default)]
+    pub velocity_g_per_day: Option<String>,
+    #[serde(default)]
+    pub signals: Vec<GrowthSignalDto>,
+    pub points: Vec<GrowthPointDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VitalBoundEvaluationDto {
+    pub measured_at: String,
+    pub value: String,
+    pub unit: String,
+    pub age_group: String,
+    pub reference_min: i64,
+    pub reference_max: i64,
+    pub status: String,
+    pub severity: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricBpEvaluationDto {
+    pub measured_at: String,
+    #[serde(default)]
+    pub systolic_mmhg: Option<String>,
+    #[serde(default)]
+    pub diastolic_mmhg: Option<String>,
+    #[serde(default)]
+    pub height_percentile_used: Option<String>,
+    #[serde(default)]
+    pub p90_sbp: Option<String>,
+    #[serde(default)]
+    pub p90_dbp: Option<String>,
+    #[serde(default)]
+    pub p95_sbp: Option<String>,
+    #[serde(default)]
+    pub p95_dbp: Option<String>,
+    pub category: String,
+    pub severity: String,
+    pub message: String,
+    #[serde(default)]
+    pub limit_explanation: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricVitalsResponseDto {
+    pub patient_id: String,
+    pub evaluated_on: String,
+    #[serde(default)]
+    pub age_days: Option<i64>,
+    #[serde(default)]
+    pub heart_rate: Option<VitalBoundEvaluationDto>,
+    #[serde(default)]
+    pub respiratory_rate: Option<VitalBoundEvaluationDto>,
+    #[serde(default)]
+    pub blood_pressure: Option<PediatricBpEvaluationDto>,
+    pub reference_version: String,
+    pub reference_sha256: String,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T> {
@@ -97,5 +182,9 @@ pub fn series_from_value(value: serde_json::Value) -> Result<SeriesResponseDto> 
 }
 
 pub fn growth_from_value(value: serde_json::Value) -> Result<GrowthResponseDto> {
+    parse(value)
+}
+
+pub fn pediatric_vitals_from_value(value: serde_json::Value) -> Result<PediatricVitalsResponseDto> {
     parse(value)
 }

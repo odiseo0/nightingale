@@ -17,7 +17,7 @@ import {
   Users,
 } from "@phosphor-icons/react";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
-import { getAccountView } from "../../shared/api/account";
+import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
 import {
   listAppointments,
   type AppointmentState,
@@ -63,6 +63,8 @@ import {
   CHART_SECTION_LABELS,
   clinicalIdentityLine,
   hasAnyClinicalRead,
+  isDentistryModuleEnabled,
+  isPediatricsModuleEnabled,
   resolveRequestedSection,
   visibleChartSectionGroups,
   type ChartGlyph,
@@ -110,6 +112,7 @@ export default function ClinicalRecordPage() {
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [zone, setZone] = useState("UTC");
   const [role, setRole] = useState<string>("owner");
+  const [enabledSpecialtyModules, setEnabledSpecialtyModules] = useState<SpecialtyModule[]>([]);
 
   const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
   const [identifiers, setIdentifiers] = useState<IdentifierState[]>([]);
@@ -181,6 +184,7 @@ export default function ClinicalRecordPage() {
     setSpecialtyTemplateVersions([]);
     setSpecialtyRecords([]);
     setDentalFindings([]);
+    setEnabledSpecialtyModules([]);
     setAppointments([]);
     setLastVisit(null);
     setMeasurementsSummary([]);
@@ -212,6 +216,7 @@ export default function ClinicalRecordPage() {
 
       if (accountRes?.account) {
         setZone(accountRes.account.timeZone);
+        setEnabledSpecialtyModules(accountRes.account.enabledSpecialtyModules ?? []);
       }
       if (accountRes?.viewerRole) {
         setRole(accountRes.viewerRole);
@@ -481,14 +486,23 @@ export default function ClinicalRecordPage() {
   const identityLine = clinicalIdentityLine(patientProfile, identifiers);
   const birthDate = clinicalProfile?.birthDate ?? patientProfile?.birthDate ?? null;
   const todayIso = new Date().toISOString().slice(0, 10);
+  const pediatricsModuleActive = isPediatricsModuleEnabled(enabledSpecialtyModules);
+  const dentistryModuleActive = isDentistryModuleEnabled(enabledSpecialtyModules);
+  const hasPediatricHistory = findPediatricEncounters(encounters).length > 0;
+  const hasDentalHistory = dentalFindings.length > 0;
   const showPediatric =
     canReadSection(permissions?.encounters ?? "none") &&
-    (findPediatricEncounters(encounters).length > 0 ||
-      isInfantEligibleForFirstPediatricVisit(birthDate, todayIso));
+    ((pediatricsModuleActive &&
+      (hasPediatricHistory || isInfantEligibleForFirstPediatricVisit(birthDate, todayIso))) ||
+      hasPediatricHistory);
+  const showDental =
+    canReadSection(permissions?.specialtyTemplates ?? "none") &&
+    (dentistryModuleActive || hasDentalHistory);
   const navGroups = visibleChartSectionGroups(
     permissions,
     showPediatric,
     clinicalDocumentPermissions,
+    showDental,
   );
 
   const canWriteNotes = canWriteChartSection(permissions, "notes");
@@ -889,13 +903,21 @@ export default function ClinicalRecordPage() {
                 identityLine={identityLine}
                 birthDate={birthDate}
                 zone={zone}
-                canWriteEncounters={canWriteChartSection(permissions, "encounters")}
+                canReadEncounters={canReadSection(permissions.encounters)}
+                canWriteEncounters={
+                  pediatricsModuleActive && canWriteChartSection(permissions, "encounters")
+                }
                 canReadConditions={canReadSection(permissions.conditions)}
                 canReadAllergies={canReadSection(permissions.allergies)}
                 canReadMeasurements={canReadSection(permissions.measurements)}
-                canWriteMeasurements={canWriteChartSection(permissions, "measurements")}
+                canWriteMeasurements={
+                  pediatricsModuleActive && canWriteChartSection(permissions, "measurements")
+                }
                 canReadImmunizations={canReadSection(permissions.immunizations)}
-                canWriteImmunizations={canWriteChartSection(permissions, "immunizations")}
+                canWriteImmunizations={
+                  pediatricsModuleActive && canWriteChartSection(permissions, "immunizations")
+                }
+                moduleInactive={!pediatricsModuleActive}
                 encounters={encounters}
                 conditions={conditions}
                 allergies={allergies}
@@ -908,7 +930,8 @@ export default function ClinicalRecordPage() {
                 patientId={patientId}
                 patientName={patientName}
                 zone={zone}
-                writable={canWriteChartSection(permissions, "dental")}
+                writable={dentistryModuleActive && canWriteChartSection(permissions, "dental")}
+                moduleInactive={!dentistryModuleActive}
                 canReadEncounters={canReadSection(permissions.encounters)}
                 encounters={encounters}
                 rows={dentalFindings}

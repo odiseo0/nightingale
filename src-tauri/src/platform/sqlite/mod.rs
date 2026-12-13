@@ -99,6 +99,31 @@ const MIGRATIONS: &[Migration] = &[
         name: "0017_clinical_documents",
         sql: include_str!("../../../migrations/0017_clinical_documents.sql"),
     },
+    Migration {
+        version: 18,
+        name: "0018_account_specialty_modules",
+        sql: include_str!("../../../migrations/0018_account_specialty_modules.sql"),
+    },
+    Migration {
+        version: 19,
+        name: "0019_pediatric_measurements_and_perinatal",
+        sql: include_str!("../../../migrations/0019_pediatric_measurements_and_perinatal.sql"),
+    },
+    Migration {
+        version: 20,
+        name: "0020_pediatric_immunizations_extended",
+        sql: include_str!("../../../migrations/0020_pediatric_immunizations_extended.sql"),
+    },
+    Migration {
+        version: 21,
+        name: "0021_pediatric_development_and_screenings",
+        sql: include_str!("../../../migrations/0021_pediatric_development_and_screenings.sql"),
+    },
+    Migration {
+        version: 22,
+        name: "0022_clinical_documents_parent_guidance",
+        sql: include_str!("../../../migrations/0022_clinical_documents_parent_guidance.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -567,7 +592,7 @@ mod tests {
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
                 .unwrap(),
-            17
+            22
         );
         assert!(
             connection

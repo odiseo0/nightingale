@@ -12,11 +12,13 @@ import type {
 export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   prescription: "Récipe médico",
   diagnostic_order: "Orden de diagnóstico",
+  parent_guidance: "Guía para padres y signos de alarma",
 };
 
 export const DOCUMENT_TYPE_SHORT_LABELS: Record<DocumentType, string> = {
   prescription: "Récipe",
   diagnostic_order: "Orden",
+  parent_guidance: "Guía padres",
 };
 
 export interface DocumentStatusMeta {
@@ -52,6 +54,7 @@ export const COPY_KIND_LABELS: Record<CopyKind, string> = {
   pharmacy: "Copia farmacia",
   patient: "Copia paciente",
   diagnostic_order: "Orden de diagnóstico",
+  parent_guidance: "Guía para padres",
 };
 
 export const ARTIFACT_STATUS_LABELS: Record<ArtifactStatus, string> = {

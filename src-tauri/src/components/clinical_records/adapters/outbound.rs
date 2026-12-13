@@ -354,6 +354,16 @@ pub fn stage_three_view(entity_type: &str) -> Option<StageThreeView> {
             entity_type: "dental_treatment",
             parents: &[("finding_id", "findingId")],
         },
+        "pediatric_development_assessment" => StageThreeView {
+            table: "clinical_pediatric_development_view",
+            entity_type: "pediatric_development_assessment",
+            parents: &[],
+        },
+        "pediatric_screening" => StageThreeView {
+            table: "clinical_pediatric_screening_view",
+            entity_type: "pediatric_screening",
+            parents: &[],
+        },
         _ => return None,
     };
 

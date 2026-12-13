@@ -7,7 +7,7 @@ use super::super::medication::{
 };
 use super::super::{
     HistoryPage, LastVisit, NewAllergy, NewAntecedent, NewCondition, NewEncounter, NewImmunization,
-    NewMeasurement, NewNote, ReviewInput, SexAtBirthInput,
+    NewMeasurement, NewNote, PerinatalProfileInput, ReviewInput, SexAtBirthInput,
 };
 use crate::components::identity::repository::SqliteAccessStore;
 use crate::shared_kernel::id::OperationId;
@@ -70,6 +70,26 @@ pub struct EntityRequest {
 pub struct ProfileRequest {
     pub input: SexAtBirthInput,
     pub base: Option<BaseDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PerinatalProfileRequest {
+    pub input: PerinatalProfileInput,
+    pub base: Option<BaseDto>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalGrowthRequest {
+    pub patient_id: String,
+    pub indicator: super::super::analytics::GrowthIndicator,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PatientIdRequest {
+    pub patient_id: String,
 }
 
 #[derive(Deserialize)]
@@ -376,6 +396,58 @@ pub fn clinical_set_sex_at_birth(
 }
 
 #[tauri::command]
+pub fn clinical_set_perinatal_profile(
+    connection: State<Mutex<Connection>>,
+    request: PerinatalProfileRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.set_perinatal_profile(
+            request.input,
+            request.base.map(BaseDto::base).transpose()?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_compute_local_growth(
+    connection: State<Mutex<Connection>>,
+    request: LocalGrowthRequest,
+) -> std::result::Result<super::super::analytics::GrowthResponseDto, ClinicalError> {
+    with(&connection, |records| {
+        super::super::who_lms::compute_local_growth(records, &request.patient_id, request.indicator)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_compute_local_pediatric_vitals(
+    connection: State<Mutex<Connection>>,
+    request: PatientIdRequest,
+) -> std::result::Result<super::super::analytics::PediatricVitalsResponseDto, ClinicalError> {
+    with(&connection, |records| {
+        super::super::who_lms::compute_local_pediatric_vitals(records, &request.patient_id)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_evaluate_local_immunization_schedule(
+    connection: State<Mutex<Connection>>,
+    request: PatientIdRequest,
+) -> std::result::Result<
+    super::super::immunization_rules::ImmunizationScheduleEvaluationResponseDto,
+    ClinicalError,
+> {
+    with(&connection, |records| {
+        super::super::immunization_rules::evaluate_local_immunization_schedule(
+            records,
+            &request.patient_id,
+            chrono::Utc::now().date_naive(),
+        )
+    })
+}
+
+#[tauri::command]
 pub fn clinical_set_section_review(
     connection: State<Mutex<Connection>>,
     request: ReviewRequest,
@@ -472,6 +544,120 @@ pub fn clinical_get_history(
             request.sources.as_deref(),
             request.page,
             request.shows,
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricListRequest {
+    pub patient_id: String,
+    #[serde(default)]
+    pub include_invalidated: bool,
+}
+
+#[tauri::command]
+pub fn clinical_list_pediatric_development(
+    connection: State<Mutex<Connection>>,
+    request: PediatricListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_pediatric_development(&request.patient_id, request.include_invalidated)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_record_pediatric_development(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let input = parse(request.input)?;
+    with(&connection, |records| {
+        records.record_pediatric_development(input, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_pediatric_development(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_pediatric_development(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_pediatric_development(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_pediatric_development(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_list_pediatric_screenings(
+    connection: State<Mutex<Connection>>,
+    request: PediatricListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_pediatric_screenings(&request.patient_id, request.include_invalidated)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_record_pediatric_screening(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let input = parse(request.input)?;
+    with(&connection, |records| {
+        records.record_pediatric_screening(input, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_pediatric_screening(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_pediatric_screening(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_pediatric_screening(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_pediatric_screening(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
         )
     })
 }

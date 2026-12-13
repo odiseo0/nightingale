@@ -1,4 +1,5 @@
 use super::super::domain::*;
+use super::super::pediatric_development::{PediatricDevelopmentAssessment, PediatricScreening};
 use super::outbound::{
     StageThreeIdentity, StageThreeView, remove_stage_three, stage_three_view, upsert_stage_three,
 };
@@ -38,6 +39,12 @@ fn age(value: Option<i64>) -> Result<Option<u32>> {
         .transpose()
 }
 
+fn perinatal<T: TryFrom<i64>>(value: Option<i64>) -> Result<Option<T>> {
+    value
+        .map(|value| T::try_from(value).map_err(|_| invalid()))
+        .transpose()
+}
+
 fn record_status(value: remote::RecordStatus) -> Result<RecordStatus> {
     convert(value)
 }
@@ -54,6 +61,9 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 patient_version: value.patient_version,
                 age_as_of: value.age_as_of.clone(),
                 age_years: age(value.age_years)?,
+                gestational_age_weeks: perinatal(value.gestational_age_weeks)?,
+                gestational_age_days: perinatal(value.gestational_age_days)?,
+                birth_weight_g: perinatal(value.birth_weight_g)?,
             };
             Ok(Some((
                 id(&value.patient_id),
@@ -257,6 +267,12 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 body_site: value.body_site.clone(),
                 location_text: value.location_text.clone(),
                 administrator_name: value.administrator_name.clone(),
+                cvx_code: value.cvx_code.clone(),
+                manufacturer: value.manufacturer.clone(),
+                expiration_date: value.expiration_date.clone(),
+                funding_source: value.funding_source.clone(),
+                adverse_event_note: value.adverse_event_note.clone(),
+                contraindication_note: value.contraindication_note.clone(),
                 captured_at_local: value.captured_at_local.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
@@ -440,6 +456,58 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
             json(value)?,
             value.version,
         )?,
+        remote::RemoteState::PediatricDevelopmentAssessment(value) => {
+            let state = PediatricDevelopmentAssessment {
+                assessment_id: id(&value.assessment_id),
+                patient_id: id(&value.patient_id),
+                encounter_id: value.encounter_id.as_ref().map(id),
+                assessed_at: value.assessed_at.clone(),
+                age_months_at_assessment: value.age_months_at_assessment,
+                gross_motor_status: convert(value.gross_motor_status)?,
+                fine_motor_status: convert(value.fine_motor_status)?,
+                language_hearing_status: convert(value.language_hearing_status)?,
+                social_adaptive_status: convert(value.social_adaptive_status)?,
+                regression_detected: value.regression_detected,
+                regression_notes: value.regression_notes.clone(),
+                summary_notes: value.summary_notes.clone(),
+                red_flag_signal: value.red_flag_signal.clone(),
+                record_status: record_status(value.record_status)?,
+                correction_reason: value.correction_reason.clone(),
+                version: value.version,
+            };
+            patient_row(
+                "pediatric_development_assessment",
+                state.assessment_id.clone(),
+                state.patient_id.clone(),
+                vec![],
+                json(&state)?,
+                value.version,
+            )?
+        }
+        remote::RemoteState::PediatricScreening(value) => {
+            let state = PediatricScreening {
+                screening_id: id(&value.screening_id),
+                patient_id: id(&value.patient_id),
+                encounter_id: value.encounter_id.as_ref().map(id),
+                instrument_code: convert(value.instrument_code)?,
+                screened_at: value.screened_at.clone(),
+                raw_score: value.raw_score.clone(),
+                risk_band: convert(value.risk_band)?,
+                domain_summary: value.domain_summary.clone(),
+                follow_up_note: value.follow_up_note.clone(),
+                record_status: record_status(value.record_status)?,
+                correction_reason: value.correction_reason.clone(),
+                version: value.version,
+            };
+            patient_row(
+                "pediatric_screening",
+                state.screening_id.clone(),
+                state.patient_id.clone(),
+                vec![],
+                json(&state)?,
+                value.version,
+            )?
+        }
         _ => return Ok(None),
     };
 
@@ -485,6 +553,8 @@ impl RemoteProjector for ClinicalProjector {
             "clinical_specialty_record_view",
             "clinical_dental_finding_view",
             "clinical_dental_treatment_view",
+            "clinical_pediatric_development_view",
+            "clinical_pediatric_screening_view",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE account_id=?1 AND user_id=?2 AND device_id=?3"),

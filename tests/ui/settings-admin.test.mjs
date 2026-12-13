@@ -25,7 +25,11 @@ test("T41 · Equipo y permisos clínicos carga miembros, permisos reales, membre
   assert.match(team, /listAccountInvitations/);
   assert.match(team, /checkAccountOperationResult/);
   assert.match(team, /role!=="owner"/);
-  assert.equal((team.match(/<option value=/g) || []).length, 3);
+  assert.match(team, /<option value="none">Sin acceso<\/option>/);
+  assert.match(team, /<option value="read">Lectura<\/option>/);
+  assert.match(team, /<option value="read_write">Lectura y escritura<\/option>/);
+  assert.match(team, /<option value="granted">Permitido<\/option>/);
+  assert.equal((team.match(/<option value=/g) || []).length, 7);
   assert.match(invites, /createInvitation/);
   assert.match(invites, /revokeInvitation/);
   assert.match(invites, /Volver a invitar/);

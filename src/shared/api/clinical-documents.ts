@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type DocumentType = "prescription" | "diagnostic_order";
+export type DocumentType = "prescription" | "diagnostic_order" | "parent_guidance";
 export type DocumentStatus = "draft" | "issued" | "superseded" | "voided";
-export type CopyKind = "pharmacy" | "patient" | "diagnostic_order";
+export type CopyKind = "pharmacy" | "patient" | "diagnostic_order" | "parent_guidance";
+export type PrescriptionScheduleKind = "fixed" | "conditional";
 export type ArtifactStatus = "pending" | "ready" | "failed";
 export type DocumentEventKind = "created" | "updated" | "issued" | "superseded" | "voided";
 export type DocumentGrantAction = "read_document" | "download_pdf";
@@ -44,6 +45,11 @@ export interface PrescriptionItemInput {
   duration?: string | null;
   quantity?: string | null;
   itemNotes?: string | null;
+  weightKgBasis?: string | null;
+  mgPerKgBasis?: string | null;
+  scheduleKind?: PrescriptionScheduleKind;
+  conditionText?: string | null;
+  bottlesCount?: number | null;
 }
 
 export interface PrescriptionItemResponse {
@@ -58,6 +64,11 @@ export interface PrescriptionItemResponse {
   duration: string | null;
   quantity: string | null;
   itemNotes: string | null;
+  weightKgBasis?: string | null;
+  mgPerKgBasis?: string | null;
+  scheduleKind?: PrescriptionScheduleKind;
+  conditionText?: string | null;
+  bottlesCount?: number | null;
 }
 
 export interface DiagnosticOrderItemInput {
@@ -98,6 +109,8 @@ export interface ClinicalDocumentState {
   issuedDate: string | null;
   issuedTimeZone: string | null;
   generalInstructions: string | null;
+  safetyNettingNotes?: string | null;
+  anticipatoryGuidanceNotes?: string | null;
   clinicalReason: string | null;
   headerSnapshot: AccountHeaderSnapshot | null;
   professionalSnapshot: ProfessionalSnapshot | null;
@@ -160,6 +173,8 @@ export interface CreatePrescriptionDraftInput {
   encounterId?: string | null;
   items: PrescriptionItemInput[];
   generalInstructions?: string | null;
+  safetyNettingNotes?: string | null;
+  anticipatoryGuidanceNotes?: string | null;
 }
 
 export interface UpdatePrescriptionDraftInput {
@@ -167,6 +182,8 @@ export interface UpdatePrescriptionDraftInput {
   encounterId?: string | null;
   items?: PrescriptionItemInput[];
   generalInstructions?: string | null;
+  safetyNettingNotes?: string | null;
+  anticipatoryGuidanceNotes?: string | null;
 }
 
 export interface CreateDiagnosticOrderDraftInput {

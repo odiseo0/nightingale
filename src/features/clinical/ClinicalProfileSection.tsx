@@ -3,6 +3,7 @@ import { CircleNotch, PencilSimple, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   getRemoteProfileHistory,
+  setPerinatalProfile,
   setSexAtBirth,
   type ClinicalProfileState,
   type EntityView,
@@ -44,10 +45,21 @@ export default function ClinicalProfileSection({
 }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [sex, setSex] = useState<string>("");
+  const [gaWeeks, setGaWeeks] = useState<string>("");
+  const [gaDays, setGaDays] = useState<string>("");
+  const [birthWeightG, setBirthWeightG] = useState<string>("");
   const [source, setSource] = useState<SourceType>("unknown");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    weeks?: string;
+    days?: string;
+    weight?: string;
+  }>({});
   const busyRef = useRef(false);
+  const weeksRef = useRef<HTMLInputElement | null>(null);
+  const daysRef = useRef<HTMLInputElement | null>(null);
+  const weightRef = useRef<HTMLInputElement | null>(null);
 
   const [historyItems, setHistoryItems] = useState<Record<string, unknown>[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -57,31 +69,109 @@ export default function ClinicalProfileSection({
   const ageText = profile
     ? formatClinicalAge(profile.birthDate, profile.ageYears, todayIso)
     : "";
-  const hasProfileRecord = Boolean(profile && (profile.sexAtBirth || profile.version > 0));
+  const hasProfileRecord = Boolean(
+    profile &&
+      (profile.sexAtBirth ||
+        profile.gestationalAgeWeeks != null ||
+        profile.birthWeightG != null ||
+        profile.version > 0),
+  );
 
   function openEditModal() {
     setSex(profile?.sexAtBirth ?? "");
+    setGaWeeks(
+      profile?.gestationalAgeWeeks != null ? String(profile.gestationalAgeWeeks) : "",
+    );
+    setGaDays(
+      profile?.gestationalAgeDays != null ? String(profile.gestationalAgeDays) : "",
+    );
+    setBirthWeightG(profile?.birthWeightG != null ? String(profile.birthWeightG) : "");
     setSource(profile?.sourceType ?? "unknown");
     setSaveError(null);
+    setFieldErrors({});
     setModalOpen(true);
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!writable || busyRef.current) return;
+
+    const weeksVal = gaWeeks.trim() ? Number(gaWeeks.trim()) : null;
+    const daysVal = gaDays.trim() ? Number(gaDays.trim()) : null;
+    const weightVal = birthWeightG.trim() ? Number(birthWeightG.trim()) : null;
+
+    const nextFieldErrors: { weeks?: string; days?: string; weight?: string } = {};
+    if (
+      weeksVal !== null &&
+      (!Number.isInteger(weeksVal) || weeksVal < 22 || weeksVal > 44)
+    ) {
+      nextFieldErrors.weeks = "Las semanas de gestación deben ser un entero entre 22 y 44.";
+    }
+    if (daysVal !== null && (!Number.isInteger(daysVal) || daysVal < 0 || daysVal > 6)) {
+      nextFieldErrors.days = "Los días de gestación deben ser un entero entre 0 y 6.";
+    } else if (daysVal !== null && weeksVal === null) {
+      nextFieldErrors.days = "Los días de edad gestacional requieren indicar semanas.";
+    }
+    if (
+      weightVal !== null &&
+      (!Number.isInteger(weightVal) || weightVal < 200 || weightVal > 7000)
+    ) {
+      nextFieldErrors.weight = "El peso al nacer debe estar entre 200 y 7000 g.";
+    }
+
+    if (nextFieldErrors.weeks || nextFieldErrors.days || nextFieldErrors.weight) {
+      setFieldErrors(nextFieldErrors);
+      if (nextFieldErrors.weeks) weeksRef.current?.focus();
+      else if (nextFieldErrors.days) daysRef.current?.focus();
+      else if (nextFieldErrors.weight) weightRef.current?.focus();
+      return;
+    }
+    setFieldErrors({});
+
     busyRef.current = true;
     setSaving(true);
     setSaveError(null);
     try {
-      await setSexAtBirth(
-        {
-          patientId,
-          sex: (sex || null) as SexAtBirth | null,
-          source,
-          asOf: todayIso,
-        },
-        baseOfClinical(profileView),
-      );
+      let currentBase = baseOfClinical(profileView);
+      const nextSex = (sex || null) as SexAtBirth | null;
+      const sexChanged =
+        (profile?.sexAtBirth ?? null) !== nextSex ||
+        (nextSex !== null && (profile?.sourceType ?? "unknown") !== source);
+
+      if (sexChanged) {
+        const res = await setSexAtBirth(
+          {
+            patientId,
+            sex: nextSex,
+            source,
+            asOf: todayIso,
+          },
+          currentBase,
+        );
+        if (typeof res === "object" && "saved" in res) {
+          currentBase = { operationId: res.saved.operationId };
+        }
+      }
+
+      const perinatalChanged =
+        (profile?.gestationalAgeWeeks ?? null) !== weeksVal ||
+        (profile?.gestationalAgeDays ?? null) !== daysVal ||
+        (profile?.birthWeightG ?? null) !== weightVal;
+
+      if (perinatalChanged) {
+        await setPerinatalProfile(
+          {
+            patientId,
+            gestationalAgeWeeks: weeksVal,
+            gestationalAgeDays: daysVal,
+            birthWeightG: weightVal,
+            source,
+            asOf: todayIso,
+          },
+          currentBase,
+        );
+      }
+
       setModalOpen(false);
       await onChanged();
     } catch (err: unknown) {
@@ -166,6 +256,24 @@ export default function ClinicalProfileSection({
                   : "No registrada"}
               </dd>
             </div>
+            {profile.birthWeightG != null && (
+              <div>
+                <dt>Peso al nacer</dt>
+                <dd>{profile.birthWeightG} g</dd>
+              </div>
+            )}
+            {profile.gestationalAgeWeeks != null && (
+              <div>
+                <dt>Edad gestacional</dt>
+                <dd>
+                  {profile.gestationalAgeWeeks}
+                  {profile.gestationalAgeDays != null
+                    ? `+${profile.gestationalAgeDays}`
+                    : ""}{" "}
+                  semanas
+                </dd>
+              </div>
+            )}
             {profile.sourceType && (
               <div>
                 <dt>Fuente</dt>
@@ -248,6 +356,106 @@ export default function ClinicalProfileSection({
               )}
             </select>
           </label>
+
+          <fieldset className="perinatal-fieldset" aria-describedby="perinatal-hint">
+            <legend>Datos perinatales (opcional)</legend>
+            <p id="perinatal-hint" className="small muted perinatal-hint">
+              Opcional. Rango: 22–44 semanas, 0–6 días y 200–7000 g. En prematuros (&lt; 37 semanas) permite calcular la edad corregida.
+            </p>
+            <div className="perinatal-grid">
+              <div className="field">
+                <label htmlFor="perinatal-ga-weeks">Semanas de gestación</label>
+                <input
+                  ref={weeksRef}
+                  id="perinatal-ga-weeks"
+                  type="number"
+                  inputMode="numeric"
+                  name="gestationalAgeWeeks"
+                  min={22}
+                  max={44}
+                  step={1}
+                  value={gaWeeks}
+                  aria-invalid={Boolean(fieldErrors.weeks)}
+                  aria-describedby={
+                    fieldErrors.weeks ? "perinatal-hint perinatal-ga-weeks-error" : "perinatal-hint"
+                  }
+                  onChange={(e) => {
+                    setGaWeeks(e.target.value);
+                    if (fieldErrors.weeks || fieldErrors.days) {
+                      setFieldErrors((prev) => ({ ...prev, weeks: undefined, days: undefined }));
+                    }
+                  }}
+                  placeholder="Ej. 38"
+                />
+                {fieldErrors.weeks && (
+                  <p id="perinatal-ga-weeks-error" className="field-error small" role="alert">
+                    {fieldErrors.weeks}
+                  </p>
+                )}
+              </div>
+              <div className="field">
+                <label htmlFor="perinatal-ga-days">Días</label>
+                <input
+                  ref={daysRef}
+                  id="perinatal-ga-days"
+                  type="number"
+                  inputMode="numeric"
+                  name="gestationalAgeDays"
+                  min={0}
+                  max={6}
+                  step={1}
+                  value={gaDays}
+                  aria-invalid={Boolean(fieldErrors.days)}
+                  aria-describedby={
+                    fieldErrors.days ? "perinatal-hint perinatal-ga-days-error" : "perinatal-hint"
+                  }
+                  onChange={(e) => {
+                    setGaDays(e.target.value);
+                    if (fieldErrors.days) {
+                      setFieldErrors((prev) => ({ ...prev, days: undefined }));
+                    }
+                  }}
+                  placeholder="0–6"
+                />
+                {fieldErrors.days && (
+                  <p id="perinatal-ga-days-error" className="field-error small" role="alert">
+                    {fieldErrors.days}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="perinatal-birth-weight">Peso al nacer (g)</label>
+              <input
+                ref={weightRef}
+                id="perinatal-birth-weight"
+                type="number"
+                inputMode="numeric"
+                name="birthWeightG"
+                min={200}
+                max={7000}
+                step={1}
+                value={birthWeightG}
+                aria-invalid={Boolean(fieldErrors.weight)}
+                aria-describedby={
+                  fieldErrors.weight ? "perinatal-hint perinatal-birth-weight-error" : "perinatal-hint"
+                }
+                onChange={(e) => {
+                  setBirthWeightG(e.target.value);
+                  if (fieldErrors.weight) {
+                    setFieldErrors((prev) => ({ ...prev, weight: undefined }));
+                  }
+                }}
+                placeholder="Ej. 3250"
+              />
+              {fieldErrors.weight && (
+                <p id="perinatal-birth-weight-error" className="field-error small" role="alert">
+                  {fieldErrors.weight}
+                </p>
+              )}
+            </div>
+          </fieldset>
 
           <label className="field">
             <span>Fuente</span>

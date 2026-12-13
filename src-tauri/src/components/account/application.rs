@@ -1,7 +1,7 @@
 //! Native account use cases and accepted-data queries.
 use super::domain::{
     AccountDetailsPatch, AccountPolicy, AccountPolicyPatch, AccountStatus, AccountView, Preference,
-    Preferences,
+    Preferences, SpecialtyModulesPatch,
 };
 use crate::components::identity::domain::{
     AccessRole, AccessStatus, AccountAccess, ClinicalDocumentPermissions, ClinicalPermissions,
@@ -135,6 +135,7 @@ pub enum AccountChange {
     Details(AccountDetailsPatch),
     Policy(AccountPolicy),
     PolicyPatch(AccountPolicyPatch),
+    SpecialtyModules(SpecialtyModulesPatch),
     Status(AccountStatus),
     MemberClinicalPermissions {
         user_id: UserId,
@@ -168,6 +169,7 @@ impl AccountChange {
         match self {
             Self::Details(_) => "UpdateAccountDetails",
             Self::Policy(_) | Self::PolicyPatch(_) => "UpdateAccountPolicy",
+            Self::SpecialtyModules(_) => "UpdateAccountSpecialtyModules",
             Self::Status(_) => "SetAccountStatus",
             Self::MemberClinicalPermissions { .. } => "SetMemberClinicalPermissions",
             Self::MemberClinicalDocumentPermissions { .. } => {
@@ -188,6 +190,7 @@ impl AccountChange {
                 serde_json::json!({"noShowGraceMinutes": policy.no_show_grace_minutes()})
             }
             Self::PolicyPatch(patch) => patch.to_payload(),
+            Self::SpecialtyModules(patch) => patch.to_payload(),
             Self::Status(status) => serde_json::json!({"status": status.as_str()}),
             Self::MemberClinicalPermissions { permissions, .. } => {
                 serde_json::json!({"clinicalPermissions": permissions})
@@ -465,6 +468,23 @@ pub async fn update_account_policy_patch(
         access,
         expected_version,
         AccountChange::PolicyPatch(patch),
+        ids,
+    )
+    .await
+}
+
+pub async fn update_account_specialty_modules(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    expected_version: i64,
+    patch: SpecialtyModulesPatch,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_version,
+        AccountChange::SpecialtyModules(patch),
         ids,
     )
     .await

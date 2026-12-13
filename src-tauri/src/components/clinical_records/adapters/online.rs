@@ -21,6 +21,10 @@ impl super::super::analytics::MeasurementKind {
             Self::OxygenSaturation => "oxygen_saturation",
             Self::HeartRate => "heart_rate",
             Self::BloodPressure => "blood_pressure",
+            Self::Length => "length",
+            Self::Height => "height",
+            Self::HeadCircumference => "head_circumference",
+            Self::RespiratoryRate => "respiratory_rate",
         }
     }
 }
@@ -32,6 +36,7 @@ impl super::super::analytics::GrowthIndicator {
             Self::LengthHeightForAge => "length_height_for_age",
             Self::WeightForLength => "weight_for_length",
             Self::BmiForAge => "bmi_for_age",
+            Self::HeadCircumferenceForAge => "head_circumference_for_age",
         }
     }
 }
@@ -900,6 +905,54 @@ impl ClinicalOnline<'_> {
             )
             .await?
             .value)
+    }
+
+    pub async fn pediatric_vitals(&self, patient: &str) -> APIResult<Value> {
+        self.get(
+            Section::Measurements,
+            format!("{}/analytics/pediatric-vitals", Self::id(patient)?),
+        )
+        .await
+    }
+
+    pub async fn immunization_schedule_evaluation(&self, patient: &str) -> APIResult<Value> {
+        self.get(
+            Section::Immunizations,
+            format!("{}/immunizations/schedule-evaluation", Self::id(patient)?),
+        )
+        .await
+    }
+
+    pub async fn pediatric_development_history(
+        &self,
+        patient: &str,
+        assessment_id: &str,
+    ) -> APIResult<Value> {
+        self.get(
+            Section::Encounters,
+            format!(
+                "{}/pediatric-development/{}/history",
+                Self::id(patient)?,
+                Self::id(assessment_id)?
+            ),
+        )
+        .await
+    }
+
+    pub async fn pediatric_screening_history(
+        &self,
+        patient: &str,
+        screening_id: &str,
+    ) -> APIResult<Value> {
+        self.get(
+            Section::Encounters,
+            format!(
+                "{}/pediatric-screenings/{}/history",
+                Self::id(patient)?,
+                Self::id(screening_id)?
+            ),
+        )
+        .await
     }
 
     pub async fn review_history(&self, section: Section, patient: &str) -> APIResult<Value> {

@@ -188,3 +188,95 @@ fn failed_preference_transaction_rolls_back_and_never_queues_work() {
         0
     );
 }
+
+#[test]
+fn projection_persists_enabled_specialty_modules_and_rejects_orphans() {
+    use crate::components::account::domain::SpecialtyModule;
+
+    let mut c = database();
+    let a = scope(1);
+    let legacy = change(&a, 1);
+    let with_modules = SyncChange {
+        entity_type: EntityType::Account,
+        entity_key: json!(a.account_id),
+        entity_version: 2,
+        change_kind: ChangeKind::Upsert,
+        state: json!({
+            "id": a.account_id,
+            "kind": "independent",
+            "ownerUserId": a.user_id,
+            "displayName": "Synthetic Modules",
+            "timeZone": "America/Caracas",
+            "locationName": "Synthetic",
+            "locationAddress": "Synthetic",
+            "locationCity": "Synthetic",
+            "locationState": "Synthetic",
+            "locationCountry": "VE",
+            "noShowGraceMinutes": 15,
+            "enabledSpecialtyModules": ["pediatrics", "neonatology"],
+            "status": "active",
+            "version": 2,
+            "createdAt": null,
+            "updatedAt": null
+        }),
+    }
+    .translate(&a)
+    .unwrap();
+    let orphan = SyncChange {
+        entity_type: EntityType::Account,
+        entity_key: json!(a.account_id),
+        entity_version: 3,
+        change_kind: ChangeKind::Upsert,
+        state: json!({
+            "id": a.account_id,
+            "kind": "independent",
+            "ownerUserId": a.user_id,
+            "displayName": "Invalid",
+            "timeZone": "America/Caracas",
+            "locationName": "Synthetic",
+            "locationAddress": "Synthetic",
+            "locationCity": "Synthetic",
+            "locationState": "Synthetic",
+            "locationCountry": "VE",
+            "noShowGraceMinutes": 15,
+            "enabledSpecialtyModules": ["orthodontics"],
+            "status": "active",
+            "version": 3,
+            "createdAt": null,
+            "updatedAt": null
+        }),
+    }
+    .translate(&a)
+    .unwrap();
+
+    let tx = c.transaction().unwrap();
+    AccountProjector.project(&tx, &a, &legacy).unwrap();
+    tx.commit().unwrap();
+    let repo = SqliteAccountRepository {
+        connection: &mut c,
+        clock: &SystemClock,
+    };
+    assert_eq!(
+        repo.account_view(&a)
+            .unwrap()
+            .unwrap()
+            .enabled_specialty_modules,
+        vec![]
+    );
+
+    let tx = c.transaction().unwrap();
+    AccountProjector.project(&tx, &a, &with_modules).unwrap();
+    assert!(AccountProjector.project(&tx, &a, &orphan).is_err());
+    tx.commit().unwrap();
+    let repo = SqliteAccountRepository {
+        connection: &mut c,
+        clock: &SystemClock,
+    };
+    assert_eq!(
+        repo.account_view(&a)
+            .unwrap()
+            .unwrap()
+            .enabled_specialty_modules,
+        vec![SpecialtyModule::Pediatrics, SpecialtyModule::Neonatology]
+    );
+}

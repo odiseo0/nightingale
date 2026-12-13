@@ -30,6 +30,7 @@ export const SPECIALTY_TEMPLATE_STATUS_LABELS: Record<SpecialtyTemplateStatus, s
 
 export const SPECIALTY_NAME_LABELS: Record<string, string> = {
   dentistry: "Odontología",
+  pediatrics: "Pediatría",
 };
 
 export const DENTAL_FINDING_KIND_LABELS: Record<DentalFindingKind, string> = {

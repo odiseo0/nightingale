@@ -14,6 +14,7 @@ where
 pub enum DocumentType {
     Prescription,
     DiagnosticOrder,
+    ParentGuidance,
 }
 
 impl DocumentType {
@@ -21,6 +22,7 @@ impl DocumentType {
         match self {
             Self::Prescription => "prescription",
             Self::DiagnosticOrder => "diagnostic_order",
+            Self::ParentGuidance => "parent_guidance",
         }
     }
 }
@@ -51,6 +53,7 @@ pub enum CopyKind {
     Pharmacy,
     Patient,
     DiagnosticOrder,
+    ParentGuidance,
 }
 
 impl CopyKind {
@@ -59,6 +62,7 @@ impl CopyKind {
             Self::Pharmacy => "pharmacy",
             Self::Patient => "patient",
             Self::DiagnosticOrder => "diagnostic_order",
+            Self::ParentGuidance => "parent_guidance",
         }
     }
 }
@@ -127,6 +131,14 @@ pub struct PatientSnapshot {
     pub document_label: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrescriptionScheduleKind {
+    #[default]
+    Fixed,
+    Conditional,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PrescriptionItemInput {
@@ -146,6 +158,16 @@ pub struct PrescriptionItemInput {
     pub quantity: Option<String>,
     #[serde(default)]
     pub item_notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight_kg_basis: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mg_per_kg_basis: Option<String>,
+    #[serde(default)]
+    pub schedule_kind: PrescriptionScheduleKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottles_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +184,16 @@ pub struct PrescriptionItemResponse {
     pub duration: Option<String>,
     pub quantity: Option<String>,
     pub item_notes: Option<String>,
+    #[serde(default)]
+    pub weight_kg_basis: Option<String>,
+    #[serde(default)]
+    pub mg_per_kg_basis: Option<String>,
+    #[serde(default)]
+    pub schedule_kind: PrescriptionScheduleKind,
+    #[serde(default)]
+    pub condition_text: Option<String>,
+    #[serde(default)]
+    pub bottles_count: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,6 +243,10 @@ pub struct ClinicalDocumentState {
     pub issued_date: Option<String>,
     pub issued_time_zone: Option<String>,
     pub general_instructions: Option<String>,
+    #[serde(default)]
+    pub safety_netting_notes: Option<String>,
+    #[serde(default)]
+    pub anticipatory_guidance_notes: Option<String>,
     pub clinical_reason: Option<String>,
     pub header_snapshot: Option<AccountHeaderSnapshot>,
     pub professional_snapshot: Option<ProfessionalSnapshot>,
@@ -242,6 +278,10 @@ pub struct CreatePrescriptionDraftInput {
     pub items: Vec<PrescriptionItemInput>,
     #[serde(default)]
     pub general_instructions: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety_netting_notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anticipatory_guidance_notes: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +307,18 @@ pub struct UpdatePrescriptionDraftInput {
         skip_serializing_if = "Option::is_none"
     )]
     pub general_instructions: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub safety_netting_notes: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub anticipatory_guidance_notes: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -619,8 +671,48 @@ fn nonblank_optional(
     }
 }
 
+fn positive_decimal_optional(
+    value: &Option<String>,
+    max_val: Option<f64>,
+    label: &str,
+) -> Result<Option<String>> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    let parsed: f64 = trimmed.parse().map_err(|_| {
+        ClinicalDocumentError::validation(format!("{label} debe ser un número válido"))
+    })?;
+    if !parsed.is_finite() || parsed <= 0.0 {
+        return Err(ClinicalDocumentError::validation(format!(
+            "{label} debe ser mayor que 0"
+        )));
+    }
+    if let Some(max) = max_val
+        && parsed > max
+    {
+        return Err(ClinicalDocumentError::validation(format!(
+            "{label} no puede exceder {max}"
+        )));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 impl PrescriptionItemInput {
     pub fn validate(&self) -> Result<Self> {
+        let condition_text = nonblank_optional(&self.condition_text, 240, "La condición de uso")?;
+        if self.schedule_kind == PrescriptionScheduleKind::Conditional && condition_text.is_none() {
+            return Err(ClinicalDocumentError::validation(
+                "Un medicamento condicional requiere especificar la condición de administración",
+            ));
+        }
+        if let Some(bottles) = self.bottles_count
+            && !(1..=99).contains(&bottles)
+        {
+            return Err(ClinicalDocumentError::validation(
+                "La cantidad de frascos debe estar entre 1 y 99",
+            ));
+        }
         Ok(Self {
             medication_name: nonblank_required(&self.medication_name, 240, "El medicamento")?,
             dosage_instructions: nonblank_required(
@@ -635,6 +727,19 @@ impl PrescriptionItemInput {
             duration: nonblank_optional(&self.duration, 120, "La duración")?,
             quantity: nonblank_optional(&self.quantity, 120, "La cantidad")?,
             item_notes: nonblank_optional(&self.item_notes, 500, "Las notas del medicamento")?,
+            weight_kg_basis: positive_decimal_optional(
+                &self.weight_kg_basis,
+                Some(300.0),
+                "El peso de referencia (kg)",
+            )?,
+            mg_per_kg_basis: positive_decimal_optional(
+                &self.mg_per_kg_basis,
+                None,
+                "La dosis ponderal (mg/kg)",
+            )?,
+            schedule_kind: self.schedule_kind,
+            condition_text,
+            bottles_count: self.bottles_count,
         })
     }
 }
@@ -673,6 +778,16 @@ impl CreatePrescriptionDraftInput {
                 1000,
                 "Las indicaciones generales",
             )?,
+            safety_netting_notes: nonblank_optional(
+                &self.safety_netting_notes,
+                2000,
+                "Los signos de alarma",
+            )?,
+            anticipatory_guidance_notes: nonblank_optional(
+                &self.anticipatory_guidance_notes,
+                2000,
+                "Las guías anticipatorias",
+            )?,
         })
     }
 }
@@ -683,6 +798,8 @@ impl UpdatePrescriptionDraftInput {
             && self.encounter_id.is_none()
             && self.items.is_none()
             && self.general_instructions.is_none()
+            && self.safety_netting_notes.is_none()
+            && self.anticipatory_guidance_notes.is_none()
         {
             return Err(ClinicalDocumentError::validation(
                 "La actualización del borrador requiere al menos un campo",
@@ -711,11 +828,21 @@ impl UpdatePrescriptionDraftInput {
                 "Las indicaciones generales",
             )?),
         };
+        let safety_netting_notes = match &self.safety_netting_notes {
+            None => None,
+            Some(inner) => Some(nonblank_optional(inner, 2000, "Los signos de alarma")?),
+        };
+        let anticipatory_guidance_notes = match &self.anticipatory_guidance_notes {
+            None => None,
+            Some(inner) => Some(nonblank_optional(inner, 2000, "Las guías anticipatorias")?),
+        };
         Ok(Self {
             appointment_id,
             encounter_id,
             items,
             general_instructions,
+            safety_netting_notes,
+            anticipatory_guidance_notes,
         })
     }
 }
@@ -796,5 +923,155 @@ impl UpdateDiagnosticOrderDraftInput {
             items,
             general_instructions,
         })
+    }
+}
+
+#[cfg(test)]
+mod pediatrics_2d_tests {
+    use super::*;
+    use crate::components::sync::remote::{RemoteProjector, SyncChange};
+    use crate::shared_kernel::id::OperationContext;
+    use serde_json::json;
+
+    #[test]
+    fn pediatric_prescription_items_and_deliverables_validate_and_isolate_vademecum() {
+        let valid_item = PrescriptionItemInput {
+            medication_name: "Amoxicilina".into(),
+            dosage_instructions: "Administrar 6 ml cada 8 h por 7 días".into(),
+            strength: Some("250 mg / 5 ml".into()),
+            dosage_form: Some("Suspensión oral".into()),
+            route: Some("Oral".into()),
+            frequency: Some("Cada 8 horas".into()),
+            duration: Some("7 días".into()),
+            quantity: Some("2 frascos".into()),
+            item_notes: None,
+            weight_kg_basis: Some("16.0".into()),
+            mg_per_kg_basis: Some("50".into()),
+            schedule_kind: PrescriptionScheduleKind::Fixed,
+            condition_text: None,
+            bottles_count: Some(2),
+        };
+        assert!(valid_item.validate().is_ok());
+
+        let conditional_ok = PrescriptionItemInput {
+            schedule_kind: PrescriptionScheduleKind::Conditional,
+            condition_text: Some("Si fiebre >= 38.5 °C".into()),
+            ..valid_item.clone()
+        };
+        assert!(conditional_ok.validate().is_ok());
+
+        let conditional_missing = PrescriptionItemInput {
+            schedule_kind: PrescriptionScheduleKind::Conditional,
+            condition_text: None,
+            ..valid_item.clone()
+        };
+        assert!(conditional_missing.validate().is_err());
+
+        let bad_weight = PrescriptionItemInput {
+            weight_kg_basis: Some("350".into()),
+            ..valid_item.clone()
+        };
+        assert!(bad_weight.validate().is_err());
+
+        let bad_bottles = PrescriptionItemInput {
+            bottles_count: Some(0),
+            ..valid_item
+        };
+        assert!(bad_bottles.validate().is_err());
+
+        // Zero vademecum coupling inside clinical_documents
+        let drafts_src = include_str!("application/drafts.rs").to_ascii_lowercase();
+        let dom_src = include_str!("domain.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        assert!(!drafts_src.contains("vademecum"));
+        assert!(!dom_src.contains("vademecum"));
+    }
+
+    #[test]
+    fn parent_guidance_document_projects_into_sqlite_view() {
+        let mut conn = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+        let scope: OperationContext = serde_json::from_value(json!({
+            "accountId": "019a1234-0000-7000-8000-000000000001",
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "deviceId": "019a1234-0000-7000-8000-000000000003",
+            "permissionEpoch": 1
+        }))
+        .unwrap();
+        let doc_id = "019a1234-0000-7000-8000-000000000088";
+        let patient_id = "019a1234-0000-7000-8000-000000000011";
+        let state_val: serde_json::Value = serde_json::from_str(&format!(
+            r#"{{
+                "id": "{doc_id}",
+                "accountId": "{}",
+                "patientId": "{patient_id}",
+                "documentType": "parent_guidance",
+                "status": "issued",
+                "appointmentId": null,
+                "encounterId": null,
+                "professionalId": "019a1234-0000-7000-8000-000000000008",
+                "draftAuthorUserId": "{}",
+                "issuedByUserId": "{}",
+                "documentNumber": "GUI-2026-000001",
+                "issuedAt": "2026-12-13T12:00:00Z",
+                "issuedDate": "2026-12-13",
+                "issuedTimeZone": "America/Caracas",
+                "generalInstructions": "Mantener hidratación oral.",
+                "safetyNettingNotes": "Acudir a urgencias si dificultad respiratoria o decaimiento marcado.",
+                "anticipatoryGuidanceNotes": "Control de signos en 48 h.",
+                "clinicalReason": null,
+                "headerSnapshot": null,
+                "professionalSnapshot": null,
+                "patientSnapshot": null,
+                "templateVersion": "1.0",
+                "supersedesDocumentId": null,
+                "supersededByDocumentId": null,
+                "voidedAt": null,
+                "voidReason": null,
+                "prescriptionItems": [],
+                "diagnosticOrderItems": [],
+                "artifacts": [{{
+                    "id": "019a1234-0000-7000-8000-000000000089",
+                    "copyKind": "parent_guidance",
+                    "templateVersion": "1.0",
+                    "status": "ready",
+                    "contentType": "application/pdf",
+                    "byteSize": 1024,
+                    "lastErrorCode": null
+                }}],
+                "createdAt": "2026-12-13T12:00:00Z",
+                "updatedAt": "2026-12-13T12:00:00Z",
+                "version": 1
+            }}"#,
+            scope.account_id.as_str(),
+            scope.user_id.as_str(),
+            scope.user_id.as_str(),
+        ))
+        .unwrap();
+        let change: SyncChange = serde_json::from_value(json!({
+            "entityType": "clinical_document",
+            "entityKey": doc_id,
+            "entityVersion": 1,
+            "changeKind": "upsert",
+            "state": state_val
+        }))
+        .unwrap();
+        let translated = change.translate(&scope).unwrap();
+        let tx = conn.transaction().unwrap();
+        super::super::adapters::projector::ClinicalDocumentProjector
+            .project(&tx, &scope, &translated)
+            .unwrap();
+        tx.commit().unwrap();
+
+        let count: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM clinical_document_accepted WHERE document_id = ?1 AND document_type = 'parent_guidance'",
+                rusqlite::params![doc_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
     }
 }

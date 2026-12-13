@@ -18,7 +18,7 @@ fn measurement_series_cover_all_kinds_pagination_and_typed_values() {
         let seen_clone = seen.clone();
         // Corrected-point replacement happens server-side: the desktop
         // preserves returned order and never re-sorts or re-completes a page.
-        let api = TestApi::new(5, move |request| {
+        let api = TestApi::new(9, move |request| {
             let line = request.lines().next().unwrap();
             seen_clone
                 .lock()
@@ -81,6 +81,10 @@ fn measurement_series_cover_all_kinds_pagination_and_typed_values() {
             ("oxygen_saturation", MeasurementKind::OxygenSaturation),
             ("heart_rate", MeasurementKind::HeartRate),
             ("blood_pressure", MeasurementKind::BloodPressure),
+            ("length", MeasurementKind::Length),
+            ("height", MeasurementKind::Height),
+            ("head_circumference", MeasurementKind::HeadCircumference),
+            ("respiratory_rate", MeasurementKind::RespiratoryRate),
         ];
         for (query, kind) in kinds {
             let series = series_from_value(
@@ -107,7 +111,7 @@ fn measurement_series_cover_all_kinds_pagination_and_typed_values() {
         api.finish();
 
         let seen = seen.lock().unwrap().clone();
-        assert_eq!(seen.len(), 5);
+        assert_eq!(seen.len(), 9);
         for (line, (query, _)) in seen.iter().zip(kinds.iter()) {
             assert!(
                 line.contains(&format!("kind={query}")),
@@ -182,7 +186,7 @@ fn measurement_series_cover_all_kinds_pagination_and_typed_values() {
 fn growth_supports_all_indicators_and_optional_references() {
     tauri::async_runtime::block_on(async {
         let patient = "019a1234-0000-7000-8000-000000000010";
-        let api = TestApi::new(4, move |request| {
+        let api = TestApi::new(5, move |request| {
             let line = request.lines().next().unwrap();
             let indicator = line
                 .split("indicator=")
@@ -196,8 +200,13 @@ fn growth_supports_all_indicators_and_optional_references() {
                 json!({
                     "measuredAt": "2026-11-01",
                     "value": "0",
-                    "ageMonths": 0,
+                    "ageDays": 0,
+                    "correctedAgeDays": null,
+                    "xValue": "0",
+                    "xUnit": "days",
                     "zScore": "-1.25",
+                    "percentile": "10.56",
+                    "lengthHeightAdjustmentCm": null,
                     "limitExplanation": null,
                     "sourceMeasurementId": "019a1234-0000-7000-8000-0000000000e1",
                     "sourceVersion": 3
@@ -206,8 +215,13 @@ fn growth_supports_all_indicators_and_optional_references() {
                 json!({
                     "measuredAt": "2026-11-01",
                     "value": "72.5",
-                    "ageMonths": 240,
+                    "ageDays": 7300,
+                    "correctedAgeDays": null,
+                    "xValue": "7300",
+                    "xUnit": "days",
                     "zScore": null,
+                    "percentile": null,
+                    "lengthHeightAdjustmentCm": null,
                     "limitExplanation": "Synthetic coverage limit",
                     "sourceMeasurementId": "019a1234-0000-7000-8000-0000000000e1",
                     "sourceVersion": 3
@@ -218,8 +232,11 @@ fn growth_supports_all_indicators_and_optional_references() {
                 json!({
                     "patientId": patient,
                     "indicator": indicator,
-                    "points": [point],
-                    "referenceVersion": "WHO-2006"
+                    "referenceCode": "who2006",
+                    "referenceVersion": "WHO-2006",
+                    "referenceSha256": "abc",
+                    "usesCorrectedAge": false,
+                    "points": [point]
                 }),
             )
         });
@@ -236,6 +253,10 @@ fn growth_supports_all_indicators_and_optional_references() {
             ("length_height_for_age", GrowthIndicator::LengthHeightForAge),
             ("weight_for_length", GrowthIndicator::WeightForLength),
             ("bmi_for_age", GrowthIndicator::BmiForAge),
+            (
+                "head_circumference_for_age",
+                GrowthIndicator::HeadCircumferenceForAge,
+            ),
         ];
         for (query, indicator) in indicators {
             let growth =
@@ -256,16 +277,24 @@ fn growth_supports_all_indicators_and_optional_references() {
                 json!({
                     "patientId": patient,
                     "indicator": "bmi_for_age",
+                    "referenceCode": null,
+                    "referenceVersion": null,
+                    "referenceSha256": null,
+                    "usesCorrectedAge": false,
                     "points": [{
                         "measuredAt": "2026-11-01",
                         "value": "0",
-                        "ageMonths": 0,
+                        "ageDays": 0,
+                        "correctedAgeDays": null,
+                        "xValue": "0",
+                        "xUnit": "days",
                         "zScore": null,
+                        "percentile": null,
+                        "lengthHeightAdjustmentCm": null,
                         "limitExplanation": "Synthetic coverage limit",
                         "sourceMeasurementId": "019a1234-0000-7000-8000-0000000000e1",
                         "sourceVersion": 3
-                    }],
-                    "referenceVersion": null
+                    }]
                 }),
             )
         });

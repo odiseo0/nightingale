@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CircleNotch } from "@phosphor-icons/react";
+import { ArrowRight, CircleNotch, Info } from "@phosphor-icons/react";
 import {
+  computeLocalGrowth,
   getGrowth,
   type GrowthIndicator,
+  type GrowthPoint,
   type GrowthResponse,
 } from "../../shared/api/clinical";
 import { clinicalErrorMessage } from "./presentation";
@@ -19,7 +21,7 @@ interface Props {
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
 }
 
-/** T36 · Vistas en línea de los cuatro indicadores de crecimiento (sin fabricar percentiles ni curvas locales). */
+/** Vistas de los cinco indicadores de crecimiento (en línea con respaldo local OMS SHA-256). */
 export default function ClinicalGrowthPanel({
   patientId,
   zone,
@@ -28,18 +30,26 @@ export default function ClinicalGrowthPanel({
 }: Props) {
   const [indicator, setIndicator] = useState<GrowthIndicator>("weight_for_age");
   const [loading, setLoading] = useState(true);
+  const [offlineFallback, setOfflineFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GrowthResponse | null>(null);
 
   const loadGrowth = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setOfflineFallback(false);
     try {
       const res = await getGrowth(patientId, indicator);
       setData(res);
-    } catch (err: unknown) {
-      setData(null);
-      setError(clinicalErrorMessage(err));
+    } catch (onlineErr: unknown) {
+      try {
+        const localRes = await computeLocalGrowth(patientId, indicator);
+        setData(localRes);
+        setOfflineFallback(true);
+      } catch {
+        setData(null);
+        setError(clinicalErrorMessage(onlineErr));
+      }
     } finally {
       setLoading(false);
     }
@@ -55,16 +65,27 @@ export default function ClinicalGrowthPanel({
   const points = data?.points ?? [];
   const geometry = buildGrowthChartGeometry(points);
   const latestPoint = points.length > 0 ? points[points.length - 1] : null;
+  const xUnitLabel = indicator === "weight_for_length" ? "cm" : "días";
+  const formatPointAge = (pt: GrowthPoint) =>
+    pt.correctedAgeDays !== null
+      ? `${pt.ageDays} d (corregida: ${pt.correctedAgeDays} d)`
+      : `${pt.ageDays} d`;
 
   return (
-    <section className="pediatric-growth" aria-labelledby="pediatric-growth-title">
+    <section
+      className="pediatric-growth"
+      aria-labelledby="pediatric-growth-title"
+      aria-busy={loading}
+    >
       <div className="pediatric-growth-header">
         <div>
           <h3 id="pediatric-growth-title" tabIndex={-1}>
-            Crecimiento en línea
+            Curvas de crecimiento
           </h3>
           <p className="muted">
-            Consulta remota bajo permiso de mediciones. Sin conexión las tomas locales siguen disponibles en Mediciones.
+            {offlineFallback
+              ? "Evaluación local offline con tablas OMS LMS verificadas (SHA-256). Las tomas siguen disponibles en Mediciones."
+              : "Consulta en línea bajo permiso de mediciones, con respaldo local OMS verificado sin conexión."}
           </p>
         </div>
         <button
@@ -101,8 +122,23 @@ export default function ClinicalGrowthPanel({
           <p className="muted">
             {data?.referenceVersion
               ? `Referencia ${data.referenceVersion}`
-              : "Sin versión de referencia devuelta por la API"}
+              : "Sin versión de referencia devuelta"}
           </p>
+          {(offlineFallback || data?.usesCorrectedAge || data?.velocityGPerDay) && (
+            <div className="pediatric-growth-badges">
+              {offlineFallback && (
+                <span className="badge">Cálculo local offline · OMS SHA-256 verificada</span>
+              )}
+              {data?.usesCorrectedAge && (
+                <span className="badge">Edad gestacional corregida aplicada</span>
+              )}
+              {data?.velocityGPerDay && (
+                <span className="badge tabular-nums" data-tone="neutral">
+                  Velocidad ponderal: {data.velocityGPerDay} g/día
+                </span>
+              )}
+            </div>
+          )}
         </div>
         {latestPoint && (
           <div className="care-overview">
@@ -111,7 +147,7 @@ export default function ClinicalGrowthPanel({
             </strong>
             <span className="muted">
               {formatClinicalKnownDate(latestPoint.measuredAt, zone)} ·{" "}
-              {latestPoint.ageMonths} meses
+              {formatPointAge(latestPoint)}
             </span>
           </div>
         )}
@@ -121,6 +157,17 @@ export default function ClinicalGrowthPanel({
         <p className="notice">
           Falta la fecha de nacimiento en el perfil del paciente para calcular la edad exacta en la comparación de crecimiento.
         </p>
+      )}
+
+      {data?.signals && data.signals.length > 0 && (
+        <ul className="pediatric-signals" aria-label="Señales informativas de crecimiento">
+          {data.signals.map((signal, idx) => (
+            <li key={`${signal.code}-${signal.measuredAt ?? idx}`} className="notice" role="status">
+              <Info size={14} aria-hidden="true" />
+              <span>{signal.message}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
       {loading ? (
@@ -144,14 +191,20 @@ export default function ClinicalGrowthPanel({
         </div>
       ) : points.length === 0 ? (
         <p className="muted">
-          No hay puntos devueltos por la API para este indicador. Registra tomas en Mediciones y sincroniza para ver la serie en línea.
+          {offlineFallback
+            ? "No hay tomas locales suficientes para evaluar este indicador. Registra mediciones del paciente para calcularlo offline."
+            : "No hay puntos devueltos por la API para este indicador. Registra tomas en Mediciones y sincroniza para ver la serie."}
         </p>
       ) : (
         <>
           {geometry && (
             <figure
               className="pediatric-figure"
-              aria-label={`${meta.title}: puntos devueltos por Nightingale API`}
+              aria-label={
+                offlineFallback
+                  ? `${meta.title}: puntos evaluados localmente (OMS LMS)`
+                  : `${meta.title}: puntos devueltos por Nightingale API`
+              }
             >
               <div className="pediatric-plot">
                 <svg viewBox="0 0 720 240" aria-hidden="true">
@@ -165,10 +218,10 @@ export default function ClinicalGrowthPanel({
                     {geometry.minVal.toFixed(1)}
                   </text>
                   <text className="growth-axis" x={52} y={228} textAnchor="start">
-                    {geometry.minAge} m
+                    {geometry.minAge} {xUnitLabel}
                   </text>
                   <text className="growth-axis" x={696} y={228} textAnchor="end">
-                    {geometry.maxAge} m
+                    {geometry.maxAge} {xUnitLabel}
                   </text>
                   {geometry.plotted.length > 1 && (
                     <polyline className="growth-trend" points={geometry.polyline} />
@@ -188,7 +241,12 @@ export default function ClinicalGrowthPanel({
                 <span>
                   {meta.axis} · Unidad: {meta.unit}
                 </span>
-                <span>{points.length} tomas devueltas por la API</span>
+                <span>
+                  {points.length}{" "}
+                  {offlineFallback
+                    ? "tomas evaluadas localmente (OMS LMS)"
+                    : "tomas devueltas por la API"}
+                </span>
               </figcaption>
             </figure>
           )}
@@ -197,13 +255,23 @@ export default function ClinicalGrowthPanel({
             <summary>
               Tabla de puntos y referencias ({points.length})
             </summary>
-            <div className="pediatric-table-wrap">
+            <div
+              className="pediatric-table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-labelledby="pediatric-growth-table-caption"
+            >
               <table className="measurement-table">
-                <caption className="sr-only">{meta.title}</caption>
+                <caption id="pediatric-growth-table-caption" className="sr-only">
+                  {meta.title}
+                </caption>
                 <thead>
                   <tr>
                     <th scope="col">Fecha de toma</th>
                     <th scope="col">Edad</th>
+                    {indicator === "weight_for_length" && (
+                      <th scope="col">Longitud / talla (cm)</th>
+                    )}
                     <th scope="col">Valor ({meta.unit})</th>
                     <th scope="col">Puntaje Z / Referencia</th>
                     <th scope="col">Toma origen</th>
@@ -213,13 +281,21 @@ export default function ClinicalGrowthPanel({
                   {points.map((pt) => (
                     <tr key={`${pt.sourceMeasurementId}-${pt.sourceVersion}`}>
                       <td>{formatClinicalKnownDate(pt.measuredAt, zone)}</td>
-                      <td>{pt.ageMonths} meses</td>
+                      <td>{formatPointAge(pt)}</td>
+                      {indicator === "weight_for_length" && <td>{pt.xValue} cm</td>}
                       <td>
                         {pt.value} {meta.unit}
+                        {pt.lengthHeightAdjustmentCm && (
+                          <span className="small muted">
+                            {" "}
+                            (ajuste {Number(pt.lengthHeightAdjustmentCm) > 0 ? "+" : ""}
+                            {pt.lengthHeightAdjustmentCm} cm)
+                          </span>
+                        )}
                       </td>
                       <td>
                         {pt.zScore !== null
-                          ? `Z: ${pt.zScore}`
+                          ? `Z: ${pt.zScore}${pt.percentile ? ` · P${pt.percentile}` : ""}`
                           : pt.limitExplanation || "Referencia no disponible"}
                       </td>
                       <td>

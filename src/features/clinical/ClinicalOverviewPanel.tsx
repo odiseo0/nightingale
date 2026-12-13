@@ -51,6 +51,10 @@ const MEASUREMENT_LABELS: Record<MeasurementState["kind"], { label: string; unit
   weight: { label: "Peso", unit: "kg" },
   temperature: { label: "Temperatura", unit: "°C" },
   oxygen_saturation: { label: "Saturación", unit: "%" },
+  length: { label: "Longitud", unit: "cm" },
+  height: { label: "Talla (de pie)", unit: "cm" },
+  head_circumference: { label: "Perímetro cefálico", unit: "cm" },
+  respiratory_rate: { label: "Frecuencia respiratoria", unit: "rpm" },
 };
 
 function formatMeasurementValue(item: MeasurementState): string {

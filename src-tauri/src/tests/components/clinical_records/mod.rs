@@ -8,6 +8,7 @@ mod history_privacy_tests;
 mod ipc_tests;
 mod medication_tests;
 mod online_tests;
+mod pediatrics_e2e_tests;
 mod projection_tests;
 mod reconciliation_tests;
 mod reports_support;

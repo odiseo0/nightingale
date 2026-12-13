@@ -52,6 +52,8 @@ pub enum EntityType {
     SpecialtyRecord,
     DentalFinding,
     DentalTreatment,
+    PediatricDevelopmentAssessment,
+    PediatricScreening,
     ClinicalDocument,
 }
 
@@ -166,6 +168,8 @@ impl EntityType {
             Self::SpecialtyRecord => "specialty_record",
             Self::DentalFinding => "dental_finding",
             Self::DentalTreatment => "dental_treatment",
+            Self::PediatricDevelopmentAssessment => "pediatric_development_assessment",
+            Self::PediatricScreening => "pediatric_screening",
             Self::ClinicalDocument => "clinical_document",
         }
     }

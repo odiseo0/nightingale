@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { Plus, Trash, WarningCircle } from "@phosphor-icons/react";
+import { Plus, Trash, Warning, WarningCircle } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import type { EncounterState, EntityView as ClinicalEntityView } from "../../shared/api/clinical";
@@ -19,9 +19,14 @@ import {
   type DocumentDraftSaved,
   type DraftBaseInput,
   type PrescriptionItemInput,
+  type PrescriptionScheduleKind,
   type UpdatePrescriptionDraftInput,
 } from "../../shared/api/clinical-documents";
 import { formatDocumentError } from "./document-helpers";
+import {
+  computePediatricDosing,
+  formatPediatricDosageInstructions,
+} from "./pediatric-dosing-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
 
 interface Props {
@@ -49,6 +54,17 @@ interface RxRowDraft {
   duration: string;
   quantity: string;
   itemNotes: string;
+  weightKgBasis: string;
+  mgPerKgBasis: string;
+  scheduleKind: PrescriptionScheduleKind;
+  conditionText: string;
+  bottlesCount: string;
+  calcDosesPerDay: string;
+  calcConcMg: string;
+  calcConcMl: string;
+  calcDurationDays: string;
+  calcBottleMl: string;
+  calcAdultMaxMg: string;
 }
 
 function emptyRow(key: string): RxRowDraft {
@@ -63,6 +79,17 @@ function emptyRow(key: string): RxRowDraft {
     duration: "",
     quantity: "",
     itemNotes: "",
+    weightKgBasis: "",
+    mgPerKgBasis: "",
+    scheduleKind: "fixed",
+    conditionText: "",
+    bottlesCount: "",
+    calcDosesPerDay: "3",
+    calcConcMg: "250",
+    calcConcMl: "5",
+    calcDurationDays: "7",
+    calcBottleMl: "60",
+    calcAdultMaxMg: "",
   };
 }
 
@@ -81,6 +108,17 @@ function fromStateRows(doc: ClinicalDocumentState | null | undefined): RxRowDraf
     duration: item.duration ?? "",
     quantity: item.quantity ?? "",
     itemNotes: item.itemNotes ?? "",
+    weightKgBasis: item.weightKgBasis ?? "",
+    mgPerKgBasis: item.mgPerKgBasis ?? "",
+    scheduleKind: item.scheduleKind ?? "fixed",
+    conditionText: item.conditionText ?? "",
+    bottlesCount: item.bottlesCount ? String(item.bottlesCount) : "",
+    calcDosesPerDay: "3",
+    calcConcMg: "250",
+    calcConcMl: "5",
+    calcDurationDays: "7",
+    calcBottleMl: "60",
+    calcAdultMaxMg: "",
   }));
 }
 
@@ -90,17 +128,29 @@ function optTrim(value: string): string | null {
 }
 
 function toPayloadItems(rows: RxRowDraft[]): PrescriptionItemInput[] {
-  return rows.map((row) => ({
-    medicationName: row.medicationName.trim(),
-    dosageInstructions: row.dosageInstructions.trim(),
-    strength: optTrim(row.strength),
-    dosageForm: optTrim(row.dosageForm),
-    route: optTrim(row.route),
-    frequency: optTrim(row.frequency),
-    duration: optTrim(row.duration),
-    quantity: optTrim(row.quantity),
-    itemNotes: optTrim(row.itemNotes),
-  }));
+  return rows.map((row) => {
+    const bottlesNum = Number(row.bottlesCount.trim());
+    return {
+      medicationName: row.medicationName.trim(),
+      dosageInstructions: row.dosageInstructions.trim(),
+      strength: optTrim(row.strength),
+      dosageForm: optTrim(row.dosageForm),
+      route: optTrim(row.route),
+      frequency: optTrim(row.frequency),
+      duration: optTrim(row.duration),
+      quantity: optTrim(row.quantity),
+      itemNotes: optTrim(row.itemNotes),
+      weightKgBasis: optTrim(row.weightKgBasis),
+      mgPerKgBasis: optTrim(row.mgPerKgBasis),
+      scheduleKind: row.scheduleKind,
+      conditionText:
+        row.scheduleKind === "conditional" ? optTrim(row.conditionText) : null,
+      bottlesCount:
+        row.bottlesCount.trim() && Number.isInteger(bottlesNum) && bottlesNum >= 1
+          ? bottlesNum
+          : null,
+    };
+  });
 }
 
 function imeSafeEnter(event: KeyboardEvent<HTMLElement>) {
@@ -133,6 +183,12 @@ export default function ClinicalPrescriptionEditorModal({
   const [generalInstructions, setGeneralInstructions] = useState(
     sourceDoc?.generalInstructions ?? "",
   );
+  const [safetyNettingNotes, setSafetyNettingNotes] = useState(
+    sourceDoc?.safetyNettingNotes ?? "",
+  );
+  const [anticipatoryGuidanceNotes, setAnticipatoryGuidanceNotes] = useState(
+    sourceDoc?.anticipatoryGuidanceNotes ?? "",
+  );
   const [appointmentId, setAppointmentId] = useState(
     sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
   );
@@ -149,6 +205,8 @@ export default function ClinicalPrescriptionEditorModal({
       JSON.stringify({
         rows: fromStateRows(sourceDoc).map(({ key: _k, ...rest }) => rest),
         generalInstructions: sourceDoc?.generalInstructions ?? "",
+        safetyNettingNotes: sourceDoc?.safetyNettingNotes ?? "",
+        anticipatoryGuidanceNotes: sourceDoc?.anticipatoryGuidanceNotes ?? "",
         appointmentId: sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
         encounterId: sourceDoc?.encounterId ?? "",
       }),
@@ -159,6 +217,8 @@ export default function ClinicalPrescriptionEditorModal({
     if (!open) return;
     setRows(fromStateRows(sourceDoc));
     setGeneralInstructions(sourceDoc?.generalInstructions ?? "");
+    setSafetyNettingNotes(sourceDoc?.safetyNettingNotes ?? "");
+    setAnticipatoryGuidanceNotes(sourceDoc?.anticipatoryGuidanceNotes ?? "");
     setAppointmentId(sourceDoc?.appointmentId ?? initialAppointmentId ?? "");
     setEncounterId(sourceDoc?.encounterId ?? "");
     setErrors({});
@@ -171,6 +231,8 @@ export default function ClinicalPrescriptionEditorModal({
   const currentSnapshot = JSON.stringify({
     rows: rows.map(({ key: _k, ...rest }) => rest),
     generalInstructions,
+    safetyNettingNotes,
+    anticipatoryGuidanceNotes,
     appointmentId,
     encounterId,
   });
@@ -271,6 +333,12 @@ export default function ClinicalPrescriptionEditorModal({
         nextErrors[dosKey] = dosErr;
         firstInvalidId ??= `${formId}-${dosKey}`;
       }
+      if (row.scheduleKind === "conditional" && !row.conditionText.trim()) {
+        const condKey = `row-${idx}-cond`;
+        nextErrors[condKey] =
+          "Indique la condición de uso para un medicamento condicional.";
+        firstInvalidId ??= `${formId}-cond-${idx}`;
+      }
     });
 
     const genErr = validateField("generalInstructions", generalInstructions);
@@ -295,6 +363,8 @@ export default function ClinicalPrescriptionEditorModal({
       const nextAppt = appointmentId.trim() || null;
       const nextEnc = encounterId.trim() || null;
       const nextGeneral = optTrim(generalInstructions);
+      const nextSafety = optTrim(safetyNettingNotes);
+      const nextGuidance = optTrim(anticipatoryGuidanceNotes);
 
       let saved: DocumentDraftSaved;
       if (mode === "edit" && editingView) {
@@ -312,6 +382,12 @@ export default function ClinicalPrescriptionEditorModal({
         if (nextGeneral !== (prev.generalInstructions ?? null)) {
           patch.generalInstructions = nextGeneral;
         }
+        if (nextSafety !== (prev.safetyNettingNotes ?? null)) {
+          patch.safetyNettingNotes = nextSafety;
+        }
+        if (nextGuidance !== (prev.anticipatoryGuidanceNotes ?? null)) {
+          patch.anticipatoryGuidanceNotes = nextGuidance;
+        }
         saved = await updatePrescriptionDraft({
           documentId: editingView.documentId,
           base,
@@ -324,6 +400,8 @@ export default function ClinicalPrescriptionEditorModal({
           encounterId: nextEnc,
           items: payloadItems,
           generalInstructions: nextGeneral,
+          safetyNettingNotes: nextSafety,
+          anticipatoryGuidanceNotes: nextGuidance,
         });
       }
 
@@ -510,7 +588,212 @@ export default function ClinicalPrescriptionEditorModal({
                         onChange={(e) => updateRow(idx, { itemNotes: e.target.value })}
                       />
                     </div>
+                    <div className="field">
+                      <label htmlFor={`${formId}-sched-${idx}`}>Tipo de pauta</label>
+                      <select
+                        id={`${formId}-sched-${idx}`}
+                        value={row.scheduleKind}
+                        onChange={(e) =>
+                          updateRow(idx, {
+                            scheduleKind: e.target.value as PrescriptionScheduleKind,
+                          })
+                        }
+                      >
+                        <option value="fixed">Fijo (horario regular)</option>
+                        <option value="conditional">Condicional (si presenta síntoma)</option>
+                      </select>
+                    </div>
+                    {row.scheduleKind === "conditional" && (
+                      <div className="field">
+                        <label htmlFor={`${formId}-cond-${idx}`}>Condición de uso</label>
+                        <input
+                          id={`${formId}-cond-${idx}`}
+                          type="text"
+                          maxLength={240}
+                          value={row.conditionText}
+                          aria-invalid={errors[`row-${idx}-cond`] ? true : undefined}
+                          aria-describedby={
+                            errors[`row-${idx}-cond`] ? `${formId}-cond-${idx}-err` : undefined
+                          }
+                          placeholder="Ej. Si fiebre >= 38.5 °C"
+                          onChange={(e) => updateRow(idx, { conditionText: e.target.value })}
+                        />
+                        {errors[`row-${idx}-cond`] && (
+                          <p id={`${formId}-cond-${idx}-err`} className="field-error small">
+                            {errors[`row-${idx}-cond`]}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <div className="field">
+                      <label htmlFor={`${formId}-bottles-${idx}`}>Frascos / envases</label>
+                      <input
+                        id={`${formId}-bottles-${idx}`}
+                        type="number"
+                        min={1}
+                        max={99}
+                        className="tabular-nums"
+                        value={row.bottlesCount}
+                        onChange={(e) => updateRow(idx, { bottlesCount: e.target.value })}
+                      />
+                    </div>
                   </div>
+                </details>
+
+                <details className="cd-disclosure">
+                  <summary>
+                    Calculadora ponderal editable (4 pasos · referencia sin auto-llenado)
+                  </summary>
+                  <fieldset className="cd-dosing-calc">
+                    <legend>Cálculo aritmético ponderal (editable por el profesional)</legend>
+                    <div className="cd-item-row-grid">
+                      <div className="field">
+                        <label htmlFor={`${formId}-w-${idx}`}>Peso (kg)</label>
+                        <input
+                          id={`${formId}-w-${idx}`}
+                          type="text"
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          value={row.weightKgBasis}
+                          onChange={(e) => updateRow(idx, { weightKgBasis: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-mgkg-${idx}`}>Dosis (mg/kg/día)</label>
+                        <input
+                          id={`${formId}-mgkg-${idx}`}
+                          type="text"
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          value={row.mgPerKgBasis}
+                          onChange={(e) => updateRow(idx, { mgPerKgBasis: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-tomas-${idx}`}>Tomas / día</label>
+                        <input
+                          id={`${formId}-tomas-${idx}`}
+                          type="number"
+                          min={1}
+                          max={24}
+                          className="tabular-nums"
+                          value={row.calcDosesPerDay}
+                          onChange={(e) => updateRow(idx, { calcDosesPerDay: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-cmg-${idx}`}>Concentración (mg)</label>
+                        <input
+                          id={`${formId}-cmg-${idx}`}
+                          type="text"
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          value={row.calcConcMg}
+                          onChange={(e) => updateRow(idx, { calcConcMg: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-cml-${idx}`}>Por cada (ml)</label>
+                        <input
+                          id={`${formId}-cml-${idx}`}
+                          type="text"
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          value={row.calcConcMl}
+                          onChange={(e) => updateRow(idx, { calcConcMl: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-dur-${idx}`}>Duración (días)</label>
+                        <input
+                          id={`${formId}-dur-${idx}`}
+                          type="number"
+                          min={1}
+                          max={365}
+                          className="tabular-nums"
+                          value={row.calcDurationDays}
+                          onChange={(e) => updateRow(idx, { calcDurationDays: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-bvol-${idx}`}>Volumen frasco (ml)</label>
+                        <input
+                          id={`${formId}-bvol-${idx}`}
+                          type="text"
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          value={row.calcBottleMl}
+                          onChange={(e) => updateRow(idx, { calcBottleMl: e.target.value })}
+                        />
+                      </div>
+                      <div className="field">
+                        <label htmlFor={`${formId}-amax-${idx}`}>Tope adulto (mg/día)</label>
+                        <input
+                          id={`${formId}-amax-${idx}`}
+                          type="text"
+                          inputMode="decimal"
+                          className="tabular-nums"
+                          value={row.calcAdultMaxMg}
+                          onChange={(e) => updateRow(idx, { calcAdultMaxMg: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    {(() => {
+                      const calc = computePediatricDosing({
+                        medicationName: row.medicationName,
+                        weightKg: row.weightKgBasis,
+                        mgPerKgPerDay: row.mgPerKgBasis,
+                        dosesPerDay: row.calcDosesPerDay,
+                        concentrationMg: row.calcConcMg,
+                        concentrationMl: row.calcConcMl,
+                        durationDays: row.calcDurationDays,
+                        bottleVolumeMl: row.calcBottleMl,
+                        adultMaxDailyMg: row.calcAdultMaxMg,
+                      });
+                      if (!calc.ok) {
+                        return <p className="small muted">{calc.error}</p>;
+                      }
+                      const r = calc.result;
+                      return (
+                        <div className="cd-dosing-steps">
+                          <p className="small tabular-nums">
+                            <strong>Paso 1:</strong> {r.dailyMg} mg/día ·{" "}
+                            <strong>Paso 2:</strong> {r.doseMg} mg/toma ·{" "}
+                            <strong>Paso 3:</strong> {r.roundedDoseMl} ml/toma (redondeo 0.5 ml) ·{" "}
+                            <strong>Paso 4:</strong> {r.totalVolumeMl} ml totales
+                            {r.bottlesCount !== null ? ` (${r.bottlesCount} frasco(s))` : ""}
+                          </p>
+                          {r.notices.map((n, ni) => (
+                            <p key={ni} className="notice small" role="status">
+                              <Warning size={14} aria-hidden="true" />
+                              <span>{n}</span>
+                            </p>
+                          ))}
+                          <div>
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              onClick={() =>
+                                updateRow(idx, {
+                                  dosageInstructions: formatPediatricDosageInstructions(
+                                    r.roundedDoseMl,
+                                    Number(row.calcDosesPerDay) || 1,
+                                    Number(row.calcDurationDays) || 1,
+                                  ),
+                                  strength: `${row.calcConcMg.trim()} mg / ${row.calcConcMl.trim()} ml`,
+                                  duration: `${row.calcDurationDays.trim()} días`,
+                                  bottlesCount: r.bottlesCount ? String(r.bottlesCount) : row.bottlesCount,
+                                  quantity: r.bottlesCount ? `${r.bottlesCount} frasco(s)` : row.quantity,
+                                })
+                              }
+                            >
+                              Aplicar al medicamento (editable)
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </fieldset>
                 </details>
               </div>
             );
@@ -551,6 +834,36 @@ export default function ClinicalPrescriptionEditorModal({
                 {errors.generalInstructions}
               </p>
             )}
+          </div>
+
+          <div className="field">
+            <label htmlFor={`${formId}-safety`}>Signos de alarma (safety-netting · opcional)</label>
+            <textarea
+              id={`${formId}-safety`}
+              rows={2}
+              maxLength={2000}
+              value={safetyNettingNotes}
+              placeholder="Ej. Acudir a urgencias si dificultad respiratoria, rechazo persistente de vía oral o decaimiento marcado."
+              onChange={(e) => {
+                setConfirmDiscard(false);
+                setSafetyNettingNotes(e.target.value);
+              }}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor={`${formId}-guidance`}>Guías anticipatorias para cuidadores (opcional)</label>
+            <textarea
+              id={`${formId}-guidance`}
+              rows={2}
+              maxLength={2000}
+              value={anticipatoryGuidanceNotes}
+              placeholder="Ej. Hidratación fraccionada, lavado nasal y control evolutivo en 48 h."
+              onChange={(e) => {
+                setConfirmDiscard(false);
+                setAnticipatoryGuidanceNotes(e.target.value);
+              }}
+            />
           </div>
 
           <div className="cd-item-row-grid">

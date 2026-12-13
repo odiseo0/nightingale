@@ -30,6 +30,7 @@ fn account() -> AccountView {
         location_country: "VE".into(),
         policy: AccountPolicy::new(15).unwrap(),
         status: AccountStatus::Active,
+        enabled_specialty_modules: vec![],
         version: 1,
         updated_at: None,
     }

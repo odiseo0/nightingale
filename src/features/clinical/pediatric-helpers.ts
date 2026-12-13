@@ -3,6 +3,9 @@ import type {
   EntityView,
   GrowthIndicator,
   GrowthPoint,
+  ScreeningInstrumentCode,
+  ScreeningRiskBand,
+  SphereStatus,
 } from "../../shared/api/clinical.ts";
 import { isValidClinicalDate } from "./record-helpers.ts";
 
@@ -20,28 +23,35 @@ export const GROWTH_INDICATORS: GrowthIndicatorMeta[] = [
     tab: "Peso para edad",
     title: "Peso para la edad",
     unit: "kg",
-    axis: "Edad (meses)",
+    axis: "Edad (días)",
   },
   {
     id: "length_height_for_age",
     tab: "Longitud / talla",
     title: "Longitud o talla para la edad",
     unit: "cm",
-    axis: "Edad (meses)",
+    axis: "Edad (días)",
   },
   {
     id: "weight_for_length",
     tab: "Peso / longitud",
-    title: "Peso para la longitud",
+    title: "Peso para la longitud o talla",
     unit: "kg",
-    axis: "Edad (meses)",
+    axis: "Longitud / talla (cm)",
   },
   {
     id: "bmi_for_age",
     tab: "IMC para edad",
     title: "Índice de masa corporal para la edad",
     unit: "kg/m²",
-    axis: "Edad (meses)",
+    axis: "Edad (días)",
+  },
+  {
+    id: "head_circumference_for_age",
+    tab: "Perímetro cefálico",
+    title: "Perímetro cefálico para la edad",
+    unit: "cm",
+    axis: "Edad (días)",
   },
 ];
 
@@ -275,11 +285,18 @@ export function buildGrowthChartGeometry(
   height = 240,
 ): GrowthChartGeometry | null {
   const numeric = points
-    .map((point) => ({ point, num: Number(point.value) }))
-    .filter((entry) => Number.isFinite(entry.num));
+    .map((point) => {
+      const num = Number(point.value);
+      const xRaw = Number(point.xValue);
+      const xNum = Number.isFinite(xRaw)
+        ? xRaw
+        : (point.correctedAgeDays ?? point.ageDays);
+      return { point, num, xNum };
+    })
+    .filter((entry) => Number.isFinite(entry.num) && Number.isFinite(entry.xNum));
   if (numeric.length === 0) return null;
 
-  const ages = numeric.map((e) => e.point.ageMonths);
+  const ages = numeric.map((e) => e.xNum);
   const vals = numeric.map((e) => e.num);
 
   let minAge = Math.min(...ages);
@@ -305,9 +322,9 @@ export function buildGrowthChartGeometry(
   const top = 16;
   const bottom = height - 32;
 
-  const plotted = numeric.map(({ point, num }) => {
+  const plotted = numeric.map(({ point, num, xNum }) => {
     const cx =
-      left + ((point.ageMonths - minAge) / (maxAge - minAge)) * (right - left);
+      left + ((xNum - minAge) / (maxAge - minAge)) * (right - left);
     const cy = bottom - ((num - minVal) / (maxVal - minVal)) * (bottom - top);
     return {
       point,
@@ -323,4 +340,205 @@ export function buildGrowthChartGeometry(
     .join(" ");
 
   return { minAge, maxAge, minVal, maxVal, plotted, polyline };
+}
+
+export const SPHERE_STATUS_LABELS: Record<SphereStatus, string> = {
+  expected: "Acorde a la edad",
+  monitor: "En observación",
+  concern: "Signo de alerta",
+  not_evaluated: "No evaluado",
+};
+
+export interface ScreeningInstrumentMeta {
+  code: ScreeningInstrumentCode;
+  label: string;
+  maxScore: number | null;
+  recommendedAge: string;
+  note: string;
+}
+
+export const SCREENING_INSTRUMENTS: ScreeningInstrumentMeta[] = [
+  {
+    code: "mchat_rf",
+    label: "M-CHAT-R/F (Autismo)",
+    maxScore: 20,
+    recommendedAge: "18 y 24 meses",
+    note: "Puntaje 0–20 (0–2 bajo, 3–7 seguimiento, >=8 alto riesgo).",
+  },
+  {
+    code: "asq3",
+    label: "ASQ-3 (Desarrollo)",
+    maxScore: null,
+    recommendedAge: "2–60 meses",
+    note: "Cuestionario por edades y 5 dominios del desarrollo.",
+  },
+  {
+    code: "phq9a",
+    label: "PHQ-9A (Salud mental adolescente)",
+    maxScore: 27,
+    recommendedAge: "12–18 años",
+    note: "Puntaje 0–27 para tamizaje de síntomas depresivos en adolescentes.",
+  },
+  {
+    code: "epds",
+    label: "EPDS (Depresión posparto cuidador)",
+    maxScore: 30,
+    recommendedAge: "Controles 1–6 meses",
+    note: "Puntaje 0–30 orientativo para bienestar materno/cuidador.",
+  },
+  {
+    code: "newborn_metabolic",
+    label: "Tamizaje metabólico neonatal",
+    maxScore: null,
+    recommendedAge: "Recién nacido (48 h–7 d)",
+    note: "Pesquisa neonatal endocrino-metabólica.",
+  },
+  {
+    code: "newborn_hearing",
+    label: "Tamizaje auditivo neonatal",
+    maxScore: null,
+    recommendedAge: "Recién nacido (< 1 mes)",
+    note: "Emisiones otoacústicas o potenciales evocados.",
+  },
+  {
+    code: "newborn_pulse_ox",
+    label: "Oximetría de pulso neonatal",
+    maxScore: null,
+    recommendedAge: "Recién nacido (24–48 h)",
+    note: "Tamizaje de cardiopatías congénitas críticas.",
+  },
+  {
+    code: "red_reflex",
+    label: "Reflejo rojo ocular (Bruckner)",
+    maxScore: null,
+    recommendedAge: "Recién nacido y lactante",
+    note: "Descarte precoz de leucocoria u opacidad de medios.",
+  },
+  {
+    code: "visual_acuity",
+    label: "Agudeza visual",
+    maxScore: null,
+    recommendedAge: ">= 3 años",
+    note: "Tamizaje visual periódico en preescolar y escolar.",
+  },
+  {
+    code: "audiometry",
+    label: "Audiometría / tamizaje auditivo",
+    maxScore: null,
+    recommendedAge: ">= 4 años",
+    note: "Control auditivo escolar o ante retraso del lenguaje.",
+  },
+  {
+    code: "hemoglobin_12m",
+    label: "Hemoglobina / tamizaje de anemia",
+    maxScore: null,
+    recommendedAge: "9–12 meses",
+    note: "Pesquisa de anemia ferropénica en el primer año.",
+  },
+];
+
+export const SCREENING_RISK_BAND_LABELS: Record<ScreeningRiskBand, string> = {
+  low: "Riesgo bajo",
+  medium: "Riesgo medio / seguimiento",
+  high: "Riesgo alto",
+  pass: "Pasa / adecuado",
+  refer: "Referir / ampliar estudio",
+  not_applicable: "No aplica",
+};
+
+export interface WellChildStageInfo {
+  stageLabel: string;
+  focus: string;
+  recommendedScreenings: string;
+}
+
+export function wellChildAgeStage(ageDays: number | null): WellChildStageInfo {
+  if (ageDays === null) {
+    return {
+      stageLabel: "Edad sin registrar",
+      focus: "Registra la fecha de nacimiento para orientar hitos y tamizajes por edad.",
+      recommendedScreenings: "Sin sugerencias automáticas por edad.",
+    };
+  }
+  if (ageDays <= 28) {
+    return {
+      stageLabel: "Recién nacido (0–28 días)",
+      focus: "Vínculo, lactancia, pérdida/recuperación ponderal, reflejo rojo y signos de alarma.",
+      recommendedScreenings: "Tamizaje metabólico, auditivo, oximetría neonatal y reflejo rojo.",
+    };
+  }
+  if (ageDays <= 364) {
+    return {
+      stageLabel: "Lactante menor (1–11 meses)",
+      focus: "Sostén cefálico, sedestación, sonrisa social, balbuceo y esquema inicial de vacunas.",
+      recommendedScreenings: "ASQ-3, EPDS (cuidador) y hemoglobina hacia los 9–12 meses.",
+    };
+  }
+  if (ageDays <= 730) {
+    return {
+      stageLabel: "Lactante mayor (12–24 meses)",
+      focus: "Marcha independiente, primeras palabras, señalamiento y refuerzos de 12–18 meses.",
+      recommendedScreenings: "M-CHAT-R/F a los 18 y 24 meses + ASQ-3.",
+    };
+  }
+  if (ageDays <= 1825) {
+    return {
+      stageLabel: "Preescolar (2–5 años)",
+      focus: "Lenguaje en frases, motricidad fina, control de esfínteres y presión arterial desde los 3 años.",
+      recommendedScreenings: "ASQ-3, agudeza visual (>=3 a) y audiometría (>=4 a).",
+    };
+  }
+  if (ageDays <= 4379) {
+    return {
+      stageLabel: "Escolar (6–11 años)",
+      focus: "Rendimiento escolar, socialización, hábitos de sueño/alimentación y PA AAP 2017.",
+      recommendedScreenings: "Agudeza visual, audición y seguimiento vacunal (VPH / Tdap).",
+    };
+  }
+  return {
+    stageLabel: "Adolescente (12–18 años)",
+    focus: "Autonomía, salud emocional, desarrollo puberal y prevención de riesgos.",
+    recommendedScreenings: "PHQ-9A, agudeza visual y refuerzos adolescentes.",
+  };
+}
+
+export function validatePediatricDevelopmentDraft(input: {
+  ageMonthsText: string;
+  regressionDetected: boolean;
+  regressionNotes: string;
+}): { ok: true; ageMonths: number } | { ok: false; error: string } {
+  const clean = input.ageMonthsText.trim();
+  if (!/^\d+$/.test(clean)) {
+    return { ok: false, error: "Indica la edad en meses como número entero." };
+  }
+  const ageMonths = Number(clean);
+  if (!Number.isInteger(ageMonths) || ageMonths < 0 || ageMonths > 240) {
+    return { ok: false, error: "La edad en meses debe estar entre 0 y 240." };
+  }
+  if (input.regressionDetected && input.regressionNotes.trim().length > 1000) {
+    return { ok: false, error: "Las notas de regresión no pueden superar 1000 caracteres." };
+  }
+  return { ok: true, ageMonths };
+}
+
+export function validatePediatricScreeningDraft(input: {
+  instrumentCode: ScreeningInstrumentCode;
+  rawScoreText: string;
+}): { ok: true; rawScore: string | null } | { ok: false; error: string } {
+  const clean = input.rawScoreText.trim();
+  if (!clean) {
+    return { ok: true, rawScore: null };
+  }
+  const num = Number(clean);
+  if (!Number.isFinite(num) || num < 0) {
+    return { ok: false, error: "El puntaje debe ser un número mayor o igual a 0." };
+  }
+  const meta = SCREENING_INSTRUMENTS.find((i) => i.code === input.instrumentCode);
+  if (meta?.maxScore !== null && meta?.maxScore !== undefined && num > meta.maxScore) {
+    return {
+      ok: false,
+      error: `El puntaje de ${meta.label} no puede exceder ${meta.maxScore}.`,
+    };
+  }
+  return { ok: true, rawScore: clean };
 }

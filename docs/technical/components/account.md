@@ -3,9 +3,10 @@
 Responsabilidad: vista aceptada de la cuenta seleccionada, preferencias de este
 dispositivo y cambios administrativos con conexión. También administra los permisos clínicos de miembros mediante la operación online contratada; no posee credenciales.
 
-Datos: `account_view` y `account_preferences`, migración `0005_account`.
+Datos: `account_view` y `account_preferences`, migraciones `0005_account` y `0018_account_specialty_modules`.
 Cada fila tiene ámbito de cuenta, usuario y dispositivo. Solo el proyector escribe
 la vista; las preferencias se guardan sin Outbox y no sustituyen la política central.
+`enabled_specialty_modules` persiste los módulos clínicos habilitados por cuenta (`pediatrics`, `neonatology`, `adolescent_medicine`, `dentistry`, `orthodontics`, `endodontics`, `pediatric_dentistry`) mediante la operación online `UpdateAccountSpecialtyModules` (`account_update_specialty_modules` con `expectedVersion`). Desactivar un módulo oculta la captura activa en `ClinicalRecordPage.tsx` y mantiene legibles los registros históricos existentes.
 
 API de C01: get_account_view, get_preferences, set_preference,
 update_account_details, update_account_policy y set_account_status.

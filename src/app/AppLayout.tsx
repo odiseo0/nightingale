@@ -248,12 +248,10 @@ export default function AppLayout() {
             <Gear size={18} aria-hidden="true" />
             <span>Configuración</span>
           </Link>
-          {!signedIn && (
-            <NavLink to="/acceso" className="nav-link nav-link--wide">
-              <SignIn size={18} aria-hidden="true" />
-              <span>Acceso</span>
-            </NavLink>
-          )}
+          <NavLink to="/acceso" className="nav-link nav-link--wide">
+            <SignIn size={18} aria-hidden="true" />
+            <span>Acceso</span>
+          </NavLink>
           {attentionCount > 0 && (
             <NavLink to="/cambios" className="nav-link nav-link--wide">
               <ArrowsClockwise size={18} aria-hidden="true" />

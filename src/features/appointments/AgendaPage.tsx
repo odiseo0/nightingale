@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   CalendarBlank,
   CaretLeft,
@@ -383,9 +384,14 @@ export default function AgendaPage() {
           La agenda solo muestra datos locales de una cuenta activa; no se presenta
           como vacía globalmente. Activa una cuenta y vuelve a intentarlo.
         </p>
-        <button type="button" className="btn" onClick={() => void loadContext()}>
-          Reintentar
-        </button>
+        <div className="toolbar">
+          <Link to="/acceso" className="btn btn--primary">
+            Ir a Acceso
+          </Link>
+          <button type="button" className="btn" onClick={() => void loadContext()}>
+            Reintentar
+          </button>
+        </div>
       </div>
     );
   }

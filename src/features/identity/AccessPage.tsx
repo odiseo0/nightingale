@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, CircleNotch, SignIn, SignOut, X } from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
 import {
-  activateAccount, beginLogin, cancelLogin, completeLogin, getCoreStatus, listAccounts, logout,
+  activateAccount, beginLogin, cancelLogin, completeLogin, getCoreStatus, listAccounts, logout, syncNow,
   type AccountChoice, type CoreStatus,
 } from "../../shared/api/identity";
 import {
@@ -31,19 +31,27 @@ export default function AccessPage() {
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     try {
-      const [status, screen] = await Promise.all([getCoreStatus(), getAccountView()]);
+      const status = await getCoreStatus();
       if (request !== generation.current) return;
       setCore(status);
-      setAccountLabel(screen.account?.displayName ?? null);
       if (status.signedIn && !status.accountId) {
-        const choices = await listAccounts();
-        if (request === generation.current) setAccounts(choices);
+        const choices = await listAccounts().catch(() => null);
+        if (request === generation.current && choices) setAccounts(choices);
       }
       if (status.accountId) {
-        const [booking, rules] = await Promise.all([getBookingContext(), listRules()]);
+        const [screen, booking, rules] = await Promise.all([
+          getAccountView().catch(() => null),
+          getBookingContext().catch(() => null),
+          listRules().catch(() => null),
+        ]);
         if (request !== generation.current) return;
+        setAccountLabel(screen?.account?.displayName ?? null);
         setContext(booking);
-        setRuleCount(rules.length);
+        setRuleCount(rules ? rules.length : null);
+      } else {
+        setAccountLabel(null);
+        setContext(null);
+        setRuleCount(null);
       }
       setPhase("ready");
     } catch {
@@ -56,6 +64,11 @@ export default function AccessPage() {
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => { generation.current += 1; window.clearInterval(timer); };
   }, [refresh]);
+
+  async function activateAndSync(accountId: string) {
+    await activateAccount(accountId);
+    await syncNow().catch(() => null);
+  }
 
   async function act(name: string, work: () => Promise<unknown>, success?: string) {
     setBusy(name);
@@ -153,7 +166,12 @@ export default function AccessPage() {
               disabled={!!busy || !core?.configured}
               onClick={() => void act("login", async () => {
                 await beginLogin();
-                setAccounts(await completeLogin());
+                const choices = await completeLogin();
+                setAccounts(choices);
+                const activeChoices = choices.filter((item) => item.status === "active");
+                if (activeChoices.length === 1) {
+                  await activateAndSync(activeChoices[0].id);
+                }
               })}
             >
               <SignIn size={16} aria-hidden="true" />
@@ -178,17 +196,15 @@ export default function AccessPage() {
                 ? `Cuenta activa${accountLabel ? `: ${accountLabel}` : ""}.`
                 : "Sesión iniciada. Elige la cuenta de esta consulta."}
             </p>
-            {core.accountId && (
-              <button
-                type="button"
-                className="btn"
-                disabled={!!busy}
-                onClick={() => void act("logout", async () => { await logout(); setAccounts([]); setContext(null); })}
-              >
-                <SignOut size={16} aria-hidden="true" />
-                Cerrar sesión local
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn"
+              disabled={!!busy}
+              onClick={() => void act("logout", async () => { await logout(); setAccounts([]); setContext(null); })}
+            >
+              <SignOut size={16} aria-hidden="true" />
+              Cerrar sesión local
+            </button>
           </div>
         )}
 
@@ -198,9 +214,9 @@ export default function AccessPage() {
               <li key={account.id}>
                 <button
                   type="button"
-                  className="btn"
+                  className={core?.accountId ? "btn" : "btn btn--primary"}
                   disabled={!!busy || account.status !== "active"}
-                  onClick={() => void act("activate", () => activateAccount(account.id), "Cuenta activada. Preparando los datos iniciales.")}
+                  onClick={() => void act("activate", () => activateAndSync(account.id), "Cuenta activada. Preparando los datos iniciales.")}
                 >
                   {account.displayName}
                   {account.id === core?.accountId ? " · Actual" : ""}

@@ -17,6 +17,7 @@ import {
   type DentalTreatmentStatus,
   type EncounterState,
   type EntityView,
+  type OdontogramLayer,
 } from "../../shared/api/clinical";
 import { clinicalErrorMessage } from "./presentation";
 import {
@@ -29,7 +30,10 @@ import {
   DENTAL_SURFACE_LABELS,
   DENTAL_TREATMENT_KIND_LABELS,
   DENTAL_TREATMENT_STATUS_LABELS,
+  ODONTOGRAM_LAYER_LABELS,
+  effectiveOdontogramLayer,
   hasDuplicateActiveDentalFinding,
+  isPreexistingFinding,
 } from "./specialty-helpers";
 
 interface FindingModalProps {
@@ -63,6 +67,7 @@ export function DentalFindingEditorModal({
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
 
+  const [layer, setLayer] = useState<OdontogramLayer>("active_finding");
   const [findingKind, setFindingKind] = useState<DentalFindingKind>("caries");
   const [surface, setSurface] = useState<DentalSurface | "">("");
   const [recordedDate, setRecordedDate] = useState("");
@@ -80,12 +85,14 @@ export function DentalFindingEditorModal({
     if (!open) return;
     setError(null);
     if (current) {
+      setLayer(effectiveOdontogramLayer(current));
       setFindingKind(current.findingKind);
       setSurface(current.surface ?? "");
       setRecordedDate(current.recordedDate ?? "");
       setEncounterId(current.encounterId ?? "");
       setNote(current.note ?? "");
     } else {
+      setLayer("active_finding");
       setFindingKind("caries");
       setSurface("");
       setRecordedDate(new Date().toISOString().slice(0, 10));
@@ -98,6 +105,11 @@ export function DentalFindingEditorModal({
     event.preventDefault();
     if (busyRef.current) return;
 
+    if (isEditing && current && isPreexistingFinding(current)) {
+      setError("La capa preexistente es inmutable y no puede editarse.");
+      return;
+    }
+
     const trimmedDate = recordedDate.trim();
     if (trimmedDate && !isValidClinicalDate(trimmedDate)) {
       setError("La fecha conocida debe usar formato AAAA, AAAA-MM o AAAA-MM-DD.");
@@ -108,11 +120,11 @@ export function DentalFindingEditorModal({
     if (
       hasDuplicateActiveDentalFinding(
         allFindings,
-        { toothFdi, findingKind, surface: normalizedSurface },
+        { layer, toothFdi, findingKind, surface: normalizedSurface },
         current?.findingId,
       )
     ) {
-      setError("Ya existe un hallazgo activo de este tipo y superficie en la pieza.");
+      setError("Ya existe un registro activo de este tipo y superficie en esta capa y pieza.");
       return;
     }
 
@@ -129,6 +141,7 @@ export function DentalFindingEditorModal({
           return;
         }
         const patch: Record<string, unknown> = {};
+        if (layer !== effectiveOdontogramLayer(current)) patch.layer = layer;
         if (findingKind !== current.findingKind) patch.findingKind = findingKind;
         if (normalizedSurface !== (current.surface ?? null)) {
           patch.surface = normalizedSurface;
@@ -142,6 +155,7 @@ export function DentalFindingEditorModal({
         }
       } else {
         await recordDentalFinding({
+          layer,
           toothFdi,
           findingKind,
           surface: normalizedSurface,
@@ -181,6 +195,30 @@ export function DentalFindingEditorModal({
             {error}
           </p>
         )}
+
+        <div className="field">
+          <label htmlFor={`${formId}-layer`}>
+            Capa del odontograma <span aria-hidden="true">*</span>
+          </label>
+          <select
+            id={`${formId}-layer`}
+            value={layer}
+            onChange={(e) => setLayer(e.target.value as OdontogramLayer)}
+          >
+            {(Object.keys(ODONTOGRAM_LAYER_LABELS) as OdontogramLayer[])
+              .filter((option) => !isEditing || option !== "preexisting")
+              .map((option) => (
+                <option key={option} value={option}>
+                  {ODONTOGRAM_LAYER_LABELS[option]}
+                </option>
+              ))}
+          </select>
+          {!isEditing && layer === "preexisting" && (
+            <p className="muted">
+              Las preexistencias quedan inmutables tras su registro; solo admiten anulación con motivo.
+            </p>
+          )}
+        </div>
 
         <div className="clinical-editor-grid">
           <div className="field">
@@ -636,6 +674,13 @@ export function DentalInvalidateModal({
       maxWidth={500}
     >
       <p className="muted">{patientName}</p>
+      {target?.kind === "finding" &&
+        visibleClinical(target.row) &&
+        isPreexistingFinding(visibleClinical(target.row)!) && (
+          <p className="notice" role="status">
+            Este registro pertenece a la capa preexistente (inmutable) y requiere un motivo explícito para anularse por error de captura.
+          </p>
+        )}
       <form
         id={`${formId}-invalidate`}
         className="clinical-editor-form"

@@ -38,6 +38,8 @@ fn parse_doc_type(raw: &str) -> Result<DocumentType> {
     match raw {
         "prescription" => Ok(DocumentType::Prescription),
         "diagnostic_order" => Ok(DocumentType::DiagnosticOrder),
+        "parent_guidance" => Ok(DocumentType::ParentGuidance),
+        "informed_consent" => Ok(DocumentType::InformedConsent),
         _ => Err(ClinicalDocumentError::internal(
             "tipo de documento almacenado inválido",
         )),

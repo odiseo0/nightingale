@@ -1,8 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type DocumentType = "prescription" | "diagnostic_order" | "parent_guidance";
+export type DocumentType =
+  | "prescription"
+  | "diagnostic_order"
+  | "parent_guidance"
+  | "informed_consent";
 export type DocumentStatus = "draft" | "issued" | "superseded" | "voided";
-export type CopyKind = "pharmacy" | "patient" | "diagnostic_order" | "parent_guidance";
+export type CopyKind =
+  | "pharmacy"
+  | "patient"
+  | "diagnostic_order"
+  | "parent_guidance"
+  | "informed_consent";
 export type PrescriptionScheduleKind = "fixed" | "conditional";
 export type ArtifactStatus = "pending" | "ready" | "failed";
 export type DocumentEventKind = "created" | "updated" | "issued" | "superseded" | "voided";
@@ -112,6 +121,10 @@ export interface ClinicalDocumentState {
   safetyNettingNotes?: string | null;
   anticipatoryGuidanceNotes?: string | null;
   clinicalReason: string | null;
+  procedureName?: string | null;
+  teethFdi?: number[] | null;
+  specificRisks?: string | null;
+  alternativesDiscussed?: string | null;
   headerSnapshot: AccountHeaderSnapshot | null;
   professionalSnapshot: ProfessionalSnapshot | null;
   patientSnapshot: PatientSnapshot | null;
@@ -200,6 +213,27 @@ export interface UpdateDiagnosticOrderDraftInput {
   encounterId?: string | null;
   clinicalReason?: string;
   items?: DiagnosticOrderItemInput[];
+  generalInstructions?: string | null;
+}
+
+export interface CreateInformedConsentDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  procedureName: string;
+  teethFdi?: number[] | null;
+  specificRisks: string;
+  alternativesDiscussed?: string | null;
+  generalInstructions?: string | null;
+}
+
+export interface UpdateInformedConsentDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  procedureName?: string;
+  teethFdi?: number[] | null;
+  specificRisks?: string;
+  alternativesDiscussed?: string | null;
   generalInstructions?: string | null;
 }
 
@@ -292,6 +326,15 @@ export const updateDiagnosticOrderDraft = (request: {
   base: DraftBaseInput;
   patch: UpdateDiagnosticOrderDraftInput;
 }) => invoke<DocumentDraftSaved>("clinical_documents_update_diagnostic_order_draft", { request });
+
+export const createInformedConsentDraft = (request: CreateInformedConsentDraftInput) =>
+  invoke<DocumentDraftSaved>("clinical_documents_create_informed_consent_draft", { request });
+
+export const updateInformedConsentDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdateInformedConsentDraftInput;
+}) => invoke<DocumentDraftSaved>("clinical_documents_update_informed_consent_draft", { request });
 
 export const emitClinicalDocument = (request: {
   documentId: string;

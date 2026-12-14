@@ -354,6 +354,21 @@ pub fn stage_three_view(entity_type: &str) -> Option<StageThreeView> {
             entity_type: "dental_treatment",
             parents: &[("finding_id", "findingId")],
         },
+        "dental_periodontal_chart" => StageThreeView {
+            table: "clinical_dental_periodontal_chart_view",
+            entity_type: "dental_periodontal_chart",
+            parents: &[],
+        },
+        "dental_session_note" => StageThreeView {
+            table: "clinical_dental_session_note_view",
+            entity_type: "dental_session_note",
+            parents: &[],
+        },
+        "dental_lab_order" => StageThreeView {
+            table: "clinical_dental_lab_order_view",
+            entity_type: "dental_lab_order",
+            parents: &[],
+        },
         "pediatric_development_assessment" => StageThreeView {
             table: "clinical_pediatric_development_view",
             entity_type: "pediatric_development_assessment",

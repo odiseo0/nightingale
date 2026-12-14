@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildAtomicCorrectionPayload,
   bytesToBase64,
+  DENTAL_IMAGING_MODALITY_LABELS,
   estimateUploadEnvelopeBytes,
   formatByteSize,
   formatDiagnosticReference,
@@ -11,6 +12,7 @@ import {
   isCanonicalUuidV7,
   isValidDecimalString,
   MAX_OPERATION_BYTES,
+  parseTeethFdiInput,
   partitionDiagnosticReports,
   partitionDiagnosticResults,
   partitionReportAttachments,
@@ -366,4 +368,13 @@ test("validates attachment types, size ceiling, RFC 4648 base64, and SHA-256", a
   assert.ok(envelopeBytes < MAX_OPERATION_BYTES);
   assert.equal(formatByteSize(512), "512 B");
   assert.equal(formatByteSize(2048), "2.0 KB");
+});
+
+test("typed dental imaging modalities and FDI teeth list validation", () => {
+  assert.equal(Object.keys(DENTAL_IMAGING_MODALITY_LABELS).length, 6);
+  assert.equal(DENTAL_IMAGING_MODALITY_LABELS.cbct.includes("CBCT"), true);
+  assert.deepEqual(parseTeethFdiInput("16, 46"), { ok: true, teeth: [16, 46] });
+  assert.deepEqual(parseTeethFdiInput("  "), { ok: true, teeth: null });
+  assert.equal(parseTeethFdiInput("16, 16").ok, false);
+  assert.equal(parseTeethFdiInput("19").ok, false);
 });

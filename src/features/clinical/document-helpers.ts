@@ -13,12 +13,14 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   prescription: "Récipe médico",
   diagnostic_order: "Orden de diagnóstico",
   parent_guidance: "Guía para padres y signos de alarma",
+  informed_consent: "Consentimiento informado",
 };
 
 export const DOCUMENT_TYPE_SHORT_LABELS: Record<DocumentType, string> = {
   prescription: "Récipe",
   diagnostic_order: "Orden",
   parent_guidance: "Guía padres",
+  informed_consent: "Consentimiento",
 };
 
 export interface DocumentStatusMeta {
@@ -55,7 +57,12 @@ export const COPY_KIND_LABELS: Record<CopyKind, string> = {
   patient: "Copia paciente",
   diagnostic_order: "Orden de diagnóstico",
   parent_guidance: "Guía para padres",
+  informed_consent: "Copia de consentimiento informado",
 };
+
+export function canShareDocumentInHub(documentType: DocumentType): boolean {
+  return documentType !== "informed_consent";
+}
 
 export const ARTIFACT_STATUS_LABELS: Record<ArtifactStatus, string> = {
   ready: "PDF listo",
@@ -75,6 +82,9 @@ export function itemCountOf(doc: ClinicalDocumentState): number {
 }
 
 export function itemSummaryLabel(doc: ClinicalDocumentState): string {
+  if (doc.documentType === "informed_consent") {
+    return doc.procedureName?.trim() || "Consentimiento privado";
+  }
   const count = itemCountOf(doc);
   if (doc.documentType === "prescription") {
     return count === 1 ? "1 medicamento" : `${count} medicamentos`;
@@ -86,9 +96,9 @@ export function documentTitleOf(doc: ClinicalDocumentState): string {
   if (doc.documentNumber) {
     return doc.documentNumber;
   }
-  return doc.documentType === "prescription"
-    ? "Borrador de récipe"
-    : "Borrador de orden";
+  if (doc.documentType === "prescription") return "Borrador de récipe";
+  if (doc.documentType === "informed_consent") return "Borrador de consentimiento";
+  return "Borrador de orden";
 }
 
 export function documentDateOf(doc: ClinicalDocumentState): string | null {

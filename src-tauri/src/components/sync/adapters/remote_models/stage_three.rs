@@ -66,6 +66,38 @@ pub enum CarePlanStatus {
     Cancelled,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreatmentPhase {
+    #[serde(rename = "1_urgency")]
+    Urgency,
+    #[serde(rename = "2_hygienic_periodontal")]
+    HygienicPeriodontal,
+    #[serde(rename = "3_restorative_endodontic")]
+    RestorativeEndodontic,
+    #[serde(rename = "4_rehabilitation_prosthetic_orthodontic")]
+    RehabilitationProstheticOrthodontic,
+    #[serde(rename = "5_maintenance")]
+    Maintenance,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClinicalLifecycleStatus {
+    Proposed,
+    Approved,
+    InProgressProvisional,
+    Completed,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlternativeLabel {
+    PlanA,
+    PlanB,
+    PlanC,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CarePlanResponse {
@@ -87,6 +119,20 @@ pub struct CarePlanResponse {
     pub expected_end_date: Option<String>,
     #[serde(default)]
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub treatment_phase: Option<TreatmentPhase>,
+    #[serde(default)]
+    pub clinical_lifecycle_status: Option<ClinicalLifecycleStatus>,
+    #[serde(default)]
+    pub alternative_group_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub alternative_label: Option<AlternativeLabel>,
+    #[serde(default)]
+    pub is_selected_alternative: Option<bool>,
+    #[serde(default)]
+    pub provisional_due_date: Option<String>,
+    #[serde(default)]
+    pub is_provisional_overdue: bool,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,
@@ -217,6 +263,17 @@ pub enum DiagnosticReportStatus {
     Final,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DentalImagingModality {
+    Periapical,
+    Bitewing,
+    Panoramic,
+    Cbct,
+    IntraoralPhoto,
+    ExtraoralPhoto,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DiagnosticReportResponse {
@@ -229,6 +286,10 @@ pub struct DiagnosticReportResponse {
     pub attachment_id: Option<ProjectionId>,
     pub report_kind: DiagnosticReportKind,
     pub report_status: DiagnosticReportStatus,
+    #[serde(default)]
+    pub imaging_modality: Option<DentalImagingModality>,
+    #[serde(default)]
+    pub teeth_fdi: Option<Vec<i64>>,
     #[serde(deserialize_with = "required_nullable")]
     pub encounter_id: Option<ProjectionId>,
     #[serde(default)]
@@ -383,6 +444,15 @@ pub struct SpecialtyRecordResponse {
     pub version: i64,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OdontogramLayer {
+    Preexisting,
+    #[default]
+    ActiveFinding,
+    PerformedTreatment,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DentalFindingKind {
@@ -392,6 +462,15 @@ pub enum DentalFindingKind {
     Filling,
     Crown,
     Fracture,
+    Amalgam,
+    Implant,
+    RootRemnant,
+    Fistula,
+    Mobility,
+    PeriapicalLesion,
+    LeakingRestoration,
+    Sealant,
+    EndodonticTreatment,
     Other,
 }
 
@@ -413,6 +492,7 @@ pub enum DentalSurface {
     Oclusal,
     Incisal,
     Cervical,
+    Radicular,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -420,6 +500,8 @@ pub enum DentalSurface {
 pub struct DentalFindingResponse {
     pub finding_id: ProjectionId,
     pub patient_id: ProjectionId,
+    #[serde(default)]
+    pub layer: OdontogramLayer,
     pub tooth_fdi: i64,
     pub finding_kind: DentalFindingKind,
     #[serde(default)]
@@ -448,6 +530,13 @@ pub enum DentalTreatmentKind {
     Filling,
     Crown,
     Extraction,
+    Endodontics,
+    Implant,
+    Prophylaxis,
+    PeriodontalTherapy,
+    Prosthesis,
+    Sealant,
+    Orthodontics,
     Other,
 }
 
@@ -470,6 +559,265 @@ pub struct DentalTreatmentResponse {
     pub performed_date: Option<String>,
     #[serde(default)]
     pub note: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PeriodontalSiteCode {
+    #[serde(rename = "MB")]
+    Mb,
+    #[serde(rename = "B")]
+    B,
+    #[serde(rename = "DB")]
+    Db,
+    #[serde(rename = "ML")]
+    Ml,
+    #[serde(rename = "L")]
+    L,
+    #[serde(rename = "DL")]
+    Dl,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeriodontalSiteResponse {
+    pub site_code: PeriodontalSiteCode,
+    pub probing_depth_mm: i64,
+    pub gingival_margin_mm: i64,
+    pub bleeding_on_probing: bool,
+    pub suppuration: bool,
+    pub plaque: bool,
+    pub nic_mm: i64,
+    pub is_active_pocket: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeriodontalToothResponse {
+    pub tooth_fdi: i64,
+    pub is_missing: bool,
+    pub is_implant: bool,
+    #[serde(default)]
+    pub mobility_grade: Option<i64>,
+    #[serde(default)]
+    pub furcation_grade: Option<i64>,
+    #[serde(default)]
+    pub note: Option<String>,
+    pub sites: Vec<PeriodontalSiteResponse>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeriodontalChartSummary {
+    pub charted_teeth_count: i64,
+    pub missing_teeth_count: i64,
+    pub total_sites: i64,
+    pub bop_sites_count: i64,
+    pub bop_percent: String,
+    pub suppuration_sites_count: i64,
+    pub plaque_sites_count: i64,
+    #[serde(rename = "pocketsGe4MmCount")]
+    pub pockets_ge_4mm_count: i64,
+    #[serde(default)]
+    pub max_probing_depth_mm: Option<i64>,
+    #[serde(default)]
+    pub mean_probing_depth_mm: Option<String>,
+    #[serde(default)]
+    pub max_nic_mm: Option<i64>,
+    #[serde(default)]
+    pub mean_nic_mm: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DentalPeriodontalChartResponse {
+    pub chart_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    pub charted_at: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub notes: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub captured_at_local: Option<String>,
+    pub teeth: Vec<PeriodontalToothResponse>,
+    pub summary: PeriodontalChartSummary,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DentalBranch {
+    Operative,
+    Endodontics,
+    SurgeryExtraction,
+    RehabilitationImplants,
+    Periodontics,
+    Orthodontics,
+    General,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IsolationKind {
+    AbsoluteRubberDam,
+    Relative,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtractionComplexity {
+    Simple,
+    Complex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CementType {
+    Provisional,
+    Definitive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabClinicalStage {
+    StructureTryIn,
+    EstheticTryIn,
+    FinalCementation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LabOrderStatus {
+    Ordered,
+    SentToLab,
+    ReceivedFromLab,
+    TryInCompleted,
+    Cemented,
+    Cancelled,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DentalSessionNoteResponse {
+    pub session_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub care_plan_id: Option<ProjectionId>,
+    pub session_at: String,
+    pub branch: DentalBranch,
+    pub teeth_fdi: Vec<i64>,
+    #[serde(default)]
+    pub surfaces: Option<Vec<DentalSurface>>,
+    #[serde(default)]
+    pub anesthesia_technique: Option<String>,
+    #[serde(default)]
+    pub anesthetic_drug: Option<String>,
+    #[serde(default)]
+    pub vasoconstrictor: Option<String>,
+    #[serde(default)]
+    pub anesthesia_carpules: Option<String>,
+    #[serde(default)]
+    pub isolation_kind: Option<IsolationKind>,
+    #[serde(default)]
+    pub adhesive_system: Option<String>,
+    #[serde(default)]
+    pub resin_brand: Option<String>,
+    #[serde(default)]
+    pub resin_shade: Option<String>,
+    #[serde(default)]
+    pub canal_count: Option<i64>,
+    #[serde(default)]
+    pub working_length_mm: Option<String>,
+    #[serde(default)]
+    pub reference_point: Option<String>,
+    #[serde(default)]
+    pub master_apical_file: Option<String>,
+    #[serde(default)]
+    pub irrigant: Option<String>,
+    #[serde(default)]
+    pub obturation_or_medication: Option<String>,
+    #[serde(default)]
+    pub extraction_complexity: Option<ExtractionComplexity>,
+    #[serde(default)]
+    pub suture_material: Option<String>,
+    #[serde(default)]
+    pub suture_removal_due_date: Option<String>,
+    #[serde(default)]
+    pub implant_brand: Option<String>,
+    #[serde(default)]
+    pub implant_diameter_mm: Option<String>,
+    #[serde(default)]
+    pub implant_length_mm: Option<String>,
+    #[serde(default)]
+    pub insertion_torque_ncm: Option<String>,
+    #[serde(default)]
+    pub shade_guide: Option<String>,
+    #[serde(default)]
+    pub cement_type: Option<CementType>,
+    #[serde(default)]
+    pub post_op_bite_precaution: bool,
+    #[serde(default)]
+    pub post_op_extraction_care: bool,
+    #[serde(default)]
+    pub post_op_white_diet: bool,
+    #[serde(default)]
+    pub post_op_notes: Option<String>,
+    #[serde(default)]
+    pub captured_at_local: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DentalLabOrderResponse {
+    pub order_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub care_plan_id: Option<ProjectionId>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub appointment_id: Option<ProjectionId>,
+    pub laboratory_name: String,
+    pub work_type: String,
+    pub teeth_fdi: Vec<i64>,
+    #[serde(default)]
+    pub material: Option<String>,
+    #[serde(default)]
+    pub shade_spec: Option<String>,
+    #[serde(default)]
+    pub bite_registration_note: Option<String>,
+    #[serde(default)]
+    pub clinical_stage: Option<LabClinicalStage>,
+    #[serde(default)]
+    pub order_status: Option<LabOrderStatus>,
+    #[serde(default)]
+    pub sent_date: Option<String>,
+    #[serde(default)]
+    pub promised_date: Option<String>,
+    #[serde(default)]
+    pub received_date: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,

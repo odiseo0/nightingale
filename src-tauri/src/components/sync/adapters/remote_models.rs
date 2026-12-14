@@ -545,6 +545,7 @@ pub enum RemoteDocumentType {
     Prescription,
     DiagnosticOrder,
     ParentGuidance,
+    InformedConsent,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -563,6 +564,7 @@ pub enum RemoteCopyKind {
     Patient,
     DiagnosticOrder,
     ParentGuidance,
+    InformedConsent,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -698,6 +700,14 @@ pub struct ClinicalDocumentResponse {
     #[serde(default)]
     pub clinical_reason: Option<String>,
     #[serde(default)]
+    pub procedure_name: Option<String>,
+    #[serde(default)]
+    pub teeth_fdi: Option<Vec<i64>>,
+    #[serde(default)]
+    pub specific_risks: Option<String>,
+    #[serde(default)]
+    pub alternatives_discussed: Option<String>,
+    #[serde(default)]
     pub header_snapshot: Option<RemoteAccountHeaderSnapshot>,
     #[serde(default)]
     pub professional_snapshot: Option<RemoteProfessionalSnapshot>,
@@ -766,6 +776,9 @@ pub enum RemoteState {
     SpecialtyRecord(SpecialtyRecordResponse),
     DentalFinding(DentalFindingResponse),
     DentalTreatment(DentalTreatmentResponse),
+    DentalPeriodontalChart(DentalPeriodontalChartResponse),
+    DentalSessionNote(Box<DentalSessionNoteResponse>),
+    DentalLabOrder(DentalLabOrderResponse),
     PediatricDevelopmentAssessment(PediatricDevelopmentAssessmentResponse),
     PediatricScreening(PediatricScreeningResponse),
     ClinicalDocument(Box<ClinicalDocumentResponse>),
@@ -812,6 +825,9 @@ impl RemoteState {
             Self::SpecialtyRecord(state) => state.version,
             Self::DentalFinding(state) => state.version,
             Self::DentalTreatment(state) => state.version,
+            Self::DentalPeriodontalChart(state) => state.version,
+            Self::DentalSessionNote(state) => state.version,
+            Self::DentalLabOrder(state) => state.version,
             Self::PediatricDevelopmentAssessment(state) => state.version,
             Self::PediatricScreening(state) => state.version,
             Self::ClinicalDocument(state) => state.version,
@@ -866,6 +882,9 @@ impl RemoteState {
             Self::SpecialtyRecord(state) => serde_json::json!(state.record_id),
             Self::DentalFinding(state) => serde_json::json!(state.finding_id),
             Self::DentalTreatment(state) => serde_json::json!(state.treatment_id),
+            Self::DentalPeriodontalChart(state) => serde_json::json!(state.chart_id),
+            Self::DentalSessionNote(state) => serde_json::json!(state.session_id),
+            Self::DentalLabOrder(state) => serde_json::json!(state.order_id),
             Self::PediatricDevelopmentAssessment(state) => serde_json::json!(state.assessment_id),
             Self::PediatricScreening(state) => serde_json::json!(state.screening_id),
             Self::ClinicalDocument(state) => serde_json::json!(state.id),

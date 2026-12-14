@@ -1,13 +1,23 @@
 use super::super::adapters::online::ClinicalDocumentOnlinePort;
 use super::super::domain::{
     ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentPage, CopyKind, DocumentGrant,
-    DocumentGrantAction, DocumentGrantIssued, DownloadedDocumentArtifact, Result, validate_uuid_v7,
+    DocumentGrantAction, DocumentGrantIssued, DocumentType, DownloadedDocumentArtifact, Result,
+    validate_uuid_v7,
 };
 use super::queries::require_read;
 use crate::components::identity::domain::{AccessRole, AccessStatus, AccountAccess};
 use crate::shared_kernel::IdGenerator;
 use crate::shared_kernel::id::OperationId;
 use std::path::PathBuf;
+
+pub fn ensure_grantable_document(document_type: DocumentType) -> Result<()> {
+    if document_type == DocumentType::InformedConsent {
+        return Err(ClinicalDocumentError::validation(
+            "los consentimientos informados son privados y no pueden compartirse en el Portal del Paciente",
+        ));
+    }
+    Ok(())
+}
 
 fn require_owner_grant_access(access: &AccountAccess) -> Result<()> {
     if access.status == AccessStatus::Active && access.role == AccessRole::Owner {

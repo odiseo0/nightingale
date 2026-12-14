@@ -1,9 +1,10 @@
 use super::super::domain::{
     ClinicalDocumentError, ClinicalDocumentState, ClinicalDocumentView,
-    CreateDiagnosticOrderDraftInput, CreatePrescriptionDraftInput, DiagnosticOrderItemInput,
-    DiagnosticOrderItemResponse, DocumentDraftSaved, DocumentStatus, DocumentType,
-    PrescriptionItemInput, PrescriptionItemResponse, Result, UpdateDiagnosticOrderDraftInput,
-    UpdatePrescriptionDraftInput, validate_uuid_v7,
+    CreateDiagnosticOrderDraftInput, CreateInformedConsentDraftInput, CreatePrescriptionDraftInput,
+    DiagnosticOrderItemInput, DiagnosticOrderItemResponse, DocumentDraftSaved, DocumentStatus,
+    DocumentType, PrescriptionItemInput, PrescriptionItemResponse, Result,
+    UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput, UpdatePrescriptionDraftInput,
+    validate_uuid_v7,
 };
 use super::super::repository::{LocalDocumentRow, SqliteClinicalDocumentRepository};
 use super::queries::read_document_view;
@@ -253,6 +254,10 @@ pub fn create_prescription_draft(
         safety_netting_notes: validated.safety_netting_notes,
         anticipatory_guidance_notes: validated.anticipatory_guidance_notes,
         clinical_reason: None,
+        procedure_name: None,
+        teeth_fdi: None,
+        specific_risks: None,
+        alternatives_discussed: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -317,6 +322,10 @@ pub fn create_diagnostic_order_draft(
         safety_netting_notes: None,
         anticipatory_guidance_notes: None,
         clinical_reason: Some(validated.clinical_reason),
+        procedure_name: None,
+        teeth_fdi: None,
+        specific_risks: None,
+        alternatives_discussed: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -458,6 +467,145 @@ pub fn update_diagnostic_order_draft(
     }
     if let Some(items) = &validated.items {
         next_state.diagnostic_order_items = build_order_items(items, ids);
+    }
+    if let Some(instructions) = &validated.general_instructions {
+        next_state.general_instructions = instructions.clone();
+    }
+
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version,
+            depends_on,
+            payload,
+            draft_state: &next_state,
+        },
+    )
+}
+
+pub fn create_informed_consent_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    input: &CreateInformedConsentDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "CreateInformedConsentDraft";
+    require_draft(access, ACTION)?;
+    let validated = input.validate()?;
+    let document_id = ids.new_id().to_string();
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    let draft_state = ClinicalDocumentState {
+        id: document_id,
+        account_id: access.context.account_id.as_str().to_owned(),
+        patient_id: validated.patient_id,
+        document_type: DocumentType::InformedConsent,
+        status: DocumentStatus::Draft,
+        appointment_id: validated.appointment_id,
+        encounter_id: validated.encounter_id,
+        professional_id: None,
+        draft_author_user_id: access.context.user_id.as_str().to_owned(),
+        issued_by_user_id: None,
+        document_number: None,
+        issued_at: None,
+        issued_date: None,
+        issued_time_zone: None,
+        general_instructions: validated.general_instructions,
+        safety_netting_notes: None,
+        anticipatory_guidance_notes: None,
+        clinical_reason: None,
+        procedure_name: Some(validated.procedure_name),
+        teeth_fdi: validated.teeth_fdi,
+        specific_risks: Some(validated.specific_risks),
+        alternatives_discussed: validated.alternatives_discussed,
+        header_snapshot: None,
+        professional_snapshot: None,
+        patient_snapshot: None,
+        template_version: "v1".to_owned(),
+        supersedes_document_id: None,
+        superseded_by_document_id: None,
+        voided_at: None,
+        void_reason: None,
+        prescription_items: Vec::new(),
+        diagnostic_order_items: Vec::new(),
+        artifacts: Vec::new(),
+        created_at: None,
+        updated_at: None,
+        version: 0,
+    };
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version: 0,
+            depends_on: Vec::new(),
+            payload,
+            draft_state: &draft_state,
+        },
+    )
+}
+
+pub fn update_informed_consent_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    document_id: &str,
+    base: &DraftEditBase,
+    input: &UpdateInformedConsentDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "UpdateInformedConsentDraft";
+    require_draft(access, ACTION)?;
+    let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
+    let validated = input.validate()?;
+
+    let current = read_document_view(connection, &access.context, &document_id)?
+        .ok_or_else(|| ClinicalDocumentError::not_found("documento clínico no encontrado"))?;
+
+    if current.visible.document_type != DocumentType::InformedConsent {
+        return Err(ClinicalDocumentError::validation(
+            "el documento no es un consentimiento informado",
+        ));
+    }
+    if current.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::invalid_state(
+            "solo se pueden editar documentos en estado borrador",
+        ));
+    }
+
+    let (expected_version, depends_on) = resolve_update_base(connection, access, &current, base)?;
+
+    let mut next_state = current.visible;
+    if let Some(appointment_id) = &validated.appointment_id {
+        next_state.appointment_id = appointment_id.clone();
+    }
+    if let Some(encounter_id) = &validated.encounter_id {
+        next_state.encounter_id = encounter_id.clone();
+    }
+    if let Some(procedure_name) = &validated.procedure_name {
+        next_state.procedure_name = Some(procedure_name.clone());
+    }
+    if let Some(teeth_fdi) = &validated.teeth_fdi {
+        next_state.teeth_fdi = teeth_fdi.clone();
+    }
+    if let Some(specific_risks) = &validated.specific_risks {
+        next_state.specific_risks = Some(specific_risks.clone());
+    }
+    if let Some(alternatives_discussed) = &validated.alternatives_discussed {
+        next_state.alternatives_discussed = alternatives_discussed.clone();
     }
     if let Some(instructions) = &validated.general_instructions {
         next_state.general_instructions = instructions.clone();

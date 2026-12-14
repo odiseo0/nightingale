@@ -15,6 +15,7 @@ pub enum DocumentType {
     Prescription,
     DiagnosticOrder,
     ParentGuidance,
+    InformedConsent,
 }
 
 impl DocumentType {
@@ -23,6 +24,7 @@ impl DocumentType {
             Self::Prescription => "prescription",
             Self::DiagnosticOrder => "diagnostic_order",
             Self::ParentGuidance => "parent_guidance",
+            Self::InformedConsent => "informed_consent",
         }
     }
 }
@@ -54,6 +56,7 @@ pub enum CopyKind {
     Patient,
     DiagnosticOrder,
     ParentGuidance,
+    InformedConsent,
 }
 
 impl CopyKind {
@@ -63,6 +66,7 @@ impl CopyKind {
             Self::Patient => "patient",
             Self::DiagnosticOrder => "diagnostic_order",
             Self::ParentGuidance => "parent_guidance",
+            Self::InformedConsent => "informed_consent",
         }
     }
 }
@@ -248,6 +252,14 @@ pub struct ClinicalDocumentState {
     #[serde(default)]
     pub anticipatory_guidance_notes: Option<String>,
     pub clinical_reason: Option<String>,
+    #[serde(default)]
+    pub procedure_name: Option<String>,
+    #[serde(default)]
+    pub teeth_fdi: Option<Vec<i64>>,
+    #[serde(default)]
+    pub specific_risks: Option<String>,
+    #[serde(default)]
+    pub alternatives_discussed: Option<String>,
     pub header_snapshot: Option<AccountHeaderSnapshot>,
     pub professional_snapshot: Option<ProfessionalSnapshot>,
     pub patient_snapshot: Option<PatientSnapshot>,
@@ -354,6 +366,63 @@ pub struct UpdateDiagnosticOrderDraftInput {
     pub clinical_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<DiagnosticOrderItemInput>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub general_instructions: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateInformedConsentDraftInput {
+    pub patient_id: String,
+    #[serde(default)]
+    pub appointment_id: Option<String>,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    pub procedure_name: String,
+    #[serde(default)]
+    pub teeth_fdi: Option<Vec<i64>>,
+    pub specific_risks: String,
+    #[serde(default)]
+    pub alternatives_discussed: Option<String>,
+    #[serde(default)]
+    pub general_instructions: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateInformedConsentDraftInput {
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub appointment_id: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub encounter_id: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub procedure_name: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub teeth_fdi: Option<Option<Vec<i64>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub specific_risks: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub alternatives_discussed: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "double_option",
@@ -921,6 +990,121 @@ impl UpdateDiagnosticOrderDraftInput {
             encounter_id,
             clinical_reason,
             items,
+            general_instructions,
+        })
+    }
+}
+
+fn valid_fdi_code(tooth: i64) -> bool {
+    let q = tooth.div_euclid(10);
+    let n = tooth.rem_euclid(10);
+    (matches!(q, 1..=4) && matches!(n, 1..=8)) || (matches!(q, 5..=8) && matches!(n, 1..=5))
+}
+
+fn validate_optional_teeth_fdi(teeth: &Option<Vec<i64>>) -> Result<Option<Vec<i64>>> {
+    match teeth {
+        None => Ok(None),
+        Some(list) if list.is_empty() => Err(ClinicalDocumentError::validation(
+            "La lista de piezas FDI no puede estar vacía",
+        )),
+        Some(list) => {
+            let mut seen = std::collections::BTreeSet::new();
+            for &tooth in list {
+                if !valid_fdi_code(tooth) || !seen.insert(tooth) {
+                    return Err(ClinicalDocumentError::validation(
+                        "Todas las piezas FDI deben ser válidas y únicas",
+                    ));
+                }
+            }
+            Ok(Some(list.clone()))
+        }
+    }
+}
+
+impl CreateInformedConsentDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        let patient_id = validate_uuid_v7(&self.patient_id, "El paciente")?;
+        let appointment_id = validate_optional_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let procedure_name =
+            nonblank_required(&self.procedure_name, 300, "El procedimiento propuesto")?;
+        let teeth_fdi = validate_optional_teeth_fdi(&self.teeth_fdi)?;
+        let specific_risks =
+            nonblank_required(&self.specific_risks, 2000, "Los riesgos específicos")?;
+        let alternatives_discussed = nonblank_optional(
+            &self.alternatives_discussed,
+            1500,
+            "Las alternativas explicadas",
+        )?;
+        let general_instructions = nonblank_optional(
+            &self.general_instructions,
+            1000,
+            "Las indicaciones generales",
+        )?;
+        Ok(Self {
+            patient_id,
+            appointment_id,
+            encounter_id,
+            procedure_name,
+            teeth_fdi,
+            specific_risks,
+            alternatives_discussed,
+            general_instructions,
+        })
+    }
+}
+
+impl UpdateInformedConsentDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        if self.appointment_id.is_none()
+            && self.encounter_id.is_none()
+            && self.procedure_name.is_none()
+            && self.teeth_fdi.is_none()
+            && self.specific_risks.is_none()
+            && self.alternatives_discussed.is_none()
+            && self.general_instructions.is_none()
+        {
+            return Err(ClinicalDocumentError::validation(
+                "La actualización del borrador requiere al menos un campo",
+            ));
+        }
+        let appointment_id = validate_double_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_double_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let procedure_name = match &self.procedure_name {
+            None => None,
+            Some(name) => Some(nonblank_required(name, 300, "El procedimiento propuesto")?),
+        };
+        let teeth_fdi = match &self.teeth_fdi {
+            None => None,
+            Some(inner) => Some(validate_optional_teeth_fdi(inner)?),
+        };
+        let specific_risks = match &self.specific_risks {
+            None => None,
+            Some(risks) => Some(nonblank_required(risks, 2000, "Los riesgos específicos")?),
+        };
+        let alternatives_discussed = match &self.alternatives_discussed {
+            None => None,
+            Some(inner) => Some(nonblank_optional(
+                inner,
+                1500,
+                "Las alternativas explicadas",
+            )?),
+        };
+        let general_instructions = match &self.general_instructions {
+            None => None,
+            Some(inner) => Some(nonblank_optional(
+                inner,
+                1000,
+                "Las indicaciones generales",
+            )?),
+        };
+        Ok(Self {
+            appointment_id,
+            encounter_id,
+            procedure_name,
+            teeth_fdi,
+            specific_risks,
+            alternatives_discussed,
             general_instructions,
         })
     }

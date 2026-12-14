@@ -4332,6 +4332,209 @@ dialog::backdrop {
   }
 }
 
+.dental-tablist {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  border-block-end: 1px solid var(--color-border);
+  padding-block-end: 4px;
+}
+
+.dental-tablist [role="tab"] {
+  position: relative;
+  flex: none;
+}
+
+.dental-tablist [role="tab"][aria-selected="true"] {
+  color: var(--color-on-accent-soft);
+  background: var(--color-accent-soft);
+}
+
+.dental-tablist [role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -4px;
+  border-block-end: 3px solid var(--color-accent-primary);
+}
+
+.dental-odontogram-controls {
+  display: grid;
+  gap: 8px;
+  margin-block-end: 12px;
+}
+
+.chart-tooth-layers {
+  font-size: 12px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.perio-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.perio-summary-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  margin: 0;
+}
+
+.perio-kpi {
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 12px;
+}
+
+.perio-kpi dt {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 0 0 4px;
+}
+
+.perio-kpi dd {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+
+.perio-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.perio-sessions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.perio-table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(520px, 70vh);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  container-type: inline-size;
+}
+
+.perio-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+
+.perio-table th,
+.perio-table td {
+  border-block-end: 1px solid var(--color-border);
+  border-inline-end: 1px solid var(--color-border);
+  padding: 8px;
+  vertical-align: top;
+  text-align: start;
+}
+
+.perio-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--color-surface-secondary);
+  font-weight: 600;
+}
+
+.perio-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--color-surface-elevated);
+  font-weight: 600;
+}
+
+.perio-row-missing {
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+}
+
+.perio-tooth-flags,
+.perio-grades {
+  display: grid;
+  gap: 4px;
+}
+
+.perio-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.perio-grades input,
+.perio-cell-inputs input {
+  inline-size: 56px;
+  padding: 4px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-size: 12px;
+}
+
+.perio-cell {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 112px;
+}
+
+.perio-cell-pocket {
+  background: var(--color-accent-soft);
+}
+
+.perio-cell-inputs {
+  display: flex;
+  gap: 4px;
+}
+
+.perio-cell-meta,
+.perio-cell-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.perio-flag-btn {
+  font-size: 12px;
+  padding: 4px 6px;
+  min-block-size: 28px;
+}
+
+.perio-flag-btn[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+  border-color: var(--color-accent-primary);
+  font-weight: 600;
+}
+
+.perio-comparison-result {
+  padding: 12px;
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+@container (width < 600px) {
+  .perio-table-wrapper {
+    max-block-size: none;
+  }
+}
+
 .template-field-list {
   display: grid;
   gap: 12px;

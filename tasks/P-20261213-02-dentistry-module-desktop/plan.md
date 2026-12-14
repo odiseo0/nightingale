@@ -1,8 +1,8 @@
 # P-20261213-02-dentistry-module-desktop: Módulo de Odontología (3A–3D) en Escritorio (Fase 3)
 
-**Status:** Draft
+**Status:** Completed
 **Created:** 2026-12-13
-**Updated:** 2026-12-13
+**Updated:** 2026-12-14
 **Task list:** [todo.md](todo.md)
 
 ## Overview
@@ -54,26 +54,26 @@ T01 (Importar contrato oficial Fase 3 + sync::contract_tests)
 ## Task List
 
 ### Phase 1: Contrato, Odontograma 3 Capas (`3A`) y Periodontograma 6 Puntos (`3B`)
-- [ ] T01: Importar el paquete oficial de contrato Fase 3 desde `nightingale-api` siguiendo `docs/contracts/README.md` y actualizar `sync::contract_tests`
-- [ ] T02: Implementar `3A` en Rust, SQLite, `sync` y React (`ClinicalDentalSection.tsx` con odontograma de 3 capas, `preexisting` inmutable, dentición mixta simultánea y atajos de teclado)
-- [ ] T03: Implementar `3B` en Rust, SQLite, `sync` y React (periodontograma de 6 puntos con cálculo offline `NIC = sondaje + recesión`, `% BOP`, avance automático por teclado y comparativa longitudinal)
+- [x] T01: Importar el paquete oficial de contrato Fase 3 desde `nightingale-api` siguiendo `docs/contracts/README.md` y actualizar `sync::contract_tests`
+- [x] T02: Implementar `3A` en Rust, SQLite, `sync` y React (`ClinicalDentalSection.tsx` con odontograma de 3 capas, `preexisting` inmutable, dentición mixta simultánea y atajos de teclado)
+- [x] T03: Implementar `3B` en Rust, SQLite, `sync` y React (periodontograma de 6 puntos con cálculo offline `NIC = sondaje + recesión`, `% BOP`, avance automático por teclado y comparativa longitudinal)
 
 ### C01: Revisión de contrato, `3A` (Odontograma) y `3B` (Periodontograma)
-- [ ] Paridad `NIC`/`BOP`, inmutabilidad `preexisting`, ergonomía de teclado y auditoría `DESIGN.md` / Laws of UX / Modern Web Guidance aprobadas por el usuario
+- [x] Paridad `NIC`/`BOP`, inmutabilidad `preexisting`, ergonomía de teclado y auditoría `DESIGN.md` / Laws of UX / Modern Web Guidance aprobadas por el usuario *(Aceptado por el usuario el 2026-12-14).*
 
 ### Phase 2: Fases Biológicas (`3C`) y Evolución Técnica / Laboratorio (`3D` Parte 1)
-- [ ] T04: Implementar `3C` en Rust, SQLite, `sync` y React (`care_plans` en 5 fases biológicas, `Plan A/B/C` elegida vs. descartadas sin finanzas y alertas de provisionales vencidos)
-- [ ] T05: Implementar `3D` parte 1 en Rust, SQLite, `sync` y React (nota técnica por sesión dental por rama y control de laboratorio dental externo con etapas)
+- [x] T04: Implementar `3C` en Rust, SQLite, `sync` y React (`care_plans` en 5 fases biológicas, `Plan A/B/C` elegida vs. descartadas sin finanzas y alertas de provisionales vencidos)
+- [x] T05: Implementar `3D` parte 1 en Rust, SQLite, `sync` y React (nota técnica por sesión dental por rama y control de laboratorio dental externo con etapas)
 
 ### C02: Revisión de `3C` y `3D` Parte 1 (Offline, Sync y Auditoría UI)
-- [ ] Persistencia offline/Outbox, separación estricta sin finanzas y auditoría UI/accesibilidad aprobadas por el usuario
+- [x] Persistencia offline/Outbox, separación estricta sin finanzas y auditoría UI/accesibilidad aprobadas por el usuario (2026-12-14)
 
 ### Phase 3: Imagenología, Consentimientos `CON`, Cruce Sistémico (`3D` Parte 2) y Verificación Integral
-- [ ] T06: Implementar `3D` parte 2 en Rust, SQLite y React (imagenología dental tipada por pieza FDI, consentimientos informados `CON` en `clinical_documents` y banner informativo no bloqueante de cruce sistémico local)
-- [ ] T07: Ejecutar Escenarios 4 y 5 de «Prueba del Consultorio» (`specialty-clinical-modules.md` §4.4), matriz offline/reinicio/permisos/desactivación, pruebas de teclado/a11y, actualizar `docs/technical/components/` y pasar compuerta completa (`pnpm quality`, `tests/ui/*.test.mjs`, `pnpm build:desktop`, `git diff --check`)
+- [x] T06: Implementar `3D` parte 2 en Rust, SQLite y React (imagenología dental tipada por pieza FDI, consentimientos informados `CON` en `clinical_documents` y banner informativo no bloqueante de cruce sistémico local)
+- [x] T07: Ejecutar Escenarios 4 y 5 de «Prueba del Consultorio» (`specialty-clinical-modules.md` §4.4), matriz offline/reinicio/permisos/desactivación, pruebas de teclado/a11y, actualizar `docs/technical/components/` y pasar compuerta completa (`pnpm quality`, `tests/ui/*.test.mjs`, `pnpm build:desktop`, `git diff --check`)
 
 ### C03: Revisión final Fase 3 Escritorio
-- [ ] Evidencia completa de Fase 3 aceptada por el usuario antes de iniciar Fase 4 (Odontopediatría y Sinergia Agenda $\leftrightarrow$ Clínica)
+- [x] Evidencia completa de Fase 3 aceptada por el usuario antes de iniciar Fase 4 (Odontopediatría y Sinergia Agenda $\leftrightarrow$ Clínica) (2026-12-14)
 
 ## Risks and Mitigations
 

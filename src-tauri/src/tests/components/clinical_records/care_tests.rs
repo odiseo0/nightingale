@@ -552,3 +552,105 @@ fn care_online_routes_cover_all_twelve_contract_paths() {
         assert_eq!(seen, expected, "all twelve care routes must be consumed");
     });
 }
+
+#[test]
+fn dental_care_plans_3c_phases_plan_abc_provisionals_and_zero_finances() {
+    use crate::components::clinical_records::care::{
+        AlternativeLabel, CarePlan, ClinicalLifecycleStatus, TreatmentPhase, is_provisional_overdue,
+    };
+
+    // Pure overdue oracle checks.
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+    let past: crate::components::clinical_records::domain::ClinicalDate =
+        serde_json::from_value(json!("2026-12-01")).unwrap();
+    let future: crate::components::clinical_records::domain::ClinicalDate =
+        serde_json::from_value(json!("2027-01-15")).unwrap();
+    assert!(is_provisional_overdue(
+        Some(ClinicalLifecycleStatus::InProgressProvisional),
+        Some(&past),
+        today
+    ));
+    assert!(!is_provisional_overdue(
+        Some(ClinicalLifecycleStatus::InProgressProvisional),
+        Some(&future),
+        today
+    ));
+    assert!(!is_provisional_overdue(
+        Some(ClinicalLifecycleStatus::Completed),
+        Some(&past),
+        today
+    ));
+
+    // Financial/pricing fields are strictly forbidden by deny_unknown_fields.
+    assert!(
+        serde_json::from_value::<NewCarePlan>(json!({
+            "patientId": "019a1234-0000-7000-8000-000000000010",
+            "title": "Plan A",
+            "price": 100
+        }))
+        .is_err()
+    );
+
+    let db = Database::new();
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let group_id = "019a1234-0000-7000-8000-000000000099";
+
+    let mut connection = db.open();
+    let mut records = ClinicalRecords {
+        connection: &mut connection,
+        access: &access(),
+    };
+
+    let plan_a = serde_json::from_value::<NewCarePlan>(json!({
+        "patientId": patient,
+        "title": "Plan A · Corona cerámica",
+        "treatmentPhase": "4_rehabilitation_prosthetic_orthodontic",
+        "clinicalLifecycleStatus": "in_progress_provisional",
+        "alternativeGroupId": group_id,
+        "alternativeLabel": "plan_a",
+        "isSelectedAlternative": true,
+        "provisionalDueDate": "2020-01-10"
+    }))
+    .unwrap();
+    records
+        .create_care_plan(plan_a, &UuidV7Generator, &SystemClock)
+        .unwrap();
+    let plan_a_id = local_id(&db, "care_plan");
+    let loaded_a: CarePlan = records.visible_child("care_plan", &plan_a_id).unwrap();
+    assert_eq!(
+        loaded_a.treatment_phase,
+        Some(TreatmentPhase::RehabilitationProstheticOrthodontic)
+    );
+    assert_eq!(loaded_a.alternative_label, Some(AlternativeLabel::PlanA));
+    assert_eq!(loaded_a.is_selected_alternative, Some(true));
+    assert!(loaded_a.is_provisional_overdue);
+
+    // Second selected alternative in the same group is rejected with CONFLICT.
+    let plan_b_conflict = serde_json::from_value::<NewCarePlan>(json!({
+        "patientId": patient,
+        "title": "Plan B · Puente",
+        "treatmentPhase": "4_rehabilitation_prosthetic_orthodontic",
+        "alternativeGroupId": group_id,
+        "alternativeLabel": "plan_b",
+        "isSelectedAlternative": true
+    }))
+    .unwrap();
+    let err = records
+        .create_care_plan(plan_b_conflict, &UuidV7Generator, &SystemClock)
+        .unwrap_err();
+    assert_eq!(err.code, "CONFLICT");
+
+    // Non-selected alternative in the same group succeeds.
+    let plan_b_discarded = serde_json::from_value::<NewCarePlan>(json!({
+        "patientId": patient,
+        "title": "Plan B · Puente",
+        "treatmentPhase": "4_rehabilitation_prosthetic_orthodontic",
+        "alternativeGroupId": group_id,
+        "alternativeLabel": "plan_b",
+        "isSelectedAlternative": false
+    }))
+    .unwrap();
+    records
+        .create_care_plan(plan_b_discarded, &UuidV7Generator, &SystemClock)
+        .unwrap();
+}

@@ -4,10 +4,11 @@ use super::super::{
     domain::{
         ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
         ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
-        CreatePrescriptionDraftInput, DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
-        DocumentGrantIssued, DocumentListFilter, DownloadedDocumentArtifact,
-        EmitClinicalDocumentInput, OnlineDocumentMutationResult, OpenedDocumentArtifact, Result,
-        SupersedeClinicalDocumentInput, UpdateDiagnosticOrderDraftInput,
+        CreateInformedConsentDraftInput, CreatePrescriptionDraftInput, DocumentDraftSaved,
+        DocumentGrant, DocumentGrantAction, DocumentGrantIssued, DocumentListFilter,
+        DownloadedDocumentArtifact, EmitClinicalDocumentInput, OnlineDocumentMutationResult,
+        OpenedDocumentArtifact, Result, SupersedeClinicalDocumentInput,
+        UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput,
         UpdatePrescriptionDraftInput, VoidClinicalDocumentInput,
     },
 };
@@ -61,6 +62,14 @@ pub struct UpdateDiagnosticOrderDraftRequest {
     pub document_id: String,
     pub base: DraftBaseInput,
     pub patch: UpdateDiagnosticOrderDraftInput,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateInformedConsentDraftRequest {
+    pub document_id: String,
+    pub base: DraftBaseInput,
+    pub patch: UpdateInformedConsentDraftInput,
 }
 
 #[derive(Debug, Deserialize)]
@@ -186,6 +195,23 @@ pub fn clinical_documents_update_diagnostic_order_draft(
 ) -> Result<DocumentDraftSaved> {
     let base = request.base.to_domain()?;
     desktop::update_diagnostic_order_draft(&app, &request.document_id, &base, &request.patch)
+}
+
+#[tauri::command]
+pub fn clinical_documents_create_informed_consent_draft(
+    app: AppHandle,
+    request: CreateInformedConsentDraftInput,
+) -> Result<DocumentDraftSaved> {
+    desktop::create_informed_consent_draft(&app, &request)
+}
+
+#[tauri::command]
+pub fn clinical_documents_update_informed_consent_draft(
+    app: AppHandle,
+    request: UpdateInformedConsentDraftRequest,
+) -> Result<DocumentDraftSaved> {
+    let base = request.base.to_domain()?;
+    desktop::update_informed_consent_draft(&app, &request.document_id, &base, &request.patch)
 }
 
 #[tauri::command]

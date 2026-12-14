@@ -70,17 +70,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "7ede8abf138814947ebdb6617daf830429373b1d"
+        "092ab28d0e62b2215592701f224a8357a6472f2c"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "09a7e19ef49578dc9a9911c39573f8588e8935fc528d3060136fe1671c821b6d"
+        "588d70f2d531d2e29c7928e2a0d4a4fa8687015ec4eed1a5dbc1e13c8b7ec311"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        128
+        139
     );
 
     for action in administrative_actions {
@@ -1561,6 +1561,19 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "UpdatePediatricScreening",
         "InvalidatePediatricScreening",
     ];
+    let dentistry_fase3 = [
+        "RecordDentalPeriodontalChart",
+        "UpdateDentalPeriodontalChart",
+        "InvalidateDentalPeriodontalChart",
+        "RecordDentalSessionNote",
+        "UpdateDentalSessionNote",
+        "InvalidateDentalSessionNote",
+        "CreateDentalLabOrder",
+        "UpdateDentalLabOrder",
+        "InvalidateDentalLabOrder",
+        "CreateInformedConsentDraft",
+        "UpdateInformedConsentDraft",
+    ];
     for action in administrative
         .into_iter()
         .chain(previous_clinical)
@@ -1568,6 +1581,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         .chain(billing_and_pricing)
         .chain(specialty_foundation)
         .chain(pediatrics_fase2)
+        .chain(dentistry_fase3)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1577,7 +1591,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 11 actions"
     );
 }
 
@@ -2228,4 +2242,95 @@ fn pediatrics_fase2_routes_actions_and_immunization_fields_match_fixed_bundle() 
             "missing immunization property {field}"
         );
     }
+}
+
+#[test]
+fn dentistry_fase3_paths_actions_and_schemas_match_fixed_bundle() {
+    let root = contract();
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let public_models: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/public-models.schema.json"
+    ))
+    .unwrap();
+
+    for path in [
+        "/v1/accounts/{account_id}/patients/{patient_id}/periodontal-charts",
+        "/v1/accounts/{account_id}/patients/{patient_id}/periodontal-charts/compare",
+        "/v1/accounts/{account_id}/patients/{patient_id}/periodontal-charts/{chart_id}",
+        "/v1/accounts/{account_id}/patients/{patient_id}/periodontal-charts/{chart_id}/history",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental-sessions",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental-sessions/{session_id}",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental-sessions/{session_id}/history",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental-lab-orders",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental-lab-orders/{order_id}",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental-lab-orders/{order_id}/history",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental/systemic-crosscheck",
+    ] {
+        assert!(
+            root["paths"][path]["get"].is_object(),
+            "missing GET path {path}"
+        );
+    }
+
+    for action in [
+        "RecordDentalPeriodontalChart",
+        "UpdateDentalPeriodontalChart",
+        "InvalidateDentalPeriodontalChart",
+        "RecordDentalSessionNote",
+        "UpdateDentalSessionNote",
+        "InvalidateDentalSessionNote",
+        "CreateDentalLabOrder",
+        "UpdateDentalLabOrder",
+        "InvalidateDentalLabOrder",
+        "CreateInformedConsentDraft",
+        "UpdateInformedConsentDraft",
+    ] {
+        assert!(
+            capabilities["operationCatalog"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(action)),
+            "missing batch action {action}"
+        );
+    }
+
+    assert!(
+        public_models["$defs"]["DentalFindingResponse"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("layer")
+    );
+    assert!(
+        public_models["$defs"]["DentalPeriodontalChartResponse"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("summary")
+    );
+    assert!(
+        public_models["$defs"]["PeriodontalChartSummary"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("pocketsGe4MmCount")
+    );
+    assert!(
+        public_models["$defs"]["CarePlanResponse"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("treatmentPhase")
+    );
+    assert!(
+        public_models["$defs"]["DiagnosticReportResponse"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("imagingModality")
+    );
+    assert!(
+        public_models["$defs"]["ClinicalDocumentResponse"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("specificRisks")
+    );
 }

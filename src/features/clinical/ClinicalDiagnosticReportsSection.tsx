@@ -22,6 +22,7 @@ import ClinicalReportCorrectionModal from "./ClinicalReportCorrectionModal";
 import { clinicalErrorMessage } from "./presentation";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 import {
+  DENTAL_IMAGING_MODALITY_LABELS,
   formatDiagnosticReference,
   formatDiagnosticResultValue,
   partitionDiagnosticReports,
@@ -369,6 +370,18 @@ export default function ClinicalDiagnosticReportsSection({
                     <dt>Estado</dt>
                     <dd>{REPORT_STATUS_LABELS[selectedReport.reportStatus]}</dd>
                   </div>
+                  {selectedReport.imagingModality && (
+                    <div>
+                      <dt>Modalidad odontológica</dt>
+                      <dd>{DENTAL_IMAGING_MODALITY_LABELS[selectedReport.imagingModality]}</dd>
+                    </div>
+                  )}
+                  {selectedReport.teethFdi && selectedReport.teethFdi.length > 0 && (
+                    <div>
+                      <dt>Piezas FDI</dt>
+                      <dd className="tabular-nums">{selectedReport.teethFdi.join(", ")}</dd>
+                    </div>
+                  )}
                   {selectedReport.sourceType && (
                     <div>
                       <dt>Origen</dt>

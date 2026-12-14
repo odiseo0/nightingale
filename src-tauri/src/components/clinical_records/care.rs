@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use crate::components::sync::adapters::remote_models::{
-    ActionCompletionStatus as CareActionCompletion, CarePlanGoalKind as CareGoalKind,
-    CarePlanStatus as CarePlanState, GoalEvaluationStatus as GoalEvaluation,
+    ActionCompletionStatus as CareActionCompletion, AlternativeLabel,
+    CarePlanGoalKind as CareGoalKind, CarePlanStatus as CarePlanState, ClinicalLifecycleStatus,
+    GoalEvaluationStatus as GoalEvaluation, TreatmentPhase,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -31,6 +32,20 @@ pub struct CarePlan {
     pub start_date: Option<ClinicalDate>,
     pub expected_end_date: Option<ClinicalDate>,
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub treatment_phase: Option<TreatmentPhase>,
+    #[serde(default)]
+    pub clinical_lifecycle_status: Option<ClinicalLifecycleStatus>,
+    #[serde(default)]
+    pub alternative_group_id: Option<String>,
+    #[serde(default)]
+    pub alternative_label: Option<AlternativeLabel>,
+    #[serde(default)]
+    pub is_selected_alternative: Option<bool>,
+    #[serde(default)]
+    pub provisional_due_date: Option<ClinicalDate>,
+    #[serde(default)]
+    pub is_provisional_overdue: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,
@@ -105,6 +120,18 @@ pub struct NewCarePlan {
     pub start_date: Option<ClinicalDate>,
     pub expected_end_date: Option<ClinicalDate>,
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub treatment_phase: Option<TreatmentPhase>,
+    #[serde(default)]
+    pub clinical_lifecycle_status: Option<ClinicalLifecycleStatus>,
+    #[serde(default)]
+    pub alternative_group_id: Option<String>,
+    #[serde(default)]
+    pub alternative_label: Option<AlternativeLabel>,
+    #[serde(default)]
+    pub is_selected_alternative: Option<bool>,
+    #[serde(default)]
+    pub provisional_due_date: Option<ClinicalDate>,
 }
 
 #[derive(serde::Deserialize)]
@@ -154,7 +181,79 @@ fn plan_payload(plan: &CarePlan) -> Value {
         "startDate": plan.start_date,
         "expectedEndDate": plan.expected_end_date,
         "capturedAtLocal": plan.captured_at_local,
+        "treatmentPhase": plan.treatment_phase,
+        "clinicalLifecycleStatus": plan.clinical_lifecycle_status,
+        "alternativeGroupId": plan.alternative_group_id,
+        "alternativeLabel": plan.alternative_label,
+        "isSelectedAlternative": plan.is_selected_alternative,
+        "provisionalDueDate": plan.provisional_due_date,
     })
+}
+
+fn due_date_end(value: &str) -> Option<chrono::NaiveDate> {
+    let parts: Vec<&str> = value.split('-').collect();
+    match parts.as_slice() {
+        [y] => {
+            let year: i32 = y.parse().ok()?;
+            chrono::NaiveDate::from_ymd_opt(year, 12, 31)
+        }
+        [y, m] => {
+            let year: i32 = y.parse().ok()?;
+            let month: u32 = m.parse().ok()?;
+            let next = if month == 12 {
+                chrono::NaiveDate::from_ymd_opt(year + 1, 1, 1)?
+            } else {
+                chrono::NaiveDate::from_ymd_opt(year, month + 1, 1)?
+            };
+            next.pred_opt()
+        }
+        [y, m, d] => {
+            let year: i32 = y.parse().ok()?;
+            let month: u32 = m.parse().ok()?;
+            let day: u32 = d.parse().ok()?;
+            chrono::NaiveDate::from_ymd_opt(year, month, day)
+        }
+        _ => None,
+    }
+}
+
+pub fn is_provisional_overdue(
+    lifecycle: Option<ClinicalLifecycleStatus>,
+    due_date: Option<&ClinicalDate>,
+    today: chrono::NaiveDate,
+) -> bool {
+    if lifecycle != Some(ClinicalLifecycleStatus::InProgressProvisional) {
+        return false;
+    }
+    let Some(due) = due_date else {
+        return false;
+    };
+    due_date_end(due.as_str()).is_some_and(|end| end < today)
+}
+
+fn validate_dental_plan_fields(plan: &CarePlan) -> Result<()> {
+    if let (Some(start), Some(end)) = (&plan.start_date, &plan.expected_end_date)
+        && end.as_str() < start.as_str()
+    {
+        return Err(ClinicalError::validation());
+    }
+    if (plan.alternative_label.is_some() || plan.is_selected_alternative.is_some())
+        && plan.alternative_group_id.is_none()
+    {
+        return Err(ClinicalError::validation());
+    }
+    if let Some(group_id) = &plan.alternative_group_id {
+        crate::shared_kernel::id::canonical_uuid_v7(group_id)
+            .map_err(|_| ClinicalError::validation())?;
+    }
+    if plan.provisional_due_date.is_some()
+        && plan
+            .clinical_lifecycle_status
+            .is_some_and(|s| s != ClinicalLifecycleStatus::InProgressProvisional)
+    {
+        return Err(ClinicalError::validation());
+    }
+    Ok(())
 }
 
 fn goal_payload(goal: &CarePlanGoal) -> Value {
@@ -282,6 +381,45 @@ impl ClinicalRecords<'_> {
         Ok(plan)
     }
 
+    fn ensure_single_selected_alternative(
+        &self,
+        patient_id: &str,
+        alternative_group_id: Option<&str>,
+        is_selected_alternative: Option<bool>,
+        exclude_plan_id: Option<&str>,
+    ) -> Result<()> {
+        if is_selected_alternative != Some(true) {
+            return Ok(());
+        }
+        let Some(group_id) = alternative_group_id else {
+            return Ok(());
+        };
+        let ids = super::adapters::outbound::list_stage_three_ids(
+            self.connection,
+            &self.access.context,
+            super::adapters::outbound::stage_three_view("care_plan")
+                .ok_or_else(ClinicalError::validation)?,
+            Some(patient_id),
+            None,
+        )?;
+        for id in ids {
+            if Some(id.as_str()) == exclude_plan_id {
+                continue;
+            }
+            if let Ok(other) = self.visible_plan(&id)
+                && other.record_status != RecordStatus::EnteredInError
+                && other.alternative_group_id.as_deref() == Some(group_id)
+                && other.is_selected_alternative == Some(true)
+            {
+                return Err(ClinicalError::new(
+                    "CONFLICT",
+                    "ya existe una alternativa elegida en este grupo",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub fn create_care_plan(
         &mut self,
         input: NewCarePlan,
@@ -289,6 +427,12 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         validate_present_text(Some(&input.title))?;
+        let today = chrono::Utc::now().date_naive();
+        let overdue = is_provisional_overdue(
+            input.clinical_lifecycle_status,
+            input.provisional_due_date.as_ref(),
+            today,
+        );
         let id = ids.new_id().to_string();
         let plan = CarePlan {
             plan_id: id.clone(),
@@ -302,10 +446,24 @@ impl ClinicalRecords<'_> {
             start_date: input.start_date,
             expected_end_date: input.expected_end_date,
             captured_at_local: input.captured_at_local,
+            treatment_phase: input.treatment_phase,
+            clinical_lifecycle_status: input.clinical_lifecycle_status,
+            alternative_group_id: input.alternative_group_id,
+            alternative_label: input.alternative_label,
+            is_selected_alternative: input.is_selected_alternative,
+            provisional_due_date: input.provisional_due_date,
+            is_provisional_overdue: overdue,
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
         };
+        validate_dental_plan_fields(&plan)?;
+        self.ensure_single_selected_alternative(
+            &plan.patient_id,
+            plan.alternative_group_id.as_deref(),
+            plan.is_selected_alternative,
+            None,
+        )?;
 
         self.mutate(
             Mutation {
@@ -347,6 +505,12 @@ impl ClinicalRecords<'_> {
                 "planStatus",
                 "statusReason",
                 "capturedAtLocal",
+                "treatmentPhase",
+                "clinicalLifecycleStatus",
+                "alternativeGroupId",
+                "alternativeLabel",
+                "isSelectedAlternative",
+                "provisionalDueDate",
                 "correctionReason",
             ],
             &["title"],
@@ -358,6 +522,18 @@ impl ClinicalRecords<'_> {
 
         plan = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
         validate_present_text(Some(&plan.title))?;
+        validate_dental_plan_fields(&plan)?;
+        self.ensure_single_selected_alternative(
+            &plan.patient_id,
+            plan.alternative_group_id.as_deref(),
+            plan.is_selected_alternative,
+            Some(id),
+        )?;
+        plan.is_provisional_overdue = is_provisional_overdue(
+            plan.clinical_lifecycle_status,
+            plan.provisional_due_date.as_ref(),
+            chrono::Utc::now().date_naive(),
+        );
         plan.version = next_version(plan.version, &Some(base.clone()))?;
 
         self.mutate(

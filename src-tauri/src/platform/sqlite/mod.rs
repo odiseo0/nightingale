@@ -124,6 +124,21 @@ const MIGRATIONS: &[Migration] = &[
         name: "0022_clinical_documents_parent_guidance",
         sql: include_str!("../../../migrations/0022_clinical_documents_parent_guidance.sql"),
     },
+    Migration {
+        version: 23,
+        name: "0023_dental_odontogram_and_periodontogram",
+        sql: include_str!("../../../migrations/0023_dental_odontogram_and_periodontogram.sql"),
+    },
+    Migration {
+        version: 24,
+        name: "0024_dental_sessions_and_lab_orders",
+        sql: include_str!("../../../migrations/0024_dental_sessions_and_lab_orders.sql"),
+    },
+    Migration {
+        version: 25,
+        name: "0025_clinical_documents_informed_consent",
+        sql: include_str!("../../../migrations/0025_clinical_documents_informed_consent.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -592,7 +607,7 @@ mod tests {
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
                 .unwrap(),
-            22
+            25
         );
         assert!(
             connection

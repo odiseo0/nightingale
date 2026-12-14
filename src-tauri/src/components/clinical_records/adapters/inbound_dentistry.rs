@@ -2,10 +2,17 @@
 //! duplicate-active rejection, and resolve distinct from entered-in-error.
 //! No odontogram or other UI is implied; these are specific typed commands.
 use super::super::application::{ClinicalRecords, EntityView, MutationOutcome};
+use super::super::dental_sessions::{
+    DentalBranch, LabClinicalStage, LabOrderStatus, NewDentalLabOrder, NewDentalSessionNote,
+};
 use super::super::dentistry::{
-    DentalFindingKind, DentalFindingStatus, NewDentalFinding, NewDentalTreatment,
+    DentalFindingKind, DentalFindingStatus, NewDentalFinding, NewDentalTreatment, OdontogramLayer,
 };
 use super::super::domain::{ClinicalError, RecordStatus};
+use super::super::periodontogram::{DentalPeriodontalComparison, NewDentalPeriodontalChart};
+use super::super::systemic_crosscheck::{
+    DentalSystemicCrossCheckQuery, DentalSystemicCrossCheckResult,
+};
 use super::inbound::{BaseDto, CreateRequest, EditRequest, EntityRequest, InvalidateRequest};
 use crate::components::identity::repository::SqliteAccessStore;
 use crate::shared_kernel::{SystemClock, UuidV7Generator};
@@ -41,6 +48,7 @@ fn with<T>(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DentalFindingListRequest {
     pub patient_id: String,
+    pub layer: Option<OdontogramLayer>,
     pub tooth_fdi: Option<i64>,
     pub finding_kind: Option<DentalFindingKind>,
     pub finding_status: Option<DentalFindingStatus>,
@@ -55,6 +63,7 @@ pub fn clinical_list_dental_findings(
     with(&connection, |records| {
         records.list_dental_findings(
             &request.patient_id,
+            request.layer,
             request.tooth_fdi,
             request.finding_kind,
             request.finding_status,
@@ -211,5 +220,287 @@ pub fn clinical_invalidate_dental_treatment(
             &UuidV7Generator,
             &SystemClock,
         )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeriodontalChartListRequest {
+    pub patient_id: String,
+    pub record_status: Option<RecordStatus>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PeriodontalChartCompareRequest {
+    pub patient_id: String,
+    pub baseline_chart_id: String,
+    pub current_chart_id: String,
+}
+
+#[tauri::command]
+pub fn clinical_list_dental_periodontal_charts(
+    connection: State<Mutex<Connection>>,
+    request: PeriodontalChartListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_dental_periodontal_charts(&request.patient_id, request.record_status)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_dental_periodontal_chart(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    let id = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    with(&connection, |records| {
+        records.dental_periodontal_chart_view(&id)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_record_dental_periodontal_chart(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.record_dental_periodontal_chart(
+            serde_json::from_value::<NewDentalPeriodontalChart>(request.input)
+                .map_err(|_| ClinicalError::validation())?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_dental_periodontal_chart(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_dental_periodontal_chart(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_dental_periodontal_chart(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_dental_periodontal_chart(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_compare_dental_periodontal_charts(
+    connection: State<Mutex<Connection>>,
+    request: PeriodontalChartCompareRequest,
+) -> std::result::Result<DentalPeriodontalComparison, ClinicalError> {
+    with(&connection, |records| {
+        records.compare_dental_periodontal_charts(
+            &request.patient_id,
+            &request.baseline_chart_id,
+            &request.current_chart_id,
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DentalSessionListRequest {
+    pub patient_id: String,
+    pub branch: Option<DentalBranch>,
+    pub record_status: Option<RecordStatus>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DentalLabOrderListRequest {
+    pub patient_id: String,
+    pub order_status: Option<LabOrderStatus>,
+    pub clinical_stage: Option<LabClinicalStage>,
+    pub record_status: Option<RecordStatus>,
+}
+
+#[tauri::command]
+pub fn clinical_list_dental_session_notes(
+    connection: State<Mutex<Connection>>,
+    request: DentalSessionListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_dental_session_notes(
+            &request.patient_id,
+            request.branch,
+            request.record_status,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_dental_session_note(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    let id = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    with(&connection, |records| records.dental_session_note_view(&id))
+}
+
+#[tauri::command]
+pub fn clinical_record_dental_session_note(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.record_dental_session_note(
+            serde_json::from_value::<NewDentalSessionNote>(request.input)
+                .map_err(|_| ClinicalError::validation())?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_dental_session_note(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_dental_session_note(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_dental_session_note(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_dental_session_note(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_list_dental_lab_orders(
+    connection: State<Mutex<Connection>>,
+    request: DentalLabOrderListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_dental_lab_orders(
+            &request.patient_id,
+            request.order_status,
+            request.clinical_stage,
+            request.record_status,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_dental_lab_order(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    let id = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    with(&connection, |records| records.dental_lab_order_view(&id))
+}
+
+#[tauri::command]
+pub fn clinical_create_dental_lab_order(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.create_dental_lab_order(
+            serde_json::from_value::<NewDentalLabOrder>(request.input)
+                .map_err(|_| ClinicalError::validation())?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_dental_lab_order(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_dental_lab_order(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_dental_lab_order(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_dental_lab_order(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DentalSystemicCrossCheckRequest {
+    pub patient_id: String,
+    #[serde(default)]
+    pub planned_procedure: Option<String>,
+    #[serde(default)]
+    pub planned_analgesic: Option<String>,
+    #[serde(default)]
+    pub planned_duration_days: Option<i64>,
+}
+
+#[tauri::command]
+pub fn clinical_evaluate_local_dental_systemic_crosscheck(
+    connection: State<Mutex<Connection>>,
+    request: DentalSystemicCrossCheckRequest,
+) -> std::result::Result<DentalSystemicCrossCheckResult, ClinicalError> {
+    let query = DentalSystemicCrossCheckQuery {
+        planned_procedure: request.planned_procedure,
+        planned_analgesic: request.planned_analgesic,
+        planned_duration_days: request.planned_duration_days,
+    };
+    with(&connection, |records| {
+        records.evaluate_local_dental_systemic_crosscheck(&request.patient_id, &query)
     })
 }

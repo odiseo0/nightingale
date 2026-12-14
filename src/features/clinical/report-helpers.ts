@@ -1,6 +1,7 @@
 import type {
   CorrectionInput,
   CorrectionResultInput,
+  DentalImagingModality,
   DiagnosticReportKind,
   DiagnosticReportState,
   DiagnosticReportStatus,
@@ -17,6 +18,51 @@ export const REPORT_KIND_LABELS: Record<DiagnosticReportKind, string> = {
   pathology: "Patología",
   other: "Otro estudio",
 };
+
+export const DENTAL_IMAGING_MODALITY_LABELS: Record<DentalImagingModality, string> = {
+  periapical: "Radiografía periapical",
+  bitewing: "Radiografía bite-wing",
+  panoramic: "Panorámica",
+  cbct: "CBCT (tomografía volumétrica)",
+  intraoral_photo: "Fotografía intraoral",
+  extraoral_photo: "Fotografía extraoral",
+};
+
+const VALID_FDI_SET = new Set<number>([
+  11, 12, 13, 14, 15, 16, 17, 18,
+  21, 22, 23, 24, 25, 26, 27, 28,
+  31, 32, 33, 34, 35, 36, 37, 38,
+  41, 42, 43, 44, 45, 46, 47, 48,
+  51, 52, 53, 54, 55,
+  61, 62, 63, 64, 65,
+  71, 72, 73, 74, 75,
+  81, 82, 83, 84, 85,
+]);
+
+export function parseTeethFdiInput(
+  raw: string,
+): { ok: true; teeth: number[] | null } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, teeth: null };
+  const tokens = trimmed.split(/[\s,;]+/).filter(Boolean);
+  const parsed: number[] = [];
+  const seen = new Set<number>();
+  for (const token of tokens) {
+    if (!/^\d{2}$/.test(token)) {
+      return { ok: false, error: `Pieza FDI inválida: "${token}".` };
+    }
+    const num = Number(token);
+    if (!VALID_FDI_SET.has(num)) {
+      return { ok: false, error: `Pieza FDI fuera de rango: ${token}.` };
+    }
+    if (seen.has(num)) {
+      return { ok: false, error: `Pieza FDI duplicada: ${token}.` };
+    }
+    seen.add(num);
+    parsed.push(num);
+  }
+  return { ok: true, teeth: parsed };
+}
 
 export const REPORT_STATUS_LABELS: Record<DiagnosticReportStatus, string> = {
   preliminary: "Preliminar",

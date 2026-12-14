@@ -1,4 +1,6 @@
 import type {
+  CementType,
+  DentalBranch,
   DentalFindingKind,
   DentalFindingState,
   DentalFindingStatus,
@@ -7,6 +9,14 @@ import type {
   DentalTreatmentState,
   DentalTreatmentStatus,
   EntityView,
+  ExtractionComplexity,
+  IsolationKind,
+  LabClinicalStage,
+  LabOrderStatus,
+  OdontogramLayer,
+  PeriodontalChartSummary,
+  PeriodontalSiteCode,
+  PeriodontalToothInput,
   SpecialtyFieldKind,
   SpecialtyRecordState,
   SpecialtyRecordValue,
@@ -33,6 +43,18 @@ export const SPECIALTY_NAME_LABELS: Record<string, string> = {
   pediatrics: "Pediatría",
 };
 
+export const ODONTOGRAM_LAYER_LABELS: Record<OdontogramLayer, string> = {
+  preexisting: "Preexistencias",
+  active_finding: "Hallazgos activos",
+  performed_treatment: "Tratamientos realizados",
+};
+
+export const ODONTOGRAM_LAYER_BADGE_CODES: Record<OdontogramLayer, string> = {
+  preexisting: "P",
+  active_finding: "H",
+  performed_treatment: "T",
+};
+
 export const DENTAL_FINDING_KIND_LABELS: Record<DentalFindingKind, string> = {
   healthy: "Sana",
   caries: "Caries",
@@ -40,6 +62,15 @@ export const DENTAL_FINDING_KIND_LABELS: Record<DentalFindingKind, string> = {
   filling: "Restauración",
   crown: "Corona",
   fracture: "Fractura",
+  amalgam: "Amalgama",
+  implant: "Implante",
+  root_remnant: "Resto radicular",
+  fistula: "Fístula",
+  mobility: "Movilidad",
+  periapical_lesion: "Lesión periapical",
+  leaking_restoration: "Restauración filtrada",
+  sealant: "Sellante",
+  endodontic_treatment: "Endodoncia",
   other: "Otro",
 };
 
@@ -57,6 +88,7 @@ export const DENTAL_SURFACE_LABELS: Record<DentalSurface, string> = {
   oclusal: "Oclusal",
   incisal: "Incisal",
   cervical: "Cervical",
+  radicular: "Radicular",
 };
 
 export const DENTAL_TREATMENT_KIND_LABELS: Record<DentalTreatmentKind, string> = {
@@ -64,6 +96,13 @@ export const DENTAL_TREATMENT_KIND_LABELS: Record<DentalTreatmentKind, string> =
   filling: "Restauración",
   crown: "Corona",
   extraction: "Extracción",
+  endodontics: "Endodoncia",
+  implant: "Implante",
+  prophylaxis: "Profilaxis",
+  periodontal_therapy: "Terapia periodontal",
+  prosthesis: "Prótesis",
+  sealant: "Sellante",
+  orthodontics: "Ortodoncia",
   other: "Otra",
 };
 
@@ -72,7 +111,7 @@ export const DENTAL_TREATMENT_STATUS_LABELS: Record<DentalTreatmentStatus, strin
   performed: "Realizada",
 };
 
-export type DentitionMode = "permanent" | "temporary";
+export type DentitionMode = "permanent" | "temporary" | "mixed";
 
 export interface DentalQuadrantSpec {
   quadrant: number;
@@ -89,10 +128,20 @@ export const DENTAL_QUADRANTS: Record<DentitionMode, DentalQuadrantSpec[]> = {
     { quadrant: 3, label: "Inferior izquierda", size: 8, ascending: true },
   ],
   temporary: [
-    { quadrant: 5, label: "Superior derecha", size: 5, ascending: false },
-    { quadrant: 6, label: "Superior izquierda", size: 5, ascending: true },
-    { quadrant: 8, label: "Inferior derecha", size: 5, ascending: false },
-    { quadrant: 7, label: "Inferior izquierda", size: 5, ascending: true },
+    { quadrant: 5, label: "Superior derecha (temporal)", size: 5, ascending: false },
+    { quadrant: 6, label: "Superior izquierda (temporal)", size: 5, ascending: true },
+    { quadrant: 8, label: "Inferior derecha (temporal)", size: 5, ascending: false },
+    { quadrant: 7, label: "Inferior izquierda (temporal)", size: 5, ascending: true },
+  ],
+  mixed: [
+    { quadrant: 1, label: "Superior derecha (permanente)", size: 8, ascending: false },
+    { quadrant: 2, label: "Superior izquierda (permanente)", size: 8, ascending: true },
+    { quadrant: 5, label: "Superior derecha (temporal)", size: 5, ascending: false },
+    { quadrant: 6, label: "Superior izquierda (temporal)", size: 5, ascending: true },
+    { quadrant: 8, label: "Inferior derecha (temporal)", size: 5, ascending: false },
+    { quadrant: 7, label: "Inferior izquierda (temporal)", size: 5, ascending: true },
+    { quadrant: 4, label: "Inferior derecha (permanente)", size: 8, ascending: false },
+    { quadrant: 3, label: "Inferior izquierda (permanente)", size: 8, ascending: true },
   ],
 };
 
@@ -428,15 +477,29 @@ export function partitionDentalFindings(rows: EntityView<DentalFindingState>[]):
   return { valid, invalidated };
 }
 
+export function effectiveOdontogramLayer(
+  finding: Pick<DentalFindingState, "layer">,
+): OdontogramLayer {
+  return finding.layer ?? "active_finding";
+}
+
+export function isPreexistingFinding(
+  finding: Pick<DentalFindingState, "layer">,
+): boolean {
+  return effectiveOdontogramLayer(finding) === "preexisting";
+}
+
 export function hasDuplicateActiveDentalFinding(
   rows: EntityView<DentalFindingState>[],
   candidate: {
+    layer?: OdontogramLayer;
     toothFdi: number;
     findingKind: DentalFindingKind;
     surface: DentalSurface | null;
   },
   excludeFindingId?: string,
 ): boolean {
+  const targetLayer = candidate.layer ?? "active_finding";
   return rows.some((row) => {
     const s = visibleOf(row);
     if (!s) return false;
@@ -444,6 +507,7 @@ export function hasDuplicateActiveDentalFinding(
       s.findingId !== excludeFindingId &&
       s.recordStatus !== "entered-in-error" &&
       s.findingStatus === "active" &&
+      effectiveOdontogramLayer(s) === targetLayer &&
       s.toothFdi === candidate.toothFdi &&
       (s.surface ?? null) === candidate.surface &&
       s.findingKind === candidate.findingKind
@@ -562,4 +626,205 @@ export function pickSpatialNeighbor(
   }
 
   return bestAlignedIdx ?? bestFallbackIdx;
+}
+
+export const PERIODONTAL_SITE_ORDER: readonly PeriodontalSiteCode[] = [
+  "MB",
+  "B",
+  "DB",
+  "ML",
+  "L",
+  "DL",
+];
+
+export const PERIODONTAL_SITE_LABELS: Record<PeriodontalSiteCode, string> = {
+  MB: "Mesio-vestibular",
+  B: "Vestibular",
+  DB: "Disto-vestibular",
+  ML: "Mesio-lingual/palatino",
+  L: "Lingual/palatino",
+  DL: "Disto-lingual/palatino",
+};
+
+export const PERIODONTAL_QUADRANT_GROUPS: ReadonlyArray<{
+  id: "Q1" | "Q2" | "Q4" | "Q3";
+  label: string;
+  teeth: readonly number[];
+}> = [
+  { id: "Q1", label: "C1 (18–11)", teeth: [18, 17, 16, 15, 14, 13, 12, 11] },
+  { id: "Q2", label: "C2 (21–28)", teeth: [21, 22, 23, 24, 25, 26, 27, 28] },
+  { id: "Q4", label: "C4 (48–41)", teeth: [48, 47, 46, 45, 44, 43, 42, 41] },
+  { id: "Q3", label: "C3 (31–38)", teeth: [31, 32, 33, 34, 35, 36, 37, 38] },
+];
+
+export function computeNicMm(probingDepthMm: number, gingivalMarginMm: number): number {
+  return probingDepthMm + gingivalMarginMm;
+}
+
+function roundHalfUp2(numerator: number, denominator: number): string {
+  const scaled = Math.floor((Math.abs(numerator) * 200 + denominator) / (2 * denominator));
+  const intPart = Math.floor(scaled / 100);
+  const fracPart = String(scaled % 100).padStart(2, "0");
+  return `${numerator < 0 && scaled > 0 ? "-" : ""}${intPart}.${fracPart}`;
+}
+
+export function summarizePeriodontalTeethLocal(
+  teeth: readonly PeriodontalToothInput[],
+): PeriodontalChartSummary {
+  const presentTeeth = teeth.filter((t) => !t.isMissing);
+  const allSites = presentTeeth.flatMap((t) => t.sites);
+  const totalSites = allSites.length;
+  const missingTeethCount = teeth.filter((t) => t.isMissing).length;
+  const bopSitesCount = allSites.filter((s) => s.bleedingOnProbing).length;
+  const suppurationSitesCount = allSites.filter((s) => s.suppuration).length;
+  const plaqueSitesCount = allSites.filter((s) => s.plaque).length;
+  const pocketsGe4MmCount = allSites.filter((s) => s.probingDepthMm >= 4).length;
+
+  if (totalSites === 0) {
+    return {
+      chartedTeethCount: teeth.length,
+      missingTeethCount,
+      totalSites: 0,
+      bopSitesCount: 0,
+      bopPercent: "0.00",
+      suppurationSitesCount: 0,
+      plaqueSitesCount: 0,
+      pocketsGe4MmCount: 0,
+      maxProbingDepthMm: null,
+      meanProbingDepthMm: null,
+      maxNicMm: null,
+      meanNicMm: null,
+    };
+  }
+
+  let maxProbing = -Infinity;
+  let sumProbing = 0;
+  let maxNic = -Infinity;
+  let sumNic = 0;
+  for (const s of allSites) {
+    const nic = computeNicMm(s.probingDepthMm, s.gingivalMarginMm);
+    if (s.probingDepthMm > maxProbing) maxProbing = s.probingDepthMm;
+    if (nic > maxNic) maxNic = nic;
+    sumProbing += s.probingDepthMm;
+    sumNic += nic;
+  }
+
+  return {
+    chartedTeethCount: teeth.length,
+    missingTeethCount,
+    totalSites,
+    bopSitesCount,
+    bopPercent: roundHalfUp2(bopSitesCount * 100, totalSites),
+    suppurationSitesCount,
+    plaqueSitesCount,
+    pocketsGe4MmCount,
+    maxProbingDepthMm: maxProbing,
+    meanProbingDepthMm: roundHalfUp2(sumProbing, totalSites),
+    maxNicMm: maxNic,
+    meanNicMm: roundHalfUp2(sumNic, totalSites),
+  };
+}
+
+/**
+ * Keyboard auto-advance oracle for 6-site probing capture:
+ * - Single digit `0` or `2`..`9` is unambiguous (max probing depth is 15mm),
+ *   so advance immediately to the next site.
+ * - `1` waits for a possible second digit (`10`..`15`), advancing only when
+ *   a 2-digit value (`10`..`15`) has been typed.
+ */
+export function shouldAutoAdvanceProbing(rawValue: string): boolean {
+  const trimmed = rawValue.trim();
+  if (!/^\d{1,2}$/.test(trimmed)) return false;
+  const num = Number(trimmed);
+  if (num < 0 || num > 15) return false;
+  if (trimmed.length === 1) {
+    return trimmed !== "1";
+  }
+  return trimmed.length === 2;
+}
+
+export function nextPeriodontalSiteTarget(
+  teeth: readonly PeriodontalToothInput[],
+  currentToothFdi: number,
+  currentSiteCode: PeriodontalSiteCode,
+): { toothFdi: number; siteCode: PeriodontalSiteCode } | null {
+  const siteIdx = PERIODONTAL_SITE_ORDER.indexOf(currentSiteCode);
+  if (siteIdx === -1) return null;
+  if (siteIdx + 1 < PERIODONTAL_SITE_ORDER.length) {
+    return {
+      toothFdi: currentToothFdi,
+      siteCode: PERIODONTAL_SITE_ORDER[siteIdx + 1],
+    };
+  }
+  const toothIdx = teeth.findIndex((t) => t.toothFdi === currentToothFdi);
+  if (toothIdx === -1) return null;
+  for (let i = toothIdx + 1; i < teeth.length; i += 1) {
+    if (!teeth[i].isMissing) {
+      return {
+        toothFdi: teeth[i].toothFdi,
+        siteCode: PERIODONTAL_SITE_ORDER[0],
+      };
+    }
+  }
+  return null;
+}
+
+export const DENTAL_BRANCH_LABELS: Record<DentalBranch, string> = {
+  operative: "Operatoria",
+  endodontics: "Endodoncia",
+  surgery_extraction: "Cirugía / Exodoncia",
+  rehabilitation_implants: "Rehabilitación / Implantes",
+  periodontics: "Periodoncia",
+  orthodontics: "Ortodoncia",
+  general: "General",
+};
+
+export const ISOLATION_KIND_LABELS: Record<IsolationKind, string> = {
+  absolute_rubber_dam: "Absoluto (dique de goma)",
+  relative: "Relativo",
+  none: "Sin aislamiento",
+};
+
+export const EXTRACTION_COMPLEXITY_LABELS: Record<ExtractionComplexity, string> = {
+  simple: "Simple",
+  complex: "Compleja",
+};
+
+export const CEMENT_TYPE_LABELS: Record<CementType, string> = {
+  provisional: "Provisional",
+  definitive: "Definitivo",
+};
+
+export const LAB_CLINICAL_STAGE_LABELS: Record<LabClinicalStage, string> = {
+  structure_try_in: "Prueba de estructura",
+  esthetic_try_in: "Prueba estética",
+  final_cementation: "Cementado final",
+};
+
+export const LAB_ORDER_STATUS_LABELS: Record<LabOrderStatus, string> = {
+  ordered: "Solicitada",
+  sent_to_lab: "Enviada a laboratorio",
+  received_from_lab: "Recibida del laboratorio",
+  try_in_completed: "Prueba realizada",
+  cemented: "Cementada",
+  cancelled: "Cancelada",
+};
+
+export function parseFdiListInput(raw: string): number[] | null {
+  const tokens = raw
+    .split(/[,\s;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) return null;
+  const out: number[] = [];
+  const seen = new Set<number>();
+  for (const token of tokens) {
+    const num = Number(token);
+    if (!Number.isInteger(num) || !isValidToothFdi(num) || seen.has(num)) {
+      return null;
+    }
+    seen.add(num);
+    out.push(num);
+  }
+  return out;
 }

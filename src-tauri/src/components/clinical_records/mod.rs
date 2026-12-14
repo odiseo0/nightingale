@@ -2,15 +2,18 @@ pub mod adapters;
 pub mod analytics;
 pub mod application;
 pub mod care;
+pub mod dental_sessions;
 pub mod dentistry;
 pub mod domain;
 pub mod immunization_rules;
 pub mod medication;
 pub mod pediatric_development;
+pub mod periodontogram;
 pub mod reports;
 pub mod specialty;
 mod stage_one;
 mod stage_two;
+pub mod systemic_crosscheck;
 pub mod who_lms;
 pub use stage_one::{
     NewAllergy, NewCondition, PerinatalProfileInput, ReviewInput, SexAtBirthInput,

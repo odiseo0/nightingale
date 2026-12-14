@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatMedicationInstructionsSummary,
+  groupPlanAlternatives,
+  isProvisionalOverdueLocal,
   parseEncounterIndications,
   partitionCareActions,
   partitionCarePlans,
@@ -290,4 +292,98 @@ test("partitionCarePlans, partitionCareActions y sortCareReviews ordenan y filtr
     },
   ]);
   assert.equal(reviews[0].accepted.state.reviewId, "r2");
+});
+
+test("3C helpers: isProvisionalOverdueLocal y groupPlanAlternatives sin finanzas", () => {
+  assert.equal(
+    isProvisionalOverdueLocal(
+      {
+        clinicalLifecycleStatus: "in_progress_provisional",
+        provisionalDueDate: "2026-12-01",
+      },
+      "2026-12-14",
+    ),
+    true,
+  );
+  assert.equal(
+    isProvisionalOverdueLocal(
+      {
+        clinicalLifecycleStatus: "in_progress_provisional",
+        provisionalDueDate: "2026-12",
+      },
+      "2026-12-14",
+    ),
+    false,
+  );
+  assert.equal(
+    isProvisionalOverdueLocal(
+      {
+        clinicalLifecycleStatus: "completed",
+        provisionalDueDate: "2026-12-01",
+      },
+      "2026-12-14",
+    ),
+    false,
+  );
+
+  const grouped = groupPlanAlternatives(
+    [
+      {
+        accepted: {
+          version: 1,
+          state: {
+            planId: "p2",
+            patientId: "pt1",
+            title: "Plan B · Puente",
+            encounterId: null,
+            conditionId: null,
+            planStatus: "active",
+            statusReason: null,
+            purpose: null,
+            startDate: null,
+            expectedEndDate: null,
+            capturedAtLocal: null,
+            alternativeGroupId: "grp-1",
+            alternativeLabel: "plan_b",
+            isSelectedAlternative: false,
+            recordStatus: "valid",
+            correctionReason: null,
+            version: 1,
+          },
+        },
+        provisional: null,
+        operations: [],
+      },
+      {
+        accepted: {
+          version: 1,
+          state: {
+            planId: "p1",
+            patientId: "pt1",
+            title: "Plan A · Implante",
+            encounterId: null,
+            conditionId: null,
+            planStatus: "active",
+            statusReason: null,
+            purpose: null,
+            startDate: null,
+            expectedEndDate: null,
+            capturedAtLocal: null,
+            alternativeGroupId: "grp-1",
+            alternativeLabel: "plan_a",
+            isSelectedAlternative: true,
+            recordStatus: "valid",
+            correctionReason: null,
+            version: 1,
+          },
+        },
+        provisional: null,
+        operations: [],
+      },
+    ],
+    "grp-1",
+  );
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].alternativeLabel, "plan_a");
+  assert.equal(grouped[0].isSelectedAlternative, true);
 });

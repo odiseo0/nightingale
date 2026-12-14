@@ -411,13 +411,13 @@ fn dental_treatments_require_performed_date_and_never_resolve_the_finding() {
     // Local filters and the finding-scoped treatment list work.
     let views = with_records(&access(), &db, |records| {
         records
-            .list_dental_findings(patient, Some(26), None, None, None)
+            .list_dental_findings(patient, None, Some(26), None, None, None)
             .unwrap()
     });
     assert_eq!(views.len(), 1);
     let views = with_records(&access(), &db, |records| {
         records
-            .list_dental_findings(patient, Some(65), None, None, None)
+            .list_dental_findings(patient, None, Some(65), None, None, None)
             .unwrap()
     });
     assert!(views.is_empty());
@@ -449,7 +449,7 @@ fn dental_permissions_gate_the_domain() {
     });
     assert_eq!(outcome.code, "PERMISSION_DENIED");
     assert!(with_records(&denied, &db, |records| records
-        .list_dental_findings(patient, None, None, None, None)
+        .list_dental_findings(patient, None, None, None, None, None)
         .is_err()));
 }
 
@@ -559,4 +559,150 @@ fn dental_online_routes_cover_all_six_contract_paths() {
                 .is_err()
         );
     });
+}
+
+#[test]
+fn three_layer_odontogram_allows_same_tooth_across_layers_and_keeps_preexisting_immutable() {
+    use crate::components::clinical_records::dentistry::OdontogramLayer;
+
+    let db = Database::new();
+    let acc = access();
+    let patient = "019a1234-0000-7000-8000-000000000010";
+
+    // Same tooth 16 + surface oclusal across distinct layers is allowed.
+    let preexisting = serde_json::from_value::<NewDentalFinding>(json!({
+        "layer": "preexisting",
+        "toothFdi": 16,
+        "findingKind": "amalgam",
+        "surface": "oclusal",
+        "patientId": patient,
+        "recordedDate": "2026-11-20",
+        "note": "Amalgama previa"
+    }))
+    .unwrap();
+    with_records(&acc, &db, |records| {
+        records
+            .record_dental_finding(preexisting, &UuidV7Generator, &SystemClock)
+            .unwrap();
+    });
+    let pre_id = local_id(&db, "dental_finding");
+
+    let active = serde_json::from_value::<NewDentalFinding>(json!({
+        "layer": "active_finding",
+        "toothFdi": 16,
+        "findingKind": "amalgam",
+        "surface": "oclusal",
+        "patientId": patient,
+        "recordedDate": "2026-11-20",
+        "note": "Filtración marginal"
+    }))
+    .unwrap();
+    with_records(&acc, &db, |records| {
+        records
+            .record_dental_finding(active, &UuidV7Generator, &SystemClock)
+            .unwrap();
+    });
+    let act_id = local_id(&db, "dental_finding");
+
+    let performed = serde_json::from_value::<NewDentalFinding>(json!({
+        "layer": "performed_treatment",
+        "toothFdi": 55,
+        "findingKind": "sealant",
+        "surface": "oclusal",
+        "patientId": patient,
+        "recordedDate": "2026-11-20",
+        "note": "Sellante en temporal"
+    }))
+    .unwrap();
+    with_records(&acc, &db, |records| {
+        records
+            .record_dental_finding(performed, &UuidV7Generator, &SystemClock)
+            .unwrap()
+    });
+
+    // Layer filter returns only the matching layer.
+    let pre_only = with_records(&acc, &db, |records| {
+        records
+            .list_dental_findings(
+                patient,
+                Some(OdontogramLayer::Preexisting),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+    });
+    assert_eq!(pre_only.len(), 1);
+    assert_eq!(
+        with_records(&acc, &db, |records| visible_finding(records, &pre_id)).layer,
+        OdontogramLayer::Preexisting
+    );
+
+    // Preexisting cannot be updated or resolved.
+    let pre_base = provisional_base(&db, "dental_finding", &pre_id);
+    let update_err = with_records(&acc, &db, |records| {
+        records
+            .update_dental_finding(
+                &pre_id,
+                pre_base.clone(),
+                json!({"note": "Intento de mutación"}),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap_err()
+    });
+    assert_eq!(update_err.code, "INVALID_STATE_TRANSITION");
+
+    let resolve_err = with_records(&acc, &db, |records| {
+        records
+            .resolve_dental_finding(&pre_id, pre_base.clone(), &UuidV7Generator, &SystemClock)
+            .unwrap_err()
+    });
+    assert_eq!(resolve_err.code, "INVALID_STATE_TRANSITION");
+
+    // Reclassifying an active_finding into preexisting is rejected.
+    let act_base = provisional_base(&db, "dental_finding", &act_id);
+    let reclassify_err = with_records(&acc, &db, |records| {
+        records
+            .update_dental_finding(
+                &act_id,
+                act_base,
+                json!({"layer": "preexisting"}),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap_err()
+    });
+    assert_eq!(reclassify_err.code, "INVALID_STATE_TRANSITION");
+
+    // Preexisting invalidation requires a non-empty reason.
+    let empty_reason_err = with_records(&acc, &db, |records| {
+        records
+            .invalidate_dental_finding(
+                &pre_id,
+                pre_base.clone(),
+                Some("   ".into()),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap_err()
+    });
+    assert_eq!(empty_reason_err.code, "VALIDATION_ERROR");
+
+    with_records(&acc, &db, |records| {
+        records
+            .invalidate_dental_finding(
+                &pre_id,
+                pre_base,
+                Some("Error de registro inicial".into()),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap()
+    });
+    assert_eq!(
+        with_records(&acc, &db, |records| visible_finding(records, &pre_id)).record_status,
+        crate::components::clinical_records::domain::RecordStatus::EnteredInError
+    );
 }

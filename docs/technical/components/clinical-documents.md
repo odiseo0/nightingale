@@ -57,7 +57,7 @@ de accesos temporales limitados para el paciente.
 
 ## Comandos IPC (`src/shared/api/clinical-documents.ts`)
 
-17 comandos específicos registrados en `src-tauri/src/lib.rs`, `build.rs` y
+19 comandos específicos registrados en `src-tauri/src/lib.rs`, `build.rs` y
 `capabilities/default.json` (sin comandos genéricos HTTP/SQL, con
 `deny_unknown_fields` y ámbito derivado de sesión):
 
@@ -109,3 +109,9 @@ pnpm build:desktop
 - **Migración `0022_clinical_documents_parent_guidance.sql`:** amplía el `CHECK` de `document_type` en `clinical_document_accepted` y `clinical_document_local` para aceptar `"parent_guidance"` conservando los borradores y vistas previas existentes.
 - **Metadatos ponderales editables (`PrescriptionItemInput` / `PrescriptionItemResponse`):** añade `weightKgBasis`, `mgPerKgBasis`, `scheduleKind` (`fixed` | `conditional`), `conditionText` (obligatorio cuando es `conditional`) y `bottlesCount` (`1..=99`). La calculadora aritmética de 4 pasos (`src/features/clinical/pediatric-dosing-helpers.ts`) en `ClinicalPrescriptionEditorModal.tsx` permanece **100% aislada de `vademecum`** (`SC-O02`): no importa ni consulta monografías y todo campo queda editable por el médico.
 - **Entregables para padres y separación fijo/condicional (`ClinicalDocumentPreview.tsx`):** la pestaña `Copia paciente` separa medicamentos de horario fijo vs. condicionales y presenta `safetyNettingNotes` (*signos de alarma*) y `anticipatoryGuidanceNotes` (*guías anticipatorias*), además de soportar la proyección de documentos `parent_guidance` (`copyKind = "parent_guidance"`).
+
+## Consentimientos informados odontológicos privados (`3D`, `P-20261213-02-dentistry-module-desktop`)
+
+- **Migración `0025_clinical_documents_informed_consent.sql`:** amplía el `CHECK` de `document_type` y `action` en `clinical_document_accepted` y `clinical_document_local` para aceptar `"informed_consent"` junto con `CreateInformedConsentDraft` y `UpdateInformedConsentDraft`.
+- **Borradores y vista previa (`domain.rs`, `drafts.rs`, `ClinicalInformedConsentEditorModal.tsx`, `ClinicalDocumentPreview.tsx`):** soporta `procedureName`, `teethFdi`, `specificRisks`, `alternativesDiscussed` y `generalInstructions` mediante `clinical_documents_create_informed_consent_draft` y `clinical_documents_update_informed_consent_draft`.
+- **Aislamiento estricto del Portal del Paciente (`artifacts_grants.rs`, `desktop.rs`, `ClinicalDocumentsSection.tsx`):** `ensure_grantable_document` rechaza cualquier solicitud de enlace del Portal (`create_grant`) para documentos `informed_consent`, y la interfaz oculta los controles de *Accesos del paciente* mostrando la insignia `Privado (sin Portal)`.

@@ -15,22 +15,28 @@ import {
   updateCarePlanAction,
   updateCarePlanGoal,
   visibleClinical,
+  type AlternativeLabel,
   type CarePlanActionState,
   type CarePlanGoalKind,
   type CarePlanGoalState,
   type CarePlanReviewState,
   type CarePlanState,
   type CarePlanStatus,
+  type ClinicalLifecycleStatus,
   type ConditionState,
   type EncounterState,
   type EntityView,
   type GoalEvaluationStatus,
   type MeasurementState,
+  type TreatmentPhase,
 } from "../../shared/api/clinical";
 import {
+  ALTERNATIVE_LABEL_LABELS,
   CARE_GOAL_EVALUATION_LABELS,
   CARE_GOAL_KIND_LABELS,
   CARE_PLAN_STATUS_LABELS,
+  CLINICAL_LIFECYCLE_LABELS,
+  TREATMENT_PHASE_LABELS,
 } from "./care-helpers";
 import { clinicalErrorMessage } from "./presentation";
 import {
@@ -81,6 +87,14 @@ export function CarePlanEditorModal({
   const [expectedEndDate, setExpectedEndDate] = useState("");
   const [encounterId, setEncounterId] = useState("");
   const [conditionId, setConditionId] = useState("");
+  const [treatmentPhase, setTreatmentPhase] = useState<TreatmentPhase | "">("");
+  const [clinicalLifecycleStatus, setClinicalLifecycleStatus] = useState<
+    ClinicalLifecycleStatus | ""
+  >("");
+  const [alternativeGroupId, setAlternativeGroupId] = useState("");
+  const [alternativeLabel, setAlternativeLabel] = useState<AlternativeLabel | "">("");
+  const [isSelectedAlternative, setIsSelectedAlternative] = useState<boolean>(false);
+  const [provisionalDueDate, setProvisionalDueDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -105,6 +119,12 @@ export function CarePlanEditorModal({
       setExpectedEndDate(current.expectedEndDate ?? "");
       setEncounterId(current.encounterId ?? "");
       setConditionId(current.conditionId ?? "");
+      setTreatmentPhase(current.treatmentPhase ?? "");
+      setClinicalLifecycleStatus(current.clinicalLifecycleStatus ?? "");
+      setAlternativeGroupId(current.alternativeGroupId ?? "");
+      setAlternativeLabel(current.alternativeLabel ?? "");
+      setIsSelectedAlternative(Boolean(current.isSelectedAlternative));
+      setProvisionalDueDate(current.provisionalDueDate ?? "");
     } else {
       setTitle("");
       setPurpose("");
@@ -112,6 +132,12 @@ export function CarePlanEditorModal({
       setExpectedEndDate("");
       setEncounterId("");
       setConditionId("");
+      setTreatmentPhase("");
+      setClinicalLifecycleStatus("");
+      setAlternativeGroupId("");
+      setAlternativeLabel("");
+      setIsSelectedAlternative(false);
+      setProvisionalDueDate("");
     }
   }, [open, current]);
 
@@ -133,6 +159,24 @@ export function CarePlanEditorModal({
       setError("Indica una fecha prevista de fin válida.");
       return;
     }
+    const cleanProvDue = provisionalDueDate.trim();
+    if (cleanProvDue && !isValidClinicalDate(cleanProvDue)) {
+      setError("Indica una fecha límite de provisional válida (AAAA, AAAA-MM o AAAA-MM-DD).");
+      return;
+    }
+    const cleanGroup = alternativeGroupId.trim();
+    if ((alternativeLabel || isSelectedAlternative) && !cleanGroup) {
+      setError("Las alternativas Plan A/B/C requieren un identificador de grupo.");
+      return;
+    }
+    if (
+      cleanProvDue &&
+      clinicalLifecycleStatus &&
+      clinicalLifecycleStatus !== "in_progress_provisional"
+    ) {
+      setError("La fecha límite provisional requiere el estado En curso (provisional).");
+      return;
+    }
     busyRef.current = true;
     setSaving(true);
     setError(null);
@@ -150,6 +194,24 @@ export function CarePlanEditorModal({
         if ((cleanEnd || null) !== (current.expectedEndDate ?? null)) {
           patch.expectedEndDate = cleanEnd || null;
         }
+        if ((treatmentPhase || null) !== (current.treatmentPhase ?? null)) {
+          patch.treatmentPhase = treatmentPhase || null;
+        }
+        if ((clinicalLifecycleStatus || null) !== (current.clinicalLifecycleStatus ?? null)) {
+          patch.clinicalLifecycleStatus = clinicalLifecycleStatus || null;
+        }
+        if ((cleanGroup || null) !== (current.alternativeGroupId ?? null)) {
+          patch.alternativeGroupId = cleanGroup || null;
+        }
+        if ((alternativeLabel || null) !== (current.alternativeLabel ?? null)) {
+          patch.alternativeLabel = alternativeLabel || null;
+        }
+        if (Boolean(isSelectedAlternative) !== Boolean(current.isSelectedAlternative)) {
+          patch.isSelectedAlternative = alternativeLabel ? isSelectedAlternative : null;
+        }
+        if ((cleanProvDue || null) !== (current.provisionalDueDate ?? null)) {
+          patch.provisionalDueDate = cleanProvDue || null;
+        }
         if (Object.keys(patch).length > 0) {
           await updateCarePlan(current.planId, base, patch);
         }
@@ -164,6 +226,12 @@ export function CarePlanEditorModal({
           purpose: purpose.trim() || null,
           startDate: cleanStart || null,
           expectedEndDate: cleanEnd || null,
+          treatmentPhase: treatmentPhase || null,
+          clinicalLifecycleStatus: clinicalLifecycleStatus || null,
+          alternativeGroupId: cleanGroup || null,
+          alternativeLabel: alternativeLabel || null,
+          isSelectedAlternative: alternativeLabel ? isSelectedAlternative : null,
+          provisionalDueDate: cleanProvDue || null,
           capturedAtLocal: new Date().toISOString(),
         });
         onClose();
@@ -234,6 +302,95 @@ export function CarePlanEditorModal({
             />
           </label>
         </div>
+        <div className="field-pair">
+          <label className="field">
+            <span>
+              Fase biológica odontológica <small>(opcional)</small>
+            </span>
+            <select
+              value={treatmentPhase}
+              onChange={(e) => setTreatmentPhase(e.target.value as TreatmentPhase | "")}
+            >
+              <option value="">Sin fase específica</option>
+              {(Object.keys(TREATMENT_PHASE_LABELS) as TreatmentPhase[]).map((phase) => (
+                <option key={phase} value={phase}>
+                  {TREATMENT_PHASE_LABELS[phase]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>
+              Ciclo clínico <small>(opcional)</small>
+            </span>
+            <select
+              value={clinicalLifecycleStatus}
+              onChange={(e) =>
+                setClinicalLifecycleStatus(e.target.value as ClinicalLifecycleStatus | "")
+              }
+            >
+              <option value="">Sin ciclo específico</option>
+              {(Object.keys(CLINICAL_LIFECYCLE_LABELS) as ClinicalLifecycleStatus[]).map((st) => (
+                <option key={st} value={st}>
+                  {CLINICAL_LIFECYCLE_LABELS[st]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {clinicalLifecycleStatus === "in_progress_provisional" && (
+          <label className="field">
+            <span>
+              Fecha límite del provisional <small>(opcional)</small>
+            </span>
+            <input
+              type="text"
+              maxLength={10}
+              placeholder="AAAA-MM-DD"
+              value={provisionalDueDate}
+              onChange={(e) => setProvisionalDueDate(e.target.value)}
+            />
+          </label>
+        )}
+        <div className="field-pair">
+          <label className="field">
+            <span>
+              Alternativa clínica (Plan A/B/C) <small>(sin finanzas)</small>
+            </span>
+            <select
+              value={alternativeLabel}
+              onChange={(e) => setAlternativeLabel(e.target.value as AlternativeLabel | "")}
+            >
+              <option value="">Sin alternativa</option>
+              {(Object.keys(ALTERNATIVE_LABEL_LABELS) as AlternativeLabel[]).map((alt) => (
+                <option key={alt} value={alt}>
+                  {ALTERNATIVE_LABEL_LABELS[alt]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>
+              Grupo de alternativas (UUIDv7) <small>(opcional)</small>
+            </span>
+            <input
+              type="text"
+              value={alternativeGroupId}
+              onChange={(e) => setAlternativeGroupId(e.target.value)}
+              placeholder="Ej. UUIDv7 del grupo"
+            />
+          </label>
+        </div>
+        {alternativeLabel && (
+          <label className="perio-check">
+            <input
+              type="checkbox"
+              checked={isSelectedAlternative}
+              onChange={(e) => setIsSelectedAlternative(e.target.checked)}
+            />
+            Alternativa elegida por el paciente
+          </label>
+        )}
         {!isEditing && canReadEncounters && validEncounters.length > 0 && (
           <label className="field">
             <span>

@@ -161,7 +161,7 @@ export const getRemoteSpecialtyRecord = (patientId: string, recordId: string) =>
 export const getRemoteSpecialtyRecordHistory = (patientId: string, recordId: string) =>
   invoke("clinical_get_remote_specialty_record_history", { request: { patientId, entityId: recordId } });
 
-export const listDentalFindings = (patientId: string, filters: { toothFdi?: number; findingKind?: string; findingStatus?: string; recordStatus?: string } = {}) =>
+export const listDentalFindings = (patientId: string, filters: { layer?: OdontogramLayer; toothFdi?: number; findingKind?: string; findingStatus?: string; recordStatus?: string } = {}) =>
   invoke<EntityView<unknown>[]>("clinical_list_dental_findings", { request: { patientId, ...filters } });
 export const getDentalFinding = (findingId: string) => invoke<EntityView<unknown>>("clinical_get_dental_finding", { request: { patientId: "", entityId: findingId } });
 export const recordDentalFinding = (input: unknown) => create("clinical_record_dental_finding", input);
@@ -174,6 +174,82 @@ export const getDentalTreatment = (treatmentId: string) => invoke<EntityView<unk
 export const addDentalTreatment = (input: unknown) => create("clinical_add_dental_treatment", input);
 export const updateDentalTreatment = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_dental_treatment", id, base, patch);
 export const invalidateDentalTreatment = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_dental_treatment", id, base, reason ?? null);
+export const listDentalPeriodontalCharts = (patientId: string, recordStatus?: "valid" | "entered-in-error") =>
+  invoke<EntityView<DentalPeriodontalChartState>[]>("clinical_list_dental_periodontal_charts", {
+    request: { patientId, recordStatus: recordStatus ?? null },
+  });
+export const getDentalPeriodontalChart = (chartId: string) =>
+  invoke<EntityView<DentalPeriodontalChartState>>("clinical_get_dental_periodontal_chart", {
+    request: { patientId: "", entityId: chartId },
+  });
+export const recordDentalPeriodontalChart = (input: NewDentalPeriodontalChartInput) =>
+  create("clinical_record_dental_periodontal_chart", input);
+export const updateDentalPeriodontalChart = (id: string, base: EditBase, patch: Record<string, unknown>) =>
+  update("clinical_update_dental_periodontal_chart", id, base, patch);
+export const invalidateDentalPeriodontalChart = (id: string, base: EditBase, reason: string) =>
+  invalidate("clinical_invalidate_dental_periodontal_chart", id, base, reason);
+export const compareDentalPeriodontalCharts = (
+  patientId: string,
+  baselineChartId: string,
+  currentChartId: string,
+) =>
+  invoke<DentalPeriodontalComparison>("clinical_compare_dental_periodontal_charts", {
+    request: { patientId, baselineChartId, currentChartId },
+  });
+export const evaluateLocalDentalSystemicCrossCheck = (
+  patientId: string,
+  query: {
+    plannedProcedure?: string | null;
+    plannedAnalgesic?: string | null;
+    plannedDurationDays?: number | null;
+  } = {},
+) =>
+  invoke<DentalSystemicCrossCheckResult>("clinical_evaluate_local_dental_systemic_crosscheck", {
+    request: { patientId, ...query },
+  });
+export const listDentalSessionNotes = (
+  patientId: string,
+  filters: { branch?: DentalBranch; recordStatus?: "valid" | "entered-in-error" } = {},
+) =>
+  invoke<EntityView<DentalSessionNoteState>[]>("clinical_list_dental_session_notes", {
+    request: { patientId, branch: filters.branch ?? null, recordStatus: filters.recordStatus ?? null },
+  });
+export const getDentalSessionNote = (sessionId: string) =>
+  invoke<EntityView<DentalSessionNoteState>>("clinical_get_dental_session_note", {
+    request: { patientId: "", entityId: sessionId },
+  });
+export const recordDentalSessionNote = (input: NewDentalSessionNoteInput) =>
+  create("clinical_record_dental_session_note", input);
+export const updateDentalSessionNote = (id: string, base: EditBase, patch: Record<string, unknown>) =>
+  update("clinical_update_dental_session_note", id, base, patch);
+export const invalidateDentalSessionNote = (id: string, base: EditBase, reason: string) =>
+  invalidate("clinical_invalidate_dental_session_note", id, base, reason);
+export const listDentalLabOrders = (
+  patientId: string,
+  filters: {
+    orderStatus?: LabOrderStatus;
+    clinicalStage?: LabClinicalStage;
+    recordStatus?: "valid" | "entered-in-error";
+  } = {},
+) =>
+  invoke<EntityView<DentalLabOrderState>[]>("clinical_list_dental_lab_orders", {
+    request: {
+      patientId,
+      orderStatus: filters.orderStatus ?? null,
+      clinicalStage: filters.clinicalStage ?? null,
+      recordStatus: filters.recordStatus ?? null,
+    },
+  });
+export const getDentalLabOrder = (orderId: string) =>
+  invoke<EntityView<DentalLabOrderState>>("clinical_get_dental_lab_order", {
+    request: { patientId: "", entityId: orderId },
+  });
+export const createDentalLabOrder = (input: NewDentalLabOrderInput) =>
+  create("clinical_create_dental_lab_order", input);
+export const updateDentalLabOrder = (id: string, base: EditBase, patch: Record<string, unknown>) =>
+  update("clinical_update_dental_lab_order", id, base, patch);
+export const invalidateDentalLabOrder = (id: string, base: EditBase, reason: string) =>
+  invalidate("clinical_invalidate_dental_lab_order", id, base, reason);
 export const getRemoteDentalFindings = (patientId: string, filters: { toothFdi?: number; findingKind?: string; findingStatus?: string; recordStatus?: string; page?: number; shows?: number } = {}) =>
   invoke("clinical_get_remote_dental_findings", { request: { patientId, entityId: null, ...filters } });
 export const getRemoteDentalFinding = (patientId: string, findingId: string) =>
@@ -525,6 +601,19 @@ export interface DeclaredMedicationState {
 }
 
 export type CarePlanStatus = "active" | "suspended" | "closed" | "cancelled";
+export type TreatmentPhase =
+  | "1_urgency"
+  | "2_hygienic_periodontal"
+  | "3_restorative_endodontic"
+  | "4_rehabilitation_prosthetic_orthodontic"
+  | "5_maintenance";
+export type ClinicalLifecycleStatus =
+  | "proposed"
+  | "approved"
+  | "in_progress_provisional"
+  | "completed"
+  | "interrupted";
+export type AlternativeLabel = "plan_a" | "plan_b" | "plan_c";
 export type CarePlanGoalKind = "narrative" | "measurable";
 export type GoalEvaluationStatus = "pending" | "achieved" | "not_achieved";
 export type ActionCompletionStatus = "not_completed" | "completed";
@@ -541,6 +630,13 @@ export interface CarePlanState {
   startDate: string | null;
   expectedEndDate: string | null;
   capturedAtLocal: string | null;
+  treatmentPhase?: TreatmentPhase | null;
+  clinicalLifecycleStatus?: ClinicalLifecycleStatus | null;
+  alternativeGroupId?: string | null;
+  alternativeLabel?: AlternativeLabel | null;
+  isSelectedAlternative?: boolean | null;
+  provisionalDueDate?: string | null;
+  isProvisionalOverdue?: boolean;
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;
@@ -598,6 +694,13 @@ export interface CarePlanReviewState {
 
 export type DiagnosticReportKind = "laboratory" | "imaging" | "pathology" | "other";
 export type DiagnosticReportStatus = "preliminary" | "final";
+export type DentalImagingModality =
+  | "periapical"
+  | "bitewing"
+  | "panoramic"
+  | "cbct"
+  | "intraoral_photo"
+  | "extraoral_photo";
 export type DiagnosticResultKind = "numeric" | "text";
 
 export interface DiagnosticReportState {
@@ -608,6 +711,8 @@ export interface DiagnosticReportState {
   attachmentId: string | null;
   reportKind: DiagnosticReportKind;
   reportStatus: DiagnosticReportStatus;
+  imagingModality?: DentalImagingModality | null;
+  teethFdi?: number[] | null;
   encounterId: string | null;
   sampleDate: string | null;
   issuedDate: string | null;
@@ -708,6 +813,8 @@ export interface SpecialtyRecordState {
   version: number;
 }
 
+export type OdontogramLayer = "preexisting" | "active_finding" | "performed_treatment";
+
 export type DentalFindingKind =
   | "healthy"
   | "caries"
@@ -715,6 +822,15 @@ export type DentalFindingKind =
   | "filling"
   | "crown"
   | "fracture"
+  | "amalgam"
+  | "implant"
+  | "root_remnant"
+  | "fistula"
+  | "mobility"
+  | "periapical_lesion"
+  | "leaking_restoration"
+  | "sealant"
+  | "endodontic_treatment"
   | "other";
 export type DentalFindingStatus = "active" | "resolved";
 export type DentalSurface =
@@ -725,18 +841,27 @@ export type DentalSurface =
   | "distal"
   | "oclusal"
   | "incisal"
-  | "cervical";
+  | "cervical"
+  | "radicular";
 export type DentalTreatmentKind =
   | "cleaning"
   | "filling"
   | "crown"
   | "extraction"
+  | "endodontics"
+  | "implant"
+  | "prophylaxis"
+  | "periodontal_therapy"
+  | "prosthesis"
+  | "sealant"
+  | "orthodontics"
   | "other";
 export type DentalTreatmentStatus = "planned" | "performed";
 
 export interface DentalFindingState {
   findingId: string;
   patientId: string;
+  layer?: OdontogramLayer;
   toothFdi: number;
   findingKind: DentalFindingKind;
   surface: DentalSurface | null;
@@ -761,6 +886,250 @@ export interface DentalTreatmentState {
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;
+}
+
+export type PeriodontalSiteCode = "MB" | "B" | "DB" | "ML" | "L" | "DL";
+
+export interface PeriodontalSiteInput {
+  siteCode: PeriodontalSiteCode;
+  probingDepthMm: number;
+  gingivalMarginMm: number;
+  bleedingOnProbing: boolean;
+  suppuration: boolean;
+  plaque: boolean;
+}
+
+export interface PeriodontalSiteState extends PeriodontalSiteInput {
+  nicMm: number;
+  isActivePocket: boolean;
+}
+
+export interface PeriodontalToothInput {
+  toothFdi: number;
+  isMissing: boolean;
+  isImplant: boolean;
+  mobilityGrade: number | null;
+  furcationGrade: number | null;
+  note: string | null;
+  sites: PeriodontalSiteInput[];
+}
+
+export interface PeriodontalToothState {
+  toothFdi: number;
+  isMissing: boolean;
+  isImplant: boolean;
+  mobilityGrade: number | null;
+  furcationGrade: number | null;
+  note: string | null;
+  sites: PeriodontalSiteState[];
+}
+
+export interface PeriodontalChartSummary {
+  chartedTeethCount: number;
+  missingTeethCount: number;
+  totalSites: number;
+  bopSitesCount: number;
+  bopPercent: string;
+  suppurationSitesCount: number;
+  plaqueSitesCount: number;
+  pocketsGe4MmCount: number;
+  maxProbingDepthMm: number | null;
+  meanProbingDepthMm: string | null;
+  maxNicMm: number | null;
+  meanNicMm: string | null;
+}
+
+export interface DentalPeriodontalChartState {
+  chartId: string;
+  patientId: string;
+  encounterId: string | null;
+  chartedAt: string;
+  notes: string | null;
+  capturedAtLocal: string | null;
+  teeth: PeriodontalToothState[];
+  summary: PeriodontalChartSummary;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface NewDentalPeriodontalChartInput {
+  patientId: string;
+  encounterId: string | null;
+  chartedAt: string;
+  notes: string | null;
+  capturedAtLocal: string | null;
+  teeth: PeriodontalToothInput[];
+}
+
+export interface PeriodontalSiteDelta {
+  siteCode: PeriodontalSiteCode;
+  baselineProbingDepthMm: number;
+  currentProbingDepthMm: number;
+  probingDepthDeltaMm: number;
+  baselineNicMm: number;
+  currentNicMm: number;
+  nicDeltaMm: number;
+  baselineBop: boolean;
+  currentBop: boolean;
+}
+
+export interface PeriodontalToothComparison {
+  toothFdi: number;
+  siteDeltas: PeriodontalSiteDelta[];
+}
+
+export interface DentalPeriodontalComparison {
+  patientId: string;
+  baselineChartId: string;
+  currentChartId: string;
+  baselineChartedAt: string;
+  currentChartedAt: string;
+  bopPercentDelta: string;
+  pocketsGe4MmDelta: number;
+  teeth: PeriodontalToothComparison[];
+}
+
+export type DentalBranch =
+  | "operative"
+  | "endodontics"
+  | "surgery_extraction"
+  | "rehabilitation_implants"
+  | "periodontics"
+  | "orthodontics"
+  | "general";
+export type IsolationKind = "absolute_rubber_dam" | "relative" | "none";
+export type ExtractionComplexity = "simple" | "complex";
+export type CementType = "provisional" | "definitive";
+export type LabClinicalStage = "structure_try_in" | "esthetic_try_in" | "final_cementation";
+export type LabOrderStatus =
+  | "ordered"
+  | "sent_to_lab"
+  | "received_from_lab"
+  | "try_in_completed"
+  | "cemented"
+  | "cancelled";
+
+export interface DentalSessionNoteState {
+  sessionId: string;
+  patientId: string;
+  encounterId: string | null;
+  carePlanId: string | null;
+  sessionAt: string;
+  branch: DentalBranch;
+  teethFdi: number[];
+  surfaces: DentalSurface[] | null;
+  anesthesiaTechnique: string | null;
+  anestheticDrug: string | null;
+  vasoconstrictor: string | null;
+  anesthesiaCarpules: string | null;
+  isolationKind: IsolationKind | null;
+  adhesiveSystem: string | null;
+  resinBrand: string | null;
+  resinShade: string | null;
+  canalCount: number | null;
+  workingLengthMm: string | null;
+  referencePoint: string | null;
+  masterApicalFile: string | null;
+  irrigant: string | null;
+  obturationOrMedication: string | null;
+  extractionComplexity: ExtractionComplexity | null;
+  sutureMaterial: string | null;
+  sutureRemovalDueDate: string | null;
+  implantBrand: string | null;
+  implantDiameterMm: string | null;
+  implantLengthMm: string | null;
+  insertionTorqueNcm: string | null;
+  shadeGuide: string | null;
+  cementType: CementType | null;
+  postOpBitePrecaution: boolean;
+  postOpExtractionCare: boolean;
+  postOpWhiteDiet: boolean;
+  postOpNotes: string | null;
+  capturedAtLocal: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface NewDentalSessionNoteInput {
+  patientId: string;
+  encounterId: string | null;
+  carePlanId: string | null;
+  sessionAt: string;
+  branch: DentalBranch;
+  teethFdi: number[];
+  surfaces?: DentalSurface[] | null;
+  anesthesiaTechnique?: string | null;
+  anestheticDrug?: string | null;
+  vasoconstrictor?: string | null;
+  anesthesiaCarpules?: string | null;
+  isolationKind?: IsolationKind | null;
+  adhesiveSystem?: string | null;
+  resinBrand?: string | null;
+  resinShade?: string | null;
+  canalCount?: number | null;
+  workingLengthMm?: string | null;
+  referencePoint?: string | null;
+  masterApicalFile?: string | null;
+  irrigant?: string | null;
+  obturationOrMedication?: string | null;
+  extractionComplexity?: ExtractionComplexity | null;
+  sutureMaterial?: string | null;
+  sutureRemovalDueDate?: string | null;
+  implantBrand?: string | null;
+  implantDiameterMm?: string | null;
+  implantLengthMm?: string | null;
+  insertionTorqueNcm?: string | null;
+  shadeGuide?: string | null;
+  cementType?: CementType | null;
+  postOpBitePrecaution: boolean;
+  postOpExtractionCare: boolean;
+  postOpWhiteDiet: boolean;
+  postOpNotes?: string | null;
+  capturedAtLocal?: string | null;
+}
+
+export interface DentalLabOrderState {
+  orderId: string;
+  patientId: string;
+  encounterId: string | null;
+  carePlanId: string | null;
+  appointmentId: string | null;
+  laboratoryName: string;
+  workType: string;
+  teethFdi: number[];
+  material: string | null;
+  shadeSpec: string | null;
+  biteRegistrationNote: string | null;
+  clinicalStage: LabClinicalStage;
+  orderStatus: LabOrderStatus;
+  sentDate: string | null;
+  promisedDate: string | null;
+  receivedDate: string | null;
+  notes: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface NewDentalLabOrderInput {
+  patientId: string;
+  encounterId: string | null;
+  carePlanId: string | null;
+  appointmentId: string | null;
+  laboratoryName: string;
+  workType: string;
+  teethFdi: number[];
+  material?: string | null;
+  shadeSpec?: string | null;
+  biteRegistrationNote?: string | null;
+  clinicalStage: LabClinicalStage;
+  orderStatus: LabOrderStatus;
+  sentDate?: string | null;
+  promisedDate?: string | null;
+  receivedDate?: string | null;
+  notes?: string | null;
 }
 
 export type GrowthIndicator =
@@ -951,6 +1320,33 @@ export interface PediatricScreeningState {
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;
+}
+
+export type SystemicAlertCode =
+  | "anticoagulant_bleeding_risk"
+  | "bisphosphonate_onj_risk"
+  | "penicillin_allergy"
+  | "latex_allergy"
+  | "anesthetic_allergy"
+  | "pregnancy_precaution"
+  | "hypertension_vasoconstrictor_precaution"
+  | "diabetes_healing_infection_precaution"
+  | "ketorolac_duration_ceiling";
+
+export interface DentalSystemicAlert {
+  code: SystemicAlertCode;
+  severity: "info" | "warning";
+  sourceSection: string;
+  matchedTerms: string[];
+  message: string;
+}
+
+export interface DentalSystemicCrossCheckResult {
+  patientId: string;
+  evaluatedLocally: boolean;
+  nonBlocking: boolean;
+  missingReadSections: string[];
+  alerts: DentalSystemicAlert[];
 }
 
 export interface NewPediatricScreeningInput {

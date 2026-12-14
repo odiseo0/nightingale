@@ -8,6 +8,7 @@ import {
   type DentalTreatmentState,
   type EncounterState,
   type EntityView,
+  type OdontogramLayer,
 } from "../../shared/api/clinical";
 import {
   DentalFindingEditorModal,
@@ -16,6 +17,12 @@ import {
   DentalTreatmentEditorModal,
   type DentalInvalidateTarget,
 } from "./ClinicalDentalModals";
+import ClinicalDentalSystemicBanner from "./ClinicalDentalSystemicBanner";
+import ClinicalPeriodontogramPanel from "./ClinicalPeriodontogramPanel";
+import {
+  ClinicalDentalLabPanel,
+  ClinicalDentalSessionsPanel,
+} from "./ClinicalDentalSessionsAndLabPanel";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 import {
   DENTAL_FINDING_KIND_LABELS,
@@ -24,7 +31,11 @@ import {
   DENTAL_SURFACE_LABELS,
   DENTAL_TREATMENT_KIND_LABELS,
   DENTAL_TREATMENT_STATUS_LABELS,
+  ODONTOGRAM_LAYER_BADGE_CODES,
+  ODONTOGRAM_LAYER_LABELS,
   dentitionForTooth,
+  effectiveOdontogramLayer,
+  isPreexistingFinding,
   isValidToothFdi,
   partitionDentalFindings,
   partitionDentalTreatments,
@@ -66,9 +77,17 @@ export default function ClinicalDentalSection({
   onJumpToRecord,
   onChanged,
 }: Props) {
+  const [activeTab, setActiveTab] = useState<
+    "odontogram" | "periodontogram" | "sessions" | "lab"
+  >("odontogram");
   const [dentition, setDentition] = useState<DentitionMode>("permanent");
+  const [layerFilter, setLayerFilter] = useState<"all" | OdontogramLayer>("all");
   const [selectedTooth, setSelectedTooth] = useState<number>(11);
   const [focusedTooth, setFocusedTooth] = useState<number>(11);
+  const tabOdontogramRef = useRef<HTMLButtonElement>(null);
+  const tabPerioRef = useRef<HTMLButtonElement>(null);
+  const tabSessionsRef = useRef<HTMLButtonElement>(null);
+  const tabLabRef = useRef<HTMLButtonElement>(null);
 
   const [treatmentsByFinding, setTreatmentsByFinding] = useState<
     Record<string, EntityView<DentalTreatmentState>[]>
@@ -111,7 +130,7 @@ export default function ClinicalDentalSection({
 
   function handleDentitionChange(next: DentitionMode) {
     setDentition(next);
-    if (dentitionForTooth(selectedTooth) !== next) {
+    if (next !== "mixed" && dentitionForTooth(selectedTooth) !== next) {
       const fallbackTooth = next === "permanent" ? 11 : 51;
       setSelectedTooth(fallbackTooth);
       setFocusedTooth(fallbackTooth);
@@ -119,7 +138,50 @@ export default function ClinicalDentalSection({
     }
   }
 
-  const toothValidFindings = validFindings.filter(
+  function handleTabListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const order: Array<"odontogram" | "periodontogram" | "sessions" | "lab"> = [
+      "odontogram",
+      "periodontogram",
+      "sessions",
+      "lab",
+    ];
+    const refs = {
+      odontogram: tabOdontogramRef,
+      periodontogram: tabPerioRef,
+      sessions: tabSessionsRef,
+      lab: tabLabRef,
+    };
+    const idx = order.indexOf(activeTab);
+    const nextTab =
+      event.key === "Home"
+        ? order[0]
+        : event.key === "End"
+          ? order[order.length - 1]
+          : event.key === "ArrowRight"
+            ? order[(idx + 1) % order.length]
+            : order[(idx - 1 + order.length) % order.length];
+    setActiveTab(nextTab);
+    refs[nextTab].current?.focus();
+  }
+
+  const filteredValidFindings =
+    layerFilter === "all"
+      ? validFindings
+      : validFindings.filter((r) => {
+          const f = visibleClinical(r);
+          return f ? effectiveOdontogramLayer(f) === layerFilter : false;
+        });
+
+  const toothValidFindings = filteredValidFindings.filter(
     (r) => visibleClinical(r)?.toothFdi === selectedTooth,
   );
   const toothInvalidatedFindings = invalidatedFindings.filter(
@@ -224,27 +286,151 @@ export default function ClinicalDentalSection({
     >
       <div className="clinical-history-head">
         <h2 id="clinical-section-title" tabIndex={-1}>
-          Odontograma
+          Odontología
         </h2>
-        <div className="clinical-filter" role="group" aria-label="Dentición">
+        <div
+          className="dental-tablist"
+          role="tablist"
+          aria-label="Submódulos de odontología"
+          onKeyDown={handleTabListKeyDown}
+        >
           <button
+            ref={tabOdontogramRef}
+            id="dental-tab-odontogram"
             type="button"
+            role="tab"
             className="btn small-button"
-            aria-pressed={dentition === "permanent"}
-            onClick={() => handleDentitionChange("permanent")}
+            aria-selected={activeTab === "odontogram"}
+            tabIndex={activeTab === "odontogram" ? 0 : -1}
+            onClick={() => setActiveTab("odontogram")}
           >
-            Permanente
+            Odontograma
           </button>
           <button
+            ref={tabPerioRef}
+            id="dental-tab-periodontogram"
             type="button"
+            role="tab"
             className="btn small-button"
-            aria-pressed={dentition === "temporary"}
-            onClick={() => handleDentitionChange("temporary")}
+            aria-selected={activeTab === "periodontogram"}
+            tabIndex={activeTab === "periodontogram" ? 0 : -1}
+            onClick={() => setActiveTab("periodontogram")}
           >
-            Temporal
+            Periodontograma
+          </button>
+          <button
+            ref={tabSessionsRef}
+            id="dental-tab-sessions"
+            type="button"
+            role="tab"
+            className="btn small-button"
+            aria-selected={activeTab === "sessions"}
+            tabIndex={activeTab === "sessions" ? 0 : -1}
+            onClick={() => setActiveTab("sessions")}
+          >
+            Sesiones técnicas
+          </button>
+          <button
+            ref={tabLabRef}
+            id="dental-tab-lab"
+            type="button"
+            role="tab"
+            className="btn small-button"
+            aria-selected={activeTab === "lab"}
+            tabIndex={activeTab === "lab" ? 0 : -1}
+            onClick={() => setActiveTab("lab")}
+          >
+            Laboratorio
           </button>
         </div>
       </div>
+
+      <ClinicalDentalSystemicBanner patientId={patientId} refreshSignal={rows.length} />
+
+      {activeTab === "periodontogram" ? (
+        <div role="tabpanel" aria-labelledby="dental-tab-periodontogram" tabIndex={0}>
+          <ClinicalPeriodontogramPanel
+            patientId={patientId}
+            patientName={patientName}
+            zone={zone}
+            writable={writable}
+            moduleInactive={moduleInactive}
+            onChanged={onChanged}
+          />
+        </div>
+      ) : activeTab === "sessions" ? (
+        <div role="tabpanel" aria-labelledby="dental-tab-sessions" tabIndex={0}>
+          <ClinicalDentalSessionsPanel
+            patientId={patientId}
+            patientName={patientName}
+            zone={zone}
+            writable={writable}
+            moduleInactive={moduleInactive}
+            onChanged={onChanged}
+          />
+        </div>
+      ) : activeTab === "lab" ? (
+        <div role="tabpanel" aria-labelledby="dental-tab-lab" tabIndex={0}>
+          <ClinicalDentalLabPanel
+            patientId={patientId}
+            patientName={patientName}
+            zone={zone}
+            writable={writable}
+            moduleInactive={moduleInactive}
+            onChanged={onChanged}
+          />
+        </div>
+      ) : (
+        <div role="tabpanel" aria-labelledby="dental-tab-odontogram" tabIndex={0}>
+          <div className="dental-odontogram-controls">
+            <div className="clinical-filter" role="group" aria-label="Dentición">
+              <button
+                type="button"
+                className="btn small-button"
+                aria-pressed={dentition === "permanent"}
+                onClick={() => handleDentitionChange("permanent")}
+              >
+                Permanente
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                aria-pressed={dentition === "temporary"}
+                onClick={() => handleDentitionChange("temporary")}
+              >
+                Temporal
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                aria-pressed={dentition === "mixed"}
+                onClick={() => handleDentitionChange("mixed")}
+              >
+                Mixta
+              </button>
+            </div>
+            <div className="clinical-filter" role="group" aria-label="Capa del odontograma">
+              <button
+                type="button"
+                className="btn small-button"
+                aria-pressed={layerFilter === "all"}
+                onClick={() => setLayerFilter("all")}
+              >
+                Todas las capas
+              </button>
+              {(Object.keys(ODONTOGRAM_LAYER_LABELS) as OdontogramLayer[]).map((layerKey) => (
+                <button
+                  key={layerKey}
+                  type="button"
+                  className="btn small-button"
+                  aria-pressed={layerFilter === layerKey}
+                  onClick={() => setLayerFilter(layerKey)}
+                >
+                  {ODONTOGRAM_LAYER_LABELS[layerKey]}
+                </button>
+              ))}
+            </div>
+          </div>
 
       {moduleInactive && (
         <p className="notice" role="status">
@@ -272,16 +458,24 @@ export default function ClinicalDentalSection({
                 <h3>{q.label}</h3>
                 <ol className="chart-teeth">
                   {teeth.map((code) => {
-                    const toothFindings = validFindings.filter(
+                    const toothFindings = filteredValidFindings.filter(
                       (r) => visibleClinical(r)?.toothFdi === code,
                     );
                     const hasActive = toothFindings.some(
                       (r) => visibleClinical(r)?.findingStatus === "active",
                     );
+                    const layerCodes = Array.from(
+                      new Set(
+                        toothFindings
+                          .map((r) => visibleClinical(r))
+                          .filter((f): f is DentalFindingState => f !== null)
+                          .map((f) => ODONTOGRAM_LAYER_BADGE_CODES[effectiveOdontogramLayer(f)]),
+                      ),
+                    );
                     const statusText = hasActive
-                      ? "Con hallazgo activo"
+                      ? `Con hallazgo activo (${layerCodes.join(", ")})`
                       : toothFindings.length > 0
-                        ? "Con historial resuelto"
+                        ? `Con historial resuelto (${layerCodes.join(", ")})`
                         : "Sin hallazgos registrados";
                     const isSelected = code === selectedTooth;
                     const isTabStop = code === focusedTooth;
@@ -291,7 +485,7 @@ export default function ClinicalDentalSection({
                           type="button"
                           data-tooth-fdi={code}
                           tabIndex={isTabStop ? 0 : -1}
-                          className={`btn${hasActive ? " chart-tooth-found" : ""}`}
+                          className={`btn tabular-nums${hasActive ? " chart-tooth-found" : ""}`}
                           aria-label={`Pieza ${code}. ${statusText}`}
                           aria-pressed={isSelected}
                           onFocus={() => setFocusedTooth(code)}
@@ -301,7 +495,12 @@ export default function ClinicalDentalSection({
                             onSelectFindingId(null);
                           }}
                         >
-                          {code}
+                          <span>{code}</span>
+                          {layerCodes.length > 0 && (
+                            <span className="chart-tooth-layers" aria-hidden="true">
+                              {layerCodes.join("")}
+                            </span>
+                          )}
                         </button>
                       </li>
                     );
@@ -382,6 +581,14 @@ export default function ClinicalDentalSection({
                   <div className="clinical-history-head">
                     <div className="group">
                       <h4>{DENTAL_FINDING_KIND_LABELS[finding.findingKind]}</h4>
+                      <span className="badge" data-tone="neutral">
+                        {ODONTOGRAM_LAYER_LABELS[effectiveOdontogramLayer(finding)]}
+                      </span>
+                      {isPreexistingFinding(finding) && (
+                        <span className="badge" data-tone="neutral">
+                          Inmutable (preexistencia)
+                        </span>
+                      )}
                       <span
                         className="badge"
                         data-tone={isActive ? "blue" : "neutral"}
@@ -397,7 +604,7 @@ export default function ClinicalDentalSection({
 
                     {writable && (
                       <div className="group">
-                        {isActive && (
+                        {isActive && !isPreexistingFinding(finding) && (
                           <>
                             <button
                               type="button"
@@ -695,6 +902,8 @@ export default function ClinicalDentalSection({
           await onChanged();
         }}
       />
+        </div>
+      )}
     </section>
   );
 }

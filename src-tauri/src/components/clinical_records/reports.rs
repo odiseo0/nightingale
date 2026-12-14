@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use crate::components::sync::adapters::remote_models::{
-    ClinicalSourceType as ReportSource, DiagnosticReportKind as ReportKind,
+    ClinicalSourceType as ReportSource, DentalImagingModality, DiagnosticReportKind as ReportKind,
     DiagnosticReportStatus as ReportStatus, DiagnosticResultKind as ResultKind,
 };
 
@@ -28,6 +28,10 @@ pub struct DiagnosticReport {
     pub attachment_id: Option<String>,
     pub report_kind: ReportKind,
     pub report_status: ReportStatus,
+    #[serde(default)]
+    pub imaging_modality: Option<DentalImagingModality>,
+    #[serde(default)]
+    pub teeth_fdi: Option<Vec<i64>>,
     pub encounter_id: Option<String>,
     pub sample_date: Option<ClinicalDate>,
     pub issued_date: Option<ClinicalDate>,
@@ -80,11 +84,48 @@ pub struct NewDiagnosticReport {
     pub source_type: Option<ReportSource>,
     pub report_kind: ReportKind,
     pub report_status: ReportStatus,
+    #[serde(default)]
+    pub imaging_modality: Option<DentalImagingModality>,
+    #[serde(default)]
+    pub teeth_fdi: Option<Vec<i64>>,
     pub encounter_id: Option<String>,
     pub sample_date: Option<ClinicalDate>,
     pub issued_date: Option<ClinicalDate>,
     pub clinical_summary: Option<String>,
     pub captured_at_local: Option<String>,
+}
+
+fn validate_imaging_fields(
+    report_kind: ReportKind,
+    imaging_modality: Option<DentalImagingModality>,
+    teeth_fdi: Option<&[i64]>,
+) -> Result<()> {
+    if (imaging_modality.is_some() || teeth_fdi.is_some()) && report_kind != ReportKind::Imaging {
+        return Err(ClinicalError::new(
+            "VALIDATION_ERROR",
+            "la modalidad y piezas FDI solo aplican a informes de tipo imagen",
+        ));
+    }
+
+    if let Some(teeth) = teeth_fdi {
+        if teeth.is_empty() {
+            return Err(ClinicalError::new(
+                "VALIDATION_ERROR",
+                "la lista de piezas FDI no puede estar vacía",
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for &tooth in teeth {
+            if !super::dentistry::valid_tooth_fdi(tooth) || !seen.insert(tooth) {
+                return Err(ClinicalError::new(
+                    "VALIDATION_ERROR",
+                    "todas las piezas FDI deben ser válidas y únicas",
+                ));
+            }
+        }
+    }
+
+    Ok(())
 }
 
 #[derive(serde::Deserialize)]
@@ -199,6 +240,8 @@ fn report_payload(report: &DiagnosticReport) -> Value {
         "sourceType": report.source_type,
         "reportKind": report.report_kind,
         "reportStatus": report.report_status,
+        "imagingModality": report.imaging_modality,
+        "teethFdi": report.teeth_fdi,
         "encounterId": report.encounter_id,
         "sampleDate": report.sample_date,
         "issuedDate": report.issued_date,
@@ -273,6 +316,11 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         validate_present_text(Some(&input.source_name))?;
+        validate_imaging_fields(
+            input.report_kind,
+            input.imaging_modality,
+            input.teeth_fdi.as_deref(),
+        )?;
         let id = ids.new_id().to_string();
         let report = DiagnosticReport {
             report_id: id.clone(),
@@ -282,6 +330,8 @@ impl ClinicalRecords<'_> {
             attachment_id: None,
             report_kind: input.report_kind,
             report_status: input.report_status,
+            imaging_modality: input.imaging_modality,
+            teeth_fdi: input.teeth_fdi,
             encounter_id: input.encounter_id,
             sample_date: input.sample_date,
             issued_date: input.issued_date,
@@ -330,6 +380,8 @@ impl ClinicalRecords<'_> {
                 "sourceType",
                 "reportKind",
                 "reportStatus",
+                "imagingModality",
+                "teethFdi",
                 "sampleDate",
                 "issuedDate",
                 "clinicalSummary",
@@ -345,6 +397,11 @@ impl ClinicalRecords<'_> {
 
         report = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
         validate_present_text(Some(&report.source_name))?;
+        validate_imaging_fields(
+            report.report_kind,
+            report.imaging_modality,
+            report.teeth_fdi.as_deref(),
+        )?;
         report.version = next_version(report.version, &Some(base.clone()))?;
 
         self.mutate(

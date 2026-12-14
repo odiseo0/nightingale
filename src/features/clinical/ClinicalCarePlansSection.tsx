@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CircleNotch, Plus } from "@phosphor-icons/react";
+import { ArrowRight, CircleNotch, Clock, Plus } from "@phosphor-icons/react";
 import {
   getRemoteCarePlanHistory,
   listCarePlanActions,
@@ -13,12 +13,18 @@ import {
   type ConditionState,
   type EncounterState,
   type EntityView,
+  type TreatmentPhase,
 } from "../../shared/api/clinical";
 import {
+  ALTERNATIVE_LABEL_LABELS,
   CARE_GOAL_EVALUATION_LABELS,
   CARE_GOAL_KIND_LABELS,
   CARE_PLAN_STATUS_LABELS,
+  CLINICAL_LIFECYCLE_LABELS,
+  TREATMENT_PHASE_LABELS,
+  groupPlanAlternatives,
   isCarePlanClosed,
+  isProvisionalOverdueLocal,
   partitionCareActions,
   partitionCarePlans,
   sortCareReviews,
@@ -104,6 +110,7 @@ export default function ClinicalCarePlansSection({
   const [remoteHistory, setRemoteHistory] = useState<Record<string, unknown>[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [phaseFilter, setPhaseFilter] = useState<"all" | TreatmentPhase>("all");
 
   const selectedRow =
     rows.find((r) => visibleClinical(r)?.planId === selectedId) ?? null;
@@ -157,7 +164,11 @@ export default function ClinicalCarePlansSection({
     }
   }
 
-  const { open: openPlans, past: pastPlans } = partitionCarePlans(rows);
+  const filteredRows =
+    phaseFilter === "all"
+      ? rows
+      : rows.filter((r) => visibleClinical(r)?.treatmentPhase === phaseFilter);
+  const { open: openPlans, past: pastPlans } = partitionCarePlans(filteredRows);
   const validGoals = goals.filter((r) => {
     const g = visibleClinical(r);
     return g !== null && g.recordStatus !== "entered-in-error";
@@ -199,6 +210,25 @@ export default function ClinicalCarePlansSection({
                   <span className="chart-record-meta">
                     <span className="group">
                       <strong>{plan.title}</strong>
+                      {plan.treatmentPhase && (
+                        <span className="badge" data-tone="neutral">
+                          {TREATMENT_PHASE_LABELS[plan.treatmentPhase]}
+                        </span>
+                      )}
+                      {plan.alternativeLabel && (
+                        <span
+                          className="badge"
+                          data-tone={plan.isSelectedAlternative ? "blue" : "neutral"}
+                        >
+                          {ALTERNATIVE_LABEL_LABELS[plan.alternativeLabel]}
+                          {plan.isSelectedAlternative ? " · Elegida" : ""}
+                        </span>
+                      )}
+                      {isProvisionalOverdueLocal(plan) && (
+                        <span className="badge" data-tone="amber">
+                          <Clock size={12} aria-hidden="true" /> Provisional vencido
+                        </span>
+                      )}
                       {row.provisional && (
                         <span className="badge" data-tone="amber">
                           Guardado localmente
@@ -259,6 +289,30 @@ export default function ClinicalCarePlansSection({
         <p className="notice" role="alert">
           {error}
         </p>
+      )}
+
+      {!selectedRow && (
+        <div className="clinical-filter" role="group" aria-label="Filtrar por fase biológica">
+          <button
+            type="button"
+            className="btn small-button"
+            aria-pressed={phaseFilter === "all"}
+            onClick={() => setPhaseFilter("all")}
+          >
+            Todas las fases
+          </button>
+          {(Object.keys(TREATMENT_PHASE_LABELS) as TreatmentPhase[]).map((phase) => (
+            <button
+              key={phase}
+              type="button"
+              className="btn small-button"
+              aria-pressed={phaseFilter === phase}
+              onClick={() => setPhaseFilter(phase)}
+            >
+              {TREATMENT_PHASE_LABELS[phase]}
+            </button>
+          ))}
+        </div>
       )}
 
       {selectedRow && selectedPlan ? (
@@ -322,7 +376,56 @@ export default function ClinicalCarePlansSection({
                 <dd>{selectedPlan.statusReason}</dd>
               </div>
             )}
+            {selectedPlan.treatmentPhase && (
+              <div>
+                <dt>Fase biológica</dt>
+                <dd>{TREATMENT_PHASE_LABELS[selectedPlan.treatmentPhase]}</dd>
+              </div>
+            )}
+            {selectedPlan.clinicalLifecycleStatus && (
+              <div>
+                <dt>Ciclo clínico</dt>
+                <dd>
+                  {CLINICAL_LIFECYCLE_LABELS[selectedPlan.clinicalLifecycleStatus]}
+                  {isProvisionalOverdueLocal(selectedPlan) ? " · Provisional vencido" : ""}
+                </dd>
+              </div>
+            )}
+            {selectedPlan.provisionalDueDate && (
+              <div>
+                <dt>Vencimiento provisional</dt>
+                <dd className="tabular-nums">
+                  {formatClinicalKnownDate(selectedPlan.provisionalDueDate, zone)}
+                </dd>
+              </div>
+            )}
           </dl>
+
+          {selectedPlan.alternativeGroupId && (
+            <section className="care-block" aria-label="Comparativa clínica Plan A/B/C">
+              <h4>Comparativa clínica de alternativas (sin finanzas)</h4>
+              <ul className="care-entries">
+                {groupPlanAlternatives(rows, selectedPlan.alternativeGroupId).map((alt) => (
+                  <li key={alt.planId}>
+                    <span>
+                      <strong>
+                        {alt.alternativeLabel
+                          ? ALTERNATIVE_LABEL_LABELS[alt.alternativeLabel]
+                          : "Alternativa"}
+                      </strong>
+                      : {alt.title}
+                    </span>
+                    <span
+                      className="badge"
+                      data-tone={alt.isSelectedAlternative ? "blue" : "neutral"}
+                    >
+                      {alt.isSelectedAlternative ? "Elegida" : "Descartada / en evaluación"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {linkedEncounter && (
             <button

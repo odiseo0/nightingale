@@ -1,14 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
+  canShareDocumentInHub,
+  COPY_KIND_LABELS,
+  DOCUMENT_TYPE_LABELS,
+} from "../../src/features/clinical/document-helpers.ts";
+import {
+  DENTAL_QUADRANTS,
+  PERIODONTAL_SITE_ORDER,
+  computeNicMm,
   dentitionForTooth,
+  effectiveOdontogramLayer,
   findCatalogUpdates,
   formatSpecialtyRecordValue,
   hasDuplicateActiveDentalFinding,
   indexTemplateVersions,
+  isPreexistingFinding,
   isValidToothFdi,
+  nextPeriodontalSiteTarget,
+  parseFdiListInput,
   pickSpatialNeighbor,
   quadrantTeeth,
+  shouldAutoAdvanceProbing,
+  summarizePeriodontalTeethLocal,
   validateSpecialtyRecordValues,
   validateTemplateDraft,
 } from "../../src/features/clinical/specialty-helpers.ts";
@@ -164,4 +180,139 @@ test("pickSpatialNeighbor selects aligned neighbor and returns null at boundarie
   assert.equal(pickSpatialNeighbor(candidates[0], candidates, "ArrowDown"), 2);
   assert.equal(pickSpatialNeighbor(candidates[0], candidates, "ArrowLeft"), null);
   assert.equal(pickSpatialNeighbor(candidates[0], candidates, "ArrowUp"), null);
+});
+
+test("3-layer odontogram helpers, mixed dentition, and preexisting immutability", () => {
+  assert.equal(DENTAL_QUADRANTS.mixed.length, 8);
+  const mixedTeeth = DENTAL_QUADRANTS.mixed.flatMap((q) =>
+    quadrantTeeth(q.quadrant, q.size, q.ascending),
+  );
+  assert.equal(mixedTeeth.length, 52);
+  assert.ok(mixedTeeth.includes(11) && mixedTeeth.includes(51) && mixedTeeth.includes(85));
+
+  assert.equal(effectiveOdontogramLayer({}), "active_finding");
+  assert.equal(effectiveOdontogramLayer({ layer: "preexisting" }), "preexisting");
+  assert.equal(isPreexistingFinding({ layer: "preexisting" }), true);
+  assert.equal(isPreexistingFinding({ layer: "active_finding" }), false);
+
+  const preexistingRow = [
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f-pre",
+          patientId: "p1",
+          layer: "preexisting",
+          toothFdi: 16,
+          findingKind: "amalgam",
+          surface: "oclusal",
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: "2026-11-20",
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 1,
+        },
+      },
+      provisional: null,
+      operations: [],
+    },
+  ];
+  assert.equal(
+    hasDuplicateActiveDentalFinding(preexistingRow, {
+      layer: "active_finding",
+      toothFdi: 16,
+      findingKind: "amalgam",
+      surface: "oclusal",
+    }),
+    false,
+  );
+  assert.equal(
+    hasDuplicateActiveDentalFinding(preexistingRow, {
+      layer: "preexisting",
+      toothFdi: 16,
+      findingKind: "amalgam",
+      surface: "oclusal",
+    }),
+    true,
+  );
+});
+
+test("periodontogram NIC, % BOP, and keyboard auto-advance parity", () => {
+  assert.equal(computeNicMm(4, -2), 2);
+  assert.equal(computeNicMm(3, 1), 4);
+
+  const summary = summarizePeriodontalTeethLocal([
+    {
+      toothFdi: 16,
+      isMissing: false,
+      isImplant: false,
+      mobilityGrade: 1,
+      furcationGrade: 0,
+      note: null,
+      sites: PERIODONTAL_SITE_ORDER.map((siteCode, idx) => ({
+        siteCode,
+        probingDepthMm: idx === 0 ? 4 : 2,
+        gingivalMarginMm: idx === 0 ? -2 : 0,
+        bleedingOnProbing: idx === 0,
+        suppuration: false,
+        plaque: false,
+      })),
+    },
+    {
+      toothFdi: 18,
+      isMissing: true,
+      isImplant: false,
+      mobilityGrade: null,
+      furcationGrade: null,
+      note: null,
+      sites: [],
+    },
+  ]);
+  assert.equal(summary.chartedTeethCount, 2);
+  assert.equal(summary.missingTeethCount, 1);
+  assert.equal(summary.bopPercent, "16.67");
+  assert.equal(summary.pocketsGe4MmCount, 1);
+  assert.equal(summary.maxNicMm, 2);
+
+  assert.equal(shouldAutoAdvanceProbing("0"), true);
+  assert.equal(shouldAutoAdvanceProbing("3"), true);
+  assert.equal(shouldAutoAdvanceProbing("1"), false);
+  assert.equal(shouldAutoAdvanceProbing("12"), true);
+  assert.equal(shouldAutoAdvanceProbing("16"), false);
+
+  const teethOrder = [
+    { toothFdi: 18, isMissing: false, isImplant: false, mobilityGrade: null, furcationGrade: null, note: null, sites: [] },
+    { toothFdi: 17, isMissing: true, isImplant: false, mobilityGrade: null, furcationGrade: null, note: null, sites: [] },
+    { toothFdi: 16, isMissing: false, isImplant: false, mobilityGrade: null, furcationGrade: null, note: null, sites: [] },
+  ];
+  assert.deepEqual(nextPeriodontalSiteTarget(teethOrder, 18, "MB"), { toothFdi: 18, siteCode: "B" });
+  assert.deepEqual(nextPeriodontalSiteTarget(teethOrder, 18, "DL"), { toothFdi: 16, siteCode: "MB" });
+  assert.equal(nextPeriodontalSiteTarget(teethOrder, 16, "DL"), null);
+});
+
+test("parseFdiListInput parses unique FDI teeth and rejects invalid or duplicate entries", () => {
+  assert.deepEqual(parseFdiListInput("16, 26 55"), [16, 26, 55]);
+  assert.equal(parseFdiListInput("16, 16"), null);
+  assert.equal(parseFdiListInput("19"), null);
+  assert.equal(parseFdiListInput("   "), null);
+});
+
+test("private informed consents never share in Hub and dental components respect DESIGN.md", () => {
+  assert.equal(DOCUMENT_TYPE_LABELS.informed_consent, "Consentimiento informado");
+  assert.equal(COPY_KIND_LABELS.informed_consent, "Copia de consentimiento informado");
+  assert.equal(canShareDocumentInHub("informed_consent"), false);
+  assert.equal(canShareDocumentInHub("prescription"), true);
+  assert.equal(canShareDocumentInHub("diagnostic_order"), true);
+
+  for (const rel of [
+    "src/features/clinical/ClinicalDentalSystemicBanner.tsx",
+    "src/features/clinical/ClinicalInformedConsentEditorModal.tsx",
+  ]) {
+    const src = fs.readFileSync(path.resolve(rel), "utf8");
+    assert.equal(/#fff\b|#ffffff\b/i.test(src), false, `${rel} must not hardcode #fff`);
+    assert.equal(src.includes("@phosphor-icons/react"), true, `${rel} must use Phosphor icons`);
+  }
 });

@@ -79,7 +79,9 @@ export default function ClinicalDocumentPreview({
     ? activeRxTab
     : doc.documentType === "parent_guidance"
       ? "parent_guidance"
-      : "diagnostic_order";
+      : doc.documentType === "informed_consent"
+        ? "informed_consent"
+        : "diagnostic_order";
   const activeArtifact =
     doc.artifacts.find((item) => item.copyKind === activeCopyKind) ?? null;
 
@@ -499,6 +501,39 @@ export default function ClinicalDocumentPreview({
               </div>
             );
           })
+        ) : doc.documentType === "informed_consent" ? (
+          <div className="cd-panel-body">
+            <div className="cd-instructions-box">
+              <h4>Procedimiento propuesto</h4>
+              <p className="cd-prose">{doc.procedureName || "—"}</p>
+            </div>
+
+            {doc.teethFdi && doc.teethFdi.length > 0 && (
+              <div className="cd-instructions-box">
+                <h4>Piezas FDI involucradas</h4>
+                <p className="cd-prose tabular-nums">{doc.teethFdi.join(", ")}</p>
+              </div>
+            )}
+
+            <div className="cd-instructions-box">
+              <h4>Riesgos específicos informados</h4>
+              <p className="cd-prose">{doc.specificRisks || "—"}</p>
+            </div>
+
+            {doc.alternativesDiscussed && (
+              <div className="cd-instructions-box">
+                <h4>Alternativas explicadas</h4>
+                <p className="cd-prose">{doc.alternativesDiscussed}</p>
+              </div>
+            )}
+
+            {doc.generalInstructions && (
+              <div className="cd-instructions-box">
+                <h4>Indicaciones generales</h4>
+                <p className="cd-prose">{doc.generalInstructions}</p>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="cd-panel-body">
             {doc.clinicalReason && (

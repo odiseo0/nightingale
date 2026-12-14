@@ -9,6 +9,7 @@ import {
   updateDiagnosticReport,
   updateDiagnosticReportResult,
   visibleClinical,
+  type DentalImagingModality,
   type DiagnosticReportKind,
   type DiagnosticReportState,
   type DiagnosticReportStatus,
@@ -26,6 +27,8 @@ import {
   isValidClinicalDate,
 } from "./record-helpers";
 import {
+  DENTAL_IMAGING_MODALITY_LABELS,
+  parseTeethFdiInput,
   REPORT_KIND_LABELS,
   REPORT_SOURCE_TYPE_LABELS,
   REPORT_STATUS_LABELS,
@@ -73,6 +76,8 @@ export function DiagnosticReportEditorModal({
   const [sourceType, setSourceType] = useState<SourceType | "">("external_document");
   const [reportKind, setReportKind] = useState<DiagnosticReportKind>("laboratory");
   const [reportStatus, setReportStatus] = useState<DiagnosticReportStatus>("final");
+  const [imagingModality, setImagingModality] = useState<DentalImagingModality | "">("");
+  const [teethFdiInput, setTeethFdiInput] = useState("");
   const [sampleDate, setSampleDate] = useState("");
   const [issuedDate, setIssuedDate] = useState("");
   const [encounterId, setEncounterId] = useState("");
@@ -83,6 +88,7 @@ export function DiagnosticReportEditorModal({
   const busyRef = useRef(false);
 
   const sourceNameRef = useRef<HTMLInputElement>(null);
+  const teethFdiRef = useRef<HTMLInputElement>(null);
   const sampleDateRef = useRef<HTMLInputElement>(null);
   const issuedDateRef = useRef<HTMLInputElement>(null);
 
@@ -99,6 +105,8 @@ export function DiagnosticReportEditorModal({
       setSourceType(current.sourceType ?? "");
       setReportKind(current.reportKind);
       setReportStatus(current.reportStatus);
+      setImagingModality(current.imagingModality ?? "");
+      setTeethFdiInput(current.teethFdi?.join(", ") ?? "");
       setSampleDate(current.sampleDate ?? "");
       setIssuedDate(current.issuedDate ?? "");
       setEncounterId(current.encounterId ?? "");
@@ -108,6 +116,8 @@ export function DiagnosticReportEditorModal({
       setSourceType("external_document");
       setReportKind("laboratory");
       setReportStatus("final");
+      setImagingModality("");
+      setTeethFdiInput("");
       setSampleDate("");
       setIssuedDate(new Date().toISOString().slice(0, 10));
       setEncounterId("");
@@ -139,6 +149,20 @@ export function DiagnosticReportEditorModal({
       return;
     }
 
+    let normalizedTeethFdi: number[] | null = null;
+    if (reportKind === "imaging") {
+      const parsedTeeth = parseTeethFdiInput(teethFdiInput);
+      if (!parsedTeeth.ok) {
+        setInvalidField("teethFdi");
+        setError(parsedTeeth.error);
+        teethFdiRef.current?.focus();
+        return;
+      }
+      normalizedTeethFdi = parsedTeeth.teeth;
+    }
+    const normalizedModality =
+      reportKind === "imaging" && imagingModality ? imagingModality : null;
+
     busyRef.current = true;
     setSaving(true);
     setError(null);
@@ -163,6 +187,14 @@ export function DiagnosticReportEditorModal({
         }
         if (reportKind !== current.reportKind) patch.reportKind = reportKind;
         if (reportStatus !== current.reportStatus) patch.reportStatus = reportStatus;
+        if (normalizedModality !== (current.imagingModality ?? null)) {
+          patch.imagingModality = normalizedModality;
+        }
+        const currentTeethKey = (current.teethFdi ?? []).join(",");
+        const nextTeethKey = (normalizedTeethFdi ?? []).join(",");
+        if (nextTeethKey !== currentTeethKey) {
+          patch.teethFdi = normalizedTeethFdi;
+        }
         if (normalizedSampleDate !== (current.sampleDate ?? null)) {
           patch.sampleDate = normalizedSampleDate;
         }
@@ -184,6 +216,8 @@ export function DiagnosticReportEditorModal({
           sourceType: normalizedSourceType,
           reportKind,
           reportStatus,
+          imagingModality: normalizedModality,
+          teethFdi: normalizedTeethFdi,
           encounterId: encounterId || null,
           sampleDate: normalizedSampleDate,
           issuedDate: normalizedIssuedDate,
@@ -277,6 +311,51 @@ export function DiagnosticReportEditorModal({
             </select>
           </div>
         </div>
+
+        {reportKind === "imaging" && (
+          <div className="clinical-editor-grid">
+            <div className="field">
+              <label htmlFor={`${formId}-imaging-modality`}>
+                Modalidad odontológica (opcional)
+              </label>
+              <select
+                id={`${formId}-imaging-modality`}
+                name="imagingModality"
+                value={imagingModality}
+                onChange={(e) =>
+                  setImagingModality(e.target.value as DentalImagingModality | "")
+                }
+              >
+                <option value="">Sin especificar</option>
+                {(Object.keys(DENTAL_IMAGING_MODALITY_LABELS) as DentalImagingModality[]).map(
+                  (mod) => (
+                    <option key={mod} value={mod}>
+                      {DENTAL_IMAGING_MODALITY_LABELS[mod]}
+                    </option>
+                  ),
+                )}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor={`${formId}-teeth-fdi`}>Piezas FDI (opcional)</label>
+              <input
+                ref={teethFdiRef}
+                id={`${formId}-teeth-fdi`}
+                name="teethFdi"
+                type="text"
+                aria-invalid={invalidField === "teethFdi"}
+                aria-describedby={invalidField === "teethFdi" ? `${formId}-error` : undefined}
+                value={teethFdiInput}
+                onChange={(e) => {
+                  setTeethFdiInput(e.target.value);
+                  if (invalidField === "teethFdi") setInvalidField(null);
+                }}
+                placeholder="Ej. 16, 46"
+              />
+            </div>
+          </div>
+        )}
 
         <div className="clinical-editor-grid">
           <div className="field">

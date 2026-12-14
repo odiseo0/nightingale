@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 pub use crate::components::sync::adapters::remote_models::{
     DentalFindingKind, DentalFindingStatus, DentalSurface, DentalTreatmentKind,
-    DentalTreatmentStatus,
+    DentalTreatmentStatus, OdontogramLayer,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,6 +23,8 @@ pub use crate::components::sync::adapters::remote_models::{
 pub struct DentalFinding {
     pub finding_id: String,
     pub patient_id: String,
+    #[serde(default)]
+    pub layer: OdontogramLayer,
     pub tooth_fdi: i64,
     pub finding_kind: DentalFindingKind,
     pub surface: Option<DentalSurface>,
@@ -54,6 +56,8 @@ pub struct DentalTreatment {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewDentalFinding {
+    #[serde(default)]
+    pub layer: OdontogramLayer,
     pub tooth_fdi: i64,
     pub finding_kind: DentalFindingKind,
     pub surface: Option<DentalSurface>,
@@ -91,6 +95,7 @@ pub fn valid_tooth_fdi(tooth_fdi: i64) -> bool {
 
 fn finding_payload(finding: &DentalFinding) -> Value {
     json!({
+        "layer": finding.layer,
         "toothFdi": finding.tooth_fdi,
         "findingKind": finding.finding_kind,
         "surface": finding.surface,
@@ -199,6 +204,7 @@ impl ClinicalRecords<'_> {
             Some(other.finding_id.as_str()) != exclude_id
                 && other.record_status != RecordStatus::EnteredInError
                 && other.finding_status == DentalFindingStatus::Active
+                && other.layer == finding.layer
                 && other.tooth_fdi == finding.tooth_fdi
                 && other.surface == finding.surface
                 && other.finding_kind == finding.finding_kind
@@ -218,6 +224,7 @@ impl ClinicalRecords<'_> {
     pub fn list_dental_findings(
         &self,
         patient_id: &str,
+        layer: Option<OdontogramLayer>,
         tooth_fdi: Option<i64>,
         finding_kind: Option<DentalFindingKind>,
         finding_status: Option<DentalFindingStatus>,
@@ -228,7 +235,8 @@ impl ClinicalRecords<'_> {
         let ids = findings
             .into_iter()
             .filter(|finding| {
-                tooth_fdi.is_none_or(|expected| finding.tooth_fdi == expected)
+                layer.is_none_or(|expected| finding.layer == expected)
+                    && tooth_fdi.is_none_or(|expected| finding.tooth_fdi == expected)
                     && finding_kind.is_none_or(|expected| finding.finding_kind == expected)
                     && finding_status.is_none_or(|expected| finding.finding_status == expected)
                     && record_status.is_none_or(|expected| finding.record_status == expected)
@@ -275,6 +283,7 @@ impl ClinicalRecords<'_> {
         let finding = DentalFinding {
             finding_id: id.clone(),
             patient_id: input.patient_id,
+            layer: input.layer,
             tooth_fdi: input.tooth_fdi,
             finding_kind: input.finding_kind,
             surface: input.surface,
@@ -317,6 +326,13 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         let mut finding = self.visible_finding(finding_id)?;
 
+        if finding.layer == OdontogramLayer::Preexisting {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "la capa preexistente es inmutable tras su registro",
+            ));
+        }
+
         if finding.finding_status == DentalFindingStatus::Resolved {
             return Err(ClinicalError::new(
                 "INVALID_STATE_TRANSITION",
@@ -336,6 +352,7 @@ impl ClinicalRecords<'_> {
             &mut state,
             &patch,
             &[
+                "layer",
                 "toothFdi",
                 "findingKind",
                 "surface",
@@ -344,7 +361,7 @@ impl ClinicalRecords<'_> {
                 "note",
                 "correctionReason",
             ],
-            &["toothFdi", "findingKind"],
+            &["layer", "toothFdi", "findingKind"],
         )?;
 
         if state == draft(&finding)? {
@@ -352,6 +369,13 @@ impl ClinicalRecords<'_> {
         }
 
         finding = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+
+        if finding.layer == OdontogramLayer::Preexisting {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "no se puede reclasificar un registro a la capa preexistente",
+            ));
+        }
 
         if !valid_tooth_fdi(finding.tooth_fdi) {
             return Err(ClinicalError::validation());
@@ -389,6 +413,13 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         let mut finding = self.visible_finding(finding_id)?;
+
+        if finding.layer == OdontogramLayer::Preexisting {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "la capa preexistente no se marca como resuelta",
+            ));
+        }
 
         if finding.record_status == RecordStatus::EnteredInError {
             return Err(ClinicalError::new(
@@ -437,6 +468,12 @@ impl ClinicalRecords<'_> {
                 "INVALID_STATE_TRANSITION",
                 "el hallazgo dental ya está anulado",
             ));
+        }
+
+        if finding.layer == OdontogramLayer::Preexisting
+            && reason.as_deref().is_none_or(|r| r.trim().is_empty())
+        {
+            return Err(ClinicalError::validation());
         }
 
         validate_present_text(reason.as_deref())?;

@@ -1,14 +1,17 @@
 import type {
+  AlternativeLabel,
   CarePlanActionState,
   CarePlanGoalKind,
   CarePlanReviewState,
   CarePlanState,
   CarePlanStatus,
+  ClinicalLifecycleStatus,
   DeclaredMedicationState,
   EntityView,
   GoalEvaluationStatus,
   MedicationReviewStatus,
   MedicationSourceType,
+  TreatmentPhase,
 } from "../../shared/api/clinical.ts";
 import { isValidClinicalDate } from "./record-helpers.ts";
 
@@ -244,4 +247,71 @@ export function sortCareReviews(
       const sb = (b.provisional?.state ?? b.accepted?.state)?.reviewedAt ?? "";
       return sb.localeCompare(sa);
     });
+}
+
+export const TREATMENT_PHASE_LABELS: Record<TreatmentPhase, string> = {
+  "1_urgency": "Fase 1 · Urgencia",
+  "2_hygienic_periodontal": "Fase 2 · Higiénica / Periodontal",
+  "3_restorative_endodontic": "Fase 3 · Restauradora / Endodóntica",
+  "4_rehabilitation_prosthetic_orthodontic": "Fase 4 · Rehabilitación / Ortodoncia",
+  "5_maintenance": "Fase 5 · Mantenimiento",
+};
+
+export const CLINICAL_LIFECYCLE_LABELS: Record<ClinicalLifecycleStatus, string> = {
+  proposed: "Propuesto",
+  approved: "Aprobado",
+  in_progress_provisional: "En curso (provisional)",
+  completed: "Completado",
+  interrupted: "Interrumpido",
+};
+
+export const ALTERNATIVE_LABEL_LABELS: Record<AlternativeLabel, string> = {
+  plan_a: "Plan A",
+  plan_b: "Plan B",
+  plan_c: "Plan C",
+};
+
+function dueDateEndIso(value: string): string {
+  const parts = value.split("-").map(Number);
+  if (parts.length === 1 && Number.isInteger(parts[0])) {
+    return `${String(parts[0]).padStart(4, "0")}-12-31`;
+  }
+  if (parts.length === 2 && Number.isInteger(parts[0]) && Number.isInteger(parts[1])) {
+    const lastDay = new Date(Date.UTC(parts[0], parts[1], 0)).getUTCDate();
+    return `${String(parts[0]).padStart(4, "0")}-${String(parts[1]).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+  }
+  return value;
+}
+
+export function isProvisionalOverdueLocal(
+  plan: Pick<
+    CarePlanState,
+    "clinicalLifecycleStatus" | "provisionalDueDate" | "isProvisionalOverdue"
+  >,
+  todayIso: string = new Date().toISOString().slice(0, 10),
+): boolean {
+  if (plan.clinicalLifecycleStatus !== "in_progress_provisional") return false;
+  if (!plan.provisionalDueDate) return Boolean(plan.isProvisionalOverdue);
+  return dueDateEndIso(plan.provisionalDueDate) < todayIso;
+}
+
+export function groupPlanAlternatives(
+  rows: EntityView<CarePlanState>[],
+  groupId: string | null | undefined,
+): CarePlanState[] {
+  if (!groupId) return [];
+  const items: CarePlanState[] = [];
+  for (const row of rows) {
+    const state = row.provisional?.state ?? row.accepted?.state ?? null;
+    if (
+      state &&
+      state.recordStatus !== "entered-in-error" &&
+      state.alternativeGroupId === groupId
+    ) {
+      items.push(state);
+    }
+  }
+  return items.sort((a, b) =>
+    (a.alternativeLabel ?? "zzz").localeCompare(b.alternativeLabel ?? "zzz"),
+  );
 }

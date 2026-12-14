@@ -10,6 +10,7 @@ import {
   PaperPlaneTilt,
   Plus,
   Prohibit,
+  ShieldCheck,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
@@ -34,8 +35,10 @@ import {
   VoidDocumentModal,
 } from "./ClinicalDocumentLifecycleModals";
 import ClinicalDocumentPreview from "./ClinicalDocumentPreview";
+import ClinicalInformedConsentEditorModal from "./ClinicalInformedConsentEditorModal";
 import ClinicalPrescriptionEditorModal from "./ClinicalPrescriptionEditorModal";
 import {
+  canShareDocumentInHub,
   DOCUMENT_STATUS_META,
   DOCUMENT_TYPE_SHORT_LABELS,
   documentDateOf,
@@ -120,6 +123,11 @@ export default function ClinicalDocumentsSection({
     mode: "create" | "edit";
     prefillFrom: ClinicalDocumentState | null;
   }>({ open: false, mode: "create", prefillFrom: null });
+  const [consentEditor, setConsentEditor] = useState<{
+    open: boolean;
+    mode: "create" | "edit";
+    prefillFrom: ClinicalDocumentState | null;
+  }>({ open: false, mode: "create", prefillFrom: null });
 
   const [emitOpen, setEmitOpen] = useState(false);
   const [supersedeOpen, setSupersedeOpen] = useState(false);
@@ -143,6 +151,8 @@ export default function ClinicalDocumentsSection({
       setRxEditor({ open: true, mode: "create", prefillFrom: null });
     } else if (initialCreateType === "diagnostic_order") {
       setOrderEditor({ open: true, mode: "create", prefillFrom: null });
+    } else if (initialCreateType === "informed_consent") {
+      setConsentEditor({ open: true, mode: "create", prefillFrom: null });
     }
   }, [canDraft, initialCreateType]);
 
@@ -152,6 +162,7 @@ export default function ClinicalDocumentsSection({
   async function handleDraftSaved(saved: DocumentDraftSaved, message: string) {
     setRxEditor({ open: false, mode: "create", prefillFrom: null });
     setOrderEditor({ open: false, mode: "create", prefillFrom: null });
+    setConsentEditor({ open: false, mode: "create", prefillFrom: null });
     onClearCreateIntent?.();
     await onChanged();
     onSelectId(saved.documentId);
@@ -170,6 +181,8 @@ export default function ClinicalDocumentsSection({
     setSupersedeOpen(false);
     if (original.documentType === "prescription") {
       setRxEditor({ open: true, mode: "create", prefillFrom: original });
+    } else if (original.documentType === "informed_consent") {
+      setConsentEditor({ open: true, mode: "create", prefillFrom: original });
     } else {
       setOrderEditor({ open: true, mode: "create", prefillFrom: original });
     }
@@ -211,6 +224,16 @@ export default function ClinicalDocumentsSection({
             >
               <FileText size={14} aria-hidden="true" />
               Nueva orden
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() =>
+                setConsentEditor({ open: true, mode: "create", prefillFrom: null })
+              }
+            >
+              <ShieldCheck size={14} aria-hidden="true" />
+              Nuevo consentimiento
             </button>
           </div>
         )}
@@ -258,6 +281,7 @@ export default function ClinicalDocumentsSection({
               ["all", "Todos"],
               ["prescription", "Récipes"],
               ["diagnostic_order", "Órdenes"],
+              ["informed_consent", "Consentimientos"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -333,6 +357,16 @@ export default function ClinicalDocumentsSection({
               >
                 <FileText size={14} aria-hidden="true" />
                 Nueva orden
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() =>
+                  setConsentEditor({ open: true, mode: "create", prefillFrom: null })
+                }
+              >
+                <ShieldCheck size={14} aria-hidden="true" />
+                Nuevo consentimiento
               </button>
             </div>
           )}
@@ -443,6 +477,8 @@ export default function ClinicalDocumentsSection({
                     onClick={() => {
                       if (selectedView.visible.documentType === "prescription") {
                         setRxEditor({ open: true, mode: "edit", prefillFrom: null });
+                      } else if (selectedView.visible.documentType === "informed_consent") {
+                        setConsentEditor({ open: true, mode: "edit", prefillFrom: null });
                       } else {
                         setOrderEditor({ open: true, mode: "edit", prefillFrom: null });
                       }
@@ -482,14 +518,21 @@ export default function ClinicalDocumentsSection({
                       <Prohibit size={14} aria-hidden="true" />
                       Anular
                     </button>
-                    <button
-                      type="button"
-                      className="btn small-button"
-                      onClick={() => setGrantsOpen(true)}
-                    >
-                      <Key size={14} aria-hidden="true" />
-                      Accesos del paciente
-                    </button>
+                    {canShareDocumentInHub(selectedView.visible.documentType) ? (
+                      <button
+                        type="button"
+                        className="btn small-button"
+                        onClick={() => setGrantsOpen(true)}
+                      >
+                        <Key size={14} aria-hidden="true" />
+                        Accesos del paciente
+                      </button>
+                    ) : (
+                      <span className="badge" data-tone="neutral">
+                        <ShieldCheck size={13} aria-hidden="true" />
+                        Privado (sin Portal)
+                      </span>
+                    )}
                   </>
                 )}
 
@@ -545,6 +588,23 @@ export default function ClinicalDocumentsSection({
         onClose={() => {
           setOrderEditor({ open: false, mode: "create", prefillFrom: null });
           if (initialCreateType === "diagnostic_order") onClearCreateIntent?.();
+        }}
+        onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
+      />
+
+      <ClinicalInformedConsentEditorModal
+        open={consentEditor.open}
+        patientId={patientId}
+        zone={zone}
+        mode={consentEditor.mode}
+        editingView={consentEditor.mode === "edit" ? selectedView : null}
+        prefillFrom={consentEditor.prefillFrom}
+        initialAppointmentId={initialAppointmentId}
+        appointments={appointments}
+        encounters={encounters}
+        onClose={() => {
+          setConsentEditor({ open: false, mode: "create", prefillFrom: null });
+          if (initialCreateType === "informed_consent") onClearCreateIntent?.();
         }}
         onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
       />

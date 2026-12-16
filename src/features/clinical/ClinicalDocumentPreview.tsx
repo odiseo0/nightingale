@@ -54,6 +54,8 @@ export default function ClinicalDocumentPreview({
     patient: null,
   });
 
+  const activeDocIdRef = useRef(doc.id);
+  activeDocIdRef.current = doc.id;
   const activeObjectUrlsRef = useRef<string[]>([]);
   const [artifactBusy, setArtifactBusy] = useState<"open" | "download" | "retry" | null>(null);
   const [artifactNotice, setArtifactNotice] = useState<string | null>(null);
@@ -103,34 +105,41 @@ export default function ClinicalDocumentPreview({
 
   async function handleOpenPdf() {
     if (artifactBusy) return;
+    const targetDocId = doc.id;
     setArtifactBusy("open");
     setArtifactError(null);
     setArtifactNotice(null);
     try {
       const result = await openClinicalDocumentArtifactPdf({
-        documentId: doc.id,
+        documentId: targetDocId,
         copyKind: activeCopyKind,
       });
+      if (activeDocIdRef.current !== targetDocId) return;
       if (result.opened) {
         setArtifactNotice(`PDF abierto en el visor del sistema (${result.fileName}).`);
       }
     } catch (err: unknown) {
+      if (activeDocIdRef.current !== targetDocId) return;
       setArtifactError(formatDocumentError(err));
     } finally {
-      setArtifactBusy(null);
+      if (activeDocIdRef.current === targetDocId) {
+        setArtifactBusy(null);
+      }
     }
   }
 
   async function handleDownloadPdf() {
     if (artifactBusy) return;
+    const targetDocId = doc.id;
     setArtifactBusy("download");
     setArtifactError(null);
     setArtifactNotice(null);
     try {
       const file = await downloadClinicalDocumentArtifact({
-        documentId: doc.id,
+        documentId: targetDocId,
         copyKind: activeCopyKind,
       });
+      if (activeDocIdRef.current !== targetDocId) return;
       const blob = new Blob([new Uint8Array(file.bytes)], {
         type: file.contentType || "application/pdf",
       });
@@ -149,28 +158,36 @@ export default function ClinicalDocumentPreview({
       }, 1000);
       setArtifactNotice(`PDF descargado (${file.fileName}).`);
     } catch (err: unknown) {
+      if (activeDocIdRef.current !== targetDocId) return;
       setArtifactError(formatDocumentError(err));
     } finally {
-      setArtifactBusy(null);
+      if (activeDocIdRef.current === targetDocId) {
+        setArtifactBusy(null);
+      }
     }
   }
 
   async function handleRetryArtifact() {
     if (artifactBusy) return;
+    const targetDocId = doc.id;
     setArtifactBusy("retry");
     setArtifactError(null);
     setArtifactNotice(null);
     try {
       await retryClinicalDocumentArtifact({
-        documentId: doc.id,
+        documentId: targetDocId,
         copyKind: activeCopyKind,
       });
+      if (activeDocIdRef.current !== targetDocId) return;
       setArtifactNotice("Se solicitó regenerar el PDF. Actualizando estado…");
       await onChanged();
     } catch (err: unknown) {
+      if (activeDocIdRef.current !== targetDocId) return;
       setArtifactError(formatDocumentError(err));
     } finally {
-      setArtifactBusy(null);
+      if (activeDocIdRef.current === targetDocId) {
+        setArtifactBusy(null);
+      }
     }
   }
 
@@ -501,6 +518,33 @@ export default function ClinicalDocumentPreview({
               </div>
             );
           })
+        ) : doc.documentType === "parent_guidance" ? (
+          <div className="cd-panel-body">
+            {doc.safetyNettingNotes && (
+              <div className="cd-instructions-box">
+                <h4>Signos de alarma (safety-netting)</h4>
+                <p className="cd-prose">{doc.safetyNettingNotes}</p>
+              </div>
+            )}
+
+            {doc.anticipatoryGuidanceNotes && (
+              <div className="cd-instructions-box">
+                <h4>Guías anticipatorias</h4>
+                <p className="cd-prose">{doc.anticipatoryGuidanceNotes}</p>
+              </div>
+            )}
+
+            {doc.generalInstructions && (
+              <div className="cd-instructions-box">
+                <h4>Indicaciones generales</h4>
+                <p className="cd-prose">{doc.generalInstructions}</p>
+              </div>
+            )}
+
+            {!doc.safetyNettingNotes && !doc.anticipatoryGuidanceNotes && !doc.generalInstructions && (
+              <p className="muted">Sin contenido clínico registrado en esta guía.</p>
+            )}
+          </div>
         ) : doc.documentType === "informed_consent" ? (
           <div className="cd-panel-body">
             <div className="cd-instructions-box">

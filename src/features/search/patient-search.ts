@@ -1,5 +1,6 @@
 import { avatarToneFor, initialsFor } from "../../app/navigation.ts";
 import type { EntityRow, ProfileState } from "../../shared/api/patients";
+import { formatPatientDisplayName } from "../../shared/ui/format.ts";
 
 export interface PatientSearchItem {
   patientId: string;
@@ -25,7 +26,7 @@ export function toPatientSearchItem(
   const state = row.provisional?.state ?? row.accepted?.state ?? null;
   if (!state) return null;
 
-  const fullName = state.fullName?.trim() || "Paciente sin nombre registrado";
+  const fullName = formatPatientDisplayName(state.fullName);
   const directPhone = formatPhone(state.phoneCode, state.phone);
   const responsible = responsiblePhone?.trim() || null;
   const contactText = directPhone

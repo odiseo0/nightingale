@@ -193,6 +193,12 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         self.authorize(mutation.section, ClinicalLevel::ReadWrite)?;
+        if !self.access.allows_offline(&mutation.action) {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "no tiene permiso local para esta acción clínica",
+            ));
+        }
         if !mutation.payload.is_object()
             || !mutation.draft.is_object()
             || mutation.entity_id.is_empty()
@@ -252,7 +258,25 @@ impl ClinicalRecords<'_> {
             return Ok(MutationOutcome::NoChanges);
         }
 
-        let (expected_version, base_operation_id, depends_on) = resolve_base(&current, &mutation)?;
+        let (expected_version, base_operation_id, mut depends_on) =
+            resolve_base(&current, &mutation)?;
+
+        if let Some(patient_id) = mutation.patient_id.as_deref()
+            && let Some(op_str) = super::adapters::outbound::provisional_patient_operation(
+                self.connection,
+                &self.access.context,
+                patient_id,
+            )?
+        {
+            let dep =
+                OperationId::try_from(op_str).map_err(|_| ClinicalError::validation())?;
+            if !depends_on.contains(&dep) {
+                depends_on.push(dep);
+            }
+            if depends_on.len() > 8 {
+                return Err(ClinicalError::validation());
+            }
+        }
 
         for dependency in &depends_on {
             let result = SqliteOperationStore
@@ -337,6 +361,51 @@ impl ClinicalRecords<'_> {
             .map(|state| serde_json::from_value(state).map_err(|_| ClinicalError::validation()))
             .transpose()?
             .ok_or_else(|| ClinicalError::new("NOT_FOUND", "registro clínico no disponible"))
+    }
+
+    pub(crate) fn provisional_dependency_for_section(
+        &self,
+        section: Section,
+        entity_id: Option<&str>,
+    ) -> Result<Option<OperationId>> {
+        let Some(id) = entity_id else {
+            return Ok(None);
+        };
+        let view = read_entity(self.connection, &self.access.context, section, id)?;
+        view.provisional
+            .map(|p| OperationId::try_from(p.operation_id).map_err(|_| ClinicalError::validation()))
+            .transpose()
+    }
+
+    pub(crate) fn provisional_dependency_for_kind(
+        &self,
+        table: &str,
+        entity_type: &str,
+        entity_id: Option<&str>,
+    ) -> Result<Option<OperationId>> {
+        let Some(id) = entity_id else {
+            return Ok(None);
+        };
+        let view = read_entity_kind(self.connection, &self.access.context, table, entity_type, id)?;
+        view.provisional
+            .map(|p| OperationId::try_from(p.operation_id).map_err(|_| ClinicalError::validation()))
+            .transpose()
+    }
+
+    pub(crate) fn provisional_appointment_dependency(
+        &self,
+        appointment_id: Option<&str>,
+    ) -> Result<Option<OperationId>> {
+        let Some(id) = appointment_id else {
+            return Ok(None);
+        };
+        super::adapters::outbound::provisional_appointment_operation(
+            self.connection,
+            &self.access.context,
+            id,
+        )?
+        .map(|op| OperationId::try_from(op).map_err(|_| ClinicalError::validation()))
+        .transpose()
     }
 
     pub(crate) fn authorize(&self, section: Section, required: ClinicalLevel) -> Result<()> {

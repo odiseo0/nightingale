@@ -42,6 +42,8 @@ fn instant(value: &str) -> Result<Timestamp> {
     Timestamp::from_str(value).map_err(|_| NightingaleError::validation("instante remoto inválido"))
 }
 
+use crate::shared_kernel::canonical_interval;
+
 impl RemoteProjector for SchedulingProjector {
     fn reset(&self, tx: &Transaction, s: &OperationContext) -> Result<()> {
         // Reset only clears accepted views; local intentions always survive.
@@ -178,11 +180,14 @@ impl RemoteProjector for SchedulingProjector {
                         ));
                     }
 
-                    if instant(&v.starts_at)? >= instant(&v.ends_at)? {
+                    let starts = instant(&v.starts_at)?;
+                    let ends = instant(&v.ends_at)?;
+                    if starts >= ends {
                         return Err(NightingaleError::validation(
                             "intervalo remoto de bloqueo inválido",
                         ));
                     }
+                    let (starts_at, ends_at) = canonical_interval(starts, ends);
 
                     let reason = v
                         .reason_code
@@ -205,8 +210,8 @@ impl RemoteProjector for SchedulingProjector {
                             id(&v.id),
                             id(&v.professional_id),
                             v.account_id.as_ref().map(id),
-                            v.starts_at,
-                            v.ends_at,
+                            &starts_at,
+                            &ends_at,
                             reason,
                             status(&v.status),
                             v.created_at,

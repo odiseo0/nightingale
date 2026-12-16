@@ -194,11 +194,6 @@ export default function ClinicalMeasurementsSection({
               <h3 id="clinical-detail-title" tabIndex={-1}>
                 {MEASUREMENT_DEFINITIONS[selectedState.kind].label}
               </h3>
-              {selectedRow.provisional && (
-                <span className="badge" data-tone="amber">
-                  Guardado localmente
-                </span>
-              )}
               {selectedState.recordStatus === "entered-in-error" && (
                 <span className="badge" data-tone="neutral">
                   Anulada por error
@@ -453,60 +448,67 @@ export default function ClinicalMeasurementsSection({
                 </p>
               )}
 
-              <table className="measurement-table">
-                <caption>Historial de mediciones</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Fecha y hora</th>
-                    {isPressure ? (
-                      <>
+              <div
+                className="table-scroll"
+                tabIndex={0}
+                role="region"
+                aria-labelledby="measurement-table-caption"
+              >
+                <table className="measurement-table">
+                  <caption id="measurement-table-caption">Historial de mediciones</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Fecha y hora</th>
+                      {isPressure ? (
+                        <>
+                          <th scope="col">
+                            Sistólica <small>mmHg</small>
+                          </th>
+                          <th scope="col">
+                            Diastólica <small>mmHg</small>
+                          </th>
+                        </>
+                      ) : (
                         <th scope="col">
-                          Sistólica <small>mmHg</small>
+                          {def.label} <small>{def.displayUnit}</small>
                         </th>
-                        <th scope="col">
-                          Diastólica <small>mmHg</small>
-                        </th>
-                      </>
-                    ) : (
-                      <th scope="col">
-                        {def.label} <small>{def.displayUnit}</small>
-                      </th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleTableRows.map((row) => {
-                    const st = visibleClinical(row);
-                    if (!st) return null;
-                    return (
-                      <tr key={st.measurementId}>
-                        <th scope="row">
-                          <button
-                            type="button"
-                            className="btn btn--subtle small-button"
-                            onClick={() => onSelectId(st.measurementId)}
-                          >
-                            {formatClinicalKnownDate(st.measuredAt, zone)}
-                          </button>
-                          {row.provisional && (
-                            <span className="badge" data-tone="amber">
-                              Local
-                            </span>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleTableRows.map((row) => {
+                      const st = visibleClinical(row);
+                      if (!st) return null;
+                      return (
+                        <tr key={st.measurementId}>
+                          <th scope="row">
+                            <button
+                              type="button"
+                              className="btn btn--subtle small-button"
+                              onClick={() => onSelectId(st.measurementId)}
+                            >
+                              {formatClinicalKnownDate(st.measuredAt, zone)}
+                            </button>
+                            {row.provisional && (
+                              <span className="badge" data-tone="amber">
+                                Local
+                              </span>
+                            )}
+                          </th>
+                          {isPressure ? (
+                            <>
+                              <td className="tabular">{st.systolicValue ?? "—"}</td>
+                              <td className="tabular">{st.diastolicValue ?? "—"}</td>
+                            </>
+                          ) : (
+                            <td className="tabular">{st.value ?? "—"}</td>
                           )}
-                        </th>
-                        {isPressure ? (
-                          <>
-                            <td className="tabular">{st.systolicValue ?? "—"}</td>
-                            <td className="tabular">{st.diastolicValue ?? "—"}</td>
-                          </>
-                        ) : (
-                          <td className="tabular">{st.value ?? "—"}</td>
-                        )}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
               {isPressure &&
                 visibleTableRows.some((r) => {

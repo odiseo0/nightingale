@@ -22,16 +22,21 @@ import {
   type PrescriptionScheduleKind,
   type UpdatePrescriptionDraftInput,
 } from "../../shared/api/clinical-documents";
-import { formatDocumentError } from "./document-helpers";
+import { civilToday } from "../appointments/presentation";
+import ClinicalDentalSystemicBanner from "./ClinicalDentalSystemicBanner";
+import { extractPlannedAnalgesicQuery, formatDocumentError } from "./document-helpers";
 import {
+  ageMonthsOn,
   computePediatricDosing,
   formatPediatricDosageInstructions,
+  pediatricAgeSafetyNotices,
 } from "./pediatric-dosing-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
 
 interface Props {
   open: boolean;
   patientId: string;
+  birthDate?: string | null;
   zone: string;
   mode: "create" | "edit";
   editingView?: ClinicalDocumentView | null;
@@ -39,6 +44,7 @@ interface Props {
   initialAppointmentId?: string | null;
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  dentistryModuleActive?: boolean;
   onClose: () => void;
   onSaved: (saved: DocumentDraftSaved, message: string) => void;
 }
@@ -162,6 +168,7 @@ function imeSafeEnter(event: KeyboardEvent<HTMLElement>) {
 export default function ClinicalPrescriptionEditorModal({
   open,
   patientId,
+  birthDate = null,
   zone,
   mode,
   editingView,
@@ -169,10 +176,16 @@ export default function ClinicalPrescriptionEditorModal({
   initialAppointmentId,
   appointments,
   encounters,
+  dentistryModuleActive = false,
   onClose,
   onSaved,
 }: Props) {
   const formId = useId();
+  const patientAgeMonths = useMemo(
+    () => ageMonthsOn(birthDate, civilToday(zone)),
+    [birthDate, zone],
+  );
+  const busyRef = useRef(false);
   const dirtyNoticeId = `${formId}-dirty-notice`;
   const discardBtnRef = useRef<HTMLButtonElement | null>(null);
   const nextKeyRef = useRef(1);
@@ -314,7 +327,7 @@ export default function ClinicalPrescriptionEditorModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting) return;
+    if (busyRef.current || submitting) return;
     setSubmitError(null);
 
     const nextErrors: Record<string, string> = {};
@@ -356,8 +369,9 @@ export default function ClinicalPrescriptionEditorModal({
       return;
     }
 
+    busyRef.current = true;
     setSubmitting(true);
-    setStatusMessage("Guardando borrador localmente…");
+    setStatusMessage("Guardando borrador…");
     try {
       const payloadItems = toPayloadItems(rows);
       const nextAppt = appointmentId.trim() || null;
@@ -405,12 +419,13 @@ export default function ClinicalPrescriptionEditorModal({
         });
       }
 
-      onSaved(saved, "Borrador guardado localmente.");
+      onSaved(saved, "Borrador guardado.");
     } catch (err: unknown) {
       const msg = formatDocumentError(err);
       setSubmitError(msg);
       setStatusMessage(msg);
     } finally {
+      busyRef.current = false;
       setSubmitting(false);
     }
   }
@@ -433,6 +448,17 @@ export default function ClinicalPrescriptionEditorModal({
             {submitError}
           </p>
         )}
+
+        {open && dentistryModuleActive && (() => {
+          const analgesicQuery = extractPlannedAnalgesicQuery(rows);
+          return (
+            <ClinicalDentalSystemicBanner
+              patientId={patientId}
+              plannedAnalgesic={analgesicQuery.plannedAnalgesic}
+              plannedDurationDays={analgesicQuery.plannedDurationDays}
+            />
+          );
+        })()}
 
         <fieldset className="cd-fieldset">
           <legend>Medicamentos del récipe</legend>
@@ -484,6 +510,12 @@ export default function ClinicalPrescriptionEditorModal({
                       {medErr}
                     </p>
                   )}
+                  {pediatricAgeSafetyNotices(row.medicationName, patientAgeMonths).map((msg, ni) => (
+                    <p key={ni} className="notice small" role="status">
+                      <Warning size={14} aria-hidden="true" />
+                      <span>{msg}</span>
+                    </p>
+                  ))}
                 </div>
 
                 <div className="field">
@@ -513,7 +545,14 @@ export default function ClinicalPrescriptionEditorModal({
                   )}
                 </div>
 
-                <details className="cd-disclosure">
+                <details
+                  className="cd-disclosure"
+                  open={
+                    row.scheduleKind === "conditional" ||
+                    Boolean(errors[`row-${idx}-cond`]) ||
+                    undefined
+                  }
+                >
                   <summary>
                     Detalles opcionales (concentración, forma, vía, frecuencia, duración, cantidad, notas)
                   </summary>
@@ -593,11 +632,17 @@ export default function ClinicalPrescriptionEditorModal({
                       <select
                         id={`${formId}-sched-${idx}`}
                         value={row.scheduleKind}
-                        onChange={(e) =>
-                          updateRow(idx, {
-                            scheduleKind: e.target.value as PrescriptionScheduleKind,
-                          })
-                        }
+                        onChange={(e) => {
+                          const nextKind = e.target.value as PrescriptionScheduleKind;
+                          updateRow(idx, { scheduleKind: nextKind });
+                          if (nextKind !== "conditional" && errors[`row-${idx}-cond`]) {
+                            setErrors((prev) => {
+                              const next = { ...prev };
+                              delete next[`row-${idx}-cond`];
+                              return next;
+                            });
+                          }
+                        }}
                       >
                         <option value="fixed">Fijo (horario regular)</option>
                         <option value="conditional">Condicional (si presenta síntoma)</option>
@@ -616,7 +661,17 @@ export default function ClinicalPrescriptionEditorModal({
                             errors[`row-${idx}-cond`] ? `${formId}-cond-${idx}-err` : undefined
                           }
                           placeholder="Ej. Si fiebre >= 38.5 °C"
-                          onChange={(e) => updateRow(idx, { conditionText: e.target.value })}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateRow(idx, { conditionText: val });
+                            if (val.trim() && errors[`row-${idx}-cond`]) {
+                              setErrors((prev) => {
+                                const next = { ...prev };
+                                delete next[`row-${idx}-cond`];
+                                return next;
+                              });
+                            }
+                          }}
                         />
                         {errors[`row-${idx}-cond`] && (
                           <p id={`${formId}-cond-${idx}-err`} className="field-error small">
@@ -640,7 +695,14 @@ export default function ClinicalPrescriptionEditorModal({
                   </div>
                 </details>
 
-                <details className="cd-disclosure">
+                <details
+                  className="cd-disclosure"
+                  open={
+                    row.scheduleKind === "conditional" ||
+                    Boolean(errors[`row-${idx}-cond`]) ||
+                    undefined
+                  }
+                >
                   <summary>
                     Calculadora ponderal editable (4 pasos · referencia sin auto-llenado)
                   </summary>
@@ -704,9 +766,9 @@ export default function ClinicalPrescriptionEditorModal({
                         />
                       </div>
                       <div className="field">
-                        <label htmlFor={`${formId}-dur-${idx}`}>Duración (días)</label>
+                        <label htmlFor={`${formId}-cdur-${idx}`}>Duración (días)</label>
                         <input
-                          id={`${formId}-dur-${idx}`}
+                          id={`${formId}-cdur-${idx}`}
                           type="number"
                           min={1}
                           max={365}
@@ -749,6 +811,7 @@ export default function ClinicalPrescriptionEditorModal({
                         durationDays: row.calcDurationDays,
                         bottleVolumeMl: row.calcBottleMl,
                         adultMaxDailyMg: row.calcAdultMaxMg,
+                        patientAgeMonths,
                       });
                       if (!calc.ok) {
                         return <p className="small muted">{calc.error}</p>;
@@ -759,7 +822,8 @@ export default function ClinicalPrescriptionEditorModal({
                           <p className="small tabular-nums">
                             <strong>Paso 1:</strong> {r.dailyMg} mg/día ·{" "}
                             <strong>Paso 2:</strong> {r.doseMg} mg/toma ·{" "}
-                            <strong>Paso 3:</strong> {r.roundedDoseMl} ml/toma (redondeo 0.5 ml) ·{" "}
+                            <strong>Paso 3:</strong> {r.roundedDoseMl} ml/toma (redondeo{" "}
+                            {r.rawDoseMl < 0.5 ? "0.1" : "0.5"} ml) ·{" "}
                             <strong>Paso 4:</strong> {r.totalVolumeMl} ml totales
                             {r.bottlesCount !== null ? ` (${r.bottlesCount} frasco(s))` : ""}
                           </p>

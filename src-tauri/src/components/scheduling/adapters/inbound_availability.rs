@@ -68,6 +68,7 @@ pub(crate) fn get_local_availability(
     request: LocalAvailabilityRequest,
 ) -> Result<AvailabilityEvaluation> {
     let request = AvailabilityRequest::try_from(request)?;
+    application::validate_availability_request(&request)?;
     let access = SqliteAccessStore
         .selected_access(connection)?
         .ok_or_else(missing_selection)?;
@@ -106,6 +107,7 @@ pub async fn scheduling_check_remote_availability(
     request: LocalAvailabilityRequest,
 ) -> Result<RemoteAvailability> {
     let request = AvailabilityRequest::try_from(request)?;
+    application::validate_availability_request(&request)?;
     // The identity gate keeps logout/account selection from changing scope
     // between the access refresh and the remote availability request.
     let session = app.state::<DesktopSession>();

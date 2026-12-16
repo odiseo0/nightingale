@@ -381,3 +381,22 @@ fn invalid_range_and_duration_are_rejected() {
         .is_err()
     );
 }
+
+#[test]
+fn range_exceeding_366_days_is_rejected() {
+    let rules = [rule(3, 480, 720, "2026-01-01", None)];
+    let err = available_intervals(
+        &caracas(),
+        &AgendaInput {
+            rules: &rules,
+            exceptions: &[],
+            blocks: &[],
+        },
+        &[],
+        ts("2026-01-01T00:00:00Z"),
+        ts("2027-01-03T00:00:00Z"),
+        30,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "VALIDATION_ERROR");
+}

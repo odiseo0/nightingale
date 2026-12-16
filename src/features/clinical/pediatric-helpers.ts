@@ -8,6 +8,7 @@ import type {
   SphereStatus,
 } from "../../shared/api/clinical.ts";
 import { isValidClinicalDate } from "./record-helpers.ts";
+import { isStrictCivilDate } from "../../shared/ui/format.ts";
 
 export interface GrowthIndicatorMeta {
   id: GrowthIndicator;
@@ -70,10 +71,26 @@ export function ageDaysOn(
   birthDate: string | null,
   asOfDate: string,
 ): number | null {
-  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return null;
+  if (!isStrictCivilDate(birthDate)) return null;
   const day = asOfDate.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < birthDate) return null;
+  if (!isStrictCivilDate(day) || day < birthDate) return null;
   return Math.floor((Date.parse(day) - Date.parse(birthDate)) / 86_400_000);
+}
+
+export function civilAgeYearsOn(
+  birthDate: string | null,
+  asOfDate: string,
+): number | null {
+  const b = birthDate?.slice(0, 10) ?? "";
+  const d = asOfDate.slice(0, 10);
+  if (!isStrictCivilDate(b) || !isStrictCivilDate(d) || d < b) return null;
+  const by = Number(b.slice(0, 4));
+  const bm = Number(b.slice(5, 7));
+  const bd = Number(b.slice(8, 10));
+  const ty = Number(d.slice(0, 4));
+  const tm = Number(d.slice(5, 7));
+  const td = Number(d.slice(8, 10));
+  return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
 }
 
 /** First pediatric visit is eligible while the child is under 1 year old (ageYears === 0). */
@@ -81,8 +98,7 @@ export function isInfantEligibleForFirstPediatricVisit(
   birthDate: string | null,
   asOfDate: string,
 ): boolean {
-  const days = ageDaysOn(birthDate, asOfDate);
-  return days !== null && days < 366;
+  return civilAgeYearsOn(birthDate, asOfDate) === 0;
 }
 
 export function serializePediatricEncounterFields(
@@ -181,27 +197,27 @@ export function validatePediatricVisitDraft(input: {
   canWriteImmunizations: boolean;
 }): { ok: true } | { ok: false; field: string; message: string } {
   const occDay = input.occurredAt.slice(0, 10);
-  if (!isValidClinicalDate(occDay)) {
+  if (!isStrictCivilDate(occDay)) {
     return {
       ok: false,
       field: "occurredAt",
       message: "Indique una fecha válida para el control.",
     };
   }
-  if (
-    input.isFirstVisit &&
-    !isInfantEligibleForFirstPediatricVisit(input.birthDate, occDay)
-  ) {
-    return {
-      ok: false,
-      field: "occurredAt",
-      message:
-        "El primer control pediátrico requiere fecha de nacimiento registrada y edad menor a 1 año en la fecha del control.",
-    };
+  if (input.isFirstVisit) {
+    const years = civilAgeYearsOn(input.birthDate, occDay);
+    if (years === null || years < 0 || years >= 18) {
+      return {
+        ok: false,
+        field: "occurredAt",
+        message:
+          "El primer control pediátrico requiere fecha de nacimiento registrada y edad pediátrica (menor de 18 años) en la fecha del control.",
+      };
+    }
   }
 
   const nextDate = input.details.nextDate.trim();
-  if (nextDate && (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate) || nextDate < occDay)) {
+  if (nextDate && (!isStrictCivilDate(nextDate) || nextDate < occDay)) {
     return {
       ok: false,
       field: "nextDate",
@@ -210,7 +226,7 @@ export function validatePediatricVisitDraft(input: {
   }
 
   if (input.canWriteMeasurements && input.weightKg.trim()) {
-    const w = input.weightKg.trim();
+    const w = input.weightKg.trim().replace(",", ".");
     if (!/^\d+(?:\.\d+)?$/.test(w) || Number(w) <= 0 || Number(w) > 250) {
       return {
         ok: false,
@@ -286,14 +302,27 @@ export function buildGrowthChartGeometry(
 ): GrowthChartGeometry | null {
   const numeric = points
     .map((point) => {
-      const num = Number(point.value);
-      const xRaw = Number(point.xValue);
-      const xNum = Number.isFinite(xRaw)
-        ? xRaw
+      const valRaw =
+        point.value === null || point.value === undefined || String(point.value).trim() === ""
+          ? Number.NaN
+          : Number(point.value);
+      const xParsed =
+        point.xValue === null || point.xValue === undefined || String(point.xValue).trim() === ""
+          ? Number.NaN
+          : Number(point.xValue);
+      const xNum = Number.isFinite(xParsed)
+        ? xParsed
         : (point.correctedAgeDays ?? point.ageDays);
-      return { point, num, xNum };
+      return { point, num: valRaw, xNum };
     })
-    .filter((entry) => Number.isFinite(entry.num) && Number.isFinite(entry.xNum));
+    .filter(
+      (entry) =>
+        Number.isFinite(entry.num) &&
+        entry.xNum !== null &&
+        entry.xNum !== undefined &&
+        Number.isFinite(entry.xNum),
+    )
+    .sort((a, b) => a.xNum - b.xNum);
   if (numeric.length === 0) return null;
 
   const ages = numeric.map((e) => e.xNum);
@@ -453,7 +482,7 @@ export interface WellChildStageInfo {
 }
 
 export function wellChildAgeStage(ageDays: number | null): WellChildStageInfo {
-  if (ageDays === null) {
+  if (ageDays === null || !Number.isFinite(ageDays) || ageDays < 0) {
     return {
       stageLabel: "Edad sin registrar",
       focus: "Registra la fecha de nacimiento para orientar hitos y tamizajes por edad.",
@@ -529,7 +558,11 @@ export function validatePediatricScreeningDraft(input: {
   if (!clean) {
     return { ok: true, rawScore: null };
   }
-  const num = Number(clean);
+  const normalized = clean.replace(",", ".");
+  if (!/^\d+(?:\.\d+)?$/.test(normalized)) {
+    return { ok: false, error: "El puntaje debe ser un número mayor o igual a 0." };
+  }
+  const num = Number(normalized);
   if (!Number.isFinite(num) || num < 0) {
     return { ok: false, error: "El puntaje debe ser un número mayor o igual a 0." };
   }
@@ -540,5 +573,5 @@ export function validatePediatricScreeningDraft(input: {
       error: `El puntaje de ${meta.label} no puede exceder ${meta.maxScore}.`,
     };
   }
-  return { ok: true, rawScore: clean };
+  return { ok: true, rawScore: normalized };
 }

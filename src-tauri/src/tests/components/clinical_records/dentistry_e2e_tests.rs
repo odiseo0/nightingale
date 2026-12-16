@@ -49,18 +49,19 @@ fn scope() -> OperationContext {
 }
 
 fn access_with(clinical: serde_json::Value, docs_read: &str, docs_draft: &str) -> AccountAccess {
+    let mut allowed: Vec<String> = super::test_support::offline_clinical_actions()
+        .into_iter()
+        .filter(|a| !a.ends_with("Draft"))
+        .collect();
+    if docs_draft == "granted" {
+        allowed.push("CreateInformedConsentDraft".into());
+        allowed.push("UpdateInformedConsentDraft".into());
+    }
     AccountAccess {
         context: scope(),
         role: AccessRole::Owner,
         status: AccessStatus::Active,
-        allowed_actions: if docs_draft == "granted" {
-            vec![
-                "CreateInformedConsentDraft".into(),
-                "UpdateInformedConsentDraft".into(),
-            ]
-        } else {
-            vec![]
-        },
+        allowed_actions: allowed,
         clinical_permissions: Some(serde_json::from_value(clinical).unwrap()),
         clinical_document_permissions: Some(
             serde_json::from_value(json!({
@@ -606,4 +607,571 @@ fn scenario_5_mixed_dentition_reopen_permissions_and_isolation() {
 
     drop(reopened);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn projected_records_with_audit_timestamps_work_across_crosscheck_synergy_and_edits() {
+    use crate::components::clinical_records::{
+        adapters::projector::ClinicalProjector,
+        application::Section,
+        care::CarePlan,
+        dental_sessions::{DentalLabOrder, DentalSessionNote},
+        dentistry::{DentalFinding, DentalTreatment},
+        follow_up_suggestions::FollowUpSourceKind,
+        medication::DeclaredMedication,
+        periodontogram::DentalPeriodontalChart,
+    };
+    use crate::components::sync::remote::{
+        ChangeGroup, ChangeKind, EntityType, SyncChange, apply_groups,
+    };
+
+    let db = Database::new();
+    let mut conn = db.open();
+    let full = access_with(full_clinical_perms(), "granted", "granted");
+    let scope_ctx = scope();
+    let ids = UuidV7Generator;
+    let clock = SystemClock;
+
+    let med_id = "019a1234-0000-7000-8000-000000000801";
+    let finding_id = "019a1234-0000-7000-8000-000000000802";
+    let treatment_id = "019a1234-0000-7000-8000-000000000803";
+    let perio_id = "019a1234-0000-7000-8000-000000000804";
+    let session_id = "019a1234-0000-7000-8000-000000000805";
+    let lab_id = "019a1234-0000-7000-8000-000000000806";
+    let plan_id = "019a1234-0000-7000-8000-000000000807";
+    let ts = "2026-12-14T10:00:00Z";
+
+    let changes = vec![
+        SyncChange {
+            entity_type: EntityType::DeclaredMedication,
+            entity_key: json!(med_id),
+            entity_version: 1,
+            change_kind: ChangeKind::Upsert,
+            state: json!({
+                "medicationId": med_id,
+                "patientId": PATIENT_ADULT,
+                "medicationName": "Warfarina 5 mg",
+                "sourceType": "patient",
+                "encounterId": null,
+                "reviewStatus": "declared",
+                "reviewedAt": null,
+                "reviewedByUserId": null,
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "doseDescription": "5 mg",
+                "frequencyDescription": "1 vez/día",
+                "routeDescription": "Oral",
+                "prescriberName": null,
+                "startDate": "2026-01",
+                "endDate": null,
+                "capturedAtLocal": null,
+                "createdAt": ts,
+                "updatedAt": ts,
+                "version": 1
+            }),
+        },
+        SyncChange {
+            entity_type: EntityType::DentalFinding,
+            entity_key: json!(finding_id),
+            entity_version: 1,
+            change_kind: ChangeKind::Upsert,
+            state: json!({
+                "findingId": finding_id,
+                "patientId": PATIENT_ADULT,
+                "layer": "active_finding",
+                "toothFdi": 16,
+                "findingKind": "caries",
+                "surface": "oclusal",
+                "findingStatus": "active",
+                "encounterId": null,
+                "recordedDate": "2026-12-14",
+                "capturedAtLocal": null,
+                "note": "Caries oclusal remota",
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "createdAt": ts,
+                "updatedAt": ts,
+                "version": 1
+            }),
+        },
+        SyncChange {
+            entity_type: EntityType::DentalTreatment,
+            entity_key: json!(treatment_id),
+            entity_version: 1,
+            change_kind: ChangeKind::Upsert,
+            state: json!({
+                "treatmentId": treatment_id,
+                "findingId": finding_id,
+                "patientId": PATIENT_ADULT,
+                "treatmentKind": "filling",
+                "treatmentStatus": "performed",
+                "performedDate": "2026-12-14",
+                "note": "Resina oclusal",
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "createdAt": ts,
+                "updatedAt": ts,
+                "version": 1
+            }),
+        },
+        SyncChange {
+            entity_type: EntityType::DentalPeriodontalChart,
+            entity_key: json!(perio_id),
+            entity_version: 1,
+            change_kind: ChangeKind::Upsert,
+            state: json!({
+                "chartId": perio_id,
+                "patientId": PATIENT_ADULT,
+                "encounterId": null,
+                "chartedAt": ts,
+                "notes": null,
+                "capturedAtLocal": null,
+                "teeth": [{
+                    "toothFdi": 16,
+                    "isMissing": false,
+                    "isImplant": false,
+                    "mobilityGrade": null,
+                    "furcationGrade": null,
+                    "note": null,
+                    "sites": [
+                        {"siteCode": "MB", "probingDepthMm": 3, "gingivalMarginMm": 1, "bleedingOnProbing": false, "suppuration": false, "plaque": false, "nicMm": 4, "isActivePocket": false},
+                        {"siteCode": "B",  "probingDepthMm": 2, "gingivalMarginMm": 0, "bleedingOnProbing": false, "suppuration": false, "plaque": false, "nicMm": 2, "isActivePocket": false},
+                        {"siteCode": "DB", "probingDepthMm": 2, "gingivalMarginMm": 0, "bleedingOnProbing": false, "suppuration": false, "plaque": false, "nicMm": 2, "isActivePocket": false},
+                        {"siteCode": "ML", "probingDepthMm": 2, "gingivalMarginMm": 0, "bleedingOnProbing": false, "suppuration": false, "plaque": false, "nicMm": 2, "isActivePocket": false},
+                        {"siteCode": "L",  "probingDepthMm": 2, "gingivalMarginMm": 0, "bleedingOnProbing": false, "suppuration": false, "plaque": false, "nicMm": 2, "isActivePocket": false},
+                        {"siteCode": "DL", "probingDepthMm": 2, "gingivalMarginMm": 0, "bleedingOnProbing": false, "suppuration": false, "plaque": false, "nicMm": 2, "isActivePocket": false}
+                    ]
+                }],
+                "summary": {
+                    "chartedTeethCount": 1,
+                    "missingTeethCount": 0,
+                    "totalSites": 6,
+                    "bopSitesCount": 0,
+                    "bopPercent": "0.00",
+                    "suppurationSitesCount": 0,
+                    "plaqueSitesCount": 0,
+                    "pocketsGe4MmCount": 0,
+                    "maxProbingDepthMm": 3,
+                    "meanProbingDepthMm": "2.17",
+                    "maxNicMm": 4,
+                    "meanNicMm": "2.33"
+                },
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "createdAt": ts,
+                "updatedAt": ts,
+                "version": 1
+            }),
+        },
+        SyncChange {
+            entity_type: EntityType::DentalSessionNote,
+            entity_key: json!(session_id),
+            entity_version: 1,
+            change_kind: ChangeKind::Upsert,
+            state: json!({
+                "sessionId": session_id,
+                "patientId": PATIENT_ADULT,
+                "encounterId": null,
+                "carePlanId": null,
+                "sessionAt": ts,
+                "branch": "operative",
+                "teethFdi": [16],
+                "surfaces": ["oclusal"],
+                "anesthesiaTechnique": null,
+                "anestheticDrug": null,
+                "vasoconstrictor": null,
+                "anesthesiaCarpules": null,
+                "isolationKind": "absolute_rubber_dam",
+                "adhesiveSystem": "Universal",
+                "resinBrand": null,
+                "resinShade": "A2",
+                "canalCount": null,
+                "workingLengthMm": null,
+                "referencePoint": null,
+                "masterApicalFile": null,
+                "irrigant": null,
+                "obturationOrMedication": null,
+                "extractionComplexity": null,
+                "sutureMaterial": null,
+                "sutureRemovalDueDate": null,
+                "implantBrand": null,
+                "implantDiameterMm": null,
+                "implantLengthMm": null,
+                "insertionTorqueNcm": null,
+                "shadeGuide": null,
+                "cementType": null,
+                "postOpBitePrecaution": true,
+                "postOpExtractionCare": false,
+                "postOpWhiteDiet": false,
+                "postOpNotes": null,
+                "capturedAtLocal": null,
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "createdAt": ts,
+                "updatedAt": ts,
+                "version": 1
+            }),
+        },
+        SyncChange {
+            entity_type: EntityType::DentalLabOrder,
+            entity_key: json!(lab_id),
+            entity_version: 1,
+            change_kind: ChangeKind::Upsert,
+            state: json!({
+                "orderId": lab_id,
+                "patientId": PATIENT_ADULT,
+                "encounterId": null,
+                "carePlanId": plan_id,
+                "appointmentId": null,
+                "laboratoryName": "Lab Andino",
+                "workType": "Corona zirconia",
+                "teethFdi": [16],
+                "material": "Zirconia",
+                "shadeSpec": "A2",
+                "biteRegistrationNote": null,
+                "clinicalStage": "structure_try_in",
+                "orderStatus": "ordered",
+                "sentDate": "2026-12-14",
+                "promisedDate": "2026-12-20",
+                "receivedDate": null,
+                "notes": null,
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "createdAt": ts,
+                "updatedAt": ts,
+                "version": 1
+            }),
+        },
+        SyncChange {
+            entity_type: EntityType::CarePlan,
+            entity_key: json!(plan_id),
+            entity_version: 1,
+            change_kind: ChangeKind::Upsert,
+            state: json!({
+                "planId": plan_id,
+                "patientId": PATIENT_ADULT,
+                "title": "Plan Corona Provisional",
+                "encounterId": null,
+                "conditionId": null,
+                "planStatus": "active",
+                "statusReason": null,
+                "purpose": "Rehabilitación pieza 16",
+                "startDate": "2026-12-14",
+                "expectedEndDate": null,
+                "capturedAtLocal": null,
+                "treatmentPhase": "4_rehabilitation_prosthetic_orthodontic",
+                "clinicalLifecycleStatus": "in_progress_provisional",
+                "alternativeGroupId": null,
+                "alternativeLabel": null,
+                "isSelectedAlternative": null,
+                "provisionalDueDate": "2026-12-18",
+                "isProvisionalOverdue": false,
+                "recordStatus": "valid",
+                "correctionReason": null,
+                "createdAt": ts,
+                "updatedAt": ts,
+                "version": 1
+            }),
+        },
+    ];
+
+    apply_groups(
+        &mut conn,
+        &scope_ctx,
+        &[ChangeGroup {
+            group_id: OperationId::try_from("019a1234-0000-7000-8000-000000000890".to_owned())
+                .unwrap(),
+            operation_id: OperationId::try_from("019a1234-0000-7000-8000-000000000891".to_owned())
+                .unwrap(),
+            accepted_at: ts.into(),
+            changes,
+        }],
+        &ClinicalProjector,
+    )
+    .unwrap();
+
+    let mut records = ClinicalRecords {
+        connection: &mut conn,
+        access: &full,
+    };
+
+    // Every projected Stage 3 entity must deserialize cleanly with createdAt/updatedAt intact.
+    let meds = records
+        .list_declared_medications(PATIENT_ADULT, None, None, None)
+        .unwrap();
+    assert_eq!(meds.len(), 1);
+    let parsed_med: DeclaredMedication =
+        serde_json::from_value(meds[0].visible().unwrap().clone()).unwrap();
+    assert_eq!(parsed_med.created_at.as_deref(), Some(ts));
+
+    let findings = records
+        .list_dental_findings(PATIENT_ADULT, None, None, None, None, None)
+        .unwrap();
+    assert_eq!(findings.len(), 1);
+    let _: DentalFinding =
+        serde_json::from_value(findings[0].visible().unwrap().clone()).unwrap();
+
+    let treatments = records
+        .list_dental_treatments(PATIENT_ADULT, finding_id)
+        .unwrap();
+    assert_eq!(treatments.len(), 1);
+    let _: DentalTreatment =
+        serde_json::from_value(treatments[0].visible().unwrap().clone()).unwrap();
+
+    let charts = records
+        .list_dental_periodontal_charts(PATIENT_ADULT, None)
+        .unwrap();
+    assert_eq!(charts.len(), 1);
+    let _: DentalPeriodontalChart =
+        serde_json::from_value(charts[0].visible().unwrap().clone()).unwrap();
+
+    let sessions = records
+        .list_dental_session_notes(PATIENT_ADULT, None, None)
+        .unwrap();
+    assert_eq!(sessions.len(), 1);
+    let _: DentalSessionNote =
+        serde_json::from_value(sessions[0].visible().unwrap().clone()).unwrap();
+
+    let labs = records
+        .list_dental_lab_orders(PATIENT_ADULT, None, None, None)
+        .unwrap();
+    assert_eq!(labs.len(), 1);
+    let _: DentalLabOrder =
+        serde_json::from_value(labs[0].visible().unwrap().clone()).unwrap();
+
+    let plans = records.list(Section::CarePlans, PATIENT_ADULT).unwrap();
+    assert_eq!(plans.len(), 1);
+    let _: CarePlan = serde_json::from_value(plans[0].visible().unwrap().clone()).unwrap();
+
+    // Systemic cross-check fires from projected Warfarina + Ketorolaco duration ceiling.
+    let xcheck = records
+        .evaluate_local_dental_systemic_crosscheck(
+            PATIENT_ADULT,
+            &DentalSystemicCrossCheckQuery {
+                planned_procedure: Some("Exodoncia".into()),
+                planned_analgesic: Some("Ketorolaco".into()),
+                planned_duration_days: Some(7),
+            },
+        )
+        .unwrap();
+    let codes: Vec<_> = xcheck.alerts.iter().map(|a| a.code).collect();
+    assert!(codes.contains(&SystemicAlertCode::AnticoagulantBleedingRisk));
+    assert!(codes.contains(&SystemicAlertCode::KetorolacDurationCeiling));
+
+    // Synergy fires from projected DentalLabOrder + CarePlan provisional.
+    let synergy = records
+        .evaluate_local_follow_up_suggestions(PATIENT_ADULT, &clock)
+        .unwrap();
+    let sources: Vec<_> = synergy.suggestions.iter().map(|s| s.source_kind).collect();
+    assert!(sources.contains(&FollowUpSourceKind::DentalLabOrder));
+    assert!(sources.contains(&FollowUpSourceKind::DentalProvisional));
+
+    // EditBase::Accepted(1) updates work cleanly on projected entities.
+    assert!(matches!(
+        records
+            .update_dental_finding(
+                finding_id,
+                EditBase::Accepted(1),
+                json!({ "note": "Caries profunda confirmada" }),
+                &ids,
+                &clock,
+            )
+            .unwrap(),
+        MutationOutcome::Saved { .. }
+    ));
+    assert!(matches!(
+        records
+            .update_care_plan(
+                plan_id,
+                EditBase::Accepted(1),
+                json!({ "title": "Plan Corona Definitivo" }),
+                &ids,
+                &clock,
+            )
+            .unwrap(),
+        MutationOutcome::Saved { .. }
+    ));
+    assert!(matches!(
+        records
+            .update_dental_lab_order(
+                lab_id,
+                EditBase::Accepted(1),
+                json!({ "clinicalStage": "esthetic_try_in" }),
+                &ids,
+                &clock,
+            )
+            .unwrap(),
+        MutationOutcome::Saved { .. }
+    ));
+}
+
+#[test]
+fn phase_2_regression_crosscheck_synergy_lab_and_ceiling_fixes() {
+    use crate::components::clinical_records::{
+        anesthetic_ceiling::{DentalAnestheticCeilingQuery, evaluate_dental_anesthetic_ceiling},
+        dental_sessions::{LabClinicalStage, LabOrderStatus},
+        systemic_crosscheck::evaluate_pure_systemic_crosscheck,
+    };
+
+    // 1. Systemic crosscheck: English terms, word boundaries ("aphtha" vs "hta"),
+    // latex negation + "guante" non-trigger, expired anticoagulant vs expired bisphosphonate,
+    // and planned_procedure "Exodoncia".
+    let res = evaluate_pure_systemic_crosscheck(
+        PATIENT_ADULT,
+        &[
+            "Penicillin anaphylaxis".into(),
+            "Sin látex (guantes de nitrilo)".into(),
+        ],
+        &["Aspirin 81 mg".into()],
+        &["Alendronate 70 mg".into()],
+        &["aphtha oral recurrente".into()],
+        &[],
+        vec![],
+        &DentalSystemicCrossCheckQuery {
+            planned_procedure: Some("Exodoncia".into()),
+            planned_analgesic: None,
+            planned_duration_days: None,
+        },
+    );
+    let codes: Vec<_> = res.alerts.iter().map(|a| a.code).collect();
+    assert!(codes.contains(&SystemicAlertCode::PenicillinAllergy));
+    assert!(codes.contains(&SystemicAlertCode::BisphosphonateOnjRisk));
+    assert!(codes.contains(&SystemicAlertCode::AnticoagulantBleedingRisk));
+    assert!(!codes.contains(&SystemicAlertCode::LatexAllergy));
+    assert!(!codes.contains(&SystemicAlertCode::HypertensionVasoconstrictorPrecaution));
+
+    // Historical expired anticoagulant must not trigger bleeding alert.
+    let expired_anticoag = evaluate_pure_systemic_crosscheck(
+        PATIENT_ADULT,
+        &[],
+        &[],
+        &["Warfarin 5 mg".into()],
+        &[],
+        &[],
+        vec![],
+        &DentalSystemicCrossCheckQuery {
+            planned_procedure: Some("Exodoncia".into()),
+            planned_analgesic: None,
+            planned_duration_days: None,
+        },
+    );
+    assert!(
+        !expired_anticoag
+            .alerts
+            .iter()
+            .any(|a| a.code == SystemicAlertCode::AnticoagulantBleedingRisk)
+    );
+
+    // 2. Anesthetic ceiling rejects whitespace overrides.
+    assert_eq!(
+        evaluate_dental_anesthetic_ceiling(
+            PATIENT_ADULT,
+            chrono::Utc::now(),
+            Some(20.0),
+            None,
+            Some(6),
+            &[],
+            &DentalAnestheticCeilingQuery {
+                weight_kg_override: Some("   ".into()),
+                cartridge_volume_ml: None,
+            },
+        )
+        .unwrap_err()
+        .code,
+        "VALIDATION_ERROR"
+    );
+    assert_eq!(
+        evaluate_dental_anesthetic_ceiling(
+            PATIENT_ADULT,
+            chrono::Utc::now(),
+            Some(20.0),
+            None,
+            Some(6),
+            &[],
+            &DentalAnestheticCeilingQuery {
+                weight_kg_override: None,
+                cartridge_volume_ml: Some("   ".into()),
+            },
+        )
+        .unwrap_err()
+        .code,
+        "VALIDATION_ERROR"
+    );
+
+    // 3. DB-backed checks: planned_duration_days == 0, partial lab dates,
+    // and follow_up_suggestions accessible with Allergies-only Read permission.
+    let db = Database::new();
+    let mut conn = db.open();
+    let s = scope();
+    conn.execute(
+        "INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Adult Patient','1990-01-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str(), PATIENT_ADULT],
+    )
+    .unwrap();
+
+    let access_full = access_with(full_clinical_perms(), "granted", "granted");
+    let mut records = ClinicalRecords {
+        connection: &mut conn,
+        access: &access_full,
+    };
+
+    assert_eq!(
+        records
+            .evaluate_local_dental_systemic_crosscheck(
+                PATIENT_ADULT,
+                &DentalSystemicCrossCheckQuery {
+                    planned_procedure: None,
+                    planned_analgesic: Some("Ketorolaco".into()),
+                    planned_duration_days: Some(0),
+                },
+            )
+            .unwrap_err()
+            .code,
+        "VALIDATION_ERROR"
+    );
+
+    assert_eq!(
+        records
+            .create_dental_lab_order(
+                NewDentalLabOrder {
+                    patient_id: PATIENT_ADULT.into(),
+                    encounter_id: None,
+                    care_plan_id: None,
+                    appointment_id: None,
+                    laboratory_name: "Lab Central".into(),
+                    work_type: "Corona".into(),
+                    teeth_fdi: vec![16],
+                    material: None,
+                    shade_spec: None,
+                    bite_registration_note: None,
+                    clinical_stage: LabClinicalStage::StructureTryIn,
+                    order_status: LabOrderStatus::Ordered,
+                    sent_date: Some(d("2026-06-15")),
+                    promised_date: Some(d("2025-01")),
+                    received_date: None,
+                    notes: None,
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap_err()
+            .code,
+        "VALIDATION_ERROR"
+    );
+
+    let mut perms_allergies = json!({
+        "clinicalProfile": "none", "conditions": "none", "allergies": "read",
+        "encounters": "none", "notes": "none", "measurements": "none",
+        "immunizations": "none", "antecedents": "none", "carePlans": "none",
+        "declaredMedications": "none", "diagnosticReports": "none", "specialtyTemplates": "none"
+    });
+    let access_allergies_only = access_with(perms_allergies.take(), "none", "none");
+    let records_allergies = ClinicalRecords {
+        connection: &mut conn,
+        access: &access_allergies_only,
+    };
+    let synergy = records_allergies
+        .evaluate_local_follow_up_suggestions(PATIENT_ADULT, &SystemClock)
+        .unwrap();
+    assert_eq!(synergy.missing_read_sections.len(), 4);
 }

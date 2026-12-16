@@ -144,11 +144,20 @@ impl<S: SecretStore> DeviceCredentials<'_, S> {
         // A lost response cannot recover this one-time secret. Never issue again
         // just because a caller repeats the failed attempt or restarts the app.
         self.save_state(&CredentialState::Issuing)?;
-        let issued = IdentityAPI(http)
+        let issued = match IdentityAPI(http)
             .issue_device_token(oidc_access, registration)
             .await
-            .map_err(CredentialFailure::Remote)?
-            .value;
+        {
+            Ok(response) => response.value,
+            Err(error) => {
+                if error.status.is_some_and(|s| (400..500).contains(&s) || s == 503) {
+                    if let Ok(key) = self.key(None, CredentialKind::APIDeviceState) {
+                        let _ = self.secrets.delete(&key);
+                    }
+                }
+                return Err(CredentialFailure::Remote(error));
+            }
+        };
         self.save_state(&CredentialState::Issued {
             device_id: issued.device_id.clone(),
             user_id: issued.user_id.clone(),
@@ -172,10 +181,14 @@ impl<S: SecretStore> DeviceCredentials<'_, S> {
     pub fn forget(&self) -> Result<(), CredentialFailure> {
         let _guard = self.guard()?;
 
-        if let Some(CredentialState::Issued { device_id, .. }) = self.state()? {
-            self.secrets
-                .delete(&self.key(Some(&device_id), CredentialKind::APIDevice)?)
-                .map_err(|_| CredentialFailure::StorageUnavailable)?;
+        match self.state() {
+            Ok(Some(CredentialState::Issued { device_id, .. })) => {
+                self.secrets
+                    .delete(&self.key(Some(&device_id), CredentialKind::APIDevice)?)
+                    .map_err(|_| CredentialFailure::StorageUnavailable)?;
+            }
+            Ok(_) | Err(CredentialFailure::RecoveryRequired) => {}
+            Err(error) => return Err(error),
         }
 
         self.secrets

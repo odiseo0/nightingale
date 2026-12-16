@@ -34,8 +34,8 @@ interface EditorModalProps {
   open: boolean;
   section: "conditions" | "allergies";
   patientId: string;
-  patientName: string;
-  identityLine: string;
+  patientName?: string;
+  identityLine?: string;
   editingRow: EntityView<ConditionState> | EntityView<AllergyState> | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -46,8 +46,6 @@ export function ClinicalRiskEditorModal({
   open,
   section,
   patientId,
-  patientName,
-  identityLine,
   editingRow,
   onClose,
   onSaved,
@@ -233,6 +231,7 @@ export function ClinicalRiskEditorModal({
       onClose={() => {
         if (!saving) onClose();
       }}
+      maxWidth={540}
       title={
         isAllergy
           ? isEditing
@@ -244,11 +243,6 @@ export function ClinicalRiskEditorModal({
       }
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="clinical-editor-visit">
-          <strong>{patientName}</strong>
-          {identityLine && <span className="small muted">{identityLine}</span>}
-        </div>
-
         <label className="field">
           <span>{isAllergy ? "Sustancia" : "Nombre de la condición"}</span>
           <input

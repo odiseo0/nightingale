@@ -21,8 +21,8 @@ import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
 interface EditorProps {
   open: boolean;
   patientId: string;
-  patientName: string;
-  identityLine: string;
+  patientName?: string;
+  identityLine?: string;
   zone: string;
   encounters: EntityView<EncounterState>[];
   canReadEncounters: boolean;
@@ -35,8 +35,6 @@ interface EditorProps {
 export function DeclaredMedicationEditorModal({
   open,
   patientId,
-  patientName,
-  identityLine,
   zone,
   encounters,
   canReadEncounters,
@@ -183,11 +181,6 @@ export function DeclaredMedicationEditorModal({
       title={isEditing ? "Editar medicamento declarado" : "Registrar medicamento declarado"}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="clinical-editor-visit">
-          <strong>{patientName}</strong>
-          {identityLine && <span className="small muted">{identityLine}</span>}
-        </div>
-
         <label className="field">
           <span>Medicamento</span>
           <input

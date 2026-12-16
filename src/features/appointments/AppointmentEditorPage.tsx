@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useBlocker, useNavigate, useSearchParams } from "react-router-dom";
+import { CalendarPlus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import BookingForm from "./BookingForm";
 
@@ -11,6 +12,8 @@ export default function AppointmentEditorPage() {
   const initialDate = searchParams.get("fecha");
   const initialStartClock = searchParams.get("desde");
   const initialEndClock = searchParams.get("hasta");
+  const initialBookingReason = searchParams.get("motivo");
+  const fromClinicalSuggestion = searchParams.get("origen") === "clinica";
 
   const dirtyRef = useRef(false);
   const savedRef = useRef(false);
@@ -43,12 +46,22 @@ export default function AppointmentEditorPage() {
       </div>
 
       <section className="panel">
+        {fromClinicalSuggestion ? (
+          <p className="notice ped-dental-status-feedback ped-dental-prose" role="status">
+            <CalendarPlus size={16} aria-hidden="true" />
+            <span>
+              Borrador sugerido desde la ficha clínica. Revise la fecha, el horario y el motivo antes
+              de confirmar la cita.
+            </span>
+          </p>
+        ) : null}
         <BookingForm
           mode="page"
           presetPatientId={presetPatientId}
           initialDate={initialDate}
           initialStartClock={initialStartClock}
           initialEndClock={initialEndClock}
+          initialBookingReason={initialBookingReason}
           onDirtyChange={(next) => {
             dirtyRef.current = next;
             setDirty(next);

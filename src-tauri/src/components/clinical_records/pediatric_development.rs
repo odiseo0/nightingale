@@ -127,27 +127,104 @@ fn validate_development(assessment: &PediatricDevelopmentAssessment) -> Result<(
 fn instrument_max_score(code: ScreeningInstrumentCode) -> Option<f64> {
     match code {
         ScreeningInstrumentCode::MchatRf => Some(20.0),
+        ScreeningInstrumentCode::Asq3 => Some(300.0),
         ScreeningInstrumentCode::Phq9a => Some(27.0),
         ScreeningInstrumentCode::Epds => Some(30.0),
         _ => None,
     }
 }
 
+fn parse_raw_score(raw: &str) -> Result<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('+') || trimmed.starts_with('-') {
+        return Err(ClinicalError::validation());
+    }
+    let mut parts = trimmed.split('.');
+    let int_part = parts.next().unwrap_or("");
+    let frac_part = parts.next();
+    if parts.next().is_some()
+        || (int_part.is_empty() && frac_part.is_none_or(str::is_empty))
+        || !int_part.chars().all(|c| c.is_ascii_digit())
+    {
+        return Err(ClinicalError::validation());
+    }
+    if let Some(frac) = frac_part
+        && (!frac.chars().all(|c| c.is_ascii_digit()) || frac.len() > 2)
+    {
+        return Err(ClinicalError::validation());
+    }
+    let parsed: f64 = trimmed.parse().map_err(|_| ClinicalError::validation())?;
+    if !parsed.is_finite() || parsed < 0.0 || parsed > 9999.99 {
+        return Err(ClinicalError::validation());
+    }
+    Ok(parsed)
+}
+
 fn validate_screening(screening: &PediatricScreening) -> Result<()> {
     validate_instant(&screening.screened_at)?;
+    if screening.instrument_code == ScreeningInstrumentCode::MchatRf
+        && !matches!(
+            screening.risk_band,
+            ScreeningRiskBand::Low | ScreeningRiskBand::Medium | ScreeningRiskBand::High
+        )
+    {
+        return Err(ClinicalError::validation());
+    }
+    if matches!(
+        screening.instrument_code,
+        ScreeningInstrumentCode::Phq9a | ScreeningInstrumentCode::Epds
+    ) && !matches!(
+        screening.risk_band,
+        ScreeningRiskBand::Low
+            | ScreeningRiskBand::Medium
+            | ScreeningRiskBand::High
+            | ScreeningRiskBand::Pass
+            | ScreeningRiskBand::Refer
+    ) {
+        return Err(ClinicalError::validation());
+    }
     if let Some(raw) = screening.raw_score.as_deref() {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return Err(ClinicalError::validation());
-        }
-        let parsed: f64 = trimmed.parse().map_err(|_| ClinicalError::validation())?;
-        if !parsed.is_finite() || parsed < 0.0 {
-            return Err(ClinicalError::validation());
-        }
+        let parsed = parse_raw_score(raw)?;
         if let Some(max) = instrument_max_score(screening.instrument_code)
             && parsed > max
         {
             return Err(ClinicalError::validation());
+        }
+        match screening.instrument_code {
+            ScreeningInstrumentCode::MchatRf => {
+                let expected = if parsed <= 2.0 {
+                    ScreeningRiskBand::Low
+                } else if parsed <= 7.0 {
+                    ScreeningRiskBand::Medium
+                } else {
+                    ScreeningRiskBand::High
+                };
+                if screening.risk_band != expected {
+                    return Err(ClinicalError::validation());
+                }
+            }
+            ScreeningInstrumentCode::Phq9a => match screening.risk_band {
+                ScreeningRiskBand::Low if parsed > 4.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::Medium if parsed <= 4.0 || parsed > 14.0 => {
+                    return Err(ClinicalError::validation());
+                }
+                ScreeningRiskBand::High if parsed <= 14.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::Pass if parsed >= 10.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::Refer if parsed < 10.0 => return Err(ClinicalError::validation()),
+                _ => {}
+            },
+            ScreeningInstrumentCode::Epds => match screening.risk_band {
+                ScreeningRiskBand::Low if parsed > 9.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::Medium if parsed <= 9.0 || parsed > 12.0 => {
+                    return Err(ClinicalError::validation());
+                }
+                ScreeningRiskBand::High if parsed <= 12.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::Pass if parsed >= 10.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::Refer if parsed < 10.0 => return Err(ClinicalError::validation()),
+                _ => {}
+            },
+            ScreeningInstrumentCode::Asq3 => {}
+            _ => {}
         }
     }
     validate_text_len(screening.domain_summary.as_deref(), 1000)?;
@@ -264,6 +341,10 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
         validate_development(&item)?;
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::Encounters, item.encounter_id.as_deref())?
+            .into_iter()
+            .collect();
         self.mutate(
             Mutation {
                 section: Section::Encounters,
@@ -272,7 +353,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(item.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: development_payload(&item),
                 draft: draft(&item)?,
@@ -361,6 +442,7 @@ impl ClinicalRecords<'_> {
         validate_text_len(correction_reason.as_deref(), 500)?;
         current.record_status = RecordStatus::EnteredInError;
         current.correction_reason = correction_reason.clone();
+        current.red_flag_signal = None;
         current.version = next_version(current.version, &Some(base.clone()))?;
         let payload = correction_reason
             .map(|r| json!({ "correctionReason": r }))
@@ -457,6 +539,10 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
         validate_screening(&item)?;
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::Encounters, item.encounter_id.as_deref())?
+            .into_iter()
+            .collect();
         self.mutate(
             Mutation {
                 section: Section::Encounters,
@@ -465,7 +551,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(item.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: screening_payload(&item),
                 draft: draft(&item)?,
@@ -600,7 +686,7 @@ mod tests {
             context: scope.clone(),
             role: AccessRole::Owner,
             status: AccessStatus::Active,
-            allowed_actions: vec![],
+            allowed_actions: crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
             clinical_permissions: Some(perms),
             clinical_document_permissions: None,
             checked_at_millis: 1,
@@ -744,6 +830,14 @@ mod tests {
                 "missing schema def for {}",
                 env.action
             );
+            let value = serde_json::to_value(&env).unwrap();
+            crate::tests::components::sync::contract_tests::check(
+                &schema,
+                &schema,
+                &value,
+                &env.action,
+            )
+            .unwrap_or_else(|error| panic!("{error}"));
         }
 
         // 5. Invalidate assessment (entered-in-error is terminal)
@@ -872,5 +966,55 @@ mod tests {
             .list_pediatric_development(patient, true)
             .unwrap();
         assert_eq!(all_after_sync.len(), 2);
+
+        // 7. Regression: invalidated assessment clears red_flag_signal; ASQ-3 > 300 & M-CHAT mismatch rejected
+        let invalidated_view = rw_records
+            .pediatric_development_view(&dev_id)
+            .unwrap()
+            .visible()
+            .cloned()
+            .unwrap();
+        assert_eq!(invalidated_view["redFlagSignal"], Value::Null);
+
+        let mut rw_records = ClinicalRecords {
+            connection: &mut conn,
+            access: &rw_access,
+        };
+        assert!(
+            rw_records
+                .record_pediatric_screening(
+                    NewPediatricScreening {
+                        patient_id: patient.into(),
+                        encounter_id: None,
+                        instrument_code: ScreeningInstrumentCode::Asq3,
+                        screened_at: Some("2026-12-13T10:10:00Z".into()),
+                        raw_score: Some("301".into()),
+                        risk_band: ScreeningRiskBand::Pass,
+                        domain_summary: None,
+                        follow_up_note: None,
+                    },
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .is_err()
+        );
+        assert!(
+            rw_records
+                .record_pediatric_screening(
+                    NewPediatricScreening {
+                        patient_id: patient.into(),
+                        encounter_id: None,
+                        instrument_code: ScreeningInstrumentCode::MchatRf,
+                        screened_at: Some("2026-12-13T10:10:00Z".into()),
+                        raw_score: Some("5".into()),
+                        risk_band: ScreeningRiskBand::Low,
+                        domain_summary: None,
+                        follow_up_note: None,
+                    },
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .is_err()
+        );
     }
 }

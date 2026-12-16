@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, CircleNotch, Plus } from "@phosphor-icons/react";
+import { ArrowRight, CircleNotch, NotePencil, PencilSimple, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
@@ -45,6 +45,8 @@ interface Props {
   onSelectId: (id: string | null) => void;
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
   onChanged: () => Promise<void>;
+  onOpenCreate?: () => void;
+  onOpenEdit?: (row: EntityView<EncounterState | NoteState>) => void;
 }
 
 interface LinkedChildRecord {
@@ -52,6 +54,18 @@ interface LinkedChildRecord {
   section: ChartSectionId;
   title: string;
   meta: string;
+}
+
+interface RemoteHistoryState {
+  loading: boolean;
+  error: string | null;
+  items: Record<string, unknown>[] | null;
+}
+
+function noteExcerpt(body: string, maxLen = 96): string {
+  const collapsed = body.trim().replace(/\s+/g, " ");
+  if (!collapsed) return "Nota clínica";
+  return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen - 1).trimEnd()}…` : collapsed;
 }
 
 /** T22 · Secciones de atenciones clínicas y notas con detalle, vínculos y anulación segura. */
@@ -72,11 +86,15 @@ export default function ClinicalVisitsSection({
   onSelectId,
   onJumpToRecord,
   onChanged,
+  onOpenCreate,
+  onOpenEdit,
 }: Props) {
   const isNote = section === "notes";
   const rows = (isNote ? notes : encounters) as EntityView<EncounterState | NoteState>[];
 
   const [invalidateOpen, setInvalidateOpen] = useState(false);
+  const [invalidateTargetRow, setInvalidateTargetRow] =
+    useState<EntityView<EncounterState | NoteState> | null>(null);
   const [invalidateReason, setInvalidateReason] = useState("");
   const [invalidateError, setInvalidateError] = useState<string | null>(null);
   const [invalidating, setInvalidating] = useState(false);
@@ -86,12 +104,23 @@ export default function ClinicalVisitsSection({
   const [remoteHistory, setRemoteHistory] = useState<Record<string, unknown>[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [noteHistories, setNoteHistories] = useState<Record<string, RemoteHistoryState>>({});
+  const noteRefs = useRef(new Map<string, HTMLLIElement>());
 
   useEffect(() => {
     setRemoteHistory(null);
     setHistoryLoading(false);
     setHistoryError(null);
   }, [section, selectedId, patientId]);
+
+  useEffect(() => {
+    setNoteHistories({});
+  }, [patientId]);
+
+  useEffect(() => {
+    if (!isNote || !selectedId) return;
+    noteRefs.current.get(selectedId)?.scrollIntoView({ block: "nearest" });
+  }, [isNote, selectedId]);
 
   const idOf = (state: EncounterState | NoteState): string =>
     "noteId" in state ? state.noteId : state.encounterId;
@@ -112,27 +141,57 @@ export default function ClinicalVisitsSection({
   const selectedState = selectedRow ? visibleClinical(selectedRow) : null;
 
   async function handleInvalidate() {
-    if (!selectedRow || !selectedState || busyRef.current) return;
-    const base = baseOfClinical(selectedRow);
+    const targetRow = invalidateTargetRow ?? selectedRow;
+    const targetState = targetRow ? visibleClinical(targetRow) : null;
+    if (!targetRow || !targetState || busyRef.current) return;
+    const base = baseOfClinical(targetRow);
     if (!base) return;
     busyRef.current = true;
     setInvalidating(true);
     setInvalidateError(null);
     try {
       const reason = invalidateReason.trim() || undefined;
-      if ("noteId" in selectedState) {
-        await invalidateNote(selectedState.noteId, base, reason);
+      if ("noteId" in targetState) {
+        await invalidateNote(targetState.noteId, base, reason);
       } else {
-        await invalidateEncounter(selectedState.encounterId, base, reason);
+        await invalidateEncounter(targetState.encounterId, base, reason);
       }
       setInvalidateOpen(false);
-      onSelectId(null);
+      setInvalidateTargetRow(null);
+      if (!isNote || selectedId === idOf(targetState)) {
+        onSelectId(null);
+      }
       await onChanged();
     } catch (err: unknown) {
       setInvalidateError(clinicalErrorMessage(err));
     } finally {
       busyRef.current = false;
       setInvalidating(false);
+    }
+  }
+
+  async function loadNoteHistory(noteId: string, open: boolean) {
+    if (!open) return;
+    const current = noteHistories[noteId];
+    if (current?.loading || current?.items !== null && current !== undefined) return;
+    setNoteHistories((prev) => ({
+      ...prev,
+      [noteId]: { loading: true, error: null, items: null },
+    }));
+    try {
+      const response = (await getRemoteNoteHistory(patientId, noteId)) as
+        | { items?: Record<string, unknown>[] }
+        | Record<string, unknown>[];
+      const items = Array.isArray(response) ? response : response.items ?? [];
+      setNoteHistories((prev) => ({
+        ...prev,
+        [noteId]: { loading: false, error: null, items },
+      }));
+    } catch (err: unknown) {
+      setNoteHistories((prev) => ({
+        ...prev,
+        [noteId]: { loading: false, error: clinicalErrorMessage(err), items: null },
+      }));
     }
   }
 
@@ -181,7 +240,7 @@ export default function ClinicalVisitsSection({
         linkedChildren.push({
           id: note.noteId,
           section: "notes",
-          title: "Nota clínica",
+          title: noteExcerpt(note.body),
           meta: note.capturedAtLocal ? formatClinicalKnownDate(note.capturedAtLocal, zone) : "Sin fecha",
         });
       }
@@ -225,6 +284,288 @@ export default function ClinicalVisitsSection({
     }
   }
 
+  const invalidateModal = (
+    <Modal
+      open={invalidateOpen}
+      onClose={() => {
+        if (!invalidating) {
+          setInvalidateOpen(false);
+          setInvalidateTargetRow(null);
+        }
+      }}
+      title="¿Anular este registro por error?"
+      alert
+      initialFocusRef={cancelBtnRef}
+    >
+      <div className="fields">
+        <p className="muted">
+          El registro quedará marcado como «Anulada por error» y no podrá volver a editarse.
+        </p>
+        <label className="field">
+          <span>
+            Motivo de anulación <small>(opcional)</small>
+          </span>
+          <input
+            type="text"
+            maxLength={300}
+            value={invalidateReason}
+            onChange={(e) => setInvalidateReason(e.target.value)}
+          />
+        </label>
+        {invalidateError && (
+          <p className="field-error small" role="alert">
+            {invalidateError}
+          </p>
+        )}
+        <div className="form-actions">
+          <button
+            ref={cancelBtnRef}
+            type="button"
+            className="btn"
+            disabled={invalidating}
+            onClick={() => {
+              setInvalidateOpen(false);
+              setInvalidateTargetRow(null);
+            }}
+          >
+            Conservar registro
+          </button>
+          <button
+            type="button"
+            className="btn btn--danger"
+            disabled={invalidating}
+            onClick={() => void handleInvalidate()}
+          >
+            {invalidating ? "Anulando…" : "Anular por error"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+
+  if (isNote) {
+    const noteRows = sortedRows as EntityView<NoteState>[];
+    const encountersById = new Map<string, EncounterState>();
+    if (canReadChartSection(permissions, "encounters")) {
+      for (const encRow of encounters) {
+        const enc = visibleClinical(encRow);
+        if (enc) encountersById.set(enc.encounterId, enc);
+      }
+    }
+
+    return (
+      <section
+        className="chart-section-panel clinical-notes-section"
+        aria-labelledby="clinical-section-title"
+      >
+        <div className="clinical-notes-head">
+          <div className="clinical-notes-title-group">
+            <h2 id="clinical-section-title" tabIndex={-1}>
+              Notas
+            </h2>
+            {noteRows.length > 0 && (
+              <span className="small muted tabular">
+                {noteRows.length} {noteRows.length === 1 ? "nota" : "notas"}
+              </span>
+            )}
+          </div>
+          {writable &&
+            (onOpenCreate ? (
+              <button
+                type="button"
+                className="btn btn--primary small-button"
+                onClick={onOpenCreate}
+              >
+                <Plus size={14} aria-hidden="true" />
+                Nueva nota
+              </button>
+            ) : (
+              <Link
+                className="btn btn--primary small-button"
+                to={`/paciente/${patientId}/clinica/notes/nuevo`}
+              >
+                <Plus size={14} aria-hidden="true" />
+                Nueva nota
+              </Link>
+            ))}
+        </div>
+
+        {error && (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        )}
+
+        {noteRows.length === 0 ? (
+          <div className="card clinical-notes-empty">
+            <p className="muted">
+              No hay datos clínicos descargados o guardados en esta sección.
+            </p>
+          </div>
+        ) : (
+          <ol className="clinical-notes-thread" role="list">
+            {noteRows.map((row) => {
+              const note = visibleClinical(row);
+              if (!note) return null;
+              const isSelected = note.noteId === selectedId;
+              const isInvalidated = note.recordStatus === "entered-in-error";
+              const linkedEnc = note.encounterId ? encountersById.get(note.encounterId) ?? null : null;
+              const historyState = noteHistories[note.noteId];
+
+              return (
+                <li
+                  key={note.noteId}
+                  ref={(el) => {
+                    if (el) noteRefs.current.set(note.noteId, el);
+                    else noteRefs.current.delete(note.noteId);
+                  }}
+                  className="clinical-note-item"
+                  data-selected={isSelected || undefined}
+                  data-invalidated={isInvalidated || undefined}
+                >
+                  <div className="clinical-note-rail" aria-hidden="true">
+                    <span className="clinical-note-avatar">
+                      <NotePencil size={14} />
+                    </span>
+                    <span className="clinical-note-line" />
+                  </div>
+
+                  <article className="clinical-note-card">
+                    <header className="clinical-note-meta">
+                      <div className="clinical-note-meta-left">
+                        <time
+                          className="clinical-note-time tabular"
+                          dateTime={note.capturedAtLocal ?? undefined}
+                        >
+                          {formatClinicalKnownDate(note.capturedAtLocal, zone)}
+                        </time>
+                        {isInvalidated && (
+                          <span className="badge" data-tone="neutral">
+                            Anulada por error
+                          </span>
+                        )}
+                        {note.version > 1 && (
+                          <span className="small muted">Editada · v{note.version}</span>
+                        )}
+                      </div>
+
+                      {linkedEnc && (
+                        <button
+                          type="button"
+                          className="clinical-note-encounter"
+                          onClick={() => onJumpToRecord("encounters", linkedEnc.encounterId)}
+                        >
+                          <span>
+                            Atención ·{" "}
+                            {linkedEnc.reason || formatClinicalKnownDate(linkedEnc.occurredAt, zone)}
+                          </span>
+                          <ArrowRight size={12} aria-hidden="true" />
+                        </button>
+                      )}
+                    </header>
+
+                    <div className="clinical-note-body">
+                      <p className="clinical-prose">{note.body}</p>
+                      {note.correctionReason && (
+                        <p className="small muted clinical-note-correction">
+                          Motivo de corrección: {note.correctionReason}
+                        </p>
+                      )}
+                    </div>
+
+                    {((writable && !isInvalidated) || isSelected) && (
+                      <footer className="clinical-note-footer">
+                        {writable && !isInvalidated && (
+                          <div className="clinical-note-actions">
+                            {onOpenEdit ? (
+                              <button
+                                type="button"
+                                className="btn btn--subtle small-button"
+                                onClick={() => onOpenEdit(row)}
+                              >
+                                <PencilSimple size={14} aria-hidden="true" />
+                                Corregir
+                              </button>
+                            ) : (
+                              <Link
+                                className="btn btn--subtle small-button"
+                                to={`/paciente/${patientId}/clinica/notes/${note.noteId}/editar`}
+                                state={{ row }}
+                              >
+                                <PencilSimple size={14} aria-hidden="true" />
+                                Corregir
+                              </Link>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn--subtle clinical-note-danger small-button"
+                              onClick={() => {
+                                setInvalidateTargetRow(row);
+                                setInvalidateReason("");
+                                setInvalidateError(null);
+                                setInvalidateOpen(true);
+                              }}
+                            >
+                              Anular por error
+                            </button>
+                          </div>
+                        )}
+                        {isSelected && (
+                          <button
+                            type="button"
+                            className="btn btn--subtle small-button"
+                            onClick={() => onSelectId(null)}
+                          >
+                            Quitar resaltado
+                          </button>
+                        )}
+                      </footer>
+                    )}
+
+                    <details
+                      className="clinical-note-history"
+                      onToggle={(e) => void loadNoteHistory(note.noteId, e.currentTarget.open)}
+                    >
+                      <summary>Historial en línea</summary>
+                      <div className="clinical-version-content">
+                        {historyState?.loading && (
+                          <p className="small muted" role="status">
+                            <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                          </p>
+                        )}
+                        {historyState?.error && (
+                          <p className="small muted" role="alert">
+                            {historyState.error}
+                          </p>
+                        )}
+                        {historyState?.items && historyState.items.length === 0 && (
+                          <p className="small muted">Sin cambios remotos registrados.</p>
+                        )}
+                        {historyState?.items && historyState.items.length > 0 && (
+                          <ol>
+                            {historyState.items.map((entry, idx) => (
+                              <li key={idx} className="small">
+                                Versión {String(entry.version ?? idx + 1)} ·{" "}
+                                {String(entry.recordStatus ?? "valid")}
+                                {entry.correctionReason ? ` · ${String(entry.correctionReason)}` : ""}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    </details>
+                  </article>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {invalidateModal}
+      </section>
+    );
+  }
+
   return (
     <section className="chart-section-panel card" aria-labelledby="clinical-section-title">
       <div className="clinical-history-head">
@@ -240,7 +581,17 @@ export default function ClinicalVisitsSection({
             Volver a la lista
           </button>
         ) : (
-          writable && (
+          writable &&
+          (onOpenCreate ? (
+            <button
+              type="button"
+              className="btn btn--primary small-button"
+              onClick={onOpenCreate}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {isNote ? "Nueva nota" : "Registrar atención"}
+            </button>
+          ) : (
             <Link
               className="btn btn--primary small-button"
               to={`/paciente/${patientId}/clinica/${section}/nuevo`}
@@ -248,7 +599,7 @@ export default function ClinicalVisitsSection({
               <Plus size={14} aria-hidden="true" />
               {isNote ? "Nueva nota" : "Registrar atención"}
             </Link>
-          )
+          ))
         )}
       </div>
 
@@ -272,11 +623,6 @@ export default function ClinicalVisitsSection({
                   ? "Nota clínica"
                   : selectedState.reason || "Atención clínica"}
               </h3>
-              {selectedRow.provisional && (
-                <span className="badge" data-tone="amber">
-                  Guardado localmente
-                </span>
-              )}
               {selectedState.recordStatus === "entered-in-error" && (
                 <span className="badge" data-tone="neutral">
                   Anulada por error
@@ -419,17 +765,28 @@ export default function ClinicalVisitsSection({
           <div className="clinical-detail-actions">
             {writable && selectedState.recordStatus !== "entered-in-error" && (
               <>
-                <Link
-                  className="btn small-button"
-                  to={`/paciente/${patientId}/clinica/${section}/${idOf(selectedState)}/editar`}
-                  state={{ row: selectedRow }}
-                >
-                  {isNote ? "Corregir nota" : "Corregir atención"}
-                </Link>
+                {onOpenEdit ? (
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() => onOpenEdit(selectedRow)}
+                  >
+                    {isNote ? "Corregir nota" : "Corregir atención"}
+                  </button>
+                ) : (
+                  <Link
+                    className="btn small-button"
+                    to={`/paciente/${patientId}/clinica/${section}/${idOf(selectedState)}/editar`}
+                    state={{ row: selectedRow }}
+                  >
+                    {isNote ? "Corregir nota" : "Corregir atención"}
+                  </Link>
+                )}
                 <button
                   type="button"
                   className="btn btn--danger small-button"
                   onClick={() => {
+                    setInvalidateTargetRow(selectedRow);
                     setInvalidateReason("");
                     setInvalidateError(null);
                     setInvalidateOpen(true);
@@ -501,11 +858,6 @@ export default function ClinicalVisitsSection({
                   <span className="chart-record-meta">
                     <span className="group">
                       <strong>{title}</strong>
-                      {row.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
-                        </span>
-                      )}
                       {state.recordStatus === "entered-in-error" && (
                         <span className="badge" data-tone="neutral">
                           Anulada por error
@@ -524,56 +876,7 @@ export default function ClinicalVisitsSection({
         </ul>
       )}
 
-      <Modal
-        open={invalidateOpen}
-        onClose={() => {
-          if (!invalidating) setInvalidateOpen(false);
-        }}
-        title="¿Anular este registro por error?"
-        alert
-        initialFocusRef={cancelBtnRef}
-      >
-        <div className="fields">
-          <p className="muted">
-            El registro quedará marcado como «Anulada por error» y no podrá volver a editarse.
-          </p>
-          <label className="field">
-            <span>
-              Motivo de anulación <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              maxLength={300}
-              value={invalidateReason}
-              onChange={(e) => setInvalidateReason(e.target.value)}
-            />
-          </label>
-          {invalidateError && (
-            <p className="field-error small" role="alert">
-              {invalidateError}
-            </p>
-          )}
-          <div className="form-actions">
-            <button
-              ref={cancelBtnRef}
-              type="button"
-              className="btn"
-              disabled={invalidating}
-              onClick={() => setInvalidateOpen(false)}
-            >
-              Conservar registro
-            </button>
-            <button
-              type="button"
-              className="btn btn--danger"
-              disabled={invalidating}
-              onClick={() => void handleInvalidate()}
-            >
-              {invalidating ? "Anulando…" : "Anular por error"}
-            </button>
-          </div>
-        </div>
-      </Modal>
+      {invalidateModal}
     </section>
   );
 }

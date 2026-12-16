@@ -444,7 +444,8 @@ pub struct Antecedent {
     pub related_person_description: Option<String>,
     pub occurrence_date: Option<ClinicalDate>,
     pub source_type: SourceType,
-    pub captured_at_local: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,
@@ -510,7 +511,8 @@ pub struct Immunization {
     pub adverse_event_note: Option<String>,
     #[serde(default)]
     pub contraindication_note: Option<String>,
-    pub captured_at_local: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,

@@ -243,7 +243,7 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                         .to_ascii_lowercase()
                         .contains(&format!("authorization: bearer {OIDC_TOKEN}"))
                 );
-                assert_eq!(body(request)["localSchemaVersion"], 25);
+                assert_eq!(body(request)["localSchemaVersion"], 27);
 
                 return (201, issue());
             }
@@ -995,4 +995,77 @@ fn legacy_missing_or_incomplete_clinical_access_stays_ungranted_for_twelve_secti
     assert!(denied.clinical_document_permissions.is_none());
     assert!(!denied.can_read_clinical_documents());
     assert!(!denied.can_draft_clinical_documents());
+}
+
+#[test]
+fn device_credentials_clear_issuing_on_400_and_503_and_require_recovery_on_500() {
+    use crate::components::identity::api::DeviceRegistration;
+
+    tauri::async_runtime::block_on(async {
+        let registration = DeviceRegistration {
+            device_name: "Equipo de prueba".into(),
+            client_version: "0.1.0".into(),
+            local_schema_version: 1,
+        };
+        let oidc = Secret::new(OIDC_TOKEN.into()).unwrap();
+
+        // 400 and 503 clear Issuing so the next attempt can retry cleanly.
+        for status in [400u16, 503u16] {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let calls_clone = calls.clone();
+            let server = TestApi::new(2, move |_| {
+                let n = calls_clone.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    (
+                        status,
+                        json!({"code":"TEMPORARY_FAILURE","message":"fallo","correlationId":CORRELATION,"details":[]}),
+                    )
+                } else {
+                    (201, issue())
+                }
+            });
+            let config = APIConfig::parse(&server.url).unwrap();
+            let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+            let store = MemorySecretStore::default();
+            let creds = DeviceCredentials {
+                config: &config,
+                profile: "test-profile",
+                identity: (ISSUER, SUBJECT),
+                secrets: &store,
+            };
+
+            let first = creds.ensure(&http, &oidc, &registration).await;
+            assert!(matches!(first, Err(CredentialFailure::Remote(ref e)) if e.status == Some(status)));
+            assert!(creds.load().unwrap().is_none());
+
+            let second = creds.ensure(&http, &oidc, &registration).await.unwrap();
+            assert_eq!(second.device_id.as_str(), DEVICE);
+            server.finish();
+        }
+
+        // 500 (not 4xx or 503) leaves Issuing in place and requires recovery.
+        let server = TestApi::new(1, |_| {
+            (
+                500,
+                json!({"code":"INTERNAL_ERROR","message":"error","correlationId":CORRELATION,"details":[]}),
+            )
+        });
+        let config = APIConfig::parse(&server.url).unwrap();
+        let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+        let store = MemorySecretStore::default();
+        let creds = DeviceCredentials {
+            config: &config,
+            profile: "test-profile",
+            identity: (ISSUER, SUBJECT),
+            secrets: &store,
+        };
+        let err = creds.ensure(&http, &oidc, &registration).await;
+        assert!(matches!(err, Err(CredentialFailure::Remote(ref e)) if e.status == Some(500)));
+        assert!(matches!(creds.load(), Err(CredentialFailure::RecoveryRequired)));
+        assert!(matches!(
+            creds.ensure(&http, &oidc, &registration).await,
+            Err(CredentialFailure::RecoveryRequired)
+        ));
+        server.finish();
+    });
 }

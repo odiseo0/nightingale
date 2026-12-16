@@ -1,5 +1,6 @@
+import type { SpecialtyModule } from "../../shared/api/account";
 import type { AppointmentStatus } from "../../shared/api/appointments";
-import type { EntityView } from "../../shared/api/clinical";
+import type { ClinicalPermissions, EntityView } from "../../shared/api/clinical";
 
 export interface ActiveAllergySummary {
   id: string;
@@ -157,4 +158,48 @@ export function computeAppointmentActions(input: {
     clinicalAction,
     secondaryActions,
   };
+}
+
+function isMinorOn(birthDate: string | null | undefined, todayIso: string): boolean {
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}/.test(birthDate) || !/^\d{4}-\d{2}-\d{2}/.test(todayIso)) {
+    return false;
+  }
+  const by = Number(birthDate.slice(0, 4));
+  const bm = Number(birthDate.slice(5, 7));
+  const bd = Number(birthDate.slice(8, 10));
+  const ty = Number(todayIso.slice(0, 4));
+  const tm = Number(todayIso.slice(5, 7));
+  const td = Number(todayIso.slice(8, 10));
+  let years = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) years -= 1;
+  return years >= 0 && years < 18;
+}
+
+/** Resuelve la ruta clínica inicial desde Agenda respetando módulos activos y permisos sin ocultar historial. */
+export function resolveAppointmentClinicalSection(params: {
+  enabledSpecialtyModules: SpecialtyModule[];
+  permissions: ClinicalPermissions | null;
+  hasLinkedEncounter: boolean;
+  linkedEncounterId: string | null;
+  patientBirthDate: string | null;
+  todayIso: string;
+}): string {
+  if (params.hasLinkedEncounter && params.linkedEncounterId) {
+    return `?seccion=encounters&registro=${params.linkedEncounterId}`;
+  }
+  const modules = new Set(params.enabledSpecialtyModules);
+  const canDental =
+    (modules.has("dentistry") || modules.has("pediatric_dentistry")) &&
+    Boolean(params.permissions && params.permissions.specialtyTemplates !== "none");
+  if (canDental) {
+    return "?seccion=dental";
+  }
+  const canPediatric =
+    (modules.has("pediatrics") || modules.has("pediatric_dentistry")) &&
+    Boolean(params.permissions && params.permissions.encounters !== "none") &&
+    isMinorOn(params.patientBirthDate, params.todayIso);
+  if (canPediatric) {
+    return "?seccion=pediatric";
+  }
+  return "?seccion=encounters";
 }

@@ -42,8 +42,7 @@ impl SqliteScheduleOccupancyQuery<'_> {
             .connection
             .prepare(
                 "SELECT appointment_id,starts_at,ends_at,status FROM appointment_occupancy_view \
-                 WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND professional_id=?4 \
-                 AND starts_at < ?5 AND ends_at > ?6 ORDER BY starts_at,appointment_id",
+                 WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND professional_id=?4",
             )
             .map_err(storage_error)?;
         let rows = query
@@ -52,9 +51,7 @@ impl SqliteScheduleOccupancyQuery<'_> {
                     self.scope.account_id.as_str(),
                     self.scope.user_id.as_str(),
                     self.scope.device_id.as_str(),
-                    professional_id,
-                    until.to_string(),
-                    from.to_string()
+                    professional_id
                 ],
                 |row| {
                     Ok((
@@ -69,18 +66,38 @@ impl SqliteScheduleOccupancyQuery<'_> {
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(storage_error)?;
 
-        rows.iter()
-            .map(|(id, starts, ends, status)| {
-                let starts_at = Timestamp::from_str(starts).map_err(|_| {
-                    NightingaleError::internal("ocupación local con instante inválido")
-                })?;
-                let ends_at = Timestamp::from_str(ends).map_err(|_| {
-                    NightingaleError::internal("ocupación local con instante inválido")
-                })?;
-
-                OccupancyInterval::new(id.clone(), starts_at, ends_at, status)
+        let mut intervals = rows
+            .iter()
+            .filter_map(|(id, starts, ends, status)| {
+                let starts_at = match Timestamp::from_str(starts) {
+                    Ok(ts) => ts,
+                    Err(_) => {
+                        return Some(Err(NightingaleError::internal(
+                            "ocupación local con instante inválido",
+                        )))
+                    }
+                };
+                let ends_at = match Timestamp::from_str(ends) {
+                    Ok(ts) => ts,
+                    Err(_) => {
+                        return Some(Err(NightingaleError::internal(
+                            "ocupación local con instante inválido",
+                        )))
+                    }
+                };
+                if starts_at < until && ends_at > from {
+                    Some(OccupancyInterval::new(id.clone(), starts_at, ends_at, status))
+                } else {
+                    None
+                }
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+        intervals.sort_by(|a, b| {
+            a.starts_at
+                .cmp(&b.starts_at)
+                .then_with(|| a.appointment_id.cmp(&b.appointment_id))
+        });
+        Ok(intervals)
     }
 
     /// Provisional occupancy from local appointment intentions: a pending

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { safeFormatDateTime } from "../../shared/ui/format";
 import { CircleNotch } from "@phosphor-icons/react";
 import {
   listAppointments,
@@ -49,12 +50,15 @@ interface Props {
 
 function formatShortWeekday(zone: string, civil: string): string {
   const [y, m, d] = civil.split("-").map(Number);
-  const raw = new Intl.DateTimeFormat("es", {
-    timeZone: zone,
-    weekday: "short",
-  })
-    .format(new Date(civilMidnightUtc(zone, y, m, d)))
-    .replace(".", "");
+  const raw = safeFormatDateTime(
+    new Date(civilMidnightUtc(zone, y, m, d)),
+    "es",
+    {
+      timeZone: zone,
+      weekday: "short",
+    },
+    "",
+  ).replace(".", "");
   return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
 }
 

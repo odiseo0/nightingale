@@ -15,6 +15,7 @@ import {
   formatByteSize,
   MAX_OPERATION_BYTES,
   partitionReportAttachments,
+  resolveAttachmentContentType,
   sha256Hex,
   validateAttachmentFile,
 } from "./report-helpers";
@@ -53,6 +54,7 @@ export default function ClinicalReportAttachmentsPanel({
   const inputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
+  const previewGenRef = useRef(0);
 
   const [uploading, setUploading] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -73,6 +75,9 @@ export default function ClinicalReportAttachmentsPanel({
     setPreview(null);
     setError(null);
     setStatusMessage(null);
+    return () => {
+      previewGenRef.current += 1;
+    };
   }, [reportId]);
 
   const { valid, invalidated } = partitionReportAttachments(rows, fallbackRow);
@@ -84,9 +89,10 @@ export default function ClinicalReportAttachmentsPanel({
     setError(null);
     setStatusMessage(null);
 
+    const resolvedContentType = resolveAttachmentContentType(file);
     const precheck = validateAttachmentFile({
       fileName: file.name,
-      contentType: file.type,
+      contentType: resolvedContentType,
       byteSize: file.size,
     });
     if (!precheck.ok) {
@@ -107,7 +113,7 @@ export default function ClinicalReportAttachmentsPanel({
         patientId,
         reportId,
         fileName: file.name,
-        contentType: file.type,
+        contentType: resolvedContentType,
         byteSize: bytes.byteLength,
         sha256,
         contentBase64,
@@ -123,14 +129,12 @@ export default function ClinicalReportAttachmentsPanel({
         patientId,
         reportId,
         fileName: file.name,
-        contentType: file.type,
+        contentType: resolvedContentType,
         byteSize: bytes.byteLength,
         sha256,
         contentBase64,
       });
-      setStatusMessage(
-        `Adjunto "${file.name}" guardado localmente y listo para sincronizar.`,
-      );
+      setStatusMessage(`Adjunto "${file.name}" guardado.`);
       await onChanged();
     } catch (err: unknown) {
       setError(clinicalErrorMessage(err));
@@ -151,12 +155,16 @@ export default function ClinicalReportAttachmentsPanel({
     const state = visibleClinical(row);
     if (!attachmentId || !state || !row.accepted) return;
 
+    const previewGen = mode === "preview" ? ++previewGenRef.current : previewGenRef.current;
     setDownloadingId(attachmentId);
     setError(null);
     setStatusMessage(null);
 
     try {
       const result = await downloadReportAttachmentContent(patientId, attachmentId);
+      if (mode === "preview" && previewGen !== previewGenRef.current) {
+        return;
+      }
       const rawBytes = new Uint8Array(result.bytes);
       const mime = result.contentType || state.contentType || "application/octet-stream";
       const blob = new Blob([rawBytes], { type: mime });
@@ -253,11 +261,6 @@ export default function ClinicalReportAttachmentsPanel({
                     {state.contentType} · {formatByteSize(state.byteSize)} · Huella{" "}
                     <code>{state.sha256.slice(0, 12)}…</code>
                   </p>
-                  {row.provisional && (
-                    <span className="badge" data-tone="amber">
-                      Pendiente de sincronización
-                    </span>
-                  )}
                 </div>
 
                 <div className="care-row-end">
@@ -304,7 +307,7 @@ export default function ClinicalReportAttachmentsPanel({
                       }
                     >
                       <Trash size={14} aria-hidden="true" />
-                      Invalidar
+                      Anular
                     </button>
                   )}
                 </div>
@@ -355,7 +358,7 @@ export default function ClinicalReportAttachmentsPanel({
 
       {invalidated.length > 0 && (
         <details className="care-disclosure">
-          <summary>Adjuntos invalidados ({invalidated.length})</summary>
+          <summary>Adjuntos anulados ({invalidated.length})</summary>
           <ul className="care-entries">
             {invalidated.map((row) => {
               const state = visibleClinical(row);
@@ -370,7 +373,7 @@ export default function ClinicalReportAttachmentsPanel({
                     )}
                   </div>
                   <span className="badge" data-tone="neutral">
-                    Invalidado
+                    Anulado
                   </span>
                 </li>
               );

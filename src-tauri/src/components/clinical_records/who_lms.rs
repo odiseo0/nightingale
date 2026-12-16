@@ -299,17 +299,21 @@ pub fn compute_local_growth(
     records.authorize(Section::Measurements, ClinicalLevel::Read)?;
     let ds = dataset()?;
     let (birth_date_str, _) = records.patient_reference(patient_id)?;
-    let profile_view = read_entity(
-        records.connection,
-        &records.access.context,
-        Section::Profile,
-        patient_id,
-    )?;
-    let profile = profile_view
-        .visible()
-        .map(|state| serde_json::from_value::<ClinicalProfile>(state.clone()))
-        .transpose()
-        .map_err(|_| ClinicalError::validation())?;
+    let profile = if records.authorize(Section::Profile, ClinicalLevel::Read).is_ok() {
+        let profile_view = read_entity(
+            records.connection,
+            &records.access.context,
+            Section::Profile,
+            patient_id,
+        )?;
+        profile_view
+            .visible()
+            .map(|state| serde_json::from_value::<ClinicalProfile>(state.clone()))
+            .transpose()
+            .map_err(|_| ClinicalError::validation())?
+    } else {
+        None
+    };
 
     let birth_date = birth_date_str
         .as_deref()
@@ -357,7 +361,7 @@ pub fn compute_local_growth(
     };
 
     let mut points = Vec::new();
-    let mut ref_code: Option<String> = None;
+    let mut seen_ref_codes: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 
     for row in primary_rows {
         let val = row.value.unwrap();
@@ -383,6 +387,7 @@ pub fn compute_local_growth(
                 limit_explanation: Some(
                     "Falta nacimiento o sexo al nacer; no se aplica referencia.".into(),
                 ),
+                reference_code: None,
                 source_measurement_id: row.measurement_id,
                 source_version: row.version,
             });
@@ -408,6 +413,7 @@ pub fn compute_local_growth(
                 limit_explanation: Some(
                     "Edad gestacional corregida menor a 0 días; no se extrapola.".into(),
                 ),
+                reference_code: None,
                 source_measurement_id: row.measurement_id,
                 source_version: row.version,
             });
@@ -592,7 +598,7 @@ pub fn compute_local_growth(
         }
 
         if let Some(row_lms) = lms {
-            ref_code = Some(used_code.to_owned());
+            seen_ref_codes.insert(used_code.to_owned());
             let skewed = matches!(
                 indicator,
                 GrowthIndicator::WeightForAge
@@ -612,6 +618,7 @@ pub fn compute_local_growth(
                 percentile: Some(format!("{pct:.2}")),
                 length_height_adjustment_cm: adj_cm.map(|a| format!("{a}")),
                 limit_explanation: None,
+                reference_code: Some(used_code.to_owned()),
                 source_measurement_id: row.measurement_id,
                 source_version: row.version,
             });
@@ -627,12 +634,18 @@ pub fn compute_local_growth(
                 percentile: None,
                 length_height_adjustment_cm: adj_cm.map(|a| format!("{a}")),
                 limit_explanation: limit.or_else(|| Some("Referencia no disponible.".into())),
+                reference_code: None,
                 source_measurement_id: row.measurement_id,
                 source_version: row.version,
             });
         }
     }
 
+    let ref_code = if seen_ref_codes.len() == 1 {
+        seen_ref_codes.into_iter().next()
+    } else {
+        None
+    };
     let uses_corrected_age = points.iter().any(|p| p.corrected_age_days.is_some());
     let birth_weight_g = profile
         .as_ref()
@@ -707,7 +720,7 @@ pub fn evaluate_growth_signals(
         let bw_kg = f64::from(bw_g) / 1000.0;
         for pt in points {
             if let Ok(w_kg) = pt.value.parse::<f64>() {
-                if (1..=10).contains(&pt.age_days) {
+                if (1..=13).contains(&pt.age_days) {
                     let loss_pct = ((bw_kg - w_kg) / bw_kg) * 100.0;
                     if loss_pct > 10.0 {
                         signals.push(GrowthSignalDto {
@@ -719,11 +732,11 @@ pub fn evaluate_growth_signals(
                             measured_at: Some(pt.measured_at.clone()),
                         });
                     }
-                } else if (14..=21).contains(&pt.age_days) && w_kg < bw_kg {
+                } else if (14..=30).contains(&pt.age_days) && w_kg < bw_kg {
                     signals.push(GrowthSignalDto {
                         code: "neonatal_weight_recovery_delayed".into(),
                         severity: "info".into(),
-                        message: "Peso aún por debajo del peso al nacer entre los días 14 y 21."
+                        message: "Peso aún por debajo del peso al nacer desde el día 14."
                             .into(),
                         measured_at: Some(pt.measured_at.clone()),
                     });
@@ -734,32 +747,59 @@ pub fn evaluate_growth_signals(
 
     let valid_pct_points: Vec<&GrowthPointDto> =
         points.iter().filter(|pt| pt.percentile.is_some()).collect();
-    for pair in valid_pct_points.windows(2) {
-        let (prev_pt, curr_pt) = (pair[0], pair[1]);
-        if let (Some(prev_s), Some(curr_s)) = (&prev_pt.percentile, &curr_pt.percentile)
-            && let (Ok(prev_p), Ok(curr_p)) = (prev_s.parse::<f64>(), curr_s.parse::<f64>())
-        {
-            let diff =
-                (percentile_lane_index(curr_p) as isize) - (percentile_lane_index(prev_p) as isize);
-            if diff <= -2 {
-                signals.push(GrowthSignalDto {
-                    code: "percentile_lane_crossing_down".into(),
-                    severity: "info".into(),
-                    message: format!(
-                        "Cruce descendente de {} carriles de percentil ({prev_s} -> {curr_s}).",
-                        diff.abs()
-                    ),
-                    measured_at: Some(curr_pt.measured_at.clone()),
-                });
-            } else if diff >= 2 {
-                signals.push(GrowthSignalDto {
-                    code: "percentile_lane_crossing_up".into(),
-                    severity: "info".into(),
-                    message: format!(
-                        "Cruce ascendente de {diff} carriles de percentil ({prev_s} -> {curr_s})."
-                    ),
-                    measured_at: Some(curr_pt.measured_at.clone()),
-                });
+    if let Some((first_pt, rest)) = valid_pct_points.split_first()
+        && let Some(first_p) = first_pt.percentile.as_deref().and_then(|s| s.parse::<f64>().ok())
+    {
+        let mut peak_pt = *first_pt;
+        let mut peak_lane = percentile_lane_index(first_p) as isize;
+        let mut trough_pt = *first_pt;
+        let mut trough_lane = peak_lane;
+        for &curr_pt in rest {
+            if let Some(curr_s) = &curr_pt.percentile
+                && let Ok(curr_p) = curr_s.parse::<f64>()
+            {
+                let curr_lane = percentile_lane_index(curr_p) as isize;
+                let drop = curr_lane - peak_lane;
+                let rise = curr_lane - trough_lane;
+                if drop <= -2 {
+                    signals.push(GrowthSignalDto {
+                        code: "percentile_lane_crossing_down".into(),
+                        severity: "info".into(),
+                        message: format!(
+                            "Cruce descendente de {} carriles de percentil ({} -> {curr_s}).",
+                            drop.abs(),
+                            peak_pt.percentile.as_deref().unwrap_or(""),
+                        ),
+                        measured_at: Some(curr_pt.measured_at.clone()),
+                    });
+                    peak_pt = curr_pt;
+                    peak_lane = curr_lane;
+                    trough_pt = curr_pt;
+                    trough_lane = curr_lane;
+                } else if rise >= 2 {
+                    signals.push(GrowthSignalDto {
+                        code: "percentile_lane_crossing_up".into(),
+                        severity: "info".into(),
+                        message: format!(
+                            "Cruce ascendente de {rise} carriles de percentil ({} -> {curr_s}).",
+                            trough_pt.percentile.as_deref().unwrap_or(""),
+                        ),
+                        measured_at: Some(curr_pt.measured_at.clone()),
+                    });
+                    peak_pt = curr_pt;
+                    peak_lane = curr_lane;
+                    trough_pt = curr_pt;
+                    trough_lane = curr_lane;
+                } else {
+                    if curr_lane > peak_lane {
+                        peak_pt = curr_pt;
+                        peak_lane = curr_lane;
+                    }
+                    if curr_lane < trough_lane {
+                        trough_pt = curr_pt;
+                        trough_lane = curr_lane;
+                    }
+                }
             }
         }
     }
@@ -876,7 +916,7 @@ const VITAL_RANGES: [VitalBracket; 6] = [
     },
     VitalBracket {
         min_days: 4380,
-        max_days: 6574,
+        max_days: 6939,
         label: "Adolescente (12–18 a)",
         hr_range: (60, 100),
         rr_range: (12, 20),
@@ -1048,6 +1088,12 @@ pub fn evaluate_pediatric_bp(
             "Falta sexo al nacer en el perfil clínico.".into(),
         ));
     };
+    if systolic_mmhg.is_none() && diastolic_mmhg.is_none() {
+        return Ok(make_unavail(
+            "Sin valores de presión arterial registrados.",
+            "Faltan valores sistólico y diastólico.".into(),
+        ));
+    }
 
     if age_y >= 13 {
         let (category, msg) = if systolic_mmhg.is_some_and(|s| s >= 140.0)
@@ -1178,12 +1224,22 @@ pub fn evaluate_pediatric_bp(
     })
 }
 
-fn completed_years_between(birth_date: NaiveDate, on_date: NaiveDate) -> i64 {
+fn completed_years_between(birth_date: NaiveDate, on_date: NaiveDate) -> Option<i64> {
+    if on_date < birth_date {
+        return None;
+    }
     let mut years = on_date.year() - birth_date.year();
     if (on_date.month(), on_date.day()) < (birth_date.month(), birth_date.day()) {
         years -= 1;
     }
-    i64::from(years.max(0))
+    Some(i64::from(years.max(0)))
+}
+
+fn vital_sort_key(measured_at: &str, id: &str) -> (i64, String) {
+    let ts = chrono::DateTime::parse_from_rfc3339(measured_at)
+        .map(|dt| dt.with_timezone(&Utc).timestamp_micros())
+        .unwrap_or(i64::MIN);
+    (ts, id.to_owned())
 }
 
 pub fn compute_local_pediatric_vitals(
@@ -1196,32 +1252,44 @@ pub fn compute_local_pediatric_vitals(
     let birth_date = birth_date_str
         .as_deref()
         .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
-    let profile_view = read_entity(
-        records.connection,
-        &records.access.context,
-        Section::Profile,
-        patient_id,
-    )?;
-    let profile = profile_view
-        .visible()
-        .map(|state| serde_json::from_value::<ClinicalProfile>(state.clone()))
-        .transpose()
-        .map_err(|_| ClinicalError::validation())?;
+    let profile = if records.authorize(Section::Profile, ClinicalLevel::Read).is_ok() {
+        let profile_view = read_entity(
+            records.connection,
+            &records.access.context,
+            Section::Profile,
+            patient_id,
+        )?;
+        profile_view
+            .visible()
+            .map(|state| serde_json::from_value::<ClinicalProfile>(state.clone()))
+            .transpose()
+            .map_err(|_| ClinicalError::validation())?
+    } else {
+        None
+    };
     let sex = profile.as_ref().and_then(|p| p.sex_at_birth);
 
     let today = Utc::now().date_naive();
-    let age_days = birth_date.map(|b| (today - b).num_days().max(0));
+    let age_days = birth_date
+        .map(|b| (today - b).num_days())
+        .filter(|d| *d >= 0);
 
     let latest_hr = records
         .measurements(patient_id, MeasurementKind::HeartRate)?
         .into_iter()
         .filter(|m| m.value.is_some())
-        .max_by(|a, b| a.measured_at.cmp(&b.measured_at));
+        .max_by(|a, b| {
+            vital_sort_key(&a.measured_at, &a.measurement_id)
+                .cmp(&vital_sort_key(&b.measured_at, &b.measurement_id))
+        });
     let heart_rate = latest_hr.and_then(|m| {
         let day: String = m.measured_at.chars().take(10).collect();
         let d = NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
         let m_age = match (birth_date, d) {
-            (Some(b), Some(md)) => Some((md - b).num_days().max(0)),
+            (Some(b), Some(md)) => {
+                let delta = (md - b).num_days();
+                (delta >= 0).then_some(delta)
+            }
             _ => None,
         }?;
         evaluate_heart_rate(m_age, m.value?, &day)
@@ -1231,12 +1299,18 @@ pub fn compute_local_pediatric_vitals(
         .measurements(patient_id, MeasurementKind::RespiratoryRate)?
         .into_iter()
         .filter(|m| m.value.is_some())
-        .max_by(|a, b| a.measured_at.cmp(&b.measured_at));
+        .max_by(|a, b| {
+            vital_sort_key(&a.measured_at, &a.measurement_id)
+                .cmp(&vital_sort_key(&b.measured_at, &b.measurement_id))
+        });
     let respiratory_rate = latest_rr.and_then(|m| {
         let day: String = m.measured_at.chars().take(10).collect();
         let d = NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
         let m_age = match (birth_date, d) {
-            (Some(b), Some(md)) => Some((md - b).num_days().max(0)),
+            (Some(b), Some(md)) => {
+                let delta = (md - b).num_days();
+                (delta >= 0).then_some(delta)
+            }
             _ => None,
         }?;
         evaluate_respiratory_rate(m_age, m.value?, &day)
@@ -1246,20 +1320,32 @@ pub fn compute_local_pediatric_vitals(
         .measurements(patient_id, MeasurementKind::BloodPressure)?
         .into_iter()
         .filter(|m| m.systolic_value.is_some() || m.diastolic_value.is_some())
-        .max_by(|a, b| a.measured_at.cmp(&b.measured_at));
+        .max_by(|a, b| {
+            vital_sort_key(&a.measured_at, &a.measurement_id)
+                .cmp(&vital_sort_key(&b.measured_at, &b.measurement_id))
+        });
     let blood_pressure = if let Some(bp) = latest_bp {
         let day: String = bp.measured_at.chars().take(10).collect();
         let bp_date = NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
         let bp_age_years = match (birth_date, bp_date) {
-            (Some(b), Some(md)) => Some(completed_years_between(b, md)),
+            (Some(b), Some(md)) => completed_years_between(b, md),
             _ => None,
         };
-        let height_pct = if bp_age_years.is_some_and(|y| (3..=12).contains(&y)) {
+        let height_pct = if bp_age_years.is_some_and(|y| (3..=12).contains(&y))
+            && let Some(bp_d) = bp_date
+        {
             compute_local_growth(records, patient_id, GrowthIndicator::LengthHeightForAge)?
                 .points
                 .into_iter()
-                .rev()
-                .find_map(|p| p.percentile.and_then(|s| s.parse::<f64>().ok()))
+                .filter_map(|p| {
+                    let pct = p.percentile.and_then(|s| s.parse::<f64>().ok())?;
+                    let p_date_str: String = p.measured_at.chars().take(10).collect();
+                    let p_date = NaiveDate::parse_from_str(&p_date_str, "%Y-%m-%d").ok()?;
+                    let diff_days = (p_date - bp_d).num_days().abs();
+                    (diff_days <= 365).then_some((diff_days, pct))
+                })
+                .min_by_key(|(diff_days, _)| *diff_days)
+                .map(|(_, pct)| pct)
         } else {
             None
         };
@@ -1359,7 +1445,7 @@ mod tests {
             context: scope.clone(),
             role: AccessRole::Owner,
             status: AccessStatus::Active,
-            allowed_actions: vec![],
+            allowed_actions: crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
             clinical_permissions: Some(serde_json::from_value(full_perms_val).unwrap()),
             clinical_document_permissions: None,
             checked_at_millis: 1,
@@ -1431,16 +1517,17 @@ mod tests {
                 .unwrap();
         }
 
-        // Verify an assistant with only measurements:Read (clinicalProfile:None) can compute growth.
-        let mut ro_perms_val = all_none;
+        // Verify an assistant with measurements:Read and clinicalProfile:None gets raw points
+        // without leaking sex or gestational age (no corrected age or LMS z-scores/percentiles).
+        let mut ro_perms_val = all_none.clone();
         ro_perms_val["measurements"] = json!("read");
-        let read_only_access = AccountAccess {
-            clinical_permissions: Some(serde_json::from_value(ro_perms_val).unwrap()),
-            ..full_access
+        let read_only_no_profile = AccountAccess {
+            clinical_permissions: Some(serde_json::from_value(ro_perms_val.clone()).unwrap()),
+            ..full_access.clone()
         };
-        let records = ClinicalRecords {
+        let records_no_profile = ClinicalRecords {
             connection: &mut conn,
-            access: &read_only_access,
+            access: &read_only_no_profile,
         };
         for indicator in [
             GrowthIndicator::WeightForAge,
@@ -1449,7 +1536,31 @@ mod tests {
             GrowthIndicator::BmiForAge,
             GrowthIndicator::HeadCircumferenceForAge,
         ] {
-            let res = compute_local_growth(&records, patient, indicator).unwrap();
+            let res = compute_local_growth(&records_no_profile, patient, indicator).unwrap();
+            assert!(!res.uses_corrected_age);
+            assert_eq!(res.points.len(), 1);
+            assert!(res.points[0].z_score.is_none());
+            assert!(res.points[0].percentile.is_none());
+        }
+
+        // With clinicalProfile:Read as well, corrected age and LMS z-scores/percentiles compute.
+        ro_perms_val["clinicalProfile"] = json!("read");
+        let read_only_with_profile = AccountAccess {
+            clinical_permissions: Some(serde_json::from_value(ro_perms_val).unwrap()),
+            ..full_access
+        };
+        let records_with_profile = ClinicalRecords {
+            connection: &mut conn,
+            access: &read_only_with_profile,
+        };
+        for indicator in [
+            GrowthIndicator::WeightForAge,
+            GrowthIndicator::LengthHeightForAge,
+            GrowthIndicator::WeightForLength,
+            GrowthIndicator::BmiForAge,
+            GrowthIndicator::HeadCircumferenceForAge,
+        ] {
+            let res = compute_local_growth(&records_with_profile, patient, indicator).unwrap();
             assert!(res.uses_corrected_age);
             assert_eq!(
                 res.reference_sha256.as_deref(),
@@ -1478,6 +1589,7 @@ mod tests {
                 percentile: Some("50.00".into()),
                 length_height_adjustment_cm: None,
                 limit_explanation: None,
+                reference_code: Some("who2006".into()),
                 source_measurement_id: "m1".into(),
                 source_version: 1,
             },
@@ -1492,6 +1604,7 @@ mod tests {
                 percentile: Some("5.48".into()),
                 length_height_adjustment_cm: None,
                 limit_explanation: None,
+                reference_code: Some("who2006".into()),
                 source_measurement_id: "m2".into(),
                 source_version: 1,
             },

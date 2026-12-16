@@ -1,6 +1,9 @@
 //! Dentistry IPC commands (T30): findings and treatments with FDI validation,
 //! duplicate-active rejection, and resolve distinct from entered-in-error.
 //! No odontogram or other UI is implied; these are specific typed commands.
+use super::super::anesthetic_ceiling::{
+    DentalAnestheticCeilingQuery, DentalAnestheticCeilingResult,
+};
 use super::super::application::{ClinicalRecords, EntityView, MutationOutcome};
 use super::super::dental_sessions::{
     DentalBranch, LabClinicalStage, LabOrderStatus, NewDentalLabOrder, NewDentalSessionNote,
@@ -9,6 +12,10 @@ use super::super::dentistry::{
     DentalFindingKind, DentalFindingStatus, NewDentalFinding, NewDentalTreatment, OdontogramLayer,
 };
 use super::super::domain::{ClinicalError, RecordStatus};
+use super::super::follow_up_suggestions::ClinicalFollowUpSuggestionsResponse;
+use super::super::pediatric_preventive::{
+    CariesRiskLevel, EruptionStage, NewPediatricDentalPreventiveRecord,
+};
 use super::super::periodontogram::{DentalPeriodontalComparison, NewDentalPeriodontalChart};
 use super::super::systemic_crosscheck::{
     DentalSystemicCrossCheckQuery, DentalSystemicCrossCheckResult,
@@ -502,5 +509,121 @@ pub fn clinical_evaluate_local_dental_systemic_crosscheck(
     };
     with(&connection, |records| {
         records.evaluate_local_dental_systemic_crosscheck(&request.patient_id, &query)
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DentalAnestheticCeilingRequest {
+    pub patient_id: String,
+    #[serde(default)]
+    pub weight_kg_override: Option<String>,
+    #[serde(default)]
+    pub cartridge_volume_ml: Option<String>,
+}
+
+#[tauri::command]
+pub fn clinical_evaluate_local_dental_anesthetic_ceiling(
+    connection: State<Mutex<Connection>>,
+    request: DentalAnestheticCeilingRequest,
+) -> std::result::Result<DentalAnestheticCeilingResult, ClinicalError> {
+    let query = DentalAnestheticCeilingQuery {
+        weight_kg_override: request.weight_kg_override,
+        cartridge_volume_ml: request.cartridge_volume_ml,
+    };
+    with(&connection, |records| {
+        records.evaluate_local_dental_anesthetic_ceiling(&request.patient_id, &query, &SystemClock)
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricDentalPreventiveListRequest {
+    pub patient_id: String,
+    pub caries_risk_level: Option<CariesRiskLevel>,
+    pub eruption_stage: Option<EruptionStage>,
+    pub record_status: Option<RecordStatus>,
+}
+
+#[tauri::command]
+pub fn clinical_list_pediatric_dental_preventive(
+    connection: State<Mutex<Connection>>,
+    request: PediatricDentalPreventiveListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_pediatric_dental_preventive(
+            &request.patient_id,
+            request.caries_risk_level,
+            request.eruption_stage,
+            request.record_status,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_pediatric_dental_preventive(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    let id = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    with(&connection, |records| {
+        records.pediatric_dental_preventive_view(&id)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_record_pediatric_dental_preventive(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.record_pediatric_dental_preventive(
+            serde_json::from_value::<NewPediatricDentalPreventiveRecord>(request.input)
+                .map_err(|_| ClinicalError::validation())?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_pediatric_dental_preventive(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_pediatric_dental_preventive(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_pediatric_dental_preventive(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_pediatric_dental_preventive(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_evaluate_local_follow_up_suggestions(
+    connection: State<Mutex<Connection>>,
+    patient_id: String,
+) -> std::result::Result<ClinicalFollowUpSuggestionsResponse, ClinicalError> {
+    with(&connection, |records| {
+        records.evaluate_local_follow_up_suggestions(&patient_id, &SystemClock)
     })
 }

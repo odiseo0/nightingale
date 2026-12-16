@@ -2,13 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { resolveAppointmentClinicalSection } from "../../src/features/appointments/appointment-helpers.ts";
 import {
   canShareDocumentInHub,
   COPY_KIND_LABELS,
   DOCUMENT_TYPE_LABELS,
+  documentTitleOf,
+  itemSummaryLabel,
 } from "../../src/features/clinical/document-helpers.ts";
+import { isPediatricDentistryComposed } from "../../src/features/clinical/record-helpers.ts";
 import {
+  AGE_GUIDANCE_BAND_LABELS,
+  buildFollowUpBookingHref,
+  CARIES_RISK_LABELS,
   DENTAL_QUADRANTS,
+  ERUPTION_STAGE_LABELS,
+  FOLLOW_UP_URGENCY_META,
   PERIODONTAL_SITE_ORDER,
   computeNicMm,
   dentitionForTooth,
@@ -18,9 +27,12 @@ import {
   hasDuplicateActiveDentalFinding,
   indexTemplateVersions,
   isPreexistingFinding,
+  isValidPrimaryToothFdi,
   isValidToothFdi,
   nextPeriodontalSiteTarget,
   parseFdiListInput,
+  parseFdiTeethInput,
+  partitionPediatricDentalPreventive,
   pickSpatialNeighbor,
   quadrantTeeth,
   shouldAutoAdvanceProbing,
@@ -310,9 +322,244 @@ test("private informed consents never share in Hub and dental components respect
   for (const rel of [
     "src/features/clinical/ClinicalDentalSystemicBanner.tsx",
     "src/features/clinical/ClinicalInformedConsentEditorModal.tsx",
+    "src/features/clinical/ClinicalPediatricDentistryPanel.tsx",
   ]) {
     const src = fs.readFileSync(path.resolve(rel), "utf8");
     assert.equal(/#fff\b|#ffffff\b/i.test(src), false, `${rel} must not hardcode #fff`);
     assert.equal(src.includes("@phosphor-icons/react"), true, `${rel} must use Phosphor icons`);
   }
+
+  const pedPanelSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalPediatricDentistryPanel.tsx"),
+    "utf8",
+  );
+  for (const undefinedClass of ["clinical-stack", "clinical-grid", "clinical-table", "primary-button"]) {
+    assert.equal(
+      pedPanelSrc.includes(undefinedClass),
+      false,
+      `ClinicalPediatricDentistryPanel must not reference undefined CSS class ${undefinedClass}`,
+    );
+  }
+  for (const requiredToken of [
+    "btn--primary",
+    "Modal",
+    "<fieldset",
+    "<legend>",
+    'scope="row"',
+    'role="region"',
+    "aria-expanded",
+    "aria-invalid",
+    "tabular-nums",
+  ]) {
+    assert.equal(
+      pedPanelSrc.includes(requiredToken),
+      true,
+      `ClinicalPediatricDentistryPanel must include ${requiredToken}`,
+    );
+  }
+
+  const cssSrc = fs.readFileSync(path.resolve("src/App.css"), "utf8");
+  assert.equal(cssSrc.includes(".ped-aapd-table-wrap"), true);
+  assert.equal(cssSrc.includes(".ped-dental-fieldset"), true);
+  assert.equal(cssSrc.includes("@container (width < 600px)"), true);
+  assert.equal(/#fff\b|#ffffff\b/i.test(cssSrc), false);
+});
+
+test("Fase 4 pediatric dentistry helpers validate composed activation, primary FDI 51-85, and preventive partitioning", () => {
+  assert.equal(isPediatricDentistryComposed(["pediatric_dentistry"]), true);
+  assert.equal(isPediatricDentistryComposed(["pediatrics", "dentistry"]), true);
+  assert.equal(isPediatricDentistryComposed(["dentistry"]), false);
+  assert.equal(isPediatricDentistryComposed(["pediatrics"]), false);
+
+  assert.equal(CARIES_RISK_LABELS.high, "Alto");
+  assert.equal(ERUPTION_STAGE_LABELS.mixed, "Mixta");
+  assert.equal(AGE_GUIDANCE_BAND_LABELS["6_12y"], "6–12 años");
+
+  assert.equal(isValidPrimaryToothFdi(51), true);
+  assert.equal(isValidPrimaryToothFdi(85), true);
+  assert.equal(isValidPrimaryToothFdi(56), false);
+  assert.equal(isValidPrimaryToothFdi(16), false);
+
+  assert.deepEqual(parseFdiTeethInput("", false), { ok: true, teeth: [] });
+  assert.deepEqual(parseFdiTeethInput("16, 26 55", false), { ok: true, teeth: [16, 26, 55] });
+  assert.deepEqual(parseFdiTeethInput("51, 85", true), { ok: true, teeth: [51, 85] });
+  assert.equal(parseFdiTeethInput("16", true).ok, false);
+  assert.equal(parseFdiTeethInput("56", true).ok, false);
+  assert.equal(parseFdiTeethInput("51, 51", true).ok, false);
+
+  const row = (recordId, recordedAt, recordStatus) => ({
+    entityType: "pediatric_dental_preventive_record",
+    entityId: recordId,
+    accepted: {
+      version: 1,
+      state: {
+        recordId,
+        patientId: "p-1",
+        encounterId: null,
+        recordedAt,
+        capturedAtLocal: null,
+        cariesRiskLevel: "moderate",
+        fluorideVarnishApplied: true,
+        fluorideVarnishProduct: "NaF 5%",
+        fluorideNextDueDate: null,
+        sealantTeethFdi: [16],
+        eruptionStage: "mixed",
+        eruptingTeethFdi: [],
+        exfoliatingTeethFdi: [51],
+        hygieneGuidanceGiven: true,
+        dietCounselingGiven: true,
+        ageGuidanceBand: "6_12y",
+        notes: null,
+        recordStatus,
+        correctionReason: recordStatus === "entered-in-error" ? "Err" : null,
+        version: 1,
+      },
+    },
+    provisional: null,
+    syncStatus: "accepted",
+    pendingOperationCount: 0,
+    failedOperationCount: 0,
+    operations: [],
+  });
+
+  const partitioned = partitionPediatricDentalPreventive([
+    row("r-1", "2026-12-10T10:00:00Z", "valid"),
+    row("r-2", "2026-12-15T10:00:00Z", "valid"),
+    row("r-3", "2026-12-12T10:00:00Z", "entered-in-error"),
+  ]);
+  assert.deepEqual(
+    partitioned.valid.map((item) => item.entityId),
+    ["r-2", "r-1"],
+  );
+  assert.deepEqual(
+    partitioned.invalidated.map((item) => item.entityId),
+    ["r-3"],
+  );
+});
+
+test("Fase 4C synergy encodes only neutral draft parameters and resolves Agenda -> Clinic context safely", () => {
+  assert.equal(FOLLOW_UP_URGENCY_META.overdue.label, "Atrasado");
+  assert.equal(FOLLOW_UP_URGENCY_META.upcoming.label, "Próximo");
+
+  const href = buildFollowUpBookingHref("pat-7y", {
+    suggestedDate: "2027-01-10",
+    neutralBookingLabel: "Control preventivo odontopediátrico",
+  });
+  const parsed = new URL(href, "https://nightingale.local");
+  assert.equal(parsed.pathname, "/cita/nueva");
+  assert.equal(parsed.searchParams.get("paciente"), "pat-7y");
+  assert.equal(parsed.searchParams.get("fecha"), "2027-01-10");
+  assert.equal(parsed.searchParams.get("motivo"), "Control preventivo odontopediátrico");
+  assert.equal(parsed.searchParams.get("origen"), "clinica");
+
+  const fullPerms = {
+    clinicalProfile: "read",
+    conditions: "read",
+    allergies: "read",
+    encounters: "read",
+    notes: "read",
+    measurements: "read",
+    immunizations: "read",
+    antecedents: "read",
+    carePlans: "read",
+    declaredMedications: "read",
+    diagnosticReports: "read",
+    specialtyTemplates: "read",
+  };
+
+  assert.equal(
+    resolveAppointmentClinicalSection({
+      enabledSpecialtyModules: ["pediatric_dentistry"],
+      permissions: fullPerms,
+      hasLinkedEncounter: true,
+      linkedEncounterId: "enc-1",
+      patientBirthDate: "2019-06-01",
+      todayIso: "2026-12-15",
+    }),
+    "?seccion=encounters&registro=enc-1",
+  );
+  assert.equal(
+    resolveAppointmentClinicalSection({
+      enabledSpecialtyModules: ["pediatric_dentistry"],
+      permissions: fullPerms,
+      hasLinkedEncounter: false,
+      linkedEncounterId: null,
+      patientBirthDate: "2019-06-01",
+      todayIso: "2026-12-15",
+    }),
+    "?seccion=dental",
+  );
+  assert.equal(
+    resolveAppointmentClinicalSection({
+      enabledSpecialtyModules: ["pediatrics"],
+      permissions: fullPerms,
+      hasLinkedEncounter: false,
+      linkedEncounterId: null,
+      patientBirthDate: "2023-06-01",
+      todayIso: "2026-12-15",
+    }),
+    "?seccion=pediatric",
+  );
+  assert.equal(
+    resolveAppointmentClinicalSection({
+      enabledSpecialtyModules: ["dentistry"],
+      permissions: { ...fullPerms, specialtyTemplates: "none" },
+      hasLinkedEncounter: false,
+      linkedEncounterId: null,
+      patientBirthDate: "1990-01-01",
+      todayIso: "2026-12-15",
+    }),
+    "?seccion=encounters",
+  );
+
+  for (const rel of [
+    "src/features/clinical/ClinicalFollowUpSuggestionsPanel.tsx",
+    "src/features/appointments/AppointmentEditorPage.tsx",
+  ]) {
+    const src = fs.readFileSync(path.resolve(rel), "utf8");
+    assert.equal(/#fff\b|#ffffff\b/i.test(src), false, `${rel} must not hardcode #fff`);
+    assert.equal(src.includes("@phosphor-icons/react"), true, `${rel} must use Phosphor icons`);
+  }
+  const followUpSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalFollowUpSuggestionsPanel.tsx"),
+    "utf8",
+  );
+  assert.equal(followUpSrc.includes("createAppointment"), false);
+  assert.equal(followUpSrc.includes("tabular-nums"), true);
+
+  // Regression assertions: NIC tooltip parity, non-color dental active marker, parent_guidance summary, set-based modulesDirty
+  const perioSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalPeriodontogramPanel.tsx"),
+    "utf8",
+  );
+  assert.equal(perioSrc.includes("positivo en recesión"), true);
+  assert.equal(perioSrc.includes("!(draftKey in marginDrafts)"), true);
+  const dentalSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalDentalSection.tsx"),
+    "utf8",
+  );
+  assert.equal(dentalSrc.includes("chart-tooth-active-mark"), true);
+  assert.equal(dentalSrc.includes("toothFindingIdsKey"), true);
+  assert.equal(
+    documentTitleOf({
+      documentType: "parent_guidance",
+      documentNumber: null,
+    }),
+    "Borrador de guía para padres",
+  );
+  assert.match(
+    itemSummaryLabel({
+      documentType: "parent_guidance",
+      safetyNettingNotes: "Fiebre > 39C",
+      anticipatoryGuidanceNotes: null,
+      prescriptionItems: [],
+      diagnosticOrderItems: [],
+    }),
+    /signos de alarma/,
+  );
+  const settingsSrc = fs.readFileSync(
+    path.resolve("src/features/settings/AccountSettingsPage.tsx"),
+    "utf8",
+  );
+  assert.equal(settingsSrc.includes("new Set(originalModules)"), true);
 });

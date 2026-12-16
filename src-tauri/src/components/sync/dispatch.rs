@@ -219,18 +219,43 @@ impl OutboxDispatcher<'_> {
             .await
         {
             Ok(response) => {
-                let records = response
+                let records = match response
                     .value
                     .results
                     .iter()
                     .map(|result| result.original())
                     .collect::<std::result::Result<Vec<_>, _>>()
-                    .map_err(DispatchFailure::Remote)?;
+                {
+                    Ok(records) => records,
+                    Err(error) => {
+                        let now = millis(clock).map_err(DispatchFailure::Local)?;
+                        let _ = self.local(|connection| {
+                            SqliteOperationStore.release_unknown(
+                                connection,
+                                &lease,
+                                now,
+                                error.code,
+                            )
+                        });
+                        log_failure(&lease, &error, started.elapsed());
+                        return Err(DispatchFailure::Remote(error));
+                    }
+                };
                 let now = millis(clock).map_err(DispatchFailure::Local)?;
 
-                self.local(|connection| {
+                if let Err(error) = self.local(|connection| {
                     SqliteOperationStore.reconcile(connection, &lease, &records, now)
-                })?;
+                }) {
+                    let _ = self.local(|connection| {
+                        SqliteOperationStore.release_unknown(
+                            connection,
+                            &lease,
+                            now,
+                            crate::platform::http::APICode::InvalidResponse,
+                        )
+                    });
+                    return Err(error);
+                }
 
                 for record in &records {
                     log_receipt(
@@ -289,14 +314,24 @@ impl OutboxDispatcher<'_> {
             Ok(response) => {
                 let status = response.value.local_status();
                 let now = millis(clock).map_err(DispatchFailure::Local)?;
-                self.local(|connection| {
+                if let Err(error) = self.local(|connection| {
                     SqliteOperationStore.reconcile(
                         connection,
                         &lease,
                         std::slice::from_ref(&response.value),
                         now,
                     )
-                })?;
+                }) {
+                    let _ = self.local(|connection| {
+                        SqliteOperationStore.release_unknown(
+                            connection,
+                            &lease,
+                            now,
+                            crate::platform::http::APICode::InvalidResponse,
+                        )
+                    });
+                    return Err(error);
+                }
                 log_receipt(
                     &response.value,
                     response.correlation_id.clone(),

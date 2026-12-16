@@ -192,9 +192,19 @@ pub fn available_intervals(
         ));
     }
 
+    if (until.as_second() - from.as_second()) > 366 * 86_400 {
+        return Err(SchedulingError::validation(
+            "el rango de disponibilidad no puede superar 366 días",
+        ));
+    }
+
     let mut open: Vec<Interval> = Vec::new();
     let mut date = from.to_zoned(zone.clone()).date();
-    let last = until.to_zoned(zone.clone()).date();
+    let last = until
+        .checked_sub(jiff::SignedDuration::from_nanos(1))
+        .unwrap_or(until)
+        .to_zoned(zone.clone())
+        .date();
 
     while date <= last {
         for minutes in daily_minutes(date, agenda.rules, agenda.exceptions) {

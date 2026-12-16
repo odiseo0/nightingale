@@ -7,6 +7,7 @@ import {
   INGREDIENT_LINK_STATUS_META,
   INGREDIENT_RESOLUTION_META,
   formatVademecumDate,
+  labelMetaOrFallback,
   monographDetailUrl,
 } from "./vademecum-helpers";
 
@@ -88,8 +89,14 @@ export default function VademecumProductPage() {
   }
 
   const { catalog, product } = data;
-  const linkMeta = INGREDIENT_LINK_STATUS_META[product.ingredientLinkStatus];
-  const resolutionMeta = INGREDIENT_RESOLUTION_META[product.ingredientResolution];
+  const linkMeta = labelMetaOrFallback(
+    INGREDIENT_LINK_STATUS_META,
+    product.ingredientLinkStatus,
+  );
+  const resolutionMeta = labelMetaOrFallback(
+    INGREDIENT_RESOLUTION_META,
+    product.ingredientResolution,
+  );
 
   return (
     <div className="vad-page">

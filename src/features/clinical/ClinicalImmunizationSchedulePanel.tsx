@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle,
   CircleNotch,
@@ -44,30 +44,41 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
   const [error, setError] = useState<string | null>(null);
   const [data, setData] =
     useState<ImmunizationScheduleEvaluationResponse | null>(null);
+  const generationRef = useRef(0);
 
   const loadSchedule = useCallback(async () => {
+    const gen = ++generationRef.current;
     setLoading(true);
     setError(null);
     setOfflineFallback(false);
     try {
       const res = await evaluateImmunizationSchedule(patientId);
+      if (gen !== generationRef.current) return;
       setData(res);
     } catch (onlineErr: unknown) {
+      if (gen !== generationRef.current) return;
       try {
         const localRes = await evaluateLocalImmunizationSchedule(patientId);
+        if (gen !== generationRef.current) return;
         setData(localRes);
         setOfflineFallback(true);
       } catch {
+        if (gen !== generationRef.current) return;
         setData(null);
         setError(clinicalErrorMessage(onlineErr));
       }
     } finally {
-      setLoading(false);
+      if (gen === generationRef.current) {
+        setLoading(false);
+      }
     }
   }, [patientId]);
 
   useEffect(() => {
     void loadSchedule();
+    return () => {
+      generationRef.current += 1;
+    };
   }, [loadSchedule]);
 
   return (
@@ -148,7 +159,11 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
               </thead>
               <tbody>
                 {data.series.map((item) => {
-                  const meta = SERIES_STATUS_META[item.status];
+                  const meta = SERIES_STATUS_META[item.status] ?? {
+                    label: item.status || "Pendiente",
+                    tone: "neutral" as const,
+                    kind: "wait" as const,
+                  };
                   return (
                     <tr key={item.antigen}>
                       <td>{item.label}</td>

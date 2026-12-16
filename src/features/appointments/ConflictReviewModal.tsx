@@ -14,7 +14,7 @@ interface Props {
   row: EntityRow<AppointmentState> | null;
   patientName: string;
   zone: string;
-  onKeptAccepted: (message: string) => void;
+  onKeptAccepted: (message: string, discardedDraft?: boolean) => void;
   onChooseAnotherTime: () => void;
 }
 
@@ -44,8 +44,14 @@ export default function ConflictReviewModal({
     setBusy(true);
     setError(null);
     try {
-      await discardAppointmentConflict(appointmentId);
-      onKeptAccepted("Se conservó el horario vigente en este equipo.");
+      const result = await discardAppointmentConflict(appointmentId);
+      const discardedDraft = result.restoredAcceptedVersion === null;
+      onKeptAccepted(
+        discardedDraft
+          ? "Se descartó la propuesta local pendiente."
+          : "Se conservó el horario vigente en este equipo.",
+        discardedDraft,
+      );
     } catch (err: unknown) {
       setError(mutationErrorMessage(err));
     } finally {
@@ -112,7 +118,7 @@ export default function ConflictReviewModal({
           )}
 
           <div className="form-actions">
-            {accepted && (
+            {appointmentId && (
               <button
                 type="button"
                 className="btn"
@@ -122,10 +128,12 @@ export default function ConflictReviewModal({
                 {busy ? (
                   <>
                     <CircleNotch size={16} aria-hidden="true" />
-                    Conservando…
+                    {accepted ? "Conservando…" : "Descartando…"}
                   </>
-                ) : (
+                ) : accepted ? (
                   "Conservar horario vigente"
+                ) : (
+                  "Descartar propuesta local"
                 )}
               </button>
             )}

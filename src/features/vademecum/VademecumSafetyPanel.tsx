@@ -9,6 +9,8 @@ import {
   ADVERSE_EFFECT_TYPE_META,
   ADVERSE_FREQUENCY_META,
   INTERACTION_TYPE_META,
+  labelMetaOrFallback,
+  textMetaOrFallback,
 } from "./vademecum-helpers";
 
 type SafetyTab = "contraindications" | "precautions" | "interactions" | "adverseEffects";
@@ -146,7 +148,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
           ) : (
             <div className="vad-stack">
               {filteredInteractions.map((item, idx) => {
-                const meta = INTERACTION_TYPE_META[item.type];
+                const meta = labelMetaOrFallback(INTERACTION_TYPE_META, item.type);
                 return (
                   <article key={`${item.agent}-${idx}`} className="vad-subcard">
                     <div className="vad-subcard__head">
@@ -210,7 +212,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
           ) : (
             <div className="vad-stack">
               {filteredAdverseEffects.map((item, idx) => {
-                const freqMeta = ADVERSE_FREQUENCY_META[item.frequency];
+                const freqMeta = labelMetaOrFallback(ADVERSE_FREQUENCY_META, item.frequency);
                 return (
                   <article key={`${item.name}-${idx}`} className="vad-subcard">
                     <div className="vad-subcard__head">
@@ -219,7 +221,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
                         {freqMeta.label}
                       </span>
                       <span className="vad-badge vad-badge--neutral">
-                        {ADVERSE_EFFECT_TYPE_META[item.type]}
+                        {textMetaOrFallback(ADVERSE_EFFECT_TYPE_META, item.type)}
                       </span>
                       {item.critical === true && (
                         <span className="vad-badge vad-badge--danger">Crítico</span>

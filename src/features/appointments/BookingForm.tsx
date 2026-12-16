@@ -47,6 +47,7 @@ interface Props {
   initialDate?: string | null;
   initialStartClock?: string | null;
   initialEndClock?: string | null;
+  initialBookingReason?: string | null;
   confirmDiscard?: boolean;
   onCancelDiscard?: () => void;
   onConfirmDiscard?: () => void;
@@ -63,6 +64,7 @@ export default function BookingForm({
   initialDate = null,
   initialStartClock = null,
   initialEndClock = null,
+  initialBookingReason = null,
   confirmDiscard = false,
   onCancelDiscard,
   onConfirmDiscard,
@@ -86,7 +88,7 @@ export default function BookingForm({
   const [offer, setOffer] = useState<ServiceOfferView | null>(null);
   const [civil, setCivil] = useState<string>(initialDate ?? "");
   const [startClock, setStartClock] = useState<string>(initialStartClock ?? "");
-  const [bookingReason, setBookingReason] = useState<string>("");
+  const [bookingReason, setBookingReason] = useState<string>(initialBookingReason ?? "");
   const [responsibleId, setResponsibleId] = useState<string | null>(null);
   const [contacts, setContacts] = useState<ContactRow<RelationshipView>[]>([]);
   const [contactsStatus, setContactsStatus] = useState<ResponsibleState["status"]>("idle");
@@ -105,7 +107,7 @@ export default function BookingForm({
   const errorRef = useRef<HTMLParagraphElement>(null);
   const patientQueryRef = useRef<HTMLInputElement>(null);
   const serviceSelectRef = useRef<HTMLSelectElement>(null);
-  const dateInputRef = useRef<HTMLInputElement>(null);
+  const dateInputRef = useRef<HTMLButtonElement>(null);
 
   const markDirty = useCallback(() => {
     if (!dirtyRef.current) {
@@ -492,12 +494,13 @@ export default function BookingForm({
         }}
         patientId={patientId}
         patientRegisteredNotice={patientRegisteredNotice}
-        onPatientChange={(next) => {
+        onPatientChange={(next, selectedRecord) => {
           markDirty();
           setPatientRegisteredNotice(null);
           setFormError(null);
           setErrorField(null);
           setPatientId(next);
+          setExtraPatient(next ? (selectedRecord ?? null) : null);
         }}
         offer={offer}
         onOfferChange={(next) => {

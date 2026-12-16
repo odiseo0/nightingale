@@ -633,7 +633,7 @@ pub struct RemotePrescriptionItemResponse {
     pub weight_kg_basis: Option<String>,
     #[serde(default)]
     pub mg_per_kg_basis: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule_kind: Option<String>,
     #[serde(default)]
     pub condition_text: Option<String>,
@@ -779,6 +779,7 @@ pub enum RemoteState {
     DentalPeriodontalChart(DentalPeriodontalChartResponse),
     DentalSessionNote(Box<DentalSessionNoteResponse>),
     DentalLabOrder(DentalLabOrderResponse),
+    PediatricDentalPreventiveRecord(PediatricDentalPreventiveResponse),
     PediatricDevelopmentAssessment(PediatricDevelopmentAssessmentResponse),
     PediatricScreening(PediatricScreeningResponse),
     ClinicalDocument(Box<ClinicalDocumentResponse>),
@@ -828,6 +829,7 @@ impl RemoteState {
             Self::DentalPeriodontalChart(state) => state.version,
             Self::DentalSessionNote(state) => state.version,
             Self::DentalLabOrder(state) => state.version,
+            Self::PediatricDentalPreventiveRecord(state) => state.version,
             Self::PediatricDevelopmentAssessment(state) => state.version,
             Self::PediatricScreening(state) => state.version,
             Self::ClinicalDocument(state) => state.version,
@@ -885,6 +887,7 @@ impl RemoteState {
             Self::DentalPeriodontalChart(state) => serde_json::json!(state.chart_id),
             Self::DentalSessionNote(state) => serde_json::json!(state.session_id),
             Self::DentalLabOrder(state) => serde_json::json!(state.order_id),
+            Self::PediatricDentalPreventiveRecord(state) => serde_json::json!(state.record_id),
             Self::PediatricDevelopmentAssessment(state) => serde_json::json!(state.assessment_id),
             Self::PediatricScreening(state) => serde_json::json!(state.screening_id),
             Self::ClinicalDocument(state) => serde_json::json!(state.id),

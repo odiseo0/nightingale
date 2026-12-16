@@ -1,8 +1,8 @@
 # P-20261214-01-pediatric-dentistry-synergy-desktop: Odontopediatría y Sinergia Agenda $\leftrightarrow$ Clínica en Escritorio (Fase 4)
 
-**Status:** Draft
+**Status:** Completed
 **Created:** 2026-12-14
-**Updated:** 2026-12-14
+**Updated:** 2026-12-15
 **Task list:** [todo.md](todo.md)
 
 ## Overview
@@ -58,19 +58,19 @@ T01 (Importar contrato oficial Fase 4 + sync::contract_tests)
 ## Task List
 
 ### Phase 1: Contrato, Odontopediatría (`4A`) y Protocolos Preventivos (`4B`)
-- [ ] T01: Importar el paquete oficial de contrato Fase 4 desde `nightingale-api` siguiendo `docs/contracts/README.md` y actualizar `sync::contract_tests`
-- [ ] T02: Implementar `4A` en Rust, IPC (`build.rs`/`capabilities/default.json`) y React (composición `pediatric_dentistry` en ficha clínica + panel informativo no bloqueante de tope ponderal AAPD `mg/kg` de anestésicos locales con último peso local)
-- [ ] T03: Implementar `4B` en Rust, SQLite (migración `0026`), `sync` y React (protocolos preventivos odontopediátricos tipados: riesgo de caries, barniz de flúor, sellantes FDI y guía preventiva por edad)
+- [x] T01: Importar el paquete oficial de contrato Fase 4 desde `nightingale-api` siguiendo `docs/contracts/README.md` y actualizar `sync::contract_tests`
+- [x] T02: Implementar `4A` en Rust, IPC (`build.rs`/`capabilities/default.json`) y React (composición `pediatric_dentistry` en ficha clínica + panel informativo no bloqueante de tope ponderal AAPD `mg/kg` de anestésicos locales con último peso local)
+- [x] T03: Implementar `4B` en Rust, SQLite (migración `0026`), `sync` y React (protocolos preventivos odontopediátricos tipados: riesgo de caries, barniz de flúor, sellantes FDI y guía preventiva por edad)
 
 ### C01: Revisión de contrato, `4A` (AAPD) y `4B` (Protocolos Preventivos)
-- [ ] Paridad AAPD `mg/kg`, persistencia offline/Outbox de preventivos y auditoría `DESIGN.md` / Laws of UX / Modern Web Guidance aprobadas por el usuario
+- [x] Paridad AAPD `mg/kg`, persistencia offline/Outbox de preventivos y auditoría `DESIGN.md` / Laws of UX / Modern Web Guidance aprobadas por el usuario
 
 ### Phase 2: Sinergia Agenda $\leftrightarrow$ Clínica (`4C`) y Cierre Integral
-- [ ] T04: Implementar `4C` en Rust (`clinical_records` + `appointments` sin acoplamiento SQLite) y React (sugerencias editables Clínica $\rightarrow$ Agenda con confirmación explícita del usuario y contexto inicial Agenda $\rightarrow$ Clínica)
-- [ ] T05: Ejecutar Escenario 6 y batería completa de los 6 escenarios de «Prueba del Consultorio» (`specialty-clinical-modules.md` §4.4), matriz offline/reinicio/permisos/desactivación, actualizar `docs/technical/components/` y pasar compuerta completa (`pnpm quality`, `pnpm test:ui`, `pnpm build:desktop`, `git diff --check`)
+- [x] T04: Implementar `4C` en Rust (`clinical_records` + `appointments` sin acoplamiento SQLite) y React (sugerencias editables Clínica $\rightarrow$ Agenda con confirmación explícita del usuario y contexto inicial Agenda $\rightarrow$ Clínica)
+- [x] T05: Ejecutar Escenario 6 y batería completa de los 6 escenarios de «Prueba del Consultorio» (`specialty-clinical-modules.md` §4.4), matriz offline/reinicio/permisos/desactivación, actualizar `docs/technical/components/` y pasar compuerta completa (`pnpm quality`, `pnpm test:ui`, `pnpm build:desktop`, `git diff --check`)
 
 ### C02: Revisión final Fase 4 Escritorio y cierre de Especialidades (`Fases 1–4`)
-- [ ] Evidencia completa de Fase 4 y cierre de la hoja de ruta de módulos por especialidad aprobados por el usuario
+- [x] Evidencia completa de Fase 4 y cierre de la hoja de ruta de módulos por especialidad aprobados por el usuario
 
 ## Risks and Mitigations
 

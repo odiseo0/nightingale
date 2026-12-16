@@ -1,4 +1,5 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import Modal from "../../components/primitives/Modal";
 import {
   CheckCircle,
   CircleNotch,
@@ -25,6 +26,7 @@ import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
   formatClinicalKnownDate,
+  localTodayIso,
 } from "./record-helpers";
 import {
   ageDaysOn,
@@ -69,7 +71,7 @@ export default function ClinicalPediatricDevelopmentPanel({
   canWriteEncounters,
   moduleInactive,
 }: Props) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = localTodayIso();
   const ageDays = ageDaysOn(birthDate, todayIso);
   const stage = wellChildAgeStage(ageDays);
   const defaultMonths =
@@ -107,14 +109,59 @@ export default function ClinicalPediatricDevelopmentPanel({
   const [followUpNote, setFollowUpNote] = useState("");
   const [scrError, setScrError] = useState<string | null>(null);
   const [savingScr, setSavingScr] = useState(false);
+  const [invalidatingId, setInvalidatingId] = useState<string | null>(null);
+  const [invalidateTarget, setInvalidateTarget] = useState<
+    | { kind: "assessment"; row: EntityView<PediatricDevelopmentState>; id: string; title: string }
+    | { kind: "screening"; row: EntityView<PediatricScreeningState>; id: string; title: string }
+    | null
+  >(null);
+  const [invalidateReason, setInvalidateReason] = useState("");
+  const [invalidateModalError, setInvalidateModalError] = useState<string | null>(null);
+  const invalidatingRef = useRef(false);
+  const invalidateReasonRef = useRef<HTMLTextAreaElement>(null);
+  const cancelInvalidateBtnRef = useRef<HTMLButtonElement>(null);
+  const invalidateModalId = useId();
+  const loadGenRef = useRef(0);
+
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+  const ageMonthsTouchedRef = useRef(false);
 
   const writable = canWriteEncounters && !moduleInactive;
 
   useEffect(() => {
+    ageMonthsTouchedRef.current = false;
     setAgeMonthsText(defaultMonths);
-  }, [defaultMonths, patientId]);
+    setAssessments([]);
+    setScreenings([]);
+    setError(null);
+    setDevError(null);
+    setScrError(null);
+    setInvalidatingId(null);
+    setGrossMotor("expected");
+    setFineMotor("expected");
+    setLanguageHearing("expected");
+    setSocialAdaptive("expected");
+    setRegressionDetected(false);
+    setRegressionNotes("");
+    setSummaryNotes("");
+    setInstrumentCode("mchat_rf");
+    setRawScoreText("");
+    setRiskBand("low");
+    setDomainSummary("");
+    setFollowUpNote("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patientId]);
+
+  useEffect(() => {
+    if (!ageMonthsTouchedRef.current) {
+      setAgeMonthsText(defaultMonths);
+    }
+  }, [defaultMonths]);
 
   const loadAll = useCallback(async () => {
+    const targetPatient = patientId;
+    const gen = ++loadGenRef.current;
     if (!canReadEncounters) {
       setLoading(false);
       setAssessments([]);
@@ -125,15 +172,19 @@ export default function ClinicalPediatricDevelopmentPanel({
     setError(null);
     try {
       const [devRows, scrRows] = await Promise.all([
-        listPediatricDevelopment(patientId, false),
-        listPediatricScreenings(patientId, false),
+        listPediatricDevelopment(targetPatient, false),
+        listPediatricScreenings(targetPatient, false),
       ]);
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setAssessments(devRows);
       setScreenings(scrRows);
     } catch (err: unknown) {
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setError(clinicalErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (gen === loadGenRef.current && activePatientIdRef.current === targetPatient) {
+        setLoading(false);
+      }
     }
   }, [patientId, canReadEncounters]);
 
@@ -166,15 +217,22 @@ export default function ClinicalPediatricDevelopmentPanel({
         languageHearingStatus: languageHearing,
         socialAdaptiveStatus: socialAdaptive,
         regressionDetected,
-        regressionNotes: regressionNotes.trim() || null,
+        regressionNotes: regressionDetected ? regressionNotes.trim() || null : null,
         summaryNotes: summaryNotes.trim() || null,
       });
+      setGrossMotor("expected");
+      setFineMotor("expected");
+      setLanguageHearing("expected");
+      setSocialAdaptive("expected");
       setRegressionDetected(false);
       setRegressionNotes("");
       setSummaryNotes("");
       await loadAll();
+      if (activePatientIdRef.current !== patientId) return;
     } catch (err: unknown) {
-      setDevError(clinicalErrorMessage(err));
+      if (activePatientIdRef.current === patientId) {
+        setDevError(clinicalErrorMessage(err));
+      }
     } finally {
       setSavingDev(false);
     }
@@ -205,42 +263,66 @@ export default function ClinicalPediatricDevelopmentPanel({
         followUpNote: followUpNote.trim() || null,
       });
       setRawScoreText("");
+      setRiskBand("low");
       setDomainSummary("");
       setFollowUpNote("");
       await loadAll();
+      if (activePatientIdRef.current !== patientId) return;
     } catch (err: unknown) {
-      setScrError(clinicalErrorMessage(err));
+      if (activePatientIdRef.current === patientId) {
+        setScrError(clinicalErrorMessage(err));
+      }
     } finally {
       setSavingScr(false);
     }
   }
 
-  async function handleInvalidateAssessment(
-    row: EntityView<PediatricDevelopmentState>,
-    state: PediatricDevelopmentState,
+  function openInvalidateModal(
+    target:
+      | { kind: "assessment"; row: EntityView<PediatricDevelopmentState>; id: string; title: string }
+      | { kind: "screening"; row: EntityView<PediatricScreeningState>; id: string; title: string },
   ) {
-    const base = baseOfClinical(row);
-    if (!base) return;
-    await invalidatePediatricDevelopment(
-      state.assessmentId,
-      base,
-      "Anulado por error de captura",
-    );
-    await loadAll();
+    setInvalidateTarget(target);
+    setInvalidateReason("");
+    setInvalidateModalError(null);
   }
 
-  async function handleInvalidateScreening(
-    row: EntityView<PediatricScreeningState>,
-    state: PediatricScreeningState,
-  ) {
-    const base = baseOfClinical(row);
-    if (!base) return;
-    await invalidatePediatricScreening(
-      state.screeningId,
-      base,
-      "Anulado por error de captura",
-    );
-    await loadAll();
+  async function handleConfirmInvalidate(event: FormEvent) {
+    event.preventDefault();
+    if (!invalidateTarget || invalidatingRef.current) return;
+    const trimmedReason = invalidateReason.trim();
+    if (!trimmedReason) {
+      setInvalidateModalError("Indique el motivo de anulación para registrar la corrección.");
+      invalidateReasonRef.current?.focus();
+      return;
+    }
+    const base =
+      invalidateTarget.kind === "assessment"
+        ? baseOfClinical(invalidateTarget.row)
+        : baseOfClinical(invalidateTarget.row);
+    if (!base) {
+      setInvalidateModalError("Base de edición no disponible.");
+      return;
+    }
+    invalidatingRef.current = true;
+    setInvalidatingId(invalidateTarget.id);
+    setInvalidateModalError(null);
+    setError(null);
+    try {
+      if (invalidateTarget.kind === "assessment") {
+        await invalidatePediatricDevelopment(invalidateTarget.id, base, trimmedReason);
+      } else {
+        await invalidatePediatricScreening(invalidateTarget.id, base, trimmedReason);
+      }
+      setInvalidateTarget(null);
+      setInvalidateReason("");
+      await loadAll();
+    } catch (err: unknown) {
+      setInvalidateModalError(clinicalErrorMessage(err));
+    } finally {
+      invalidatingRef.current = false;
+      setInvalidatingId(null);
+    }
   }
 
   const selectedInstrument =
@@ -302,6 +384,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                     aria-invalid={devError ? true : undefined}
                     aria-describedby={devError ? "ped-dev-error" : undefined}
                     onChange={(e) => {
+                      ageMonthsTouchedRef.current = true;
                       setAgeMonthsText(e.target.value);
                       if (devError) setDevError(null);
                     }}
@@ -390,7 +473,11 @@ export default function ClinicalPediatricDevelopmentPanel({
                   id="ped-dev-regression"
                   type="checkbox"
                   checked={regressionDetected}
-                  onChange={(e) => setRegressionDetected(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setRegressionDetected(checked);
+                    if (!checked) setRegressionNotes("");
+                  }}
                 />
                 <span>Regresión de hitos detectada</span>
               </label>
@@ -607,13 +694,6 @@ export default function ClinicalPediatricDevelopmentPanel({
                       <tr key={item.assessmentId}>
                         <td className="tabular-nums">
                           {formatClinicalKnownDate(item.assessedAt, zone)}
-                          {row.provisional && (
-                            <div>
-                              <span className="badge" data-tone="amber">
-                                Local
-                              </span>
-                            </div>
-                          )}
                         </td>
                         <td className="tabular-nums">
                           {item.ageMonthsAtAssessment} m
@@ -659,11 +739,17 @@ export default function ClinicalPediatricDevelopmentPanel({
                             <button
                               type="button"
                               className="btn small-button"
+                              disabled={invalidatingId !== null}
                               onClick={() =>
-                                void handleInvalidateAssessment(row, item)
+                                openInvalidateModal({
+                                  kind: "assessment",
+                                  row,
+                                  id: item.assessmentId,
+                                  title: `evaluación de neurodesarrollo (${item.ageMonthsAtAssessment} m)`,
+                                })
                               }
                             >
-                              Anular
+                              {invalidatingId === item.assessmentId ? "Anulando..." : "Anular"}
                             </button>
                           </td>
                         )}
@@ -719,13 +805,6 @@ export default function ClinicalPediatricDevelopmentPanel({
                       <tr key={item.screeningId}>
                         <td className="tabular-nums">
                           {formatClinicalKnownDate(item.screenedAt, zone)}
-                          {row.provisional && (
-                            <div>
-                              <span className="badge" data-tone="amber">
-                                Local
-                              </span>
-                            </div>
-                          )}
                         </td>
                         <td>{inst?.label ?? item.instrumentCode}</td>
                         <td className="tabular-nums">{item.rawScore ?? "—"}</td>
@@ -752,11 +831,17 @@ export default function ClinicalPediatricDevelopmentPanel({
                             <button
                               type="button"
                               className="btn small-button"
+                              disabled={invalidatingId !== null}
                               onClick={() =>
-                                void handleInvalidateScreening(row, item)
+                                openInvalidateModal({
+                                  kind: "screening",
+                                  row,
+                                  id: item.screeningId,
+                                  title: `tamizaje ${inst?.label ?? item.instrumentCode}`,
+                                })
                               }
                             >
-                              Anular
+                              {invalidatingId === item.screeningId ? "Anulando..." : "Anular"}
                             </button>
                           </td>
                         )}
@@ -769,6 +854,74 @@ export default function ClinicalPediatricDevelopmentPanel({
           </div>
         </>
       )}
+
+      <Modal
+        open={Boolean(invalidateTarget)}
+        title={invalidateTarget ? `Anular ${invalidateTarget.title}` : "Anular registro"}
+        onClose={() => {
+          if (!invalidatingId) {
+            setInvalidateTarget(null);
+            setInvalidateReason("");
+            setInvalidateModalError(null);
+          }
+        }}
+        alert
+        initialFocusRef={cancelInvalidateBtnRef}
+        maxWidth={500}
+      >
+        <p className="small muted">
+          Esta acción es irreversible: el registro quedará anulado por error en el historial clínico
+          sin eliminarse de la auditoría.
+        </p>
+        <form className="clinical-editor-form" onSubmit={handleConfirmInvalidate} noValidate>
+          {invalidateModalError && (
+            <p className="field-error small" role="alert">
+              {invalidateModalError}
+            </p>
+          )}
+          <div className="field">
+            <label htmlFor={`${invalidateModalId}-reason`}>
+              Motivo de anulación <span aria-hidden="true">*</span>
+            </label>
+            <textarea
+              ref={invalidateReasonRef}
+              id={`${invalidateModalId}-reason`}
+              name="correctionReason"
+              rows={3}
+              required
+              aria-invalid={Boolean(invalidateModalError)}
+              value={invalidateReason}
+              onChange={(e) => {
+                setInvalidateReason(e.target.value);
+                setInvalidateModalError(null);
+              }}
+              placeholder="Ej. Error de captura en paciente o puntaje"
+            />
+          </div>
+          <div className="dialog-actions">
+            <button
+              ref={cancelInvalidateBtnRef}
+              type="button"
+              className="btn"
+              disabled={invalidatingId !== null}
+              onClick={() => {
+                setInvalidateTarget(null);
+                setInvalidateReason("");
+                setInvalidateModalError(null);
+              }}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="btn btn--danger"
+              disabled={invalidatingId !== null}
+            >
+              {invalidatingId ? "Anulando..." : "Anular por error"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </section>
   );
 }

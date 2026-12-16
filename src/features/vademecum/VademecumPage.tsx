@@ -19,6 +19,7 @@ import {
   INGREDIENT_LINK_STATUS_META,
   REVIEW_STATUS_META,
   formatVademecumDate,
+  labelMetaOrFallback,
   monographDetailUrl,
   productDetailUrl,
 } from "./vademecum-helpers";
@@ -245,7 +246,7 @@ export default function VademecumPage() {
           ) : (
             <div className="vad-monograph-grid">
               {monographData.items.map((item) => {
-                const reviewMeta = REVIEW_STATUS_META[item.review.status];
+                const reviewMeta = labelMetaOrFallback(REVIEW_STATUS_META, item.review.status);
                 return (
                   <article key={item.id} className="vad-monograph-card">
                     <div className="vad-monograph-card__head">
@@ -330,7 +331,10 @@ export default function VademecumPage() {
                 </thead>
                 <tbody>
                   {productData.items.map((product) => {
-                    const linkMeta = INGREDIENT_LINK_STATUS_META[product.ingredientLinkStatus];
+                    const linkMeta = labelMetaOrFallback(
+                      INGREDIENT_LINK_STATUS_META,
+                      product.ingredientLinkStatus,
+                    );
                     return (
                       <tr key={product.registrationNumber}>
                         <td>

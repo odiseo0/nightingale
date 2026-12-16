@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useBlocker } from "react-router-dom";
-import { CircleNotch, Lock } from "@phosphor-icons/react";
+import { CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   getAccountView, getPreferences, setPreference, updateAccountDetails, updateAccountPolicy,
@@ -27,7 +27,7 @@ export default function AccountSettingsPage() {
   const savedRef = useRef(false);
   const dirtyRef = useRef(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (options?: { preserveForm?: boolean }) => {
     try {
       const [view, preferences] = await Promise.all([getAccountView(), getPreferences()]);
       setScreen(view);
@@ -35,7 +35,7 @@ export default function AccountSettingsPage() {
       setHourFormat(preferences.hourFormat);
       setDisplayHourFormat(preferences.hourFormat);
       const account = view.account;
-      if (account) {
+      if (account && !options?.preserveForm) {
         setForm({
           displayName: account.displayName,
           timeZone: account.timeZone,
@@ -48,9 +48,14 @@ export default function AccountSettingsPage() {
         setGrace(String(account.policy.noShowGraceMinutes));
         setModules(account.enabledSpecialtyModules ?? []);
       }
+      if (!options?.preserveForm) {
+        savedRef.current = false;
+      }
       setPhase(view.account ? "ready" : "no-session");
     } catch {
-      setPhase("error");
+      if (!options?.preserveForm) {
+        setPhase("error");
+      }
     }
   }, []);
 
@@ -67,14 +72,20 @@ export default function AccountSettingsPage() {
     locationCountry: account.locationCountry,
   } : null;
   const originalModules = account?.enabledSpecialtyModules ?? [];
+  const originalModulesSet = new Set(originalModules);
+  const currentModulesSet = new Set(modules);
   const modulesDirty = account !== null
-    && (modules.length !== originalModules.length
-      || modules.some((item, idx) => item !== originalModules[idx]));
+    && (currentModulesSet.size !== originalModulesSet.size
+      || modules.some((item) => !originalModulesSet.has(item)));
   const dirty = (original !== null && JSON.stringify(form) !== JSON.stringify(original))
     || (account !== null && grace !== String(account.policy.noShowGraceMinutes))
     || modulesDirty;
   dirtyRef.current = dirty;
   const blocker = useBlocker(() => dirtyRef.current && !savedRef.current);
+
+  useEffect(() => {
+    if (dirty) savedRef.current = false;
+  }, [dirty]);
 
   useEffect(() => {
     if (!dirty || savedRef.current) return;
@@ -86,12 +97,17 @@ export default function AccountSettingsPage() {
   async function saveDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!account || savingRef.current) return;
+    const cleanGrace = grace.trim();
+    if (!/^\d+$/.test(cleanGrace)) {
+      setFormError("Los minutos de tolerancia deben ser un número entero no negativo.");
+      return;
+    }
     savingRef.current = true;
     setSaving("details");
     setFormError(null);
     setNotice(null);
+    const messages: string[] = [];
     try {
-      const messages: string[] = [];
       let currentVersion = account.version;
       const patch: Record<string, string> = {};
       for (const key of Object.keys(form)) {
@@ -99,13 +115,26 @@ export default function AccountSettingsPage() {
       }
       if (Object.keys(patch).length > 0) {
         const result = await updateAccountDetails({ expectedVersion: currentVersion, patch });
-        messages.push(resultMessage(result.status, result.refreshStatus));
+        const msg = resultMessage(result.status, result.refreshStatus);
+        if (result.status !== "accepted") {
+          setFormError(msg);
+          await load({ preserveForm: true });
+          return;
+        }
+        messages.push(msg);
         if (typeof result.entityVersion === "number") currentVersion = result.entityVersion;
       }
-      const newGrace = Number(grace);
+      const newGrace = Number(cleanGrace);
       if (newGrace !== account.policy.noShowGraceMinutes) {
         const result = await updateAccountPolicy({ expectedVersion: currentVersion, noShowGraceMinutes: newGrace });
-        messages.push(resultMessage(result.status, result.refreshStatus));
+        const msg = resultMessage(result.status, result.refreshStatus);
+        if (result.status !== "accepted") {
+          if (messages.length > 0) setNotice(messages.join(" "));
+          setFormError(msg);
+          await load({ preserveForm: true });
+          return;
+        }
+        messages.push(msg);
         if (typeof result.entityVersion === "number") currentVersion = result.entityVersion;
       }
       if (modulesDirty) {
@@ -113,12 +142,23 @@ export default function AccountSettingsPage() {
           expectedVersion: currentVersion,
           enabledSpecialtyModules: modules,
         });
-        messages.push(resultMessage(result.status, result.refreshStatus));
+        const msg = resultMessage(result.status, result.refreshStatus);
+        if (result.status !== "accepted") {
+          if (messages.length > 0) setNotice(messages.join(" "));
+          setFormError(msg);
+          await load({ preserveForm: true });
+          return;
+        }
+        messages.push(msg);
       }
       setNotice(messages.length > 0 ? messages.join(" ") : "Sin cambios que guardar.");
       savedRef.current = true;
       await load();
     } catch (error: unknown) {
+      if (messages.length > 0) {
+        setNotice(messages.join(" "));
+        await load({ preserveForm: true });
+      }
       setFormError(errorMessageOf(error));
     } finally {
       savingRef.current = false;
@@ -193,7 +233,21 @@ export default function AccountSettingsPage() {
       </div>
 
       {notice && <div className="notice" role="status"><p>{notice}</p></div>}
-      {formError && <div className="notice" role="alert"><p>{formError}</p></div>}
+      {formError && (
+        <div className="notice" role="alert">
+          <p>{formError}</p>
+          <button
+            type="button"
+            className="btn small-button"
+            onClick={() => {
+              setFormError(null);
+              void load();
+            }}
+          >
+            Recargar datos del servidor
+          </button>
+        </div>
+      )}
 
       <div style={{ display: "grid", gap: 24, maxWidth: 640 }}>
       <form onSubmit={(event) => void saveDetails(event)} style={{ display: "grid", gap: 16 }}>
@@ -302,7 +356,6 @@ export default function AccountSettingsPage() {
           </fieldset>
           <div className="toolbar">
             <button type="submit" className="btn btn--primary" disabled={!dirty}>
-              <Lock size={16} aria-hidden="true" />
               {saving === "details" ? "Guardando…" : "Guardar datos de cuenta"}
             </button>
             {!canManage && <p className="muted">Tu acceso permite solo lectura de estos datos.</p>}

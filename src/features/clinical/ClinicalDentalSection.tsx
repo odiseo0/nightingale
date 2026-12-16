@@ -1,8 +1,10 @@
 import { KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Plus } from "@phosphor-icons/react";
+import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
   getRemoteDentalFindingHistory,
   listDentalTreatments,
+  listPediatricDentalPreventive,
   visibleClinical,
   type DentalFindingState,
   type DentalTreatmentState,
@@ -18,6 +20,7 @@ import {
   type DentalInvalidateTarget,
 } from "./ClinicalDentalModals";
 import ClinicalDentalSystemicBanner from "./ClinicalDentalSystemicBanner";
+import ClinicalPediatricDentistryPanel from "./ClinicalPediatricDentistryPanel";
 import ClinicalPeriodontogramPanel from "./ClinicalPeriodontogramPanel";
 import {
   ClinicalDentalLabPanel,
@@ -48,10 +51,13 @@ import {
 interface Props {
   patientId: string;
   patientName: string;
+  patientBirthDate?: string | null;
+  pediatricDentistryActive?: boolean;
   zone: string;
   writable: boolean;
   moduleInactive?: boolean;
   canReadEncounters: boolean;
+  appointments?: AppointmentRow<AppointmentState>[];
   encounters: EntityView<EncounterState>[];
   rows: EntityView<DentalFindingState>[];
   error: string | null;
@@ -61,14 +67,28 @@ interface Props {
   onChanged: () => Promise<void>;
 }
 
+function isPediatricPatient(birthDate: string | null | undefined): boolean {
+  if (!birthDate) return false;
+  const parsed = new Date(`${birthDate.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const today = new Date();
+  let age = today.getFullYear() - parsed.getFullYear();
+  const m = today.getMonth() - parsed.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < parsed.getDate())) age -= 1;
+  return age >= 0 && age < 18;
+}
+
 /** T33 · Odontograma FDI (permanente y temporal) con navegación espacial por teclado, hallazgos y actuaciones. */
 export default function ClinicalDentalSection({
   patientId,
   patientName,
+  patientBirthDate = null,
+  pediatricDentistryActive = false,
   zone,
   writable,
   moduleInactive = false,
   canReadEncounters,
+  appointments = [],
   encounters,
   rows,
   error,
@@ -78,16 +98,22 @@ export default function ClinicalDentalSection({
   onChanged,
 }: Props) {
   const [activeTab, setActiveTab] = useState<
-    "odontogram" | "periodontogram" | "sessions" | "lab"
+    "odontogram" | "periodontogram" | "sessions" | "lab" | "pediatric_dentistry"
   >("odontogram");
   const [dentition, setDentition] = useState<DentitionMode>("permanent");
   const [layerFilter, setLayerFilter] = useState<"all" | OdontogramLayer>("all");
   const [selectedTooth, setSelectedTooth] = useState<number>(11);
   const [focusedTooth, setFocusedTooth] = useState<number>(11);
+  const [hasHistoricalPreventive, setHasHistoricalPreventive] = useState(false);
   const tabOdontogramRef = useRef<HTMLButtonElement>(null);
   const tabPerioRef = useRef<HTMLButtonElement>(null);
   const tabSessionsRef = useRef<HTMLButtonElement>(null);
   const tabLabRef = useRef<HTMLButtonElement>(null);
+  const tabPediatricRef = useRef<HTMLButtonElement>(null);
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+  const userTouchedDentitionRef = useRef(false);
+  const showPediatricDentistryTab = pediatricDentistryActive || hasHistoricalPreventive;
 
   const [treatmentsByFinding, setTreatmentsByFinding] = useState<
     Record<string, EntityView<DentalTreatmentState>[]>
@@ -115,6 +141,68 @@ export default function ClinicalDentalSection({
   const { valid: validFindings, invalidated: invalidatedFindings } =
     partitionDentalFindings(rows);
 
+  // Detect historical pediatric dental preventive records so read-only history stays visible (`D31`/`D42`).
+  useEffect(() => {
+    let cancelled = false;
+    void listPediatricDentalPreventive(patientId)
+      .then((list) => {
+        if (!cancelled) {
+          setHasHistoricalPreventive(Array.isArray(list) && list.length > 0);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setHasHistoricalPreventive(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [patientId, rows.length]);
+
+  useEffect(() => {
+    if (!showPediatricDentistryTab && activeTab === "pediatric_dentistry") {
+      setActiveTab("odontogram");
+    }
+  }, [showPediatricDentistryTab, activeTab]);
+
+  // Reset patient-scoped state and pick default dentition when switching patients.
+  useEffect(() => {
+    userTouchedDentitionRef.current = false;
+    setHasHistoricalPreventive(false);
+    setLayerFilter("all");
+    setTreatmentsByFinding({});
+    setHistoryByFinding({});
+    setFindingModalOpen(false);
+    setEditingFindingRow(null);
+    setResolvingFindingRow(null);
+    setTreatmentModal(null);
+    setInvalidateTarget(null);
+    if (!selectedFindingId) {
+      if (pediatricDentistryActive && isPediatricPatient(patientBirthDate)) {
+        setDentition("mixed");
+        setSelectedTooth(51);
+        setFocusedTooth(51);
+      } else {
+        setDentition("permanent");
+        setSelectedTooth(11);
+        setFocusedTooth(11);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patientId]);
+
+  useEffect(() => {
+    if (selectedFindingId || userTouchedDentitionRef.current) return;
+    if (pediatricDentistryActive && isPediatricPatient(patientBirthDate)) {
+      setDentition("mixed");
+      setSelectedTooth(51);
+      setFocusedTooth(51);
+    } else {
+      setDentition("permanent");
+      setSelectedTooth(11);
+      setFocusedTooth(11);
+    }
+  }, [pediatricDentistryActive, patientBirthDate, selectedFindingId]);
+
   // Sync dentition & tooth when jumping from clinical history or overview to a specific findingId.
   useEffect(() => {
     if (!selectedFindingId) return;
@@ -129,6 +217,7 @@ export default function ClinicalDentalSection({
   }, [selectedFindingId, rows]);
 
   function handleDentitionChange(next: DentitionMode) {
+    userTouchedDentitionRef.current = true;
     setDentition(next);
     if (next !== "mixed" && dentitionForTooth(selectedTooth) !== next) {
       const fallbackTooth = next === "permanent" ? 11 : 51;
@@ -148,29 +237,31 @@ export default function ClinicalDentalSection({
       return;
     }
     event.preventDefault();
-    const order: Array<"odontogram" | "periodontogram" | "sessions" | "lab"> = [
-      "odontogram",
-      "periodontogram",
-      "sessions",
-      "lab",
-    ];
+    const order: Array<
+      "odontogram" | "periodontogram" | "sessions" | "lab" | "pediatric_dentistry"
+    > = showPediatricDentistryTab
+      ? ["odontogram", "periodontogram", "sessions", "lab", "pediatric_dentistry"]
+      : ["odontogram", "periodontogram", "sessions", "lab"];
     const refs = {
       odontogram: tabOdontogramRef,
       periodontogram: tabPerioRef,
       sessions: tabSessionsRef,
       lab: tabLabRef,
+      pediatric_dentistry: tabPediatricRef,
     };
     const idx = order.indexOf(activeTab);
+    const safeIdx = idx >= 0 ? idx : 0;
     const nextTab =
       event.key === "Home"
         ? order[0]
         : event.key === "End"
           ? order[order.length - 1]
           : event.key === "ArrowRight"
-            ? order[(idx + 1) % order.length]
-            : order[(idx - 1 + order.length) % order.length];
+            ? order[(safeIdx + 1) % order.length]
+            : order[(safeIdx - 1 + order.length) % order.length];
     setActiveTab(nextTab);
     refs[nextTab].current?.focus();
+    refs[nextTab].current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   const filteredValidFindings =
@@ -188,30 +279,58 @@ export default function ClinicalDentalSection({
     (r) => visibleClinical(r)?.toothFdi === selectedTooth,
   );
 
+  const toothFindingIds = toothValidFindings
+    .map((r) => visibleClinical(r)?.findingId)
+    .filter((id): id is string => Boolean(id));
+  const toothFindingIdsKey = toothFindingIds.join("|");
+
   const loadTreatmentsForTooth = useCallback(async () => {
-    const findingIds = toothValidFindings
-      .map((r) => visibleClinical(r)?.findingId)
-      .filter((id): id is string => Boolean(id));
-    if (findingIds.length === 0) return;
+    const targetPatient = patientId;
+    const ids = toothFindingIdsKey ? toothFindingIdsKey.split("|") : [];
+    if (ids.length === 0) return;
 
     const entries = await Promise.all(
-      findingIds.map(async (findingId) => {
-        const list = (await listDentalTreatments(patientId, findingId).catch(
+      ids.map(async (findingId) => {
+        const list = (await listDentalTreatments(targetPatient, findingId).catch(
           () => [],
         )) as EntityView<DentalTreatmentState>[];
         return [findingId, list] as const;
       }),
     );
+    if (activePatientIdRef.current !== targetPatient) return;
     setTreatmentsByFinding((prev) => {
       const next = { ...prev };
       for (const [id, list] of entries) next[id] = list;
       return next;
     });
-  }, [patientId, toothValidFindings]);
+  }, [patientId, toothFindingIdsKey]);
 
   useEffect(() => {
-    void loadTreatmentsForTooth();
-  }, [loadTreatmentsForTooth]);
+    let cancelled = false;
+    const targetPatient = patientId;
+    const ids = toothFindingIdsKey ? toothFindingIdsKey.split("|") : [];
+    if (ids.length === 0) return () => { cancelled = true; };
+
+    void Promise.all(
+      ids.map(async (findingId) => {
+        const list = (await listDentalTreatments(targetPatient, findingId).catch(
+          () => [],
+        )) as EntityView<DentalTreatmentState>[];
+        return [findingId, list] as const;
+      }),
+    ).then((entries) => {
+      if (cancelled || activePatientIdRef.current !== targetPatient) return;
+      setTreatmentsByFinding((prev) => {
+        const next = { ...prev };
+        for (const [id, list] of entries) next[id] = list;
+        return next;
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [patientId, toothFindingIdsKey]);
 
   /** Modern Web Guidance spatial-navigation over live tooth button geometries. */
   function handleGridKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -266,15 +385,18 @@ export default function ClinicalDentalSection({
   ).sort((a, b) => a - b);
 
   async function loadFindingHistory(findingId: string) {
+    const targetPatient = patientId;
     try {
-      const res = (await getRemoteDentalFindingHistory(patientId, findingId)) as {
+      const res = (await getRemoteDentalFindingHistory(targetPatient, findingId)) as {
         items?: Record<string, unknown>[];
       };
+      if (activePatientIdRef.current !== targetPatient) return;
       setHistoryByFinding((prev) => ({
         ...prev,
         [findingId]: Array.isArray(res?.items) ? res.items : [],
       }));
     } catch {
+      if (activePatientIdRef.current !== targetPatient) return;
       setHistoryByFinding((prev) => ({ ...prev, [findingId]: [] }));
     }
   }
@@ -342,6 +464,20 @@ export default function ClinicalDentalSection({
           >
             Laboratorio
           </button>
+          {showPediatricDentistryTab ? (
+            <button
+              ref={tabPediatricRef}
+              id="dental-tab-pediatric"
+              type="button"
+              role="tab"
+              className="btn small-button"
+              aria-selected={activeTab === "pediatric_dentistry"}
+              tabIndex={activeTab === "pediatric_dentistry" ? 0 : -1}
+              onClick={() => setActiveTab("pediatric_dentistry")}
+            >
+              Odontopediatría
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -377,6 +513,18 @@ export default function ClinicalDentalSection({
             zone={zone}
             writable={writable}
             moduleInactive={moduleInactive}
+            appointments={appointments}
+            onChanged={onChanged}
+          />
+        </div>
+      ) : activeTab === "pediatric_dentistry" && showPediatricDentistryTab ? (
+        <div role="tabpanel" aria-labelledby="dental-tab-pediatric" tabIndex={0}>
+          <ClinicalPediatricDentistryPanel
+            patientId={patientId}
+            patientName={patientName}
+            zone={zone}
+            writable={writable && pediatricDentistryActive}
+            moduleInactive={moduleInactive || !pediatricDentistryActive}
             onChanged={onChanged}
           />
         </div>
@@ -496,6 +644,11 @@ export default function ClinicalDentalSection({
                           }}
                         >
                           <span>{code}</span>
+                          {hasActive && (
+                            <span className="chart-tooth-active-mark" aria-hidden="true">
+                              *
+                            </span>
+                          )}
                           {layerCodes.length > 0 && (
                             <span className="chart-tooth-layers" aria-hidden="true">
                               {layerCodes.join("")}
@@ -512,7 +665,7 @@ export default function ClinicalDentalSection({
         </div>
 
         <p className="muted">
-          Selecciona una pieza FDI (también con las teclas de flecha). El color azul indica un hallazgo activo.
+          Selecciona una pieza FDI (también con las teclas de flecha). El color azul y el indicador * muestran un hallazgo activo.
         </p>
 
         {affectedTeeth.length > 0 && (
@@ -595,11 +748,6 @@ export default function ClinicalDentalSection({
                       >
                         {DENTAL_FINDING_STATUS_LABELS[finding.findingStatus]}
                       </span>
-                      {row.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
-                        </span>
-                      )}
                     </div>
 
                     {writable && (
@@ -881,6 +1029,7 @@ export default function ClinicalDentalSection({
           open={Boolean(treatmentModal)}
           patientId={patientId}
           patientName={patientName}
+          zone={zone}
           findingId={treatmentModal.findingId}
           toothFdi={selectedTooth}
           editingRow={treatmentModal.editingRow}

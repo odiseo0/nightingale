@@ -48,6 +48,10 @@ pub struct CarePlan {
     pub is_provisional_overdue: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -73,6 +77,10 @@ pub struct CarePlanGoal {
     pub due_date: Option<ClinicalDate>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -91,6 +99,10 @@ pub struct CarePlanAction {
     pub responsible_user_id: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -106,6 +118,10 @@ pub struct CarePlanReview {
     pub next_review_date: Option<ClinicalDate>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -427,7 +443,7 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         validate_present_text(Some(&input.title))?;
-        let today = chrono::Utc::now().date_naive();
+        let today = chrono::DateTime::<chrono::Utc>::from(clock.now()).date_naive();
         let overdue = is_provisional_overdue(
             input.clinical_lifecycle_status,
             input.provisional_due_date.as_ref(),
@@ -455,6 +471,8 @@ impl ClinicalRecords<'_> {
             is_provisional_overdue: overdue,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
         validate_dental_plan_fields(&plan)?;
@@ -465,6 +483,19 @@ impl ClinicalRecords<'_> {
             None,
         )?;
 
+        let mut depends_on = Vec::new();
+        if let Some(dep) =
+            self.provisional_dependency_for_section(Section::Encounters, plan.encounter_id.as_deref())?
+        {
+            depends_on.push(dep);
+        }
+        if let Some(dep) =
+            self.provisional_dependency_for_section(Section::Conditions, plan.condition_id.as_deref())?
+            && !depends_on.contains(&dep)
+        {
+            depends_on.push(dep);
+        }
+
         self.mutate(
             Mutation {
                 section: Section::CarePlans,
@@ -473,7 +504,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(plan.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: plan_payload(&plan),
                 draft: draft(&plan)?,
@@ -532,7 +563,7 @@ impl ClinicalRecords<'_> {
         plan.is_provisional_overdue = is_provisional_overdue(
             plan.clinical_lifecycle_status,
             plan.provisional_due_date.as_ref(),
-            chrono::Utc::now().date_naive(),
+            chrono::DateTime::<chrono::Utc>::from(clock.now()).date_naive(),
         );
         plan.version = next_version(plan.version, &Some(base.clone()))?;
 
@@ -615,8 +646,15 @@ impl ClinicalRecords<'_> {
             due_date: input.due_date,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::CarePlans, Some(&goal.plan_id))?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -626,7 +664,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(goal.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: goal_payload(&goal),
                 draft: draft(&goal)?,
@@ -799,8 +837,25 @@ impl ClinicalRecords<'_> {
             responsible_user_id: input.responsible_user_id,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let mut depends_on = Vec::new();
+        if let Some(dep) =
+            self.provisional_dependency_for_section(Section::CarePlans, Some(&action.plan_id))?
+        {
+            depends_on.push(dep);
+        }
+        if let Some(dep) = self.provisional_dependency_for_kind(
+            "clinical_care_plan_goal_view",
+            "care_plan_goal",
+            action.goal_id.as_deref(),
+        )? && !depends_on.contains(&dep)
+        {
+            depends_on.push(dep);
+        }
 
         self.mutate(
             Mutation {
@@ -810,7 +865,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(action.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: action_payload(&action),
                 draft: draft(&action)?,
@@ -987,8 +1042,15 @@ impl ClinicalRecords<'_> {
             next_review_date: input.next_review_date,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::CarePlans, Some(&review.plan_id))?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -998,7 +1060,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(review.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: review_payload(&review),
                 draft: draft(&review)?,

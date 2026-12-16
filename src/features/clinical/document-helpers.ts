@@ -76,14 +76,23 @@ export interface DocumentFilterState {
 }
 
 export function itemCountOf(doc: ClinicalDocumentState): number {
-  return doc.documentType === "prescription"
-    ? doc.prescriptionItems.length
-    : doc.diagnosticOrderItems.length;
+  if (doc.documentType === "prescription") return doc.prescriptionItems.length;
+  if (doc.documentType === "diagnostic_order") return doc.diagnosticOrderItems.length;
+  return 0;
 }
 
 export function itemSummaryLabel(doc: ClinicalDocumentState): string {
   if (doc.documentType === "informed_consent") {
     return doc.procedureName?.trim() || "Consentimiento privado";
+  }
+  if (doc.documentType === "parent_guidance") {
+    const sections = [
+      doc.safetyNettingNotes ? "signos de alarma" : "",
+      doc.anticipatoryGuidanceNotes ? "guías anticipatorias" : "",
+    ].filter(Boolean);
+    return sections.length > 0
+      ? `Guía para padres (${sections.join(" y ")})`
+      : "Guía para padres";
   }
   const count = itemCountOf(doc);
   if (doc.documentType === "prescription") {
@@ -97,6 +106,7 @@ export function documentTitleOf(doc: ClinicalDocumentState): string {
     return doc.documentNumber;
   }
   if (doc.documentType === "prescription") return "Borrador de récipe";
+  if (doc.documentType === "parent_guidance") return "Borrador de guía para padres";
   if (doc.documentType === "informed_consent") return "Borrador de consentimiento";
   return "Borrador de orden";
 }
@@ -162,4 +172,38 @@ export function formatDocumentError(err: unknown): string {
     return err.message;
   }
   return "No se pudo completar la operación sobre el documento clínico.";
+}
+
+export function extractPlannedAnalgesicQuery(
+  rows: ReadonlyArray<{ medicationName: string; duration: string }>,
+): { plannedAnalgesic: string | null; plannedDurationDays: number | null } {
+  let fallbackName: string | null = null;
+  let worstName: string | null = null;
+  let worstDays: number | null = null;
+  for (const row of rows) {
+    const name = row.medicationName.trim();
+    if (!name) continue;
+    const norm = name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    if (norm.includes("ketorolaco") || norm.includes("ketorolac")) {
+      fallbackName ??= name;
+      const dur = row.duration.trim();
+      const match = dur.match(/^(\d+)(?:\s*d[ií]as?)?$/i) ?? dur.match(/(\d+)\s*d[ií]as?/i);
+      const rawDays = match ? Number(match[1]) : null;
+      const clampedDays =
+        rawDays !== null && Number.isInteger(rawDays) && rawDays >= 1
+          ? Math.min(60, rawDays)
+          : null;
+      if (clampedDays !== null && (worstDays === null || clampedDays > worstDays)) {
+        worstDays = clampedDays;
+        worstName = name;
+      }
+    }
+  }
+  return {
+    plannedAnalgesic: worstName ?? fallbackName,
+    plannedDurationDays: worstDays,
+  };
 }

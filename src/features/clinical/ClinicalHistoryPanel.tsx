@@ -1,5 +1,7 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useId, useState } from "react";
 import { ArrowRight, CaretLeft, CaretRight, CircleNotch, CloudArrowDown } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
+import Select from "../../components/primitives/Select";
 import {
   getRemoteClinicalHistory,
   type ClinicalDocumentPermissions,
@@ -50,6 +52,7 @@ export default function ClinicalHistoryPanel({
   onOpenReference,
 }: Props) {
   const [queryInput, setQueryInput] = useState("");
+  const historyFilterId = useId();
   const [sourceInput, setSourceInput] = useState("all");
   const [fromInput, setFromInput] = useState("");
   const [toInput, setToInput] = useState("");
@@ -205,39 +208,38 @@ export default function ClinicalHistoryPanel({
 
         <label className="field">
           <span>Tipo de registro</span>
-          <select
+          <Select
             name="filter"
             value={sourceInput}
             onChange={(e) => setSourceInput(e.target.value)}
-          >
-            <option value="all">Todos</option>
-            {readableSourceOptions.map(([key, meta]) => (
-              <option key={key} value={key}>
-                {meta.plural}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "all", label: "Todos" },
+              ...readableSourceOptions.map(([key, meta]) => ({ value: key, label: meta.plural })),
+            ]}
+          />
         </label>
 
-        <label className="field">
-          <span>Desde</span>
-          <input
-            type="date"
+        <div className="field">
+          <label htmlFor={`${historyFilterId}-from`}>Desde</label>
+          <DatePicker
+            id={`${historyFilterId}-from`}
             name="from"
+            timeZone={zone}
             value={fromInput}
-            onChange={(e) => setFromInput(e.target.value)}
+            onChange={setFromInput}
           />
-        </label>
+        </div>
 
-        <label className="field">
-          <span>Hasta</span>
-          <input
-            type="date"
+        <div className="field">
+          <label htmlFor={`${historyFilterId}-to`}>Hasta</label>
+          <DatePicker
+            id={`${historyFilterId}-to`}
             name="to"
+            timeZone={zone}
             value={toInput}
-            onChange={(e) => setToInput(e.target.value)}
+            onChange={setToInput}
           />
-        </label>
+        </div>
 
         <div className="chart-date-actions">
           <button type="submit" className="btn small-button">

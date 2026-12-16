@@ -8,7 +8,9 @@ import {
   Plus,
   X,
 } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
+import Select from "../../components/primitives/Select";
 import {
   getBookingContext,
   listAppointments,
@@ -44,6 +46,7 @@ import {
   type AgendaView,
 } from "./schedule-view";
 import { patientNameOf } from "./presentation";
+import { isStrictCivilDate } from "../../shared/ui/format";
 import AppointmentDetail from "./AppointmentDetail";
 import BookingForm from "./BookingForm";
 import DailyTimeline from "./DailyTimeline";
@@ -111,7 +114,7 @@ export default function AgendaPage() {
   const rowsRef = useRef<EntityRow<AppointmentState>[] | null>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusReturnIdRef = useRef<string | null>(null);
-  const jumpInputRef = useRef<HTMLInputElement>(null);
+  const jumpInputRef = useRef<HTMLButtonElement>(null);
 
   /* Restaurar fecha, vista, filtros y selección entre navegaciones. */
   useEffect(() => {
@@ -119,16 +122,35 @@ export default function AgendaPage() {
       const raw = sessionStorage.getItem(STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as {
-          civil?: string;
-          filters?: Filters;
-          statusFilter?: AgendaStatusFilter;
-          selectedId?: string | null;
-          view?: AgendaView | "list";
+          civil?: unknown;
+          filters?: unknown;
+          statusFilter?: unknown;
+          selectedId?: unknown;
+          view?: unknown;
         };
-        if (saved.civil) setCivil(saved.civil);
-        if (saved.filters) setFilters(saved.filters);
-        if (saved.statusFilter) setStatusFilter(saved.statusFilter);
-        if (saved.selectedId) setSelectedId(saved.selectedId);
+        if (isStrictCivilDate(saved.civil)) setCivil(saved.civil);
+        if (
+          saved.filters &&
+          typeof saved.filters === "object" &&
+          typeof (saved.filters as { professionalId?: unknown }).professionalId === "string" &&
+          typeof (saved.filters as { serviceId?: unknown }).serviceId === "string"
+        ) {
+          setFilters({
+            professionalId: (saved.filters as { professionalId: string }).professionalId,
+            serviceId: (saved.filters as { serviceId: string }).serviceId,
+          });
+        }
+        if (
+          typeof saved.statusFilter === "string" &&
+          STATUS_FILTER_OPTIONS.some(([val]) => val === saved.statusFilter)
+        ) {
+          setStatusFilter(saved.statusFilter as AgendaStatusFilter);
+        }
+        if (typeof saved.selectedId === "string" && saved.selectedId.trim()) {
+          setSelectedId(saved.selectedId);
+        } else if (saved.selectedId === null) {
+          setSelectedId(null);
+        }
         if (saved.view === "day" || saved.view === "week" || saved.view === "month") {
           setView(saved.view);
         } else if (saved.view === "list") {
@@ -462,58 +484,46 @@ export default function AgendaPage() {
           {view !== "day" && (
             <label className="agenda-filter">
               <span className="sr-only">Filtrar citas por estado</span>
-              <select
+              <Select
                 id="agenda-filter"
                 className="select"
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value as AgendaStatusFilter)}
-              >
-                {STATUS_FILTER_OPTIONS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+                options={STATUS_FILTER_OPTIONS.map(([value, label]) => ({ value, label }))}
+              />
             </label>
           )}
 
           {showProfessional && professionals.length > 0 && (
             <label className="agenda-filter">
               <span className="sr-only">Filtrar por profesional</span>
-              <select
+              <Select
                 className="select"
                 value={filters.professionalId}
                 onChange={(event) =>
                   setFilters((prev) => ({ ...prev, professionalId: event.target.value }))
                 }
-              >
-                <option value="">Todos los profesionales</option>
-                {professionals.map((p) => (
-                  <option key={p.professionalId} value={p.professionalId}>
-                    {p.publicName}
-                  </option>
-                ))}
-              </select>
+                placeholder="Todos los profesionales"
+                options={professionals.map((p) => ({
+                  value: p.professionalId,
+                  label: p.publicName,
+                }))}
+              />
             </label>
           )}
 
           {serviceNames.size > 1 && (
             <label className="agenda-filter">
               <span className="sr-only">Filtrar por servicio</span>
-              <select
+              <Select
                 className="select"
                 value={filters.serviceId}
                 onChange={(event) =>
                   setFilters((prev) => ({ ...prev, serviceId: event.target.value }))
                 }
-              >
-                <option value="">Todos los servicios</option>
-                {[...serviceNames].map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+                placeholder="Todos los servicios"
+                options={[...serviceNames].map(([id, name]) => ({ value: id, label: name }))}
+              />
             </label>
           )}
 
@@ -661,18 +671,17 @@ export default function AgendaPage() {
           }}
           style={{ display: "grid", gap: 12 }}
         >
-          <label className="field-label" htmlFor="agenda-jump-date">
-            <span>Fecha</span>
-            <input
+          <div className="field-label">
+            <label htmlFor="agenda-jump-date">Fecha</label>
+            <DatePicker
               id="agenda-jump-date"
               ref={jumpInputRef}
-              type="date"
-              className="input-date"
+              timeZone={zone}
               required
               value={jumpDateValue}
-              onChange={(event) => setJumpDateValue(event.target.value)}
+              onChange={setJumpDateValue}
             />
-          </label>
+          </div>
           <div className="form-actions">
             <button type="button" className="btn" onClick={() => setJumpOpen(false)}>
               Cancelar
@@ -752,8 +761,9 @@ export default function AgendaPage() {
             zone={zone}
             patientName={patientNameOf(context, visibleOf(rescheduleRow)!.patientId)}
             onCancel={() => setRescheduleRow(null)}
-            onSaved={(newCivil) => {
-              const targetId = visibleOf(rescheduleRow)?.appointmentId ?? null;
+            onSaved={(newCivil, newAppointmentId) => {
+              const targetId =
+                newAppointmentId ?? visibleOf(rescheduleRow)?.appointmentId ?? null;
               setRescheduleRow(null);
               if (targetId) setSelectedId(targetId);
               setStatusFilter("active");

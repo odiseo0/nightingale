@@ -144,20 +144,21 @@ export default function ReschedulePage() {
               setDirty(next);
             }}
             onCancel={() => navigate(`/cita/${appointmentId}`)}
-            onSaved={(newCivil) => {
+            onSaved={(newCivil, newAppointmentId) => {
               savedRef.current = true;
+              const targetId = newAppointmentId ?? state.appointmentId;
               try {
                 const raw = sessionStorage.getItem(AGENDA_STATE_KEY);
                 const stored = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
                 sessionStorage.setItem(
                   AGENDA_STATE_KEY,
-                  JSON.stringify({ ...stored, civil: newCivil, selectedId: state.appointmentId }),
+                  JSON.stringify({ ...stored, civil: newCivil, selectedId: targetId }),
                 );
                 sessionStorage.setItem(AGENDA_MESSAGE_KEY, "Reprogramación guardada.");
               } catch {
                 /* opcional */
               }
-              navigate(`/cita/${state.appointmentId}`);
+              navigate(`/cita/${targetId}`);
             }}
           />
         </section>

@@ -9,6 +9,14 @@ where
     Deserialize::deserialize(deserializer).map(Some)
 }
 
+fn default_if_null<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentType {
@@ -166,7 +174,7 @@ pub struct PrescriptionItemInput {
     pub weight_kg_basis: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mg_per_kg_basis: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_if_null")]
     pub schedule_kind: PrescriptionScheduleKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition_text: Option<String>,
@@ -192,7 +200,7 @@ pub struct PrescriptionItemResponse {
     pub weight_kg_basis: Option<String>,
     #[serde(default)]
     pub mg_per_kg_basis: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "default_if_null")]
     pub schedule_kind: PrescriptionScheduleKind,
     #[serde(default)]
     pub condition_text: Option<String>,
@@ -423,6 +431,57 @@ pub struct UpdateInformedConsentDraftInput {
         skip_serializing_if = "Option::is_none"
     )]
     pub alternatives_discussed: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub general_instructions: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateParentGuidanceDraftInput {
+    pub patient_id: String,
+    #[serde(default)]
+    pub appointment_id: Option<String>,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    #[serde(default)]
+    pub safety_netting_notes: Option<String>,
+    #[serde(default)]
+    pub anticipatory_guidance_notes: Option<String>,
+    #[serde(default)]
+    pub general_instructions: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateParentGuidanceDraftInput {
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub appointment_id: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub encounter_id: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub safety_netting_notes: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub anticipatory_guidance_notes: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "double_option",
@@ -1110,6 +1169,86 @@ impl UpdateInformedConsentDraftInput {
     }
 }
 
+impl CreateParentGuidanceDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        let patient_id = validate_uuid_v7(&self.patient_id, "El paciente")?;
+        let appointment_id = validate_optional_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let safety_netting_notes = nonblank_optional(
+            &self.safety_netting_notes,
+            2000,
+            "Los signos de alarma",
+        )?;
+        let anticipatory_guidance_notes = nonblank_optional(
+            &self.anticipatory_guidance_notes,
+            2000,
+            "Las guías anticipatorias",
+        )?;
+        let general_instructions = nonblank_optional(
+            &self.general_instructions,
+            1000,
+            "Las indicaciones generales",
+        )?;
+        if safety_netting_notes.is_none() && anticipatory_guidance_notes.is_none() {
+            return Err(ClinicalDocumentError::validation(
+                "La guía para padres requiere signos de alarma o guías anticipatorias",
+            ));
+        }
+        Ok(Self {
+            patient_id,
+            appointment_id,
+            encounter_id,
+            safety_netting_notes,
+            anticipatory_guidance_notes,
+            general_instructions,
+        })
+    }
+}
+
+impl UpdateParentGuidanceDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        if self.appointment_id.is_none()
+            && self.encounter_id.is_none()
+            && self.safety_netting_notes.is_none()
+            && self.anticipatory_guidance_notes.is_none()
+            && self.general_instructions.is_none()
+        {
+            return Err(ClinicalDocumentError::validation(
+                "La actualización del borrador requiere al menos un campo",
+            ));
+        }
+        let appointment_id = validate_double_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_double_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let safety_netting_notes = match &self.safety_netting_notes {
+            None => None,
+            Some(inner) => Some(nonblank_optional(inner, 2000, "Los signos de alarma")?),
+        };
+        let anticipatory_guidance_notes = match &self.anticipatory_guidance_notes {
+            None => None,
+            Some(inner) => Some(nonblank_optional(
+                inner,
+                2000,
+                "Las guías anticipatorias",
+            )?),
+        };
+        let general_instructions = match &self.general_instructions {
+            None => None,
+            Some(inner) => Some(nonblank_optional(
+                inner,
+                1000,
+                "Las indicaciones generales",
+            )?),
+        };
+        Ok(Self {
+            appointment_id,
+            encounter_id,
+            safety_netting_notes,
+            anticipatory_guidance_notes,
+            general_instructions,
+        })
+    }
+}
+
 #[cfg(test)]
 mod pediatrics_2d_tests {
     use super::*;
@@ -1257,5 +1396,27 @@ mod pediatrics_2d_tests {
             )
             .unwrap();
         assert_eq!(count, 1);
+
+        // Null scheduleKind deserializes cleanly to Fixed on both input and response models.
+        let parsed_item: PrescriptionItemResponse = serde_json::from_value(json!({
+            "id": "019a1234-0000-7000-8000-000000000090",
+            "position": 0,
+            "medicationName": "Paracetamol",
+            "strength": "120 mg/5 ml",
+            "dosageForm": "Jarabe",
+            "dosageInstructions": "5 ml cada 8 h",
+            "route": "oral",
+            "frequency": "c/8h",
+            "duration": "3 días",
+            "quantity": "1 frasco",
+            "itemNotes": null,
+            "weightKgBasis": null,
+            "mgPerKgBasis": null,
+            "scheduleKind": null,
+            "conditionText": null,
+            "bottlesCount": 1
+        }))
+        .unwrap();
+        assert_eq!(parsed_item.schedule_kind, PrescriptionScheduleKind::Fixed);
     }
 }

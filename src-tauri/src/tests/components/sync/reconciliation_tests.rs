@@ -685,3 +685,24 @@ fn reviews_expose_only_scoped_metadata_and_preserve_selection_and_storage() {
         assert!(!text.contains(private));
     }
 }
+
+#[test]
+fn permission_epoch_bump_preserves_accepted_operation_result_lookup() {
+    let db = Database::new();
+    let mut connection = db.open();
+    let epoch1 = access();
+    save_access(&mut connection, &epoch1);
+    seed(&mut connection, 1, vec![]);
+    let batch = lease(&mut connection, 100).unwrap();
+    SqliteOperationStore
+        .reconcile(&mut connection, &batch, &[record(1, "accepted")], 101)
+        .unwrap();
+
+    let mut epoch2 = epoch1.clone();
+    epoch2.context.permission_epoch = 2;
+    let found = SqliteOperationStore
+        .operation_result(&connection, &epoch2.context, &id(1))
+        .unwrap();
+    assert!(found.is_some());
+    assert_eq!(found.unwrap().status, OperationStatus::Accepted);
+}

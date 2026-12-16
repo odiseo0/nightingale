@@ -19,6 +19,14 @@ pub use crate::components::sync::adapters::remote_models::{
     CementType, DentalBranch, ExtractionComplexity, IsolationKind, LabClinicalStage, LabOrderStatus,
 };
 
+fn default_if_null<'de, D, T>(deserializer: D) -> std::result::Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DentalSessionNote {
@@ -60,6 +68,10 @@ pub struct DentalSessionNote {
     pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -120,7 +132,9 @@ pub struct DentalLabOrder {
     pub material: Option<String>,
     pub shade_spec: Option<String>,
     pub bite_registration_note: Option<String>,
+    #[serde(default, deserialize_with = "default_if_null")]
     pub clinical_stage: LabClinicalStage,
+    #[serde(default, deserialize_with = "default_if_null")]
     pub order_status: LabOrderStatus,
     pub sent_date: Option<ClinicalDate>,
     pub promised_date: Option<ClinicalDate>,
@@ -128,6 +142,10 @@ pub struct DentalLabOrder {
     pub notes: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -215,8 +233,14 @@ fn validate_decimal_range(
     Ok(())
 }
 
-fn validate_session_note(note: &DentalSessionNote) -> Result<()> {
+fn validate_session_note(note: &DentalSessionNote, now: chrono::DateTime<chrono::Utc>) -> Result<()> {
     validate_instant(&note.session_at)?;
+    let session_dt = chrono::DateTime::parse_from_rfc3339(&note.session_at)
+        .map_err(|_| ClinicalError::validation())?
+        .with_timezone(&chrono::Utc);
+    if session_dt > now {
+        return Err(ClinicalError::validation());
+    }
     if let Some(local) = note.captured_at_local.as_deref() {
         validate_instant(local)?;
     }
@@ -252,10 +276,39 @@ fn validate_session_note(note: &DentalSessionNote) -> Result<()> {
     Ok(())
 }
 
+fn clinical_date_bounds(raw: &str) -> (&str, String) {
+    match raw.len() {
+        4 => ("", format!("{raw}-12-31")),
+        7 => ("", format!("{raw}-31")),
+        _ => (raw, raw.to_owned()),
+    }
+}
+
+fn clinical_date_start(raw: &str) -> String {
+    match raw.len() {
+        4 => format!("{raw}-01-01"),
+        7 => format!("{raw}-01"),
+        _ => raw.to_owned(),
+    }
+}
+
 fn validate_lab_order(order: &DentalLabOrder) -> Result<()> {
     validate_present_text(Some(&order.laboratory_name))?;
     validate_present_text(Some(&order.work_type))?;
     validate_unique_fdi(&order.teeth_fdi)?;
+    if let Some(sent) = order.sent_date.as_ref().map(ClinicalDate::as_str) {
+        let sent_start = clinical_date_start(sent);
+        if let Some(promised) = order.promised_date.as_ref().map(ClinicalDate::as_str)
+            && clinical_date_bounds(promised).1 < sent_start
+        {
+            return Err(ClinicalError::validation());
+        }
+        if let Some(received) = order.received_date.as_ref().map(ClinicalDate::as_str)
+            && clinical_date_bounds(received).1 < sent_start
+        {
+            return Err(ClinicalError::validation());
+        }
+    }
     for opt in [
         order.material.as_deref(),
         order.shade_spec.as_deref(),
@@ -390,9 +443,23 @@ impl ClinicalRecords<'_> {
             captured_at_local: input.captured_at_local,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
-        validate_session_note(&note)?;
+        validate_session_note(&note, chrono::DateTime::<chrono::Utc>::from(clock.now()))?;
+        let mut depends_on = Vec::new();
+        if let Some(dep) =
+            self.provisional_dependency_for_section(Section::Encounters, note.encounter_id.as_deref())?
+        {
+            depends_on.push(dep);
+        }
+        if let Some(dep) =
+            self.provisional_dependency_for_section(Section::CarePlans, note.care_plan_id.as_deref())?
+            && !depends_on.contains(&dep)
+        {
+            depends_on.push(dep);
+        }
         let payload = json!({
             "patientId": note.patient_id,
             "encounterId": note.encounter_id,
@@ -438,7 +505,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(note.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload,
                 draft: draft(&note)?,
@@ -516,7 +583,7 @@ impl ClinicalRecords<'_> {
             return Ok(MutationOutcome::NoChanges);
         }
         note = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
-        validate_session_note(&note)?;
+        validate_session_note(&note, chrono::DateTime::<chrono::Utc>::from(clock.now()))?;
         note.version = next_version(note.version, &Some(base.clone()))?;
         self.mutate(
             Mutation {
@@ -670,9 +737,29 @@ impl ClinicalRecords<'_> {
             notes: input.notes,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
         validate_lab_order(&order)?;
+        let mut depends_on = Vec::new();
+        if let Some(dep) =
+            self.provisional_dependency_for_section(Section::Encounters, order.encounter_id.as_deref())?
+        {
+            depends_on.push(dep);
+        }
+        if let Some(dep) =
+            self.provisional_dependency_for_section(Section::CarePlans, order.care_plan_id.as_deref())?
+            && !depends_on.contains(&dep)
+        {
+            depends_on.push(dep);
+        }
+        if let Some(dep) =
+            self.provisional_appointment_dependency(order.appointment_id.as_deref())?
+            && !depends_on.contains(&dep)
+        {
+            depends_on.push(dep);
+        }
         let payload = json!({
             "patientId": order.patient_id,
             "encounterId": order.encounter_id,
@@ -699,7 +786,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(order.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload,
                 draft: draft(&order)?,
@@ -725,11 +812,13 @@ impl ClinicalRecords<'_> {
             ));
         }
         let before = draft(&order)?;
+        let prev_status = order.order_status;
         let mut state = before.clone();
         let payload = apply_patch(
             &mut state,
             &patch,
             &[
+                "appointmentId",
                 "laboratoryName",
                 "workType",
                 "teethFdi",
@@ -756,8 +845,27 @@ impl ClinicalRecords<'_> {
             return Ok(MutationOutcome::NoChanges);
         }
         order = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+        if matches!(
+            prev_status,
+            LabOrderStatus::Cemented | LabOrderStatus::Cancelled
+        ) && order.order_status != prev_status
+        {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "el estado terminal de la orden de laboratorio no puede revertirse",
+            ));
+        }
         validate_lab_order(&order)?;
         order.version = next_version(order.version, &Some(base.clone()))?;
+        let mut depends_on = Vec::new();
+        if patch
+            .as_object()
+            .is_some_and(|p| p.contains_key("appointmentId"))
+            && let Some(dep) =
+                self.provisional_appointment_dependency(order.appointment_id.as_deref())?
+        {
+            depends_on.push(dep);
+        }
         self.mutate(
             Mutation {
                 section: Section::SpecialtyTemplates,
@@ -766,7 +874,7 @@ impl ClinicalRecords<'_> {
                 entity_id: order_id.into(),
                 patient_id: Some(order.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: Some(base),
                 payload,
                 draft: draft(&order)?,

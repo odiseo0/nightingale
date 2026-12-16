@@ -34,10 +34,14 @@ export function EmitDocumentModal({
   const [checkingOp, setCheckingOp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingOpId, setPendingOpId] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const checkBusyRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
     setSelectedIdentifierId(identifiers[0]?.id ?? "");
+    busyRef.current = false;
+    checkBusyRef.current = false;
     setBusy(false);
     setCheckingOp(false);
     setError(null);
@@ -58,7 +62,8 @@ export function EmitDocumentModal({
 
   async function handleEmit(event: FormEvent) {
     event.preventDefault();
-    if (!view || !doc || needsSyncFirst || busy) return;
+    if (!view || !doc || needsSyncFirst || busyRef.current || busy) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -79,12 +84,14 @@ export function EmitDocumentModal({
       if (opId) setPendingOpId(opId);
       setError(formatDocumentError(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleCheckOperation() {
-    if (!pendingOpId || checkingOp) return;
+    if (!pendingOpId || checkBusyRef.current || checkingOp) return;
+    checkBusyRef.current = true;
     setCheckingOp(true);
     setError(null);
     try {
@@ -98,6 +105,7 @@ export function EmitDocumentModal({
     } catch (err: unknown) {
       setError(formatDocumentError(err));
     } finally {
+      checkBusyRef.current = false;
       setCheckingOp(false);
     }
   }
@@ -202,6 +210,7 @@ interface SupersedeProps {
   open: boolean;
   view: ClinicalDocumentView | null;
   allRows: ClinicalDocumentView[];
+  canCreateReplacement?: boolean;
   onCreateReplacementDraft: (original: ClinicalDocumentState) => void;
   onClose: () => void;
   onCompleted: (message: string) => void;
@@ -211,6 +220,7 @@ export function SupersedeDocumentModal({
   open,
   view,
   allRows,
+  canCreateReplacement = true,
   onCreateReplacementDraft,
   onClose,
   onCompleted,
@@ -236,11 +246,15 @@ export function SupersedeDocumentModal({
   const [checkingOp, setCheckingOp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingOpId, setPendingOpId] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const checkBusyRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
     setReplacementId(eligibleReplacements[0]?.documentId ?? "");
     setReason("");
+    busyRef.current = false;
+    checkBusyRef.current = false;
     setBusy(false);
     setCheckingOp(false);
     setError(null);
@@ -249,10 +263,12 @@ export function SupersedeDocumentModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!doc || !replacementId || !reason.trim() || busy || acceptedVersion < 1) {
+    if (busyRef.current || busy) return;
+    if (!doc || !replacementId || !reason.trim() || acceptedVersion < 1) {
       setError("Seleccione el documento sustituto e indique el motivo.");
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -274,12 +290,14 @@ export function SupersedeDocumentModal({
       if (opId) setPendingOpId(opId);
       setError(formatDocumentError(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleCheckOperation() {
-    if (!pendingOpId || checkingOp) return;
+    if (!pendingOpId || checkBusyRef.current || checkingOp) return;
+    checkBusyRef.current = true;
     setCheckingOp(true);
     setError(null);
     try {
@@ -293,12 +311,20 @@ export function SupersedeDocumentModal({
     } catch (err: unknown) {
       setError(formatDocumentError(err));
     } finally {
+      checkBusyRef.current = false;
       setCheckingOp(false);
     }
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Sustituir documento emitido" maxWidth={560}>
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      title="Sustituir documento emitido"
+      maxWidth={560}
+    >
       {doc && (
         <form className="cd-form" onSubmit={(e) => void handleSubmit(e)}>
           <p className="muted">
@@ -306,15 +332,17 @@ export function SupersedeDocumentModal({
             del mismo tipo. Requiere conexión con Nightingale API.
           </p>
 
-          <div>
-            <button
-              type="button"
-              className="btn small-button"
-              onClick={() => onCreateReplacementDraft(doc)}
-            >
-              Crear borrador prellenado para sustituir
-            </button>
-          </div>
+          {canCreateReplacement && (
+            <div>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() => onCreateReplacementDraft(doc)}
+              >
+                Crear borrador prellenado para sustituir
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="notice small" role="alert">
@@ -409,10 +437,14 @@ export function VoidDocumentModal({ open, view, onClose, onCompleted }: VoidProp
   const [checkingOp, setCheckingOp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingOpId, setPendingOpId] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const checkBusyRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
     setReason("");
+    busyRef.current = false;
+    checkBusyRef.current = false;
     setBusy(false);
     setCheckingOp(false);
     setError(null);
@@ -421,10 +453,12 @@ export function VoidDocumentModal({ open, view, onClose, onCompleted }: VoidProp
 
   async function handleVoid(event: FormEvent) {
     event.preventDefault();
-    if (!doc || !reason.trim() || busy || acceptedVersion < 1) {
+    if (busyRef.current || busy) return;
+    if (!doc || !reason.trim() || acceptedVersion < 1) {
       setError("Indique el motivo de la anulación.");
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -445,12 +479,14 @@ export function VoidDocumentModal({ open, view, onClose, onCompleted }: VoidProp
       if (opId) setPendingOpId(opId);
       setError(formatDocumentError(err));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleCheckOperation() {
-    if (!pendingOpId || checkingOp) return;
+    if (!pendingOpId || checkBusyRef.current || checkingOp) return;
+    checkBusyRef.current = true;
     setCheckingOp(true);
     setError(null);
     try {
@@ -464,6 +500,7 @@ export function VoidDocumentModal({ open, view, onClose, onCompleted }: VoidProp
     } catch (err: unknown) {
       setError(formatDocumentError(err));
     } finally {
+      checkBusyRef.current = false;
       setCheckingOp(false);
     }
   }

@@ -18,6 +18,7 @@ import type {
   SourceType,
 } from "../../shared/api/clinical.ts";
 import type { IdentifierState, ProfileState } from "../../shared/api/patients.ts";
+import { safeFormatDateTime, safeTimeZone } from "../../shared/ui/format.ts";
 
 export type ChartSectionId =
   | "overview"
@@ -186,6 +187,16 @@ export function isDentistryModuleEnabled(
   return modules.includes("dentistry") || modules.includes("pediatric_dentistry");
 }
 
+export function isPediatricDentistryComposed(
+  modules: readonly SpecialtyModule[] | null | undefined,
+): boolean {
+  if (!modules?.length) return false;
+  return (
+    modules.includes("pediatric_dentistry") ||
+    (modules.includes("pediatrics") && modules.includes("dentistry"))
+  );
+}
+
 export function toggleSpecialtyModule(
   current: readonly SpecialtyModule[],
   module: SpecialtyModule,
@@ -234,11 +245,17 @@ export function visibleChartSectionGroups(
   }).filter((group) => group.items.length > 0);
 }
 
+export function localTodayIso(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 export function resolveRequestedSection(
   requested: string | null | undefined,
   permissions: ClinicalPermissions | null,
   docPermissions: ClinicalDocumentPermissions | null = null,
+  options: { showPediatric?: boolean; showDental?: boolean } = {},
 ): { section: ChartSectionId; denied: boolean } {
+  const { showPediatric = true, showDental = true } = options;
   const candidate =
     requested && ALL_CHART_SECTIONS.has(requested as ChartSectionId)
       ? (requested as ChartSectionId)
@@ -246,9 +263,16 @@ export function resolveRequestedSection(
   if (!hasAnyClinicalRead(permissions, docPermissions)) {
     return { section: candidate, denied: true };
   }
+  const readable = canReadChartSection(permissions, candidate, docPermissions);
+  if (!readable) {
+    return { section: candidate, denied: true };
+  }
+  if ((candidate === "pediatric" && !showPediatric) || (candidate === "dental" && !showDental)) {
+    return { section: "overview", denied: false };
+  }
   return {
     section: candidate,
-    denied: !canReadChartSection(permissions, candidate, docPermissions),
+    denied: false,
   };
 }
 
@@ -506,34 +530,55 @@ export function formatClinicalKnownDate(value: string | null | undefined, zone =
   if (/^[1-9]\d{3}$/.test(trimmed)) return trimmed;
   if (/^[1-9]\d{3}-\d{2}$/.test(trimmed)) {
     const [y, m] = trimmed.split("-").map(Number);
+    if (m < 1 || m > 12) return trimmed;
     const d = new Date(Date.UTC(y, m - 1, 1));
-    return new Intl.DateTimeFormat("es", {
+    return safeFormatDateTime(d, "es", {
       timeZone: "UTC",
       month: "long",
       year: "numeric",
-    }).format(d);
+    }, trimmed);
   }
   if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(trimmed)) {
     const [y, m, day] = trimmed.split("-").map(Number);
     const d = new Date(Date.UTC(y, m - 1, day));
-    return new Intl.DateTimeFormat("es", {
+    if (d.getUTCFullYear() !== y || d.getUTCMonth() !== m - 1 || d.getUTCDate() !== day) {
+      return trimmed;
+    }
+    return safeFormatDateTime(d, "es", {
       timeZone: "UTC",
       day: "numeric",
       month: "short",
       year: "numeric",
-    }).format(d);
+    }, trimmed);
   }
   const parsed = Date.parse(trimmed);
   if (!Number.isFinite(parsed)) return trimmed;
-  return new Intl.DateTimeFormat("es", {
-    timeZone: zone,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(parsed));
+  const instant = new Date(parsed);
+  const safeZone = safeTimeZone(zone);
+  const datePart = safeFormatDateTime(
+    instant,
+    "es",
+    {
+      timeZone: safeZone,
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    },
+    "",
+  );
+  const timePart = safeFormatDateTime(
+    instant,
+    "es",
+    {
+      timeZone: safeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    },
+    "",
+  );
+  if (!datePart || !timePart) return trimmed;
+  return `${datePart} · ${timePart}`;
 }
 
 export function clinicalIdentityLine(

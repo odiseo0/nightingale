@@ -350,7 +350,8 @@ pub struct PatientImmunizationResponse {
     pub adverse_event_note: Option<String>,
     #[serde(default)]
     pub contraindication_note: Option<String>,
-    pub captured_at_local: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,
@@ -374,7 +375,8 @@ pub struct PatientAntecedentResponse {
     pub occurrence_date: Option<String>,
     #[serde(default)]
     pub source_type: Option<ClinicalSourceType>,
-    pub captured_at_local: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,

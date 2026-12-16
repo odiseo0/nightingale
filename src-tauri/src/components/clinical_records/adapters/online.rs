@@ -1008,6 +1008,10 @@ impl ClinicalOnline<'_> {
                 &permissions.measurements,
                 &permissions.immunizations,
                 &permissions.antecedents,
+                &permissions.declared_medications,
+                &permissions.care_plans,
+                &permissions.diagnostic_reports,
+                &permissions.specialty_templates,
             ]
             .into_iter()
             .all(|level| *level == ClinicalLevel::None)

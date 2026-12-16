@@ -61,6 +61,8 @@ antigua permanece visible para revisión pero nunca sobrescribe la vista
 aceptada. Los comandos `appointments_*` devuelven esas filas separadas y nunca
 época, huella, token, SQL ni estado remoto crudo.
 
+El detalle de cita en `AppointmentDetail.tsx` resuelve la sección clínica inicial (`resolveAppointmentClinicalSection`) según los módulos activos de la cuenta (`dentistry`/`pediatric_dentistry` → `dental`; `pediatrics` en menores → `pediatric`) cuando no hay atención vinculada, sin ocultar las demás secciones ni copiar datos clínicos en `appointment_history_view`. Asimismo, `AppointmentEditorPage.tsx` y `BookingForm.tsx` admiten borradores editables sugeridos desde Clínica (`paciente`, `fecha`, `motivo` neutro y `origen=clinica`) exigiendo confirmación explícita del usuario antes de crear la intención en `appointments`.
+
 Comandos: diez comandos Tauri (`lib.rs`, `build.rs` y
 `capabilities/default.json`); DTOs `deny_unknown_fields` camelCase con base
 exactamente aceptada o local; la UI (`src/features/appointments`) solo presenta

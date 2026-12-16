@@ -1,4 +1,4 @@
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { CircleNotch, PencilSimple, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
@@ -15,14 +15,15 @@ import {
   baseOfClinical,
   formatClinicalAge,
   formatClinicalKnownDate,
+  localTodayIso,
   SEX_AT_BIRTH_LABELS,
   SOURCE_TYPE_LABELS,
 } from "./record-helpers";
 
 interface Props {
   patientId: string;
-  patientName: string;
-  identityLine: string;
+  patientName?: string;
+  identityLine?: string;
   zone: string;
   writable: boolean;
   profile: ClinicalProfileState | null;
@@ -34,8 +35,6 @@ interface Props {
 /** T21 · Perfil clínico (sexo al nacer, edad calculada, fuente e historial remoto). */
 export default function ClinicalProfileSection({
   patientId,
-  patientName,
-  identityLine,
   zone,
   writable,
   profile,
@@ -57,6 +56,9 @@ export default function ClinicalProfileSection({
     weight?: string;
   }>({});
   const busyRef = useRef(false);
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+  const historyGenRef = useRef(0);
   const weeksRef = useRef<HTMLInputElement | null>(null);
   const daysRef = useRef<HTMLInputElement | null>(null);
   const weightRef = useRef<HTMLInputElement | null>(null);
@@ -65,7 +67,16 @@ export default function ClinicalProfileSection({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  useEffect(() => {
+    setModalOpen(false);
+    setHistoryItems(null);
+    setHistoryLoading(false);
+    setHistoryError(null);
+    setSaveError(null);
+    setFieldErrors({});
+  }, [patientId]);
+
+  const todayIso = localTodayIso();
   const ageText = profile
     ? formatClinicalAge(profile.birthDate, profile.ageYears, todayIso)
     : "";
@@ -128,6 +139,7 @@ export default function ClinicalProfileSection({
     }
     setFieldErrors({});
 
+    let sexSaved = false;
     busyRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -148,15 +160,24 @@ export default function ClinicalProfileSection({
           },
           currentBase,
         );
+        sexSaved = true;
         if (typeof res === "object" && "saved" in res) {
           currentBase = { operationId: res.saved.operationId };
         }
       }
 
+      const hasPerinatalValues =
+        weeksVal !== null ||
+        daysVal !== null ||
+        weightVal !== null ||
+        profile?.gestationalAgeWeeks != null ||
+        profile?.gestationalAgeDays != null ||
+        profile?.birthWeightG != null;
       const perinatalChanged =
         (profile?.gestationalAgeWeeks ?? null) !== weeksVal ||
         (profile?.gestationalAgeDays ?? null) !== daysVal ||
-        (profile?.birthWeightG ?? null) !== weightVal;
+        (profile?.birthWeightG ?? null) !== weightVal ||
+        (hasPerinatalValues && (profile?.sourceType ?? "unknown") !== source);
 
       if (perinatalChanged) {
         await setPerinatalProfile(
@@ -175,6 +196,9 @@ export default function ClinicalProfileSection({
       setModalOpen(false);
       await onChanged();
     } catch (err: unknown) {
+      if (sexSaved) {
+        void onChanged();
+      }
       setSaveError(clinicalErrorMessage(err));
     } finally {
       busyRef.current = false;
@@ -184,17 +208,23 @@ export default function ClinicalProfileSection({
 
   async function handleHistoryToggle(open: boolean) {
     if (!open || historyItems !== null || historyLoading) return;
+    const targetPatient = patientId;
+    const gen = ++historyGenRef.current;
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const response = (await getRemoteProfileHistory(patientId)) as
+      const response = (await getRemoteProfileHistory(targetPatient)) as
         | { items?: Record<string, unknown>[] }
         | Record<string, unknown>[];
+      if (gen !== historyGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setHistoryItems(Array.isArray(response) ? response : response.items ?? []);
     } catch (err: unknown) {
+      if (gen !== historyGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setHistoryError(clinicalErrorMessage(err));
     } finally {
-      setHistoryLoading(false);
+      if (gen === historyGenRef.current && activePatientIdRef.current === targetPatient) {
+        setHistoryLoading(false);
+      }
     }
   }
 
@@ -205,11 +235,6 @@ export default function ClinicalProfileSection({
           <h2 id="clinical-section-title" tabIndex={-1}>
             Perfil clínico
           </h2>
-          {profileView?.provisional && (
-            <span className="badge" data-tone="amber">
-              Guardado localmente
-            </span>
-          )}
         </div>
         {writable && (
           <button
@@ -235,9 +260,9 @@ export default function ClinicalProfileSection({
 
       {profile ? (
         <article className="clinical-detail chart-section-detail">
-          <dl className="clinical-entry-fields">
+          <dl className="clinical-entry-fields clinical-profile-fields">
             <div>
-              <dt>Sexo al nacer</dt>
+              <dt>Sexo</dt>
               <dd>
                 {profile.sexAtBirth
                   ? SEX_AT_BIRTH_LABELS[profile.sexAtBirth]
@@ -332,15 +357,11 @@ export default function ClinicalProfileSection({
           if (!saving) setModalOpen(false);
         }}
         title={hasProfileRecord ? "Editar perfil clínico" : "Registrar perfil clínico"}
+        maxWidth={540}
       >
-        <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-          <div className="clinical-editor-visit">
-            <strong>{patientName}</strong>
-            {identityLine && <span className="small muted">{identityLine}</span>}
-          </div>
-
+        <form className="fields" noValidate onSubmit={(e) => void handleSubmit(e)}>
           <label className="field">
-            <span>Sexo al nacer</span>
+            <span>Sexo</span>
             <select
               name="sexAtBirth"
               value={sex}

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useBlocker, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleNotch, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import { getAccountView } from "../../shared/api/account";
 import {
@@ -13,6 +14,7 @@ import {
   civilMidnightUtc, civilToday, mutationErrorMessage,
 } from "../appointments/presentation";
 import { documentTypeLabel, relationshipKindLabel, uuidV7 } from "./presentation";
+import { isStrictCivilDate } from "../../shared/ui/format";
 
 const MESSAGE_KEY = "pacientes:mensaje";
 
@@ -35,6 +37,7 @@ export default function PatientEditorPage() {
   const editMode = Boolean(editPatientId);
   const [phase, setPhase] = useState<Phase>("loading");
   const [zone, setZone] = useState("UTC");
+  const dateFieldId = useId();
   const [profileRow, setProfileRow] = useState<EntityRow<ProfileState> | null>(null);
   const [loadedIdentifiers, setLoadedIdentifiers] = useState<string[]>([]);
   const [statusConfirm, setStatusConfirm] = useState(false);
@@ -71,12 +74,18 @@ export default function PatientEditorPage() {
   const savingRef = useRef(false);
   const savedRef = useRef(false);
   const dirtyRef = useRef(false);
+  const validFromTouchedRef = useRef(false);
   const contactGeneration = useRef(0);
 
   useEffect(() => {
     getAccountView()
       .then((screen) => {
-        if (screen.account) setZone(screen.account.timeZone);
+        if (screen.account) {
+          setZone(screen.account.timeZone);
+          if (!validFromTouchedRef.current) {
+            setValidFrom(civilToday(screen.account.timeZone));
+          }
+        }
         return listContacts({ shows: 1 });
       })
       .then(() => setPhase("ready"))
@@ -185,7 +194,7 @@ export default function PatientEditorPage() {
   }, [dirty]);
 
   async function toggleStatus() {
-    if (!editPatientId || !profileRow) return;
+    if (!editPatientId || !profileRow || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
@@ -227,6 +236,17 @@ export default function PatientEditorPage() {
       if (contactMode === "new" && !contactName.trim()) return "Indica el nombre del responsable.";
       if (contactMode === "existing" && !selectedContactId) return "Selecciona un contacto existente.";
       if (contactMode === "new" && !contactPhone.trim()) return "Indica el teléfono del responsable.";
+      if (!isStrictCivilDate(validFrom)) {
+        return "Indica una fecha válida de inicio de vigencia para el vínculo responsable.";
+      }
+      if (validUntil.trim()) {
+        if (!isStrictCivilDate(validUntil)) {
+          return "Indica una fecha válida de fin de vigencia para el vínculo responsable.";
+        }
+        if (validUntil < validFrom) {
+          return "La fecha de fin de vigencia no puede ser anterior al inicio.";
+        }
+      }
     }
     return null;
   }
@@ -239,6 +259,7 @@ export default function PatientEditorPage() {
     savingRef.current = true;
     setSaving(true);
     setFormError(null);
+    let savedPatientId = createdPatientId;
     try {
       if (editMode && editPatientId && profileRow) {
         const original = visibleOf(profileRow);
@@ -265,18 +286,23 @@ export default function PatientEditorPage() {
         if (Object.keys(patch).length > 0) {
           setProgress("Guardando los cambios del perfil…");
           await updatePatientProfile({ patientId: editPatientId, base, patch });
+          setProfileRow(await getPatient(editPatientId));
         }
         const pendingIdentifiers = identifiers.filter((i) => i.documentNumber.trim()
           && !loadedIdentifiers.includes(`${i.issuingCountry.trim() || "VE"}:${i.documentType}:${i.documentNumber.trim()}`));
         for (const identifier of pendingIdentifiers) {
           setProgress("Guardando documento nuevo…");
+          const country = identifier.issuingCountry.trim() || "VE";
+          const docNum = identifier.documentNumber.trim();
           await addPatientIdentifier({
             patientId: editPatientId,
             id: identifier.id,
-            issuingCountry: identifier.issuingCountry.trim() || "VE",
+            issuingCountry: country,
             documentType: identifier.documentType,
-            documentNumber: identifier.documentNumber.trim(),
+            documentNumber: docNum,
           });
+          const key = `${country}:${identifier.documentType}:${docNum}`;
+          setLoadedIdentifiers((prev) => (prev.includes(key) ? prev : [...prev, key]));
         }
         savedRef.current = true;
         sessionStorage.setItem(MESSAGE_KEY, "Cambios guardados en este equipo.");
@@ -307,6 +333,7 @@ export default function PatientEditorPage() {
         });
         patientId = typeof result.entityKey === "string" ? result.entityKey : null;
         if (!patientId) throw new Error("sin clave de paciente");
+        savedPatientId = patientId;
         setCreatedPatientId(patientId);
       }
       if (basis === "minor_without_document" && !relationshipCreated) {
@@ -364,7 +391,7 @@ export default function PatientEditorPage() {
       }
     } catch (saveError: unknown) {
       const message = mutationErrorMessage(saveError);
-      setFormError(createdPatientId
+      setFormError(savedPatientId
         ? `${message} La ficha ya quedó guardada en este equipo; vuelve a intentar solo los pasos pendientes.`
         : message);
     } finally {
@@ -442,16 +469,18 @@ export default function PatientEditorPage() {
                 autoComplete="name"
               />
             </label>
-            <label className="field-label">
-              Fecha de nacimiento{basis === "minor_without_document" ? " (obligatoria para menores)" : ""}
-              <input
-                type="date"
-                className="input-date"
+            <div className="field-label">
+              <label htmlFor={`${dateFieldId}-birth`}>
+                Fecha de nacimiento{basis === "minor_without_document" ? " (obligatoria para menores)" : ""}
+              </label>
+              <DatePicker
+                id={`${dateFieldId}-birth`}
+                timeZone={zone}
                 value={birthDate}
-                max={civilToday("UTC")}
-                onChange={(event) => setBirthDate(event.target.value)}
+                max={civilToday(zone)}
+                onChange={setBirthDate}
               />
-            </label>
+            </div>
           </fieldset>
 
           {basis === "own_document" && (
@@ -660,24 +689,28 @@ export default function PatientEditorPage() {
                     ))}
                   </select>
                 </label>
-                <label className="field-label">
-                  Válido desde
-                  <input
-                    type="date"
-                    className="input-date"
+                <div className="field-label">
+                  <label htmlFor={`${dateFieldId}-valid-from`}>Válido desde</label>
+                  <DatePicker
+                    id={`${dateFieldId}-valid-from`}
+                    timeZone={zone}
+                    required
                     value={validFrom}
-                    onChange={(event) => setValidFrom(event.target.value)}
+                    onChange={(val) => {
+                      validFromTouchedRef.current = true;
+                      setValidFrom(val);
+                    }}
                   />
-                </label>
-                <label className="field-label">
-                  Válido hasta (opcional)
-                  <input
-                    type="date"
-                    className="input-date"
+                </div>
+                <div className="field-label">
+                  <label htmlFor={`${dateFieldId}-valid-until`}>Válido hasta (opcional)</label>
+                  <DatePicker
+                    id={`${dateFieldId}-valid-until`}
+                    timeZone={zone}
                     value={validUntil}
-                    onChange={(event) => setValidUntil(event.target.value)}
+                    onChange={setValidUntil}
                   />
-                </label>
+                </div>
               </div>
               <p className="small muted">
                 El vínculo se marca como responsable; la vigencia a la fecha de cada cita

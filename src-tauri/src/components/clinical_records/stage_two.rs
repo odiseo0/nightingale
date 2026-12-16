@@ -80,7 +80,14 @@ impl ClinicalRecords<'_> {
 
         if let Some(appointment) = &input.appointment_id {
             let valid = self.connection.query_row(
-                "SELECT 1 FROM appointment_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND appointment_id=?4 AND patient_id=?5",
+                "SELECT 1 FROM appointment_view
+                  WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND appointment_id=?4 AND patient_id=?5
+                 UNION ALL
+                 SELECT 1 FROM appointment_local
+                  WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND appointment_id=?4
+                    AND action='CreateAppointment'
+                    AND (json_extract(draft, '$.patientId')=?5 OR json_extract(payload, '$.patientId')=?5)
+                 LIMIT 1",
                 params![self.access.context.account_id.as_str(),self.access.context.user_id.as_str(),self.access.context.device_id.as_str(),appointment,input.patient_id],
                 |row| row.get::<_, i64>(0),
             ).optional().map_err(storage_error)?.is_some();
@@ -119,13 +126,17 @@ impl ClinicalRecords<'_> {
             correction_reason: None,
             version: 1,
         };
+        let depends_on: Vec<_> = self
+            .provisional_appointment_dependency(encounter.appointment_id.as_deref())?
+            .into_iter()
+            .collect();
         self.save(
             Section::Encounters,
             "CreatePatientEncounter",
             id,
             encounter.patient_id.clone(),
             None,
-            vec![],
+            depends_on,
             encounter_payload(&encounter),
             serde_json::to_value(encounter).map_err(|_| ClinicalError::validation())?,
             ids,
@@ -390,7 +401,7 @@ impl ClinicalRecords<'_> {
             related_person_description: input.related_person_description,
             occurrence_date: input.occurrence_date,
             source_type: input.source_type,
-            captured_at_local,
+            captured_at_local: Some(captured_at_local),
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
@@ -447,7 +458,9 @@ impl ClinicalRecords<'_> {
             &antecedent.content,
             antecedent.related_person_description.as_deref(),
         )?;
-        validate_instant(&antecedent.captured_at_local)?;
+        if let Some(local) = antecedent.captured_at_local.as_deref() {
+            validate_instant(local)?;
+        }
         antecedent.version = next_version(antecedent.version, &Some(base.clone()))?;
 
         self.save(
@@ -948,7 +961,7 @@ impl ClinicalRecords<'_> {
             funding_source: input.funding_source,
             adverse_event_note: input.adverse_event_note,
             contraindication_note: input.contraindication_note,
-            captured_at_local,
+            captured_at_local: Some(captured_at_local),
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
@@ -1040,7 +1053,9 @@ impl ClinicalRecords<'_> {
             immunization.expiration_date.as_deref(),
             immunization.funding_source.as_deref(),
         )?;
-        validate_instant(&immunization.captured_at_local)?;
+        if let Some(local) = immunization.captured_at_local.as_deref() {
+            validate_instant(local)?;
+        }
         immunization.version = next_version(immunization.version, &Some(base.clone()))?;
 
         self.save(

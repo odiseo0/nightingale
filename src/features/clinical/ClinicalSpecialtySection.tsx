@@ -196,11 +196,6 @@ export default function ClinicalSpecialtySection({
                           <span className="badge" data-tone="neutral">
                             v{state.templateVersion}
                           </span>
-                          {row.provisional && (
-                            <span className="badge" data-tone="amber">
-                              Guardado localmente
-                            </span>
-                          )}
                         </span>
                         <span className="muted">
                           {formatClinicalKnownDate(state.recordedAt, zone)}

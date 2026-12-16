@@ -19,6 +19,10 @@ import {
   validatePediatricVisitDraft,
   wellChildAgeStage,
 } from "../../src/features/clinical/pediatric-helpers.ts";
+import {
+  localTodayIso,
+  resolveRequestedSection,
+} from "../../src/features/clinical/record-helpers.ts";
 
 test("computes infant eligibility and preserves ongoing pediatric visits after age 1", () => {
   assert.equal(ageDaysOn("2026-10-01", "2026-12-06"), 66);
@@ -379,4 +383,78 @@ test("2D dosing calculator: 4-step math, 0.5 ml rounding, adult ceiling, bottles
   assert.match(docPreview, /Medicamentos de horario fijo/);
   assert.match(docPreview, /Medicamentos condicionales/);
   assert.match(docPreview, /Signos de alarma/);
+
+  // Regression assertions: < 0.5 ml 0.1 ml precision, honey <12m / loperamide <24m notices, sorted chart geometry, exact birthday, resolveRequestedSection
+  const microDose = computePediatricDosing({
+    medicationName: "Amoxicilina gotas",
+    weightKg: "4",
+    mgPerKgPerDay: "20",
+    dosesPerDay: "2",
+    concentrationMg: "100",
+    concentrationMl: "1",
+    durationDays: "5",
+    patientAgeMonths: 2,
+  });
+  assert.equal(microDose.ok, true);
+  if (microDose.ok) {
+    assert.equal(microDose.result.roundedDoseMl, 0.4);
+    assert.equal(
+      microDose.result.notices.some((n) => n.includes("jeringa graduada de 1 ml")),
+      true,
+    );
+  }
+  assert.equal(
+    pediatricAgeSafetyNotices("Jarabe con miel", 11).some((n) => n.includes("botulismo")),
+    true,
+  );
+  assert.equal(
+    pediatricAgeSafetyNotices("Loperamida", 23).some((n) => n.includes("contraindicada")),
+    true,
+  );
+  assert.equal(
+    isInfantEligibleForFirstPediatricVisit("2025-12-06", "2026-12-06"),
+    false,
+  );
+  const unsortedGeom = buildGrowthChartGeometry([
+    {
+      measuredAt: "2026-06-01T00:00:00Z",
+      ageDays: 180,
+      correctedAgeDays: null,
+      xValue: "180",
+      value: "7.5",
+      zScore: "0",
+      percentile: "50",
+    },
+    {
+      measuredAt: "2026-02-01T00:00:00Z",
+      ageDays: 60,
+      correctedAgeDays: null,
+      xValue: "60",
+      value: "5.2",
+      zScore: "0",
+      percentile: "50",
+    },
+  ]);
+  assert.ok(unsortedGeom);
+  assert.equal(unsortedGeom.plotted[0].point.xValue, "60");
+  assert.equal(unsortedGeom.plotted[1].point.xValue, "180");
+  assert.match(localTodayIso(new Date(2026, 0, 5)), /^2026-01-05$/);
+  const fullPerms = {
+    clinicalProfile: "read",
+    conditions: "read",
+    allergies: "read",
+    encounters: "read",
+    notes: "read",
+    measurements: "read",
+    immunizations: "read",
+    antecedents: "read",
+    declaredMedications: "read",
+    carePlans: "read",
+    diagnosticReports: "read",
+    specialtyTemplates: "read",
+  };
+  assert.deepEqual(
+    resolveRequestedSection("pediatric", fullPerms, null, { showPediatric: false }),
+    { section: "overview", denied: false },
+  );
 });

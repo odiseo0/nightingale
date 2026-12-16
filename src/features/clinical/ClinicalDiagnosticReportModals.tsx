@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
+import Select from "../../components/primitives/Select";
 import {
   addDiagnosticReportResult,
   createDiagnosticReport,
@@ -48,10 +50,11 @@ export type DiagnosticInvalidateTarget =
 interface ReportModalProps {
   open: boolean;
   patientId: string;
-  patientName: string;
+  patientName?: string;
   zone: string;
   encounters: EntityView<EncounterState>[];
   canReadEncounters: boolean;
+  dentistryModuleActive?: boolean;
   editingRow: EntityView<DiagnosticReportState> | null;
   onClose: () => void;
   onSaved: (reportId?: string) => Promise<void>;
@@ -60,10 +63,10 @@ interface ReportModalProps {
 export function DiagnosticReportEditorModal({
   open,
   patientId,
-  patientName,
   zone,
   encounters,
   canReadEncounters,
+  dentistryModuleActive = true,
   editingRow,
   onClose,
   onSaved,
@@ -89,8 +92,8 @@ export function DiagnosticReportEditorModal({
 
   const sourceNameRef = useRef<HTMLInputElement>(null);
   const teethFdiRef = useRef<HTMLInputElement>(null);
-  const sampleDateRef = useRef<HTMLInputElement>(null);
-  const issuedDateRef = useRef<HTMLInputElement>(null);
+  const sampleDateRef = useRef<HTMLButtonElement>(null);
+  const issuedDateRef = useRef<HTMLButtonElement>(null);
 
   const validEncounters = encounters
     .map((r) => visibleClinical(r))
@@ -239,10 +242,11 @@ export function DiagnosticReportEditorModal({
     <Modal
       open={open}
       title={isEditing ? "Editar metadatos del estudio" : "Registrar estudio diagnóstico"}
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       maxWidth={600}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-report`}
         className="clinical-editor-form"
@@ -279,62 +283,56 @@ export function DiagnosticReportEditorModal({
         <div className="clinical-editor-grid">
           <div className="field">
             <label htmlFor={`${formId}-report-kind`}>Tipo de estudio</label>
-            <select
+            <Select
               id={`${formId}-report-kind`}
               name="reportKind"
               value={reportKind}
               onChange={(e) => setReportKind(e.target.value as DiagnosticReportKind)}
-            >
-              {(Object.keys(REPORT_KIND_LABELS) as DiagnosticReportKind[]).map((kind) => (
-                <option key={kind} value={kind}>
-                  {REPORT_KIND_LABELS[kind]}
-                </option>
-              ))}
-            </select>
+              options={(Object.keys(REPORT_KIND_LABELS) as DiagnosticReportKind[]).map((kind) => ({
+                value: kind,
+                label: REPORT_KIND_LABELS[kind],
+              }))}
+            />
           </div>
 
           <div className="field">
             <label htmlFor={`${formId}-report-status`}>Estado del informe</label>
-            <select
+            <Select
               id={`${formId}-report-status`}
               name="reportStatus"
               value={reportStatus}
               onChange={(e) => setReportStatus(e.target.value as DiagnosticReportStatus)}
-            >
-              {(Object.keys(REPORT_STATUS_LABELS) as DiagnosticReportStatus[]).map(
-                (status) => (
-                  <option key={status} value={status}>
-                    {REPORT_STATUS_LABELS[status]}
-                  </option>
-                ),
+              options={(Object.keys(REPORT_STATUS_LABELS) as DiagnosticReportStatus[]).map(
+                (status) => ({ value: status, label: REPORT_STATUS_LABELS[status] }),
               )}
-            </select>
+            />
           </div>
         </div>
 
-        {reportKind === "imaging" && (
+        {reportKind === "imaging" &&
+          (dentistryModuleActive ||
+            Boolean(current?.imagingModality) ||
+            Boolean(current?.teethFdi?.length)) && (
           <div className="clinical-editor-grid">
             <div className="field">
               <label htmlFor={`${formId}-imaging-modality`}>
                 Modalidad odontológica (opcional)
               </label>
-              <select
+              <Select
                 id={`${formId}-imaging-modality`}
                 name="imagingModality"
                 value={imagingModality}
                 onChange={(e) =>
                   setImagingModality(e.target.value as DentalImagingModality | "")
                 }
-              >
-                <option value="">Sin especificar</option>
-                {(Object.keys(DENTAL_IMAGING_MODALITY_LABELS) as DentalImagingModality[]).map(
-                  (mod) => (
-                    <option key={mod} value={mod}>
-                      {DENTAL_IMAGING_MODALITY_LABELS[mod]}
-                    </option>
-                  ),
-                )}
-              </select>
+                placeholder="Sin especificar"
+                options={(
+                  Object.keys(DENTAL_IMAGING_MODALITY_LABELS) as DentalImagingModality[]
+                ).map((mod) => ({
+                  value: mod,
+                  label: DENTAL_IMAGING_MODALITY_LABELS[mod],
+                }))}
+              />
             </div>
 
             <div className="field">
@@ -360,37 +358,33 @@ export function DiagnosticReportEditorModal({
         <div className="clinical-editor-grid">
           <div className="field">
             <label htmlFor={`${formId}-source-type`}>Origen del dato</label>
-            <select
+            <Select
               id={`${formId}-source-type`}
               name="sourceType"
               value={sourceType}
               onChange={(e) => setSourceType(e.target.value as SourceType | "")}
-            >
-              <option value="">Sin especificar</option>
-              {(Object.keys(REPORT_SOURCE_TYPE_LABELS) as SourceType[]).map((st) => (
-                <option key={st} value={st}>
-                  {REPORT_SOURCE_TYPE_LABELS[st]}
-                </option>
-              ))}
-            </select>
+              placeholder="Sin especificar"
+              options={(Object.keys(REPORT_SOURCE_TYPE_LABELS) as SourceType[]).map((st) => ({
+                value: st,
+                label: REPORT_SOURCE_TYPE_LABELS[st],
+              }))}
+            />
           </div>
 
           {!isEditing && canReadEncounters && validEncounters.length > 0 && (
             <div className="field">
               <label htmlFor={`${formId}-encounter`}>Consulta relacionada (opcional)</label>
-              <select
+              <Select
                 id={`${formId}-encounter`}
                 name="encounterId"
                 value={encounterId}
                 onChange={(e) => setEncounterId(e.target.value)}
-              >
-                <option value="">Sin consulta asociada</option>
-                {validEncounters.map((enc) => (
-                  <option key={enc.encounterId} value={enc.encounterId}>
-                    {formatClinicalKnownDate(enc.occurredAt, zone)} · {enc.reason || "Consulta"}
-                  </option>
-                ))}
-              </select>
+                placeholder="Sin consulta asociada"
+                options={validEncounters.map((enc) => ({
+                  value: enc.encounterId,
+                  label: `${formatClinicalKnownDate(enc.occurredAt, zone)} · ${enc.reason || "Consulta"}`,
+                }))}
+              />
             </div>
           )}
         </div>
@@ -398,16 +392,16 @@ export function DiagnosticReportEditorModal({
         <div className="clinical-editor-grid">
           <div className="field">
             <label htmlFor={`${formId}-sample-date`}>Fecha de toma</label>
-            <input
+            <DatePicker
               ref={sampleDateRef}
               id={`${formId}-sample-date`}
               name="sampleDate"
-              type="date"
+              timeZone={zone}
               aria-invalid={invalidField === "sampleDate"}
               aria-describedby={invalidField === "sampleDate" ? `${formId}-error` : undefined}
               value={sampleDate}
-              onChange={(e) => {
-                setSampleDate(e.target.value);
+              onChange={(val) => {
+                setSampleDate(val);
                 if (invalidField === "sampleDate") setInvalidField(null);
               }}
             />
@@ -415,16 +409,16 @@ export function DiagnosticReportEditorModal({
 
           <div className="field">
             <label htmlFor={`${formId}-issued-date`}>Fecha de emisión</label>
-            <input
+            <DatePicker
               ref={issuedDateRef}
               id={`${formId}-issued-date`}
               name="issuedDate"
-              type="date"
+              timeZone={zone}
               aria-invalid={invalidField === "issuedDate"}
               aria-describedby={invalidField === "issuedDate" ? `${formId}-error` : undefined}
               value={issuedDate}
-              onChange={(e) => {
-                setIssuedDate(e.target.value);
+              onChange={(val) => {
+                setIssuedDate(val);
                 if (invalidField === "issuedDate") setInvalidField(null);
               }}
             />
@@ -464,7 +458,7 @@ interface ResultModalProps {
   open: boolean;
   patientId: string;
   reportId: string;
-  patientName: string;
+  patientName?: string;
   editingRow: EntityView<DiagnosticResultState> | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -474,7 +468,6 @@ export function DiagnosticResultEditorModal({
   open,
   patientId,
   reportId,
-  patientName,
   editingRow,
   onClose,
   onSaved,
@@ -622,10 +615,11 @@ export function DiagnosticResultEditorModal({
     <Modal
       open={open}
       title={isEditing ? "Editar resultado" : "Añadir resultado"}
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       maxWidth={600}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-result`}
         className="clinical-editor-form"
@@ -822,14 +816,13 @@ export function DiagnosticResultEditorModal({
 
 interface InvalidateModalProps {
   target: DiagnosticInvalidateTarget | null;
-  patientName: string;
+  patientName?: string;
   onClose: () => void;
   onInvalidated: () => Promise<void>;
 }
 
 export function DiagnosticInvalidateModal({
   target,
-  patientName,
   onClose,
   onInvalidated,
 }: InvalidateModalProps) {
@@ -839,6 +832,7 @@ export function DiagnosticInvalidateModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
   const busyRef = useRef(false);
 
   useEffect(() => {
@@ -903,12 +897,14 @@ export function DiagnosticInvalidateModal({
   return (
     <Modal
       open={Boolean(target)}
-      title={target ? `Invalidar ${target.title}` : "Invalidar registro"}
-      onClose={onClose}
+      title={target ? `Anular ${target.title}` : "Anular registro"}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       alert
+      initialFocusRef={cancelBtnRef}
       maxWidth={520}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-invalidate`}
         className="clinical-editor-form"
@@ -922,12 +918,13 @@ export function DiagnosticInvalidateModal({
         )}
 
         <p className="muted">
-          El registro quedará marcado como registrado por error en el historial clínico, sin borrarse de la auditoría.
+          Esta acción es irreversible: el registro quedará anulado por error en el historial clínico,
+          sin borrarse de la auditoría.
         </p>
 
         <div className="field">
           <label htmlFor={`${formId}-reason`}>
-            Motivo de invalidación <span aria-hidden="true">*</span>
+            Motivo de anulación <span aria-hidden="true">*</span>
           </label>
           <textarea
             ref={reasonRef}
@@ -947,11 +944,11 @@ export function DiagnosticInvalidateModal({
         </div>
 
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose} disabled={saving}>
+          <button ref={cancelBtnRef} type="button" className="btn" onClick={onClose} disabled={saving}>
             Cancelar
           </button>
           <button type="submit" className="btn btn--danger" disabled={saving}>
-            {saving ? "Invalidando..." : "Confirmar invalidación"}
+            {saving ? "Anulando..." : "Anular por error"}
           </button>
         </div>
       </form>

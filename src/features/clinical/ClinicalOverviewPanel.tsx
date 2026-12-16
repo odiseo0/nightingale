@@ -13,10 +13,8 @@ import {
   type MeasurementState,
 } from "../../shared/api/clinical";
 import { partitionCarePlans } from "./care-helpers";
-import {
-  findPediatricEncounters,
-  isInfantEligibleForFirstPediatricVisit,
-} from "./pediatric-helpers";
+import ClinicalFollowUpSuggestionsPanel from "./ClinicalFollowUpSuggestionsPanel";
+import { findPediatricEncounters } from "./pediatric-helpers";
 import {
   activeAllergiesOf,
   activeConditionsOf,
@@ -26,6 +24,7 @@ import {
   CONDITION_VERIFICATION_STATUS_LABELS,
   formatClinicalAge,
   formatClinicalKnownDate,
+  localTodayIso,
   SEX_AT_BIRTH_LABELS,
   SOURCE_TYPE_LABELS,
   type ChartSectionId,
@@ -42,7 +41,11 @@ interface Props {
   carePlans: EntityView<CarePlanState>[];
   lastVisit: LastVisitState | null;
   measurementsSummary: MeasurementState[];
+  dentalFindingsCount?: number;
+  pediatricsModuleActive?: boolean;
+  hasPediatricHistory?: boolean;
   onSelectSection: (section: ChartSectionId, recordId?: string) => void;
+  onEditEncounter?: (row: EntityView<EncounterState>) => void;
 }
 
 const MEASUREMENT_LABELS: Record<MeasurementState["kind"], { label: string; unit: string }> = {
@@ -81,7 +84,11 @@ export default function ClinicalOverviewPanel({
   carePlans,
   lastVisit,
   measurementsSummary,
+  dentalFindingsCount = 0,
+  pediatricsModuleActive = false,
+  hasPediatricHistory = false,
   onSelectSection,
+  onEditEncounter,
 }: Props) {
   const canProfile = canReadChartSection(permissions, "clinicalProfile");
   const canConditions = canReadChartSection(permissions, "conditions");
@@ -92,12 +99,11 @@ export default function ClinicalOverviewPanel({
 
   const activeConditions = canConditions ? activeConditionsOf(conditions) : [];
   const activeAllergies = canAllergies ? activeAllergiesOf(allergies) : [];
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = localTodayIso();
   const pediatricVisits = canEncounters ? findPediatricEncounters(encounters) : [];
   const showPediatricCard =
     canEncounters &&
-    (pediatricVisits.length > 0 ||
-      isInfantEligibleForFirstPediatricVisit(profile?.birthDate ?? null, todayIso));
+    (pediatricsModuleActive || hasPediatricHistory || pediatricVisits.length > 0);
 
   const latestEncounterRow = canEncounters
     ? encounters
@@ -138,7 +144,7 @@ export default function ClinicalOverviewPanel({
           <h3 id="chart-profile-title">Perfil clínico</h3>
           <dl>
             <div>
-              <dt>Sexo al nacer</dt>
+              <dt>Sexo</dt>
               <dd>
                 {profile?.sexAtBirth
                   ? SEX_AT_BIRTH_LABELS[profile.sexAtBirth]
@@ -290,15 +296,24 @@ export default function ClinicalOverviewPanel({
             <h3 id="clinical-last-title">Última atención</h3>
             {latestEncounter && (
               <div className="group">
-                {canWriteEncounters && (
-                  <Link
-                    className="btn small-button"
-                    to={`/paciente/${patientId}/clinica/encounters/${latestEncounter.encounterId}/editar`}
-                    state={{ row: latestEncounterRow?.row }}
-                  >
-                    Corregir atención
-                  </Link>
-                )}
+                {canWriteEncounters &&
+                  (onEditEncounter && latestEncounterRow?.row ? (
+                    <button
+                      type="button"
+                      className="btn small-button"
+                      onClick={() => onEditEncounter(latestEncounterRow.row)}
+                    >
+                      Corregir atención
+                    </button>
+                  ) : (
+                    <Link
+                      className="btn small-button"
+                      to={`/paciente/${patientId}/clinica/encounters/${latestEncounter.encounterId}/editar`}
+                      state={{ row: latestEncounterRow?.row }}
+                    >
+                      Corregir atención
+                    </Link>
+                  ))}
                 <button
                   type="button"
                   className="btn btn--subtle small-button clinical-context-link"
@@ -415,6 +430,12 @@ export default function ClinicalOverviewPanel({
           </button>
         </section>
       )}
+
+      <ClinicalFollowUpSuggestionsPanel
+        patientId={patientId}
+        zone={zone}
+        refreshSignal={encounters.length + carePlans.length + dentalFindingsCount}
+      />
     </div>
   );
 }

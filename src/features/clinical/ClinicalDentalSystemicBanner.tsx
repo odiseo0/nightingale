@@ -8,6 +8,9 @@ import {
 interface Props {
   patientId: string;
   refreshSignal?: number;
+  plannedProcedure?: string | null;
+  plannedAnalgesic?: string | null;
+  plannedDurationDays?: number | null;
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -22,28 +25,42 @@ const SECTION_LABELS: Record<string, string> = {
  * Informative, non-blocking local dental systemic cross-check banner (`SC-O03` / `D40`).
  * Never blocks odontogram, periodontogram, sessions, or document creation.
  */
-export default function ClinicalDentalSystemicBanner({ patientId, refreshSignal = 0 }: Props) {
+export default function ClinicalDentalSystemicBanner({
+  patientId,
+  refreshSignal = 0,
+  plannedProcedure = null,
+  plannedAnalgesic = null,
+  plannedDurationDays = null,
+}: Props) {
   const [result, setResult] = useState<DentalSystemicCrossCheckResult | null>(null);
   const [expanded, setExpanded] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
+    setResult(null);
     if (!patientId) return;
-    void evaluateLocalDentalSystemicCrossCheck(patientId)
-      .then((res) => {
-        if (!cancelled) {
-          setResult(res);
-        }
+    const timer = window.setTimeout(() => {
+      void evaluateLocalDentalSystemicCrossCheck(patientId, {
+        plannedProcedure,
+        plannedAnalgesic,
+        plannedDurationDays,
       })
-      .catch(() => {
-        if (!cancelled) {
-          setResult(null);
-        }
-      });
+        .then((res) => {
+          if (!cancelled) {
+            setResult(res);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setResult(null);
+          }
+        });
+    }, plannedAnalgesic || plannedProcedure ? 150 : 0);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [patientId, refreshSignal]);
+  }, [patientId, refreshSignal, plannedProcedure, plannedAnalgesic, plannedDurationDays]);
 
   if (!result) {
     return null;

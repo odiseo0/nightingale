@@ -5,38 +5,7 @@ import {
 } from "../../shared/api/appointments";
 import { errorMessage, statusLabel } from "./BookingPanel";
 import AppointmentActions from "./AppointmentActions";
-
-/** Civil midnight of a zone day as a UTC instant (presentation only; Rust
- * remains the authority on time rules). DST transitions may shift an hour. */
-function civilMidnightUtc(zone: string, y: number, m: number, d: number): number {
-  const guess = Date.UTC(y, m - 1, d);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone, hour12: false,
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit",
-  }).formatToParts(guess);
-  const value = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const civilHours = value("hour") % 24;
-  const offset = ((civilHours - 0) * 60 + value("minute")) * 60_000;
-  return guess - offset;
-}
-
-function dayRange(zone: string, civil: string): { from: string; until: string } {
-  const [y, m, d] = civil.split("-").map(Number);
-  const start = civilMidnightUtc(zone, y, m, d);
-  return {
-    from: new Date(start).toISOString(),
-    until: new Date(start + 86_400_000).toISOString(),
-  };
-}
-
-function civilToday(zone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(new Date());
-  const value = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${value("year")}-${value("month")}-${value("day")}`;
-}
+import { civilToday, dayRange, shiftCivil } from "./presentation";
 
 export default function AgendaPanel() {
   const [zone, setZone] = useState("UTC");
@@ -76,12 +45,7 @@ export default function AgendaPanel() {
   }, [zone, civil]);
 
   const today = civilToday(zone);
-  const tomorrowDate = new Date(civilMidnightUtc(zone, ...today.split("-").map(Number) as [number, number, number]) + 86_400_000);
-  const tomorrowParts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(tomorrowDate);
-  const t = (type: string) => tomorrowParts.find((p) => p.type === type)?.value ?? "";
-  const tomorrow = `${t("year")}-${t("month")}-${t("day")}`;
+  const tomorrow = shiftCivil(zone, today, 1);
 
   return (
     <section aria-labelledby="agenda-heading" className="space-y-4">

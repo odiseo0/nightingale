@@ -181,15 +181,25 @@ fn series_label(code: &str) -> &'static str {
         .unwrap_or("")
 }
 
+fn normalize_cvx(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let stripped = trimmed.trim_start_matches('0');
+    if stripped.is_empty() && trimmed.contains('0') {
+        "0".to_owned()
+    } else {
+        stripped.to_owned()
+    }
+}
+
 fn cvx_to_series(cvx: &str) -> Option<&'static [&'static str]> {
-    match cvx {
+    match normalize_cvx(cvx).as_str() {
         "19" => Some(&["bcg"]),
-        "08" | "45" => Some(&["hepb"]),
+        "8" | "45" => Some(&["hepb"]),
         "20" | "106" | "107" | "120" => Some(&["dtap_hib_polio"]),
         "110" | "146" => Some(&["dtap_hib_polio", "hepb"]),
         "133" | "152" | "215" => Some(&["pcv"]),
         "116" | "119" => Some(&["rotavirus"]),
-        "03" => Some(&["mmr"]),
+        "3" => Some(&["mmr"]),
         "94" => Some(&["mmr", "varicella"]),
         "21" => Some(&["varicella"]),
         "37" => Some(&["yellow_fever"]),
@@ -229,7 +239,7 @@ fn match_series(record: &Immunization) -> Vec<&'static str> {
     if name.contains("neumococo") || name.contains("pcv") {
         push_unique("pcv");
     }
-    if name.contains("rotavirus") {
+    if name.contains("rotavirus") || name.contains("rotateq") || name.contains("rotarix") {
         push_unique("rotavirus");
     }
     if name.contains("srp") || name.contains("mmr") || name.contains("triple viral") {
@@ -273,21 +283,24 @@ pub fn evaluate_immunization_schedule(
     let age_days = birth_date.map(|b| (evaluated_on - b).num_days().max(0));
     let mut signals = Vec::new();
 
-    let mut by_series: BTreeMap<&'static str, Vec<Option<NaiveDate>>> =
+    let mut by_series: BTreeMap<&'static str, Vec<(Option<NaiveDate>, &Immunization)>> =
         SERIES_RULES.iter().map(|r| (r.code, Vec::new())).collect();
-    let mut live_doses: Vec<(NaiveDate, &'static str)> = Vec::new();
+    let mut live_doses: Vec<(NaiveDate, &'static str, &str)> = Vec::new();
 
     for rec in records
         .iter()
         .filter(|r| r.record_status == RecordStatus::Valid)
     {
+        let exact_dt = parse_exact_date(rec.occurrence_date.as_str());
+        let matched = match_series(rec);
+        let first_antigen = matched.first().copied().map(str::to_owned);
         if let Some(esavi) = rec.adverse_event_note.as_deref()
             && !esavi.trim().is_empty()
         {
             signals.push(ImmunizationRuleSignalDto {
                 code: "adverse_event_recorded".into(),
                 severity: "info".into(),
-                antigen: None,
+                antigen: first_antigen.clone(),
                 message: format!("ESAVI registrado en {}: {esavi}", rec.vaccine_name),
             });
         }
@@ -297,7 +310,7 @@ pub fn evaluate_immunization_schedule(
             signals.push(ImmunizationRuleSignalDto {
                 code: "contraindication_recorded".into(),
                 severity: "info".into(),
-                antigen: None,
+                antigen: first_antigen,
                 message: format!(
                     "Contraindicación documentada en {}: {contra}",
                     rec.vaccine_name
@@ -305,55 +318,83 @@ pub fn evaluate_immunization_schedule(
             });
         }
 
-        let exact_dt = parse_exact_date(rec.occurrence_date.as_str());
-        for code in match_series(rec) {
+        for code in matched {
             if let Some(list) = by_series.get_mut(code) {
-                list.push(exact_dt);
+                list.push((exact_dt, rec));
             }
             if let Some(dt) = exact_dt
                 && is_live_antigen(code)
             {
-                live_doses.push((dt, code));
+                live_doses.push((dt, code, rec.immunization_id.as_str()));
             }
         }
     }
 
-    // 28-day spacing rule between distinct live attenuated vaccines.
-    live_doses.sort_by_key(|item| item.0);
-    for idx in 0..live_doses.len() {
-        let (dt1, ag1) = live_doses[idx];
-        for &(dt2, ag2) in &live_doses[idx + 1..] {
+    // 28-day spacing rule between distinct live attenuated vaccines; invalid live doses don't count.
+    live_doses.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    let mut accepted_live: Vec<(NaiveDate, &'static str)> = Vec::new();
+    let mut invalid_live_keys: BTreeSet<(&'static str, &str)> = BTreeSet::new();
+    for (dt2, ag2, rec_id2) in live_doses {
+        let mut violated_prior: Option<(NaiveDate, &'static str)> = None;
+        for &(dt1, ag1) in &accepted_live {
             if ag1 == ag2 {
                 continue;
             }
             let delta = (dt2 - dt1).num_days();
             if delta > 0 && delta < 28 {
-                signals.push(ImmunizationRuleSignalDto {
-                    code: "live_vaccine_28d_spacing".into(),
-                    severity: "info".into(),
-                    antigen: Some(ag2.into()),
-                    message: format!(
-                        "Vacunas vivas atenuadas ({} y {}) separadas por {delta} días (< 28 días requeridos si no son simultáneas).",
-                        series_label(ag1),
-                        series_label(ag2),
-                    ),
-                });
+                violated_prior = Some((dt1, ag1));
+                break;
             }
+        }
+        if let Some((dt1, ag1)) = violated_prior {
+            let delta = (dt2 - dt1).num_days();
+            invalid_live_keys.insert((ag2, rec_id2));
+            signals.push(ImmunizationRuleSignalDto {
+                code: "live_vaccine_28d_spacing".into(),
+                severity: "info".into(),
+                antigen: Some(ag2.into()),
+                message: format!(
+                    "Vacunas vivas atenuadas ({} y {}) separadas por {delta} días (< 28 días requeridos si no son simultáneas).",
+                    series_label(ag1),
+                    series_label(ag2),
+                ),
+            });
+        } else {
+            accepted_live.push((dt2, ag2));
         }
     }
 
     let mut series_evals = Vec::with_capacity(SERIES_RULES.len());
     for rule in SERIES_RULES {
         let entries = by_series.get(rule.code).map(Vec::as_slice).unwrap_or(&[]);
-        let mut exact_dates: Vec<NaiveDate> = entries.iter().flatten().copied().collect();
-        exact_dates.sort();
-        let partial_count = entries.iter().filter(|d| d.is_none()).count();
-        let dose_count = exact_dates.len() + partial_count;
+        let mut effective_target_doses = rule.target_doses;
+        let mut effective_rec_ages: &[i64] = rule.recommended_ages_days;
+        if rule.code == "rotavirus"
+            && entries.iter().any(|(_, rec)| {
+                rec.cvx_code
+                    .as_deref()
+                    .is_some_and(|c| normalize_cvx(c) == "116")
+                    || rec.vaccine_name.to_ascii_lowercase().contains("rotateq")
+            })
+        {
+            effective_target_doses = 3;
+            effective_rec_ages = &[60, 120, 180];
+        }
 
-        if let Some(b_date) = birth_date {
-            for (dose_idx, &dt) in exact_dates.iter().enumerate() {
+        let mut exact_entries: Vec<(NaiveDate, &Immunization)> = entries
+            .iter()
+            .filter_map(|(dt, rec)| dt.map(|d| (d, *rec)))
+            .collect();
+        exact_entries.sort_by(|a, b| (a.0, a.1.immunization_id.as_str()).cmp(&(b.0, b.1.immunization_id.as_str())));
+        let partial_count = entries.iter().filter(|(d, _)| d.is_none()).count();
+
+        let mut valid_exact_dates: Vec<NaiveDate> = Vec::new();
+        for (dt, rec) in exact_entries {
+            let mut dose_valid = true;
+            if let Some(b_date) = birth_date {
                 let dose_age_days = (dt - b_date).num_days();
-                if dose_idx == 0 && dose_age_days < rule.min_age_days_dose1 {
+                if valid_exact_dates.is_empty() && dose_age_days < rule.min_age_days_dose1 {
+                    dose_valid = false;
                     signals.push(ImmunizationRuleSignalDto {
                         code: "min_age_not_met".into(),
                         severity: "info".into(),
@@ -365,7 +406,9 @@ pub fn evaluate_immunization_schedule(
                     });
                 }
                 if rule.code == "rotavirus" {
-                    if dose_idx == 0 && dose_age_days >= 105 {
+                    if valid_exact_dates.is_empty() && partial_count == 0 && dose_age_days >= 105
+                    {
+                        dose_valid = false;
                         signals.push(ImmunizationRuleSignalDto {
                             code: "rotavirus_window_exceeded".into(),
                             severity: "info".into(),
@@ -374,6 +417,7 @@ pub fn evaluate_immunization_schedule(
                                 .into(),
                         });
                     } else if dose_age_days > 244 {
+                        dose_valid = false;
                         signals.push(ImmunizationRuleSignalDto {
                             code: "rotavirus_window_exceeded".into(),
                             severity: "info".into(),
@@ -384,29 +428,47 @@ pub fn evaluate_immunization_schedule(
                     }
                 }
             }
-        }
 
-        for pair in exact_dates.windows(2) {
-            let delta = (pair[1] - pair[0]).num_days();
-            if rule.min_interval_days > 0 && delta < rule.min_interval_days {
-                signals.push(ImmunizationRuleSignalDto {
-                    code: "min_interval_not_met".into(),
-                    severity: "info".into(),
-                    antigen: Some(rule.code.into()),
-                    message: format!(
-                        "{}: intervalo de {delta} d (< mínimo de {} d).",
-                        rule.label, rule.min_interval_days,
-                    ),
-                });
+            if let Some(&prev_dt) = valid_exact_dates.last()
+                && rule.min_interval_days > 0
+            {
+                let delta = (dt - prev_dt).num_days();
+                if delta < rule.min_interval_days {
+                    dose_valid = false;
+                    signals.push(ImmunizationRuleSignalDto {
+                        code: "min_interval_not_met".into(),
+                        severity: "info".into(),
+                        antigen: Some(rule.code.into()),
+                        message: format!(
+                            "{}: intervalo de {delta} d (< mínimo de {} d).",
+                            rule.label, rule.min_interval_days,
+                        ),
+                    });
+                }
+            }
+
+            if invalid_live_keys.contains(&(rule.code, rec.immunization_id.as_str())) {
+                dose_valid = false;
+            }
+
+            if dose_valid {
+                valid_exact_dates.push(dt);
             }
         }
 
-        if dose_count >= rule.target_doses {
+        let valid_dose_count = valid_exact_dates.len() + partial_count;
+        let has_contraindication = entries.iter().any(|(_, rec)| {
+            rec.contraindication_note
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+        });
+
+        if valid_dose_count >= effective_target_doses {
             series_evals.push(AntigenSeriesEvaluationDto {
                 antigen: rule.code.into(),
                 label: rule.label.into(),
-                valid_doses_recorded: dose_count,
-                target_doses: rule.target_doses,
+                valid_doses_recorded: valid_dose_count,
+                target_doses: effective_target_doses,
                 status: "complete".into(),
                 catch_up_no_restart: false,
                 next_due_dose_number: None,
@@ -415,19 +477,33 @@ pub fn evaluate_immunization_schedule(
             continue;
         }
 
-        let next_dose_num = dose_count + 1;
+        if has_contraindication {
+            series_evals.push(AntigenSeriesEvaluationDto {
+                antigen: rule.code.into(),
+                label: rule.label.into(),
+                valid_doses_recorded: valid_dose_count,
+                target_doses: effective_target_doses,
+                status: "contraindicated".into(),
+                catch_up_no_restart: false,
+                next_due_dose_number: None,
+                note: "Contraindicación documentada para este antígeno; valorar conducta médica.".into(),
+            });
+            continue;
+        }
+
+        let next_dose_num = valid_dose_count + 1;
         if rule.code == "rotavirus"
             && let Some(age_d) = age_days
-            && ((dose_count == 0 && age_d >= 105) || age_d > 244)
+            && ((valid_dose_count == 0 && age_d >= 105) || age_d > 244)
         {
             series_evals.push(AntigenSeriesEvaluationDto {
                 antigen: rule.code.into(),
                 label: rule.label.into(),
-                valid_doses_recorded: dose_count,
-                target_doses: rule.target_doses,
+                valid_doses_recorded: valid_dose_count,
+                target_doses: effective_target_doses,
                 status: "aged_out".into(),
                 catch_up_no_restart: false,
-                next_due_dose_number: Some(next_dose_num),
+                next_due_dose_number: None,
                 note: "Ventana máxima de rotavirus superada (>=15 sem sin iniciar o >8 meses); no iniciar ni continuar.".into(),
             });
             continue;
@@ -440,9 +516,9 @@ pub fn evaluate_immunization_schedule(
                 "Falta fecha de nacimiento para evaluar ventana exacta.".to_owned(),
             ),
             Some(age_d) => {
-                let rec_age = rule.recommended_ages_days
-                    [(next_dose_num - 1).min(rule.recommended_ages_days.len() - 1)];
-                let last_dt = exact_dates.last().copied();
+                let rec_age = effective_rec_ages
+                    [(next_dose_num - 1).min(effective_rec_ages.len() - 1)];
+                let last_dt = valid_exact_dates.last().copied();
                 let interval_ok = last_dt
                     .is_none_or(|dt| (evaluated_on - dt).num_days() >= rule.min_interval_days);
                 if age_d > rec_age + 30 && interval_ok {
@@ -450,8 +526,7 @@ pub fn evaluate_immunization_schedule(
                         "catch_up_due",
                         true,
                         format!(
-                            "Continuar con dosis {next_dose_num}/{} en catch-up (sin reiniciar esquema).",
-                            rule.target_doses,
+                            "Continuar con dosis {next_dose_num}/{effective_target_doses} en catch-up (sin reiniciar esquema).",
                         ),
                     )
                 } else if age_d >= rec_age && interval_ok {
@@ -459,8 +534,7 @@ pub fn evaluate_immunization_schedule(
                         "due_now",
                         false,
                         format!(
-                            "Corresponde dosis {next_dose_num}/{} en esta edad.",
-                            rule.target_doses,
+                            "Corresponde dosis {next_dose_num}/{effective_target_doses} en esta edad.",
                         ),
                     )
                 } else {
@@ -468,8 +542,7 @@ pub fn evaluate_immunization_schedule(
                         "upcoming",
                         false,
                         format!(
-                            "Próxima dosis {next_dose_num}/{} prevista desde {rec_age} días.",
-                            rule.target_doses,
+                            "Próxima dosis {next_dose_num}/{effective_target_doses} prevista desde {rec_age} días.",
                         ),
                     )
                 }
@@ -479,8 +552,8 @@ pub fn evaluate_immunization_schedule(
         series_evals.push(AntigenSeriesEvaluationDto {
             antigen: rule.code.into(),
             label: rule.label.into(),
-            valid_doses_recorded: dose_count,
-            target_doses: rule.target_doses,
+            valid_doses_recorded: valid_dose_count,
+            target_doses: effective_target_doses,
             status: status.into(),
             catch_up_no_restart,
             next_due_dose_number: Some(next_dose_num),
@@ -573,7 +646,7 @@ mod tests {
             funding_source: None,
             adverse_event_note: adverse_event_note.map(str::to_owned),
             contraindication_note: contraindication_note.map(str::to_owned),
-            captured_at_local: "2026-06-01T10:00:00Z".into(),
+            captured_at_local: Some("2026-06-01T10:00:00Z".into()),
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
@@ -675,7 +748,7 @@ mod tests {
             context: scope,
             role: AccessRole::Owner,
             status: AccessStatus::Active,
-            allowed_actions: vec![],
+            allowed_actions: crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
             clinical_permissions: Some(perms),
             clinical_document_permissions: None,
             checked_at_millis: 1,
@@ -759,5 +832,37 @@ mod tests {
                 .iter()
                 .any(|s| s.code == "adverse_event_recorded")
         );
+    }
+
+    #[test]
+    fn invalid_doses_rotateq_cvx_norm_and_contraindicated_match_api() {
+        let birth = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let eval = evaluate_immunization_schedule(
+            "p-rust-edge",
+            Some(birth),
+            NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+            &[
+                sample_imm("r1", "Pentavalente", Some("20"), "2025-01-15", None, None),
+                sample_imm(
+                    "r2",
+                    "SRP",
+                    Some("3"),
+                    "2026-01-10",
+                    None,
+                    Some("Inmunodeficiencia severa"),
+                ),
+                sample_imm("r3", "RotaTeq", Some("116"), "2025-03-05", None, None),
+            ],
+        );
+        let penta = eval.series.iter().find(|s| s.antigen == "dtap_hib_polio").unwrap();
+        assert_eq!(penta.valid_doses_recorded, 0);
+        let mmr = eval.series.iter().find(|s| s.antigen == "mmr").unwrap();
+        assert_eq!(mmr.valid_doses_recorded, 1);
+        assert_eq!(mmr.status, "contraindicated");
+        assert_eq!(mmr.next_due_dose_number, None);
+        let rv = eval.series.iter().find(|s| s.antigen == "rotavirus").unwrap();
+        assert_eq!(rv.target_doses, 3);
+        assert_eq!(rv.status, "aged_out");
+        assert_eq!(rv.next_due_dose_number, None);
     }
 }

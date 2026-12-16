@@ -161,11 +161,6 @@ export default function ClinicalBackgroundSection({
                   ? selectedState.vaccineName
                   : `Antecedente · ${ANTECEDENT_CATEGORY_LABELS[selectedState.category]}`}
               </h3>
-              {selectedRow.provisional && (
-                <span className="badge" data-tone="amber">
-                  Guardado localmente
-                </span>
-              )}
               {selectedState.recordStatus === "entered-in-error" && (
                 <span className="badge" data-tone="neutral">
                   Anulada por error
@@ -402,11 +397,6 @@ export default function ClinicalBackgroundSection({
                   <span className="chart-record-meta">
                     <span className="group">
                       <strong>{title}</strong>
-                      {row.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
-                        </span>
-                      )}
                       {state.recordStatus === "entered-in-error" && (
                         <span className="badge" data-tone="neutral">
                           Anulada por error

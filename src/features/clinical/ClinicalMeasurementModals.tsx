@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   correctMeasurement,
@@ -23,8 +24,8 @@ import {
 interface EditorProps {
   open: boolean;
   patientId: string;
-  patientName: string;
-  identityLine: string;
+  patientName?: string;
+  identityLine?: string;
   zone: string;
   defaultKind: MeasurementKind;
   encounters: EntityView<EncounterState>[];
@@ -38,8 +39,6 @@ interface EditorProps {
 export function ClinicalMeasurementEditorModal({
   open,
   patientId,
-  patientName,
-  identityLine,
   zone,
   defaultKind,
   encounters,
@@ -63,6 +62,7 @@ export function ClinicalMeasurementEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const measuredAtId = useId();
 
   const validEncounters = encounters
     .map((row) => ({ row, state: visibleClinical(row) }))
@@ -187,14 +187,10 @@ export function ClinicalMeasurementEditorModal({
       onClose={() => {
         if (!saving) onClose();
       }}
+      maxWidth={540}
       title={isEditing ? "Corregir medición" : "Registrar medición"}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="clinical-editor-visit">
-          <strong>{patientName}</strong>
-          {identityLine && <span className="small muted">{identityLine}</span>}
-        </div>
-
         {isEditing ? (
           <p>
             <strong>{def.label}</strong>
@@ -263,15 +259,17 @@ export function ClinicalMeasurementEditorModal({
           </label>
         )}
 
-        <label className="field">
-          <span>Fecha y hora de la toma</span>
-          <input
-            type="datetime-local"
+        <div className="field">
+          <label htmlFor={measuredAtId}>Fecha y hora de la toma</label>
+          <DatePicker
+            id={measuredAtId}
+            mode="datetime"
+            timeZone={zone}
             value={measuredLocal}
-            onChange={(e) => setMeasuredLocal(e.target.value)}
+            onChange={setMeasuredLocal}
             required
           />
-        </label>
+        </div>
 
         {!isEditing && canReadEncounters && validEncounters.length > 0 && (
           <label className="field">

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CircleNotch } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
 import {
+  createAppointment,
+  discardAppointmentConflict,
   rescheduleAppointment,
   resolveAppointmentConflictReschedule,
   visibleOf,
@@ -14,6 +17,7 @@ import {
   civilOfInstant,
   dayRange,
   errorMessage,
+  formatClock24,
   formatDateFull,
   formatTime,
   formatTimeEnd,
@@ -33,7 +37,7 @@ interface Props {
   patientName: string;
   onCancel: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  onSaved: (newCivil: string) => void;
+  onSaved: (newCivil: string, newAppointmentId?: string) => void;
 }
 
 /** Formulario canónico de reprogramación (Open Design) para diálogo modal y ruta propia. */
@@ -46,9 +50,10 @@ export default function RescheduleForm({
   onSaved,
 }: Props) {
   const isConflict = needsReviewOf(row) && row.accepted !== null;
+  const isProvisionalConflict = needsReviewOf(row) && row.accepted === null;
   const state = isConflict ? row.accepted!.state : visibleOf(row);
   const currentCivil = state ? civilOfInstant(zone, state.startsAt) : "";
-  const currentStartClock = state ? formatTime(zone, state.startsAt) : "";
+  const currentStartClock = state ? formatClock24(zone, state.startsAt) : "";
   const durationMinutes = state
     ? Math.round((Date.parse(state.endsAt) - Date.parse(state.startsAt)) / 60_000)
     : 0;
@@ -144,6 +149,7 @@ export default function RescheduleForm({
     setSaving(true);
     setFormError(null);
     try {
+      let nextAppointmentId: string | undefined;
       if (isConflict && row.accepted) {
         await resolveAppointmentConflictReschedule({
           appointmentId: state.appointmentId,
@@ -151,6 +157,21 @@ export default function RescheduleForm({
           startsAt: resolvedSlot.startsAt,
           endsAt: resolvedSlot.endsAt,
         });
+      } else if (isProvisionalConflict) {
+        const created = await createAppointment({
+          patientId: state.patientId,
+          professionalId: state.professionalId,
+          serviceId: state.serviceId,
+          ...(state.responsibleContactId
+            ? { responsibleContactId: state.responsibleContactId }
+            : {}),
+          ...(state.bookingReason ? { bookingReason: state.bookingReason } : {}),
+          startsAt: resolvedSlot.startsAt,
+          endsAt: resolvedSlot.endsAt,
+        });
+        nextAppointmentId =
+          typeof created.entityKey === "string" ? created.entityKey : undefined;
+        await discardAppointmentConflict(state.appointmentId);
       } else {
         await rescheduleAppointment({
           appointmentId: state.appointmentId,
@@ -160,7 +181,7 @@ export default function RescheduleForm({
         });
       }
       onDirtyChange?.(false);
-      onSaved(civil);
+      onSaved(civil, nextAppointmentId);
     } catch (saveError: unknown) {
       setFormError(mutationErrorMessage(saveError));
       window.requestAnimationFrame(() => errorRef.current?.focus());
@@ -190,20 +211,19 @@ export default function RescheduleForm({
       <fieldset className="booking-fields">
         <legend>Nuevo horario</legend>
 
-        <label className="field-label" htmlFor="reschedule-date">
-          <span>Fecha</span>
-          <input
+        <div className="field-label">
+          <label htmlFor="reschedule-date">Fecha</label>
+          <DatePicker
             id="reschedule-date"
-            type="date"
-            className="input-date"
+            timeZone={zone}
             required
             value={civil}
-            onChange={(event) => {
+            onChange={(next) => {
               setFormError(null);
-              setCivil(event.target.value);
+              setCivil(next);
             }}
           />
-        </label>
+        </div>
 
         <div className="booking-availability">
           {availability.status === "loading" && (
@@ -280,7 +300,7 @@ export default function RescheduleForm({
             <span>Hasta</span>
             <input
               id="reschedule-end"
-              type="time"
+              type={endClock === "24:00" ? "text" : "time"}
               className="input-text tabular"
               readOnly
               value={endClock}

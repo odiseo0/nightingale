@@ -19,7 +19,7 @@ import {
 
 interface Props {
   open: boolean;
-  patientName: string;
+  patientName?: string;
   reportRow: EntityView<DiagnosticReportState> | null;
   validResultRows: EntityView<DiagnosticResultState>[];
   onClose: () => void;
@@ -57,7 +57,6 @@ function emptyDraft(): DiagnosticResultDraft {
 /** T29 · Corrección atómica del conjunto completo de resultados del estudio. */
 export default function ClinicalReportCorrectionModal({
   open,
-  patientName,
   reportRow,
   validResultRows,
   onClose,
@@ -194,9 +193,7 @@ export default function ClinicalReportCorrectionModal({
       onClose={onClose}
       maxWidth={680}
     >
-      <p className="muted">
-        {report ? `${patientName} · ${report.sourceName}` : patientName}
-      </p>
+      {report?.sourceName && <p className="small muted">{report.sourceName}</p>}
       <form
         id={`${formId}-correction`}
         className="clinical-editor-form"
@@ -241,7 +238,7 @@ export default function ClinicalReportCorrectionModal({
         <p className="diagnostic-correction-summary">
           Resumen de cambios: {previewDiff.unchanged} sin cambios ·{" "}
           {previewDiff.modified} modificados · {previewDiff.added} nuevos ·{" "}
-          {previewDiff.removed} omitidos (se invalidarán).
+          {previewDiff.removed} omitidos (se anularán).
         </p>
 
         {drafts.map((row, index) => {

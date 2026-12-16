@@ -25,8 +25,11 @@ export default function AccessPage() {
   const [context, setContext] = useState<BookingContext | null>(null);
   const [ruleCount, setRuleCount] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const generation = useRef(0);
+  const busyRef = useRef(false);
+  const cancelRef = useRef(false);
 
   const refresh = useCallback(async () => {
     const request = ++generation.current;
@@ -71,6 +74,8 @@ export default function AccessPage() {
   }
 
   async function act(name: string, work: () => Promise<unknown>, success?: string) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(name);
     setMessage(null);
     try {
@@ -80,7 +85,23 @@ export default function AccessPage() {
     } catch {
       setMessage("No se pudo completar la acción. Comprueba el acceso, la configuración y la conexión desde la aplicación de escritorio.");
     } finally {
+      busyRef.current = false;
       setBusy(null);
+    }
+  }
+
+  async function handleCancelLogin() {
+    if (cancelRef.current) return;
+    cancelRef.current = true;
+    setCancelling(true);
+    try {
+      await cancelLogin();
+      setMessage("Acceso cancelado en espera.");
+    } catch {
+      setMessage("No se pudo cancelar el acceso pendiente.");
+    } finally {
+      cancelRef.current = false;
+      setCancelling(false);
     }
   }
 
@@ -178,9 +199,14 @@ export default function AccessPage() {
               Iniciar acceso
             </button>
             {busy === "login" && (
-              <button type="button" className="btn" onClick={() => void act("cancel", () => cancelLogin())}>
+              <button
+                type="button"
+                className="btn"
+                disabled={cancelling}
+                onClick={() => void handleCancelLogin()}
+              >
                 <X size={16} aria-hidden="true" />
-                Cancelar acceso
+                {cancelling ? "Cancelando…" : "Cancelar acceso"}
               </button>
             )}
             <p className="muted" role="status">

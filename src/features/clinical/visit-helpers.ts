@@ -1,4 +1,5 @@
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments.ts";
+import { safeFormatToParts, safeTimeZone } from "../../shared/ui/format.ts";
 import type {
   AntecedentCategory,
   EncounterLinkInput,
@@ -419,42 +420,68 @@ export function toLocalDateTimeInput(iso: string | null | undefined, zone = "UTC
   if (!iso) return "";
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: zone,
+  const parts = safeFormatToParts(parsed, "en-CA", {
+    timeZone: safeTimeZone(zone),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
-  })
-    .format(parsed)
-    .replace(" ", "T");
-  return parts.slice(0, 16);
+    hourCycle: "h23",
+  });
+  if (!parts) return "";
+  const val = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const hour = String(Number(val("hour")) % 24).padStart(2, "0");
+  return `${val("year")}-${val("month")}-${val("day")}T${hour}:${val("minute")}`;
 }
 
 export function fromLocalDateTimeInput(localValue: string, zone = "UTC"): string | null {
   const trimmed = localValue.trim();
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return null;
-  if (zone === "UTC") return `${trimmed}:00Z`;
-  const [datePart, timePart] = trimmed.split("T");
-  const [year, month, day] = datePart.split("-").map(Number);
-  const [hour, minute] = timePart.split(":").map(Number);
-  const utcGuess = Date.UTC(year, month - 1, day, hour, minute);
-  const inZone = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: zone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  })
-    .format(new Date(utcGuess))
-    .replace(" ", "T");
-  const [zy, zm, zd] = inZone.slice(0, 10).split("-").map(Number);
-  const [zh, zmin] = inZone.slice(11, 16).split(":").map(Number);
-  const zoneGuessMs = Date.UTC(zy, zm - 1, zd, zh, zmin);
-  const offsetMs = zoneGuessMs - utcGuess;
-  return new Date(utcGuess - offsetMs).toISOString();
+  const match = /^([1-9]\d{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) {
+    return null;
+  }
+  const check = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  const safeZone = safeTimeZone(zone);
+  if (safeZone === "UTC") return check.toISOString();
+
+  const targetWall = check.getTime();
+  let guess = targetWall;
+  for (let i = 0; i < 3; i += 1) {
+    const parts = safeFormatToParts(new Date(guess), "en-US", {
+      timeZone: safeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    if (!parts) return null;
+    const val = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const zoneWall = Date.UTC(
+      val("year"),
+      val("month") - 1,
+      val("day"),
+      val("hour") % 24,
+      val("minute"),
+    );
+    const diff = targetWall - zoneWall;
+    if (diff === 0) break;
+    guess += diff;
+  }
+  return new Date(guess).toISOString();
 }

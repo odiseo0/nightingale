@@ -13,8 +13,10 @@ import type {
 import {
   civilMidnightUtc,
   dayRange,
+  formatClock24,
   shiftCivil,
 } from "./presentation.ts";
+import { safeFormatDateTime, safeTimeZone } from "../../shared/ui/format.ts";
 
 export type AgendaView = "day" | "week" | "month";
 export type AgendaStatusFilter = "active" | "all" | AppointmentStatus;
@@ -101,10 +103,15 @@ function titleCase(text: string): string {
 export function isoWeekdayOf(zone: string, civil: string): number {
   const [y, m, d] = parseCivil(civil);
   const instant = new Date(civilMidnightUtc(zone, y, m, d));
-  const short = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    weekday: "short",
-  }).format(instant);
+  const short = safeFormatDateTime(
+    instant,
+    "en-US",
+    {
+      timeZone: safeTimeZone(zone),
+      weekday: "short",
+    },
+    "Mon",
+  );
   return WEEKDAY_TO_ISO[short] ?? 1;
 }
 
@@ -150,20 +157,33 @@ export function formatClockMinute(minute: number): string {
 }
 
 export function minuteOfInstantInDay(zone: string, civil: string, iso: string): number {
-  const { from } = dayRange(zone, civil);
+  const { from, until } = dayRange(zone, civil);
   const fromMs = Date.parse(from);
+  const untilMs = Date.parse(until);
   const instantMs = Date.parse(iso);
-  const raw = Math.round((instantMs - fromMs) / 60_000);
-  return Math.max(0, Math.min(1440, raw));
+  if (!Number.isFinite(instantMs) || instantMs <= fromMs) return 0;
+  if (instantMs >= untilMs) return 1440;
+  const clock = formatClock24(zone, iso);
+  const parts = /^(\d{2}):(\d{2})$/.exec(clock);
+  if (!parts) {
+    const raw = Math.round((instantMs - fromMs) / 60_000);
+    return Math.max(0, Math.min(1440, raw));
+  }
+  return Number(parts[1]) * 60 + Number(parts[2]);
 }
 
 export function greetingForZone(zone: string, now: Date = new Date()): string {
   const hour = Number(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      hour: "numeric",
-      hourCycle: "h23",
-    }).format(now),
+    safeFormatDateTime(
+      now,
+      "en-GB",
+      {
+        timeZone: safeTimeZone(zone),
+        hour: "numeric",
+        hourCycle: "h23",
+      },
+      "12",
+    ),
   );
   if (hour >= 5 && hour < 12) return "Buenos días";
   if (hour >= 12 && hour < 19) return "Buenas tardes";
@@ -176,42 +196,61 @@ export function formatAgendaHeading(
   civil: string,
   today: string,
 ): string {
+  const safeZone = safeTimeZone(zone);
   if (view === "day") {
     const [y, m, d] = parseCivil(civil);
-    const formatted = new Intl.DateTimeFormat("es", {
-      timeZone: zone,
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-    })
-      .format(new Date(civilMidnightUtc(zone, y, m, d)))
-      .replace(",", "");
+    const formatted = safeFormatDateTime(
+      new Date(civilMidnightUtc(safeZone, y, m, d)),
+      "es",
+      {
+        timeZone: safeZone,
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+      },
+      civil,
+    ).replace(",", "");
     return civil === today ? `Hoy, ${formatted}` : titleCase(formatted);
   }
   if (view === "month") {
     const [y, m, d] = parseCivil(civil);
     return titleCase(
-      new Intl.DateTimeFormat("es", {
-        timeZone: zone,
-        month: "long",
-        year: "numeric",
-      }).format(new Date(civilMidnightUtc(zone, y, m, d))),
+      safeFormatDateTime(
+        new Date(civilMidnightUtc(safeZone, y, m, d)),
+        "es",
+        {
+          timeZone: safeZone,
+          month: "long",
+          year: "numeric",
+        },
+        civil,
+      ),
     );
   }
-  const dates = weekDays(zone, civil);
+  const dates = weekDays(safeZone, civil);
   const [y0, m0, d0] = parseCivil(dates[0]);
   const [y6, m6, d6] = parseCivil(dates[6]);
-  const startLabel = new Intl.DateTimeFormat("es", {
-    timeZone: zone,
-    day: "numeric",
-    month: "short",
-  }).format(new Date(civilMidnightUtc(zone, y0, m0, d0)));
-  const endLabel = new Intl.DateTimeFormat("es", {
-    timeZone: zone,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(civilMidnightUtc(zone, y6, m6, d6)));
+  const startLabel = safeFormatDateTime(
+    new Date(civilMidnightUtc(safeZone, y0, m0, d0)),
+    "es",
+    {
+      timeZone: safeZone,
+      day: "numeric",
+      month: "short",
+    },
+    dates[0],
+  );
+  const endLabel = safeFormatDateTime(
+    new Date(civilMidnightUtc(safeZone, y6, m6, d6)),
+    "es",
+    {
+      timeZone: safeZone,
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    },
+    dates[6],
+  );
   return `${startLabel} – ${endLabel}`;
 }
 
@@ -359,8 +398,15 @@ export function blocksForDay(
     const startMs = Date.parse(block.startsAt);
     const endMs = Date.parse(block.endsAt);
     if (endMs <= fromMs || startMs >= untilMs) continue;
-    const startMin = Math.max(0, Math.round((startMs - fromMs) / 60_000));
-    const endMin = Math.min(1440, Math.round((endMs - fromMs) / 60_000));
+    const startMin = minuteOfInstantInDay(zone, civil, block.startsAt);
+    let endMin = minuteOfInstantInDay(zone, civil, block.endsAt);
+    if (endMin <= startMin && startMin < 1440) {
+      const spanMin = Math.max(
+        1,
+        Math.round((Math.min(endMs, untilMs) - Math.max(startMs, fromMs)) / 60_000),
+      );
+      endMin = Math.min(1440, startMin + spanMin);
+    }
     if (endMin <= startMin) continue;
 
     const hideReason = block.blockAccountId === null && viewerRole !== "owner";
@@ -449,8 +495,15 @@ export function buildDailyTimeline(params: {
     const endMs = Date.parse(state.endsAt);
     if (endMs <= fromMs || startMs >= untilMs) continue;
 
-    const startMin = Math.max(0, Math.round((startMs - fromMs) / 60_000));
-    const endMin = Math.min(1440, Math.round((endMs - fromMs) / 60_000));
+    const startMin = minuteOfInstantInDay(zone, civil, state.startsAt);
+    let endMin = minuteOfInstantInDay(zone, civil, state.endsAt);
+    if (endMin <= startMin && startMin < 1440 && endMs > startMs) {
+      const spanMin = Math.max(
+        1,
+        Math.round((Math.min(endMs, untilMs) - Math.max(startMs, fromMs)) / 60_000),
+      );
+      endMin = Math.min(1440, startMin + spanMin);
+    }
 
     if (state.status !== "cancelled") {
       occupiedVisits.push({ startMin, endMin });

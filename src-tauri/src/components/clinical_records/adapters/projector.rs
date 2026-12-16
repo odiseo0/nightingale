@@ -480,6 +480,14 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
             json(value)?,
             value.version,
         )?,
+        remote::RemoteState::PediatricDentalPreventiveRecord(value) => patient_row(
+            "pediatric_dental_preventive_record",
+            id(&value.record_id),
+            id(&value.patient_id),
+            vec![],
+            json(value)?,
+            value.version,
+        )?,
         remote::RemoteState::PediatricDevelopmentAssessment(value) => {
             let state = PediatricDevelopmentAssessment {
                 assessment_id: id(&value.assessment_id),
@@ -580,6 +588,7 @@ impl RemoteProjector for ClinicalProjector {
             "clinical_dental_periodontal_chart_view",
             "clinical_dental_session_note_view",
             "clinical_dental_lab_order_view",
+            "clinical_pediatric_dental_preventive_view",
             "clinical_pediatric_development_view",
             "clinical_pediatric_screening_view",
         ] {

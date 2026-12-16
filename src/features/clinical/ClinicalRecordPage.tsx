@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -17,6 +17,7 @@ import {
   Users,
 } from "@phosphor-icons/react";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
+import { formatPatientDisplayName } from "../../shared/ui/format";
 import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
 import {
   listAppointments,
@@ -49,10 +50,10 @@ import ClinicalPediatricSection from "./ClinicalPediatricSection";
 import ClinicalProfileSection from "./ClinicalProfileSection";
 import ClinicalRiskSection from "./ClinicalRiskSection";
 import ClinicalSpecialtySection from "./ClinicalSpecialtySection";
+import { ClinicalEncounterModal, ClinicalNoteModal } from "./ClinicalVisitModals";
 import ClinicalVisitsSection from "./ClinicalVisitsSection";
 import {
   findPediatricEncounters,
-  isInfantEligibleForFirstPediatricVisit,
 } from "./pediatric-helpers";
 import {
   canReadSection,
@@ -64,7 +65,9 @@ import {
   clinicalIdentityLine,
   hasAnyClinicalRead,
   isDentistryModuleEnabled,
+  isPediatricDentistryComposed,
   isPediatricsModuleEnabled,
+  localTodayIso,
   resolveRequestedSection,
   visibleChartSectionGroups,
   type ChartGlyph,
@@ -100,7 +103,7 @@ function renderSectionGlyph(glyph: ChartGlyph) {
 }
 
 function fullPatientName(profile: ProfileState | null): string {
-  return profile?.fullName?.trim() || "Paciente";
+  return formatPatientDisplayName(profile?.fullName);
 }
 
 /** T19–T21 · Ficha clínica del paciente con navegación agrupada y permisos independientes por sección. */
@@ -153,12 +156,20 @@ export default function ClinicalRecordPage() {
   const [dentalFindings, setDentalFindings] = useState<
     api.EntityView<api.DentalFindingState>[]
   >([]);
+  const [hasExtraPediatricHistory, setHasExtraPediatricHistory] = useState(false);
+  const [hasExtraDentalHistory, setHasExtraDentalHistory] = useState(false);
   const [appointments, setAppointments] = useState<AppointmentRow<AppointmentState>[]>([]);
   const [lastVisit, setLastVisit] = useState<api.LastVisitState | null>(null);
   const [measurementsSummary, setMeasurementsSummary] = useState<api.MeasurementState[]>([]);
   const [history, setHistory] = useState<api.HistoryPage | null>(null);
   const [sectionErrors, setSectionErrors] = useState<Partial<Record<ChartSectionId, string>>>({});
   const [historyOrigin, setHistoryOrigin] = useState(false);
+  const [noteModalOpen, setNoteModalOpen] = useState(false);
+  const [editingNoteRow, setEditingNoteRow] = useState<api.EntityView<api.NoteState> | null>(null);
+  const [encounterModalOpen, setEncounterModalOpen] = useState(false);
+  const [editingEncounterRow, setEditingEncounterRow] =
+    useState<api.EntityView<api.EncounterState> | null>(null);
+  const loadGenRef = useRef(0);
 
   const resetAllPatientState = useCallback(() => {
     setPatientProfile(null);
@@ -184,6 +195,8 @@ export default function ClinicalRecordPage() {
     setSpecialtyTemplateVersions([]);
     setSpecialtyRecords([]);
     setDentalFindings([]);
+    setHasExtraPediatricHistory(false);
+    setHasExtraDentalHistory(false);
     setEnabledSpecialtyModules([]);
     setAppointments([]);
     setLastVisit(null);
@@ -191,10 +204,16 @@ export default function ClinicalRecordPage() {
     setHistory(null);
     setSectionErrors({});
     setHistoryOrigin(false);
+    setNoteModalOpen(false);
+    setEditingNoteRow(null);
+    setEncounterModalOpen(false);
+    setEditingEncounterRow(null);
   }, []);
 
   const loadClinicalRecord = useCallback(async () => {
     if (!patientId) return;
+    const gen = ++loadGenRef.current;
+    const stale = () => gen !== loadGenRef.current;
     setLoadState("loading");
     setFatalError(null);
 
@@ -212,11 +231,13 @@ export default function ClinicalRecordPage() {
           shows: 50,
         }).catch(() => ({ items: [] })),
       ]);
+      if (stale()) return;
       setAppointments(apptsRes.items);
 
+      const accountModules = accountRes?.account?.enabledSpecialtyModules ?? [];
       if (accountRes?.account) {
         setZone(accountRes.account.timeZone);
-        setEnabledSpecialtyModules(accountRes.account.enabledSpecialtyModules ?? []);
+        setEnabledSpecialtyModules(accountModules);
       }
       if (accountRes?.viewerRole) {
         setRole(accountRes.viewerRole);
@@ -244,7 +265,7 @@ export default function ClinicalRecordPage() {
       }
 
       const nextErrors: Partial<Record<ChartSectionId, string>> = {};
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = localTodayIso();
 
       if (canReadSection(perms.clinicalProfile)) {
         try {
@@ -252,9 +273,11 @@ export default function ClinicalRecordPage() {
             api.getClinicalProfile(patientId, todayIso) as Promise<api.ClinicalProfileState>,
             api.getClinicalProfileView(patientId).catch(() => null),
           ]);
+          if (stale()) return;
           setClinicalProfile(prof);
           setClinicalProfileView(profView);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.clinicalProfile = clinicalErrorMessage(err);
         }
       }
@@ -265,9 +288,11 @@ export default function ClinicalRecordPage() {
             api.listConditions(patientId) as Promise<api.EntityView<api.ConditionState>[]>,
             api.getSectionReview(patientId, "conditions"),
           ]);
+          if (stale()) return;
           setConditions(condRows);
           setConditionReview(condRev);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.conditions = clinicalErrorMessage(err);
         }
       }
@@ -278,22 +303,30 @@ export default function ClinicalRecordPage() {
             api.listAllergies(patientId) as Promise<api.EntityView<api.AllergyState>[]>,
             api.getSectionReview(patientId, "allergies"),
           ]);
+          if (stale()) return;
           setAllergies(allergyRows);
           setAllergyReview(allergyRev);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.allergies = clinicalErrorMessage(err);
         }
       }
 
       if (canReadSection(perms.encounters)) {
         try {
-          const [encRows, last] = await Promise.all([
+          const checkExtraPed = !isPediatricsModuleEnabled(accountModules);
+          const [encRows, last, devRows, scrRows] = await Promise.all([
             api.listEncounters(patientId) as Promise<api.EntityView<api.EncounterState>[]>,
             api.getLastVisit(patientId) as Promise<api.LastVisitState>,
+            checkExtraPed ? api.listPediatricDevelopment(patientId).catch(() => []) : Promise.resolve([]),
+            checkExtraPed ? api.listPediatricScreenings(patientId).catch(() => []) : Promise.resolve([]),
           ]);
+          if (stale()) return;
           setEncounters(encRows);
           setLastVisit(last);
+          setHasExtraPediatricHistory(devRows.length > 0 || scrRows.length > 0);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.encounters = clinicalErrorMessage(err);
         }
       }
@@ -304,9 +337,11 @@ export default function ClinicalRecordPage() {
             api.getMeasurementSummary(patientId) as Promise<api.MeasurementState[]>,
             api.listMeasurementViews(patientId).catch(() => []),
           ]);
+          if (stale()) return;
           setMeasurementsSummary(summary);
           setMeasurements(measViews);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.measurements = clinicalErrorMessage(err);
         }
       }
@@ -314,8 +349,10 @@ export default function ClinicalRecordPage() {
       if (canReadSection(perms.notes)) {
         try {
           const noteRows = (await api.listNotes(patientId)) as api.EntityView<api.NoteState>[];
+          if (stale()) return;
           setNotes(noteRows);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.notes = clinicalErrorMessage(err);
         }
       }
@@ -325,8 +362,10 @@ export default function ClinicalRecordPage() {
           const antRows = (await api.listAntecedents(
             patientId,
           )) as api.EntityView<api.AntecedentState>[];
+          if (stale()) return;
           setAntecedents(antRows);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.antecedents = clinicalErrorMessage(err);
         }
       }
@@ -336,8 +375,10 @@ export default function ClinicalRecordPage() {
           const immRows = (await api.listImmunizations(
             patientId,
           )) as api.EntityView<api.ImmunizationState>[];
+          if (stale()) return;
           setImmunizations(immRows);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.immunizations = clinicalErrorMessage(err);
         }
       }
@@ -347,8 +388,10 @@ export default function ClinicalRecordPage() {
           const medRows = (await api.listDeclaredMedications(
             patientId,
           )) as api.EntityView<api.DeclaredMedicationState>[];
+          if (stale()) return;
           setDeclaredMedications(medRows);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.declaredMedications = clinicalErrorMessage(err);
         }
       }
@@ -358,8 +401,10 @@ export default function ClinicalRecordPage() {
           const planRows = (await api.listCarePlans(
             patientId,
           )) as api.EntityView<api.CarePlanState>[];
+          if (stale()) return;
           setCarePlans(planRows);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.carePlans = clinicalErrorMessage(err);
         }
       }
@@ -369,15 +414,18 @@ export default function ClinicalRecordPage() {
           const reportRows = (await api.listDiagnosticReports(
             patientId,
           )) as api.EntityView<api.DiagnosticReportState>[];
+          if (stale()) return;
           setDiagnosticReports(reportRows);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.diagnosticReports = clinicalErrorMessage(err);
         }
       }
 
       if (canReadSection(perms.specialtyTemplates)) {
         try {
-          const [tplRows, tplVers, recRows, dentalRows] = await Promise.all([
+          const checkExtraDental = !isDentistryModuleEnabled(accountModules);
+          const [tplRows, tplVers, recRows, dentalRows, perioRows, sessionRows, labRows, prevRows] = await Promise.all([
             api.listSpecialtyTemplates() as Promise<
               api.EntityView<api.SpecialtyTemplateState>[]
             >,
@@ -388,12 +436,21 @@ export default function ClinicalRecordPage() {
             api.listDentalFindings(patientId) as Promise<
               api.EntityView<api.DentalFindingState>[]
             >,
+            checkExtraDental ? api.listDentalPeriodontalCharts(patientId).catch(() => []) : Promise.resolve([]),
+            checkExtraDental ? api.listDentalSessionNotes(patientId).catch(() => []) : Promise.resolve([]),
+            checkExtraDental ? api.listDentalLabOrders(patientId).catch(() => []) : Promise.resolve([]),
+            checkExtraDental ? api.listPediatricDentalPreventive(patientId).catch(() => []) : Promise.resolve([]),
           ]);
+          if (stale()) return;
           setSpecialtyTemplates(tplRows);
           setSpecialtyTemplateVersions(tplVers);
           setSpecialtyRecords(recRows);
           setDentalFindings(dentalRows);
+          setHasExtraDentalHistory(
+            perioRows.length > 0 || sessionRows.length > 0 || labRows.length > 0 || prevRows.length > 0,
+          );
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.specialtyTemplates = clinicalErrorMessage(err);
         }
       }
@@ -401,8 +458,10 @@ export default function ClinicalRecordPage() {
       if (docPerms?.clinicalDocumentsRead === "granted") {
         try {
           const docRows = await listClinicalDocuments({ patientId });
+          if (stale()) return;
           setClinicalDocuments(docRows);
         } catch (err: unknown) {
+          if (stale()) return;
           nextErrors.clinicalDocuments = clinicalErrorMessage(err);
         }
       }
@@ -413,16 +472,20 @@ export default function ClinicalRecordPage() {
           page: 1,
           shows: 200,
         })) as api.HistoryPage;
+        if (stale()) return;
         // Conserva referencias tipadas (sourceSection) para estado actual local, no una historia completa.
         const filteredItems = hist.items.filter((item) => Boolean(item.sourceSection));
         setHistory({ ...hist, items: filteredItems });
       } catch (err: unknown) {
+        if (stale()) return;
         nextErrors.history = clinicalErrorMessage(err);
       }
 
+      if (stale()) return;
       setSectionErrors(nextErrors);
       setLoadState("ready");
     } catch (err: unknown) {
+      if (stale()) return;
       setFatalError(clinicalErrorMessage(err));
       setLoadState("error");
     }
@@ -431,6 +494,9 @@ export default function ClinicalRecordPage() {
   useEffect(() => {
     resetAllPatientState();
     void loadClinicalRecord();
+    return () => {
+      loadGenRef.current += 1;
+    };
   }, [patientId, resetAllPatientState, loadClinicalRecord]);
 
   if (!patientId) {
@@ -441,16 +507,34 @@ export default function ClinicalRecordPage() {
     );
   }
 
+  const pediatricsModuleActive = isPediatricsModuleEnabled(enabledSpecialtyModules);
+  const dentistryModuleActive = isDentistryModuleEnabled(enabledSpecialtyModules);
+  const pediatricDentistryActive = isPediatricDentistryComposed(enabledSpecialtyModules);
+  const hasPediatricHistory = findPediatricEncounters(encounters).length > 0 || hasExtraPediatricHistory;
+  const hasDentalHistory = dentalFindings.length > 0 || hasExtraDentalHistory;
+  const showPediatric =
+    canReadSection(permissions?.encounters ?? "none") &&
+    (pediatricsModuleActive || hasPediatricHistory);
+  const showDental =
+    canReadSection(permissions?.specialtyTemplates ?? "none") &&
+    (dentistryModuleActive || hasDentalHistory);
+
   const requestedSection = searchParams.get("seccion");
   const selectedRecordId = searchParams.get("registro");
   const initialAppointmentId = searchParams.get("cita");
   const rawCreate = searchParams.get("crear");
   const initialCreateType: DocumentType | null =
-    rawCreate === "prescription" || rawCreate === "diagnostic_order" ? rawCreate : null;
+    rawCreate === "prescription" ||
+    rawCreate === "diagnostic_order" ||
+    rawCreate === "parent_guidance" ||
+    rawCreate === "informed_consent"
+      ? rawCreate
+      : null;
   const { section: activeSection, denied: sectionDenied } = resolveRequestedSection(
     requestedSection,
     permissions,
     clinicalDocumentPermissions,
+    { showPediatric, showDental },
   );
 
   function selectSection(section: ChartSectionId, recordId?: string, fromHistory = false) {
@@ -485,19 +569,6 @@ export default function ClinicalRecordPage() {
   const patientName = fullPatientName(patientProfile);
   const identityLine = clinicalIdentityLine(patientProfile, identifiers);
   const birthDate = clinicalProfile?.birthDate ?? patientProfile?.birthDate ?? null;
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const pediatricsModuleActive = isPediatricsModuleEnabled(enabledSpecialtyModules);
-  const dentistryModuleActive = isDentistryModuleEnabled(enabledSpecialtyModules);
-  const hasPediatricHistory = findPediatricEncounters(encounters).length > 0;
-  const hasDentalHistory = dentalFindings.length > 0;
-  const showPediatric =
-    canReadSection(permissions?.encounters ?? "none") &&
-    ((pediatricsModuleActive &&
-      (hasPediatricHistory || isInfantEligibleForFirstPediatricVisit(birthDate, todayIso))) ||
-      hasPediatricHistory);
-  const showDental =
-    canReadSection(permissions?.specialtyTemplates ?? "none") &&
-    (dentistryModuleActive || hasDentalHistory);
   const navGroups = visibleChartSectionGroups(
     permissions,
     showPediatric,
@@ -538,22 +609,30 @@ export default function ClinicalRecordPage() {
 
           <div className="toolbar" role="group" aria-label="Acciones clínicas">
             {canWriteNotes && (
-              <Link
+              <button
+                type="button"
                 className="btn"
-                to={`/paciente/${patientId}/clinica/notes/nuevo`}
+                onClick={() => {
+                  setEditingNoteRow(null);
+                  setNoteModalOpen(true);
+                }}
               >
                 <PencilSimple size={16} aria-hidden="true" />
                 Nueva nota
-              </Link>
+              </button>
             )}
             {canWriteEncounters && (
-              <Link
+              <button
+                type="button"
                 className="btn btn--primary"
-                to={`/paciente/${patientId}/clinica/encounters/nuevo`}
+                onClick={() => {
+                  setEditingEncounterRow(null);
+                  setEncounterModalOpen(true);
+                }}
               >
                 <Plus size={16} aria-hidden="true" />
                 Registrar atención
-              </Link>
+              </button>
             )}
           </div>
         </header>
@@ -713,7 +792,14 @@ export default function ClinicalRecordPage() {
                 carePlans={carePlans}
                 lastVisit={lastVisit}
                 measurementsSummary={measurementsSummary}
+                dentalFindingsCount={dentalFindings.length}
+                pediatricsModuleActive={pediatricsModuleActive}
+                hasPediatricHistory={hasPediatricHistory}
                 onSelectSection={(sec, recId) => selectSection(sec, recId)}
+                onEditEncounter={(row) => {
+                  setEditingEncounterRow(row);
+                  setEncounterModalOpen(true);
+                }}
               />
             ) : activeSection === "history" ? (
               <ClinicalHistoryPanel
@@ -774,6 +860,24 @@ export default function ClinicalRecordPage() {
                 onSelectId={selectRecordInCurrentSection}
                 onJumpToRecord={(sec, recId) => selectSection(sec, recId)}
                 onChanged={loadClinicalRecord}
+                onOpenCreate={() => {
+                  if (activeSection === "notes") {
+                    setEditingNoteRow(null);
+                    setNoteModalOpen(true);
+                  } else {
+                    setEditingEncounterRow(null);
+                    setEncounterModalOpen(true);
+                  }
+                }}
+                onOpenEdit={(row) => {
+                  if (activeSection === "notes") {
+                    setEditingNoteRow(row as api.EntityView<api.NoteState>);
+                    setNoteModalOpen(true);
+                  } else {
+                    setEditingEncounterRow(row as api.EntityView<api.EncounterState>);
+                    setEncounterModalOpen(true);
+                  }
+                }}
               />
             ) : activeSection === "antecedents" || activeSection === "immunizations" ? (
               <ClinicalBackgroundSection
@@ -831,6 +935,7 @@ export default function ClinicalRecordPage() {
                 patientName={patientName}
                 zone={zone}
                 writable={canWriteChartSection(permissions, "carePlans")}
+                dentistryModuleActive={dentistryModuleActive}
                 canReadEncounters={canReadSection(permissions.encounters)}
                 canReadConditions={canReadSection(permissions.conditions)}
                 encounters={encounters}
@@ -848,6 +953,7 @@ export default function ClinicalRecordPage() {
                 patientName={patientName}
                 zone={zone}
                 writable={canWriteChartSection(permissions, "diagnosticReports")}
+                dentistryModuleActive={dentistryModuleActive}
                 canReadEncounters={canReadSection(permissions.encounters)}
                 encounters={encounters}
                 rows={diagnosticReports}
@@ -862,11 +968,14 @@ export default function ClinicalRecordPage() {
                 patientId={patientId}
                 patientName={patientName}
                 identityLine={identityLine}
+                birthDate={birthDate}
                 zone={zone}
                 role={role}
                 canDraft={
                   clinicalDocumentPermissions?.clinicalDocumentsDraft === "granted"
                 }
+                pediatricsModuleActive={pediatricsModuleActive}
+                dentistryModuleActive={dentistryModuleActive}
                 rows={clinicalDocuments}
                 identifiers={identifiers}
                 appointments={appointments}
@@ -929,10 +1038,13 @@ export default function ClinicalRecordPage() {
               <ClinicalDentalSection
                 patientId={patientId}
                 patientName={patientName}
+                patientBirthDate={birthDate}
+                pediatricDentistryActive={pediatricDentistryActive}
                 zone={zone}
                 writable={dentistryModuleActive && canWriteChartSection(permissions, "dental")}
                 moduleInactive={!dentistryModuleActive}
                 canReadEncounters={canReadSection(permissions.encounters)}
+                appointments={appointments}
                 encounters={encounters}
                 rows={dentalFindings}
                 error={sectionErrors.specialtyTemplates ?? null}
@@ -953,6 +1065,47 @@ export default function ClinicalRecordPage() {
             )}
           </div>
         </div>
+      )}
+
+      {permissions && (
+        <>
+          <ClinicalNoteModal
+            open={noteModalOpen}
+            patientId={patientId}
+            patientName={patientName}
+            identityLine={identityLine}
+            zone={zone}
+            canReadEncounters={canReadSection(permissions.encounters)}
+            encounters={encounters}
+            editingRow={editingNoteRow}
+            onClose={() => {
+              setNoteModalOpen(false);
+              setEditingNoteRow(null);
+            }}
+            onSaved={async () => {
+              await loadClinicalRecord();
+            }}
+          />
+
+          <ClinicalEncounterModal
+            open={encounterModalOpen}
+            patientId={patientId}
+            patientName={patientName}
+            identityLine={identityLine}
+            zone={zone}
+            canReadAllergies={canReadSection(permissions.allergies)}
+            allergies={allergies}
+            appointments={appointments}
+            editingRow={editingEncounterRow}
+            onClose={() => {
+              setEncounterModalOpen(false);
+              setEditingEncounterRow(null);
+            }}
+            onSaved={async () => {
+              await loadClinicalRecord();
+            }}
+          />
+        </>
       )}
     </article>
   );

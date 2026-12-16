@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { safeFormatDateTime } from "../../shared/ui/format";
 import { CircleNotch, Plus } from "@phosphor-icons/react";
 import {
   listAppointments,
@@ -101,12 +102,15 @@ const SCROLL_KEY = "semana:scroll";
 
 function formatShortWeekday(zone: string, civil: string): string {
   const [y, m, d] = civil.split("-").map(Number);
-  const raw = new Intl.DateTimeFormat("es", {
-    timeZone: zone,
-    weekday: "short",
-  })
-    .format(new Date(civilMidnightUtc(zone, y, m, d)))
-    .replace(".", "");
+  const raw = safeFormatDateTime(
+    new Date(civilMidnightUtc(zone, y, m, d)),
+    "es",
+    {
+      timeZone: zone,
+      weekday: "short",
+    },
+    "",
+  ).replace(".", "");
   return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
 }
 
@@ -531,22 +535,24 @@ export default function WeekPage({
                 }
 
                 const duration = item.endMin - item.startMin;
+                const isBrief = duration < 25;
                 return (
                   <button
                     key={item.key}
                     type="button"
-                    className="week-event"
+                    className={isBrief ? "week-event week-event--brief" : "week-event"}
                     data-tone={item.tone}
                     style={style}
                     aria-label={item.detail}
                     title={item.detail}
                     onClick={() => onOpenAppointment(item.appointmentId)}
                   >
-                    <span className="week-card-name">
-                      {duration < 25 ? `${formatClockMinute(item.startMin)} ` : ""}
-                      {item.patientName}
-                    </span>
-                    {duration >= 25 && (
+                    <span className="week-card-name">{item.patientName}</span>
+                    {isBrief ? (
+                      <time className="week-event-time" dateTime={formatClockMinute(item.startMin)}>
+                        {formatClockMinute(item.startMin)}
+                      </time>
+                    ) : (
                       <span className="week-event-text">
                         {formatClockMinute(item.startMin)} – {formatClockMinute(item.endMin)}
                       </span>

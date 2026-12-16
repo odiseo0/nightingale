@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CalendarBlank, FileText, Info, MapPin, Phone, Plus } from "@phosphor-icons/react";
+import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
 import {
   getAppointment,
   getHistory,
@@ -35,6 +36,7 @@ import { avatarToneFor, initialsFor } from "../../app/navigation";
 import {
   extractActiveAllergies,
   extractEncounterPreparation,
+  resolveAppointmentClinicalSection,
   type ActiveAllergySummary,
   type EncounterPreparation,
 } from "./appointment-helpers";
@@ -87,6 +89,7 @@ export default function AppointmentDetail({
   } | null>(null);
   const [permissions, setPermissions] = useState<ClinicalPermissions | null>(null);
   const [docPermissions, setDocPermissions] = useState<ClinicalDocumentPermissions | null>(null);
+  const [enabledSpecialtyModules, setEnabledSpecialtyModules] = useState<SpecialtyModule[]>([]);
   const [appointmentDocs, setAppointmentDocs] = useState<ClinicalDocumentView[]>([]);
   const [allergies, setAllergies] = useState<ActiveAllergySummary[]>([]);
   const [encounterPrep, setEncounterPrep] = useState<EncounterPreparation>({
@@ -202,11 +205,12 @@ export default function AppointmentDetail({
     const targetStartsAt = state.startsAt;
     let cancelled = false;
 
-    void getClinicalAccess()
-      .then(async ({ clinicalPermissions, clinicalDocumentPermissions }) => {
+    void Promise.all([getClinicalAccess(), getAccountView().catch(() => null)])
+      .then(async ([{ clinicalPermissions, clinicalDocumentPermissions }, accountRes]) => {
         if (cancelled) return;
         setPermissions(clinicalPermissions);
         setDocPermissions(clinicalDocumentPermissions ?? null);
+        setEnabledSpecialtyModules(accountRes?.account?.enabledSpecialtyModules ?? []);
 
         const tasks: Promise<void>[] = [];
         if (clinicalDocumentPermissions?.clinicalDocumentsRead === "granted") {
@@ -312,9 +316,14 @@ export default function AppointmentDetail({
     if (mode === "record") {
       navigate(`/paciente/${state.patientId}/clinica/encounters/nuevo?cita=${state.appointmentId}`);
     } else {
-      const targetQuery = encounterPrep.linkedEncounterId
-        ? `?seccion=encounters&registro=${encounterPrep.linkedEncounterId}`
-        : "?seccion=encounters";
+      const targetQuery = resolveAppointmentClinicalSection({
+        enabledSpecialtyModules,
+        permissions,
+        hasLinkedEncounter: encounterPrep.hasLinkedEncounter,
+        linkedEncounterId: encounterPrep.linkedEncounterId,
+        patientBirthDate: patientProfile?.birthDate ?? null,
+        todayIso: new Date().toISOString().slice(0, 10),
+      });
       navigate(`/paciente/${state.patientId}/clinica${targetQuery}`);
     }
   }
@@ -572,8 +581,17 @@ export default function AppointmentDetail({
         row={row}
         patientName={patientName}
         zone={zone}
-        onKeptAccepted={(message) => {
+        onKeptAccepted={(message, discardedDraft) => {
           setConflictOpen(false);
+          if (discardedDraft) {
+            onMutated?.();
+            if (onNavigateAway) {
+              onNavigateAway();
+            } else {
+              navigate("/agenda", { replace: true });
+            }
+            return;
+          }
           setNotice(message);
           void loadAppointment();
           onMutated?.();

@@ -390,9 +390,22 @@ impl SyncEngine<'_> {
         })?;
 
         for id in candidates {
-            dispatcher
+            match dispatcher
                 .recover(credential, scope, &id, clock, ids)
-                .await?;
+                .await
+            {
+                Ok(_) => {}
+                Err(error @ (DispatchFailure::AccessDenied | DispatchFailure::AccessChanged)) => {
+                    return Err(error);
+                }
+                Err(DispatchFailure::Remote(error))
+                    if matches!(error.status, Some(401 | 403))
+                        || (error.status.is_none() && error.code == APICode::TemporaryFailure) =>
+                {
+                    return Err(DispatchFailure::Remote(error));
+                }
+                Err(DispatchFailure::Remote(_)) | Err(DispatchFailure::Local(_)) => continue,
+            }
         }
 
         phase(SyncPhase::Sending)?;

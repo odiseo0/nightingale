@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   addDentalTreatment,
@@ -39,7 +40,7 @@ import {
 interface FindingModalProps {
   open: boolean;
   patientId: string;
-  patientName: string;
+  patientName?: string;
   zone: string;
   toothFdi: number;
   allFindings: EntityView<DentalFindingState>[];
@@ -53,7 +54,6 @@ interface FindingModalProps {
 export function DentalFindingEditorModal({
   open,
   patientId,
-  patientName,
   zone,
   toothFdi,
   allFindings,
@@ -183,7 +183,6 @@ export function DentalFindingEditorModal({
       onClose={onClose}
       maxWidth={540}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-finding`}
         className="clinical-editor-form"
@@ -312,12 +311,11 @@ export function DentalFindingEditorModal({
 
 export function DentalFindingResolveModal({
   row,
-  patientName,
   onClose,
   onResolved,
 }: {
   row: EntityView<DentalFindingState> | null;
-  patientName: string;
+  patientName?: string;
   onClose: () => void;
   onResolved: () => Promise<void>;
 }) {
@@ -356,12 +354,11 @@ export function DentalFindingResolveModal({
       onClose={onClose}
       maxWidth={480}
     >
-      <p className="muted">
-        {patientName}
-        {state
-          ? ` · Pieza ${state.toothFdi} (${DENTAL_FINDING_KIND_LABELS[state.findingKind]})`
-          : ""}
-      </p>
+      {state && (
+        <p className="muted">
+          Pieza {state.toothFdi} ({DENTAL_FINDING_KIND_LABELS[state.findingKind]})
+        </p>
+      )}
       {error && (
         <p className="notice" role="alert">
           {error}
@@ -390,7 +387,8 @@ export function DentalFindingResolveModal({
 interface TreatmentModalProps {
   open: boolean;
   patientId: string;
-  patientName: string;
+  patientName?: string;
+  zone?: string;
   findingId: string;
   toothFdi: number;
   editingRow: EntityView<DentalTreatmentState> | null;
@@ -402,7 +400,7 @@ interface TreatmentModalProps {
 export function DentalTreatmentEditorModal({
   open,
   patientId,
-  patientName,
+  zone,
   findingId,
   toothFdi,
   editingRow,
@@ -514,7 +512,6 @@ export function DentalTreatmentEditorModal({
       onClose={onClose}
       maxWidth={520}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-treatment`}
         className="clinical-editor-form"
@@ -572,12 +569,12 @@ export function DentalTreatmentEditorModal({
             <label htmlFor={`${formId}-performed-date`}>
               Fecha de realización <span aria-hidden="true">*</span>
             </label>
-            <input
+            <DatePicker
               id={`${formId}-performed-date`}
-              type="date"
+              timeZone={zone}
               required
               value={performedDate}
-              onChange={(e) => setPerformedDate(e.target.value)}
+              onChange={setPerformedDate}
             />
           </div>
         )}
@@ -611,12 +608,11 @@ export type DentalInvalidateTarget =
 
 export function DentalInvalidateModal({
   target,
-  patientName,
   onClose,
   onInvalidated,
 }: {
   target: DentalInvalidateTarget | null;
-  patientName: string;
+  patientName?: string;
   onClose: () => void;
   onInvalidated: () => Promise<void>;
 }) {
@@ -673,7 +669,6 @@ export function DentalInvalidateModal({
       alert
       maxWidth={500}
     >
-      <p className="muted">{patientName}</p>
       {target?.kind === "finding" &&
         visibleClinical(target.row) &&
         isPreexistingFinding(visibleClinical(target.row)!) && (

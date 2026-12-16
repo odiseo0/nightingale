@@ -73,6 +73,10 @@ pub struct DentalPeriodontalChart {
     pub summary: PeriodontalChartSummary,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -142,26 +146,45 @@ fn format_decimal_2(num: i128, den: i128) -> String {
     }
 }
 
-fn parse_hundredths(value: &str) -> Result<i128> {
+pub(crate) fn parse_hundredths(value: &str) -> Result<i128> {
     let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(ClinicalError::validation());
+    }
     let (neg, rest) = match trimmed.strip_prefix('-') {
         Some(r) => (true, r),
         None => (false, trimmed),
     };
     let (int_str, frac_str) = match rest.split_once('.') {
         Some((i, f)) => (i, f),
-        None => (rest, "00"),
+        None => (rest, ""),
     };
-    let int_val: i128 = int_str.parse().map_err(|_| ClinicalError::validation())?;
-    let mut frac_padded = frac_str.to_owned();
-    while frac_padded.len() < 2 {
-        frac_padded.push('0');
+    if int_str.is_empty()
+        || !int_str.bytes().all(|b| b.is_ascii_digit())
+        || !frac_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(ClinicalError::validation());
     }
-    let frac_val: i128 = frac_padded[..2]
-        .parse()
-        .map_err(|_| ClinicalError::validation())?;
-    let total = int_val * 100 + frac_val;
-    Ok(if neg { -total } else { total })
+    let int_val: i128 = int_str.parse().map_err(|_| ClinicalError::validation())?;
+    let mut frac_chars = frac_str.chars();
+    let d1 = frac_chars
+        .next()
+        .and_then(|c| c.to_digit(10))
+        .unwrap_or(0) as i128;
+    let d2 = frac_chars
+        .next()
+        .and_then(|c| c.to_digit(10))
+        .unwrap_or(0) as i128;
+    let frac_val = d1 * 10 + d2;
+    let total = int_val
+        .checked_mul(100)
+        .and_then(|v| v.checked_add(frac_val))
+        .ok_or_else(ClinicalError::validation)?;
+    if neg {
+        total.checked_neg().ok_or_else(ClinicalError::validation)
+    } else {
+        Ok(total)
+    }
 }
 
 fn validate_and_build_teeth(inputs: &[PeriodontalToothInput]) -> Result<Vec<PeriodontalTooth>> {
@@ -357,7 +380,8 @@ pub fn compare_periodontal_charts_pure(
     }
 
     let delta_hundredths = parse_hundredths(&current.summary.bop_percent)?
-        - parse_hundredths(&baseline.summary.bop_percent)?;
+        .checked_sub(parse_hundredths(&baseline.summary.bop_percent)?)
+        .ok_or_else(ClinicalError::validation)?;
 
     Ok(DentalPeriodontalComparison {
         patient_id: current.patient_id.clone(),
@@ -459,6 +483,14 @@ impl ClinicalRecords<'_> {
                     .unwrap_or(Value::Null),
             )
             .map_err(|_| ClinicalError::validation())?,
+            created_at: serde_json::from_value(
+                value.get("createdAt").cloned().unwrap_or(Value::Null),
+            )
+            .map_err(|_| ClinicalError::validation())?,
+            updated_at: serde_json::from_value(
+                value.get("updatedAt").cloned().unwrap_or(Value::Null),
+            )
+            .map_err(|_| ClinicalError::validation())?,
             version: serde_json::from_value(
                 value
                     .get("version")
@@ -529,8 +561,15 @@ impl ClinicalRecords<'_> {
             summary,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::Encounters, chart.encounter_id.as_deref())?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -540,7 +579,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(chart.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: json!({
                     "patientId": input.patient_id,
@@ -698,5 +737,19 @@ impl ClinicalRecords<'_> {
             return Err(ClinicalError::validation());
         }
         compare_periodontal_charts_pure(&baseline, &current)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_hundredths;
+
+    #[test]
+    fn parse_hundredths_rejects_multibyte_utf8_and_overflow_without_panicking() {
+        assert_eq!(parse_hundredths("12.50").unwrap(), 1250);
+        assert_eq!(parse_hundredths("-3.5").unwrap(), -350);
+        assert!(parse_hundredths("1.1á").is_err());
+        assert!(parse_hundredths("0.€").is_err());
+        assert!(parse_hundredths("999999999999999999999999999999999999999.00").is_err());
     }
 }

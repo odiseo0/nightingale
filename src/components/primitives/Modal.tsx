@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { X } from "@phosphor-icons/react";
 
 interface Props {
@@ -50,6 +50,7 @@ export default function Modal({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
   const pressedOutsideRef = useRef(false);
+  const [nativeCloseTick, setNativeCloseTick] = useState(0);
   const generatedHeadingId = useId();
   const effectiveLabelledBy = title ? generatedHeadingId : labelledBy;
 
@@ -66,7 +67,33 @@ export default function Modal({
         dialog.querySelector<HTMLElement>("[autofocus]") ??
         headingRef.current;
       target?.focus({ preventScroll: true });
+    } else if (open && !dialog.open) {
+      if (dialog.isConnected) dialog.showModal();
     } else if (!open && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      for (const form of dialog.querySelectorAll("form")) {
+        const snapshots: Array<{
+          el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+          value: string;
+          checked?: boolean;
+        }> = [];
+        for (const el of Array.from(form.elements)) {
+          if (el instanceof HTMLInputElement) {
+            snapshots.push({ el, value: el.value, checked: el.checked });
+          } else if (el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
+            snapshots.push({ el, value: el.value });
+          }
+        }
+        form.reset();
+        for (const s of snapshots) {
+          if (s.el instanceof HTMLInputElement && (s.el.type === "checkbox" || s.el.type === "radio")) {
+            if (s.checked !== undefined) s.el.checked = s.checked;
+          } else {
+            s.el.value = s.value;
+          }
+        }
+      }
+      dialog.returnValue = "";
       if (dialog.open) dialog.close();
       const returnTarget = previousFocusRef.current;
       previousFocusRef.current = null;
@@ -80,7 +107,7 @@ export default function Modal({
     }
 
     wasOpenRef.current = open;
-  }, [open, restoreFocus, initialFocusRef]);
+  }, [open, nativeCloseTick, restoreFocus, initialFocusRef]);
 
   return (
     <dialog
@@ -95,20 +122,32 @@ export default function Modal({
         event.preventDefault();
         onClose();
       }}
+      onClose={(event) => {
+        event.currentTarget.returnValue = "";
+        if (wasOpenRef.current) {
+          onClose();
+          setNativeCloseTick((n) => n + 1);
+        }
+      }}
       onPointerDown={(event) => {
         const dialog = dialogRef.current;
         if (effectiveClosedBy !== "any" || !dialog || "closedBy" in HTMLDialogElement.prototype) {
           pressedOutsideRef.current = false;
           return;
         }
-        pressedOutsideRef.current = isOutsideDialogBox(event.clientX, event.clientY, dialog);
+        pressedOutsideRef.current =
+          event.target === dialog && isOutsideDialogBox(event.clientX, event.clientY, dialog);
       }}
       onPointerUp={(event) => {
         const dialog = dialogRef.current;
         const wasOutside = pressedOutsideRef.current;
         pressedOutsideRef.current = false;
         if (effectiveClosedBy !== "any" || !dialog || "closedBy" in HTMLDialogElement.prototype) return;
-        if (wasOutside && isOutsideDialogBox(event.clientX, event.clientY, dialog)) {
+        if (
+          wasOutside &&
+          event.target === dialog &&
+          isOutsideDialogBox(event.clientX, event.clientY, dialog)
+        ) {
           onClose();
         }
       }}

@@ -24,7 +24,6 @@ import {
 import {
   ageDaysOn,
   findPediatricEncounters,
-  isInfantEligibleForFirstPediatricVisit,
 } from "./pediatric-helpers";
 
 interface Props {
@@ -77,23 +76,17 @@ export default function ClinicalPediatricSection({
 
   const pediatricVisits = findPediatricEncounters(encounters);
   const latestVisit = pediatricVisits[0] ?? null;
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const ageDays = ageDaysOn(birthDate, todayIso);
   const ageLabel =
     ageDays !== null && ageDays < 31
       ? `${ageDays} ${ageDays === 1 ? "día" : "días"}`
-      : formatClinicalAge(
-          birthDate,
-          ageDays !== null ? Math.floor(ageDays / 365.25) : null,
-          todayIso,
-        ) || "Edad sin registrar";
+      : formatClinicalAge(birthDate, null, todayIso) || "Edad sin registrar";
 
   const activeConditions = canReadConditions ? activeConditionsOf(conditions) : [];
   const activeAllergies = canReadAllergies ? activeAllergiesOf(allergies) : [];
-  const canStartVisit =
-    canWriteEncounters &&
-    (latestVisit !== null ||
-      isInfantEligibleForFirstPediatricVisit(birthDate, todayIso));
+  const canStartVisit = canWriteEncounters;
 
   return (
     <section

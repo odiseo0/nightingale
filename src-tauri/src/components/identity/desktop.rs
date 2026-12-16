@@ -257,15 +257,26 @@ pub async fn identity_complete_login(app: AppHandle) -> Result<Vec<AccountSummar
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(failed)?,
     };
-    let credential = DeviceCredentials {
+    let credentials = DeviceCredentials {
         config: &config,
         profile: PROFILE,
         identity: (session.issuer(), session.subject()),
         secrets: &NativeSecretStore,
-    }
-    .ensure(&http, session.access_token(), &registration)
-    .await
-    .map_err(failed)?;
+    };
+    let credential = match credentials
+        .ensure(&http, session.access_token(), &registration)
+        .await
+    {
+        Ok(credential) => credential,
+        Err(crate::components::devices::activation::CredentialFailure::RecoveryRequired) => {
+            credentials.forget().map_err(failed)?;
+            credentials
+                .ensure(&http, session.access_token(), &registration)
+                .await
+                .map_err(failed)?
+        }
+        Err(error) => return Err(failed(error)),
+    };
     let me = IdentityAPI(&http)
         .me(&credential.token)
         .await
@@ -326,7 +337,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     let context = SqliteAccessStore
         .context(&*c.lock().map_err(|_| locked())?)?
         .ok_or_else(|| NightingaleError::validation("inicie sesión"))?;
-    let session = OidcSession::load(
+    let mut session = OidcSession::load(
         &config,
         PROFILE,
         (&context.issuer, &context.subject),
@@ -334,16 +345,34 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     )
     .map_err(failed)?
     .ok_or_else(|| NightingaleError::validation("inicie sesión"))?;
-    let access = AccountActivation {
+    let activation = AccountActivation {
         config: &config,
         profile: PROFILE,
         http: &http,
         secrets: &NativeSecretStore,
         database: &c,
-    }
-    .activate(&session, &account_id, &UuidV7Generator, &SystemClock)
-    .await
-    .map_err(failed)?;
+    };
+    let access = match activation
+        .activate(&session, &account_id, &UuidV7Generator, &SystemClock)
+        .await
+    {
+        Ok(access) => access,
+        Err(super::application::ActivationFailure::Credential(
+            crate::components::devices::activation::CredentialFailure::Remote(ref err),
+        )) if err.status == Some(401) && session.refresh.is_some() => {
+            let auth = IdentityAPI(&http).auth_config().await.map_err(failed)?.value;
+            let provider = OidcProvider::discover(&auth, &http).await.map_err(failed)?;
+            session = provider.refresh(&session, &http).await.map_err(failed)?;
+            session
+                .persist(&config, PROFILE, &NativeSecretStore)
+                .map_err(failed)?;
+            activation
+                .activate(&session, &account_id, &UuidV7Generator, &SystemClock)
+                .await
+                .map_err(failed)?
+        }
+        Err(error) => return Err(failed(error)),
+    };
 
     if access.status != AccessStatus::Active {
         return Err(NightingaleError::validation(
@@ -366,23 +395,34 @@ pub async fn identity_logout(app: AppHandle) -> Result<()> {
     let c = app.state::<Mutex<Connection>>();
     let context = SqliteAccessStore.context(&*c.lock().map_err(|_| locked())?)?;
     let identity = context
-        .map(|c| (c.issuer, c.subject))
+        .as_ref()
+        .map(|ctx| (ctx.issuer.clone(), ctx.subject.clone()))
         .or_else(|| state.pending_identity.lock().ok().and_then(|c| c.clone()));
 
-    if let Some((issuer, subject)) = identity {
-        let config = APIConfig::from_environment()?;
-        let http =
-            APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
-
-        AccountActivation {
+    if let Some((issuer, subject)) = identity
+        && let Ok(config) = APIConfig::from_environment()
+    {
+        let _ = DeviceCredentials {
             config: &config,
             profile: PROFILE,
-            http: &http,
+            identity: (&issuer, &subject),
             secrets: &NativeSecretStore,
-            database: &c,
         }
-        .logout((&issuer, &subject))
-        .map_err(failed)?;
+        .forget();
+        let _ = super::oidc::logout(
+            &config,
+            PROFILE,
+            (&issuer, &subject),
+            None,
+            &NativeSecretStore,
+        );
+    }
+
+    if context.is_some() {
+        let mut conn = c.lock().map_err(|_| locked())?;
+        let tx = conn.transaction().map_err(failed)?;
+        SqliteAccessStore.clear_context(&tx)?;
+        tx.commit().map_err(failed)?;
     }
 
     *state.last.lock().map_err(|_| locked())? = None;

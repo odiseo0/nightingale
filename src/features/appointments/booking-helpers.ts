@@ -1,5 +1,6 @@
 import type { ProfileState, ServiceOfferView } from "../../shared/api/appointments";
-import { formatClockMinute, minuteOfInstantInDay } from "./schedule-view.ts";
+import { formatClock24, resolveWallClockCandidatesUtcMs } from "./presentation.ts";
+import { formatClockMinute } from "./schedule-view.ts";
 
 export const BOOKING_DRAFT_KEY = "cita:borrador";
 export const AGENDA_STATE_KEY = "agenda:estado";
@@ -38,7 +39,7 @@ export function computeEndClock(startClock: string, durationMinutes: number): st
   const start = parseClockMinute(startClock);
   if (start === null || durationMinutes <= 0) return "";
   const end = start + durationMinutes;
-  if (end >= 1440) return "";
+  if (end > 1440) return "";
   return formatClockMinute(end);
 }
 
@@ -51,26 +52,28 @@ export function suggestedStartClocks(
   excludeStartClock?: string | null,
 ): string[] {
   if (durationMinutes <= 0 || intervals.length === 0 || !civil) return [];
+  const durationMs = durationMinutes * 60_000;
   const candidates: string[] = [];
   const seen = new Set<string>();
 
   for (const interval of intervals) {
-    const first = minuteOfInstantInDay(zone, civil, interval.startsAt);
-    const rawEnd = minuteOfInstantInDay(zone, civil, interval.endsAt);
-    const last = rawEnd - durationMinutes;
-    if (first > last) continue;
+    const startMs = Date.parse(interval.startsAt);
+    const endMs = Date.parse(interval.endsAt);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+    const lastMs = endMs - durationMs;
+    if (startMs > lastMs) continue;
 
+    const stepMs = 15 * 60_000;
     const starts: number[] = [];
-    const steps = Math.floor((last - first) / 15) + 1;
-    for (let i = 0; i < steps; i += 1) {
-      starts.push(first + i * 15);
+    for (let t = startMs; t <= lastMs; t += stepMs) {
+      starts.push(t);
     }
-    if (starts[starts.length - 1] !== last) {
-      starts.push(last);
+    if (starts[starts.length - 1] !== lastMs) {
+      starts.push(lastMs);
     }
-    for (const minute of starts) {
-      if (minute >= 1440) continue;
-      const clock = formatClockMinute(minute);
+    for (const ms of starts) {
+      const clock = formatClock24(zone, new Date(ms).toISOString());
+      if (!clock) continue;
       if (excludeStartClock && clock === excludeStartClock) continue;
       if (!seen.has(clock)) {
         seen.add(clock);
@@ -99,14 +102,17 @@ export function resolveSlotForClock(
   const endMin = startMin + durationMinutes;
   if (endMin > 1440) return null;
 
+  const durationMs = durationMinutes * 60_000;
+  const candidateStarts = resolveWallClockCandidatesUtcMs(zone, civil, startClock);
+  if (candidateStarts.length === 0) return null;
+
   for (const interval of intervals) {
-    const intervalStartMin = minuteOfInstantInDay(zone, civil, interval.startsAt);
-    const intervalEndMin = minuteOfInstantInDay(zone, civil, interval.endsAt);
-    if (startMin >= intervalStartMin && endMin <= intervalEndMin) {
-      const baseMs = Date.parse(interval.startsAt);
-      const startMs = baseMs + (startMin - intervalStartMin) * 60_000;
-      const endMs = startMs + durationMinutes * 60_000;
-      if (endMs <= Date.parse(interval.endsAt)) {
+    const intervalStartMs = Date.parse(interval.startsAt);
+    const intervalEndMs = Date.parse(interval.endsAt);
+    if (!Number.isFinite(intervalStartMs) || !Number.isFinite(intervalEndMs)) continue;
+    for (const startMs of candidateStarts) {
+      const endMs = startMs + durationMs;
+      if (startMs >= intervalStartMs && endMs <= intervalEndMs) {
         return {
           startsAt: new Date(startMs).toISOString(),
           endsAt: new Date(endMs).toISOString(),

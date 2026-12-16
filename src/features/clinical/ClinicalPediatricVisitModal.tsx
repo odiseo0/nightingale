@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   createEncounter,
@@ -15,11 +16,12 @@ import {
   serializePediatricEncounterFields,
   validatePediatricVisitDraft,
 } from "./pediatric-helpers";
+import { fromLocalDateTimeInput, toLocalDateTimeInput } from "./visit-helpers";
 
 interface Props {
   open: boolean;
   patientId: string;
-  patientName: string;
+  patientName?: string;
   zone: string;
   birthDate: string | null;
   isFirstVisit: boolean;
@@ -37,7 +39,6 @@ interface Props {
 export default function ClinicalPediatricVisitModal({
   open,
   patientId,
-  patientName,
   zone,
   birthDate,
   isFirstVisit,
@@ -72,9 +73,11 @@ export default function ClinicalPediatricVisitModal({
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setError(null);
     setCompletedSteps(new Set());
-    setOccurredAt(new Date().toISOString().slice(0, 16));
+    setProfessionalId("");
+    setOccurredAt(toLocalDateTimeInput(new Date().toISOString(), zone));
     setCompanion("");
     setConcern("");
     setWeightKg("");
@@ -87,12 +90,16 @@ export default function ClinicalPediatricVisitModal({
     setNextAction("");
     void getBookingContext()
       .then((ctx) => {
+        if (cancelled) return;
         const firstProf = ctx.professionals.find((p) => p.accepted?.status === "active")
           ?.accepted?.professionalId;
         if (firstProf) setProfessionalId(firstProf);
       })
       .catch(() => {});
-  }, [open]);
+    return () => {
+      cancelled = true;
+    };
+  }, [open, patientId, zone]);
 
   const validVaccines = immunizations
     .map((r) => visibleClinical(r))
@@ -103,11 +110,14 @@ export default function ClinicalPediatricVisitModal({
     event.preventDefault();
     if (busyRef.current) return;
 
-    const occurredIso =
-      occurredAt.length === 16 ? `${occurredAt}:00Z` : occurredAt;
+    const occurredIso = fromLocalDateTimeInput(occurredAt, zone);
+    if (!occurredIso) {
+      setError("Indica una fecha y hora válida para el control.");
+      return;
+    }
 
     const check = validatePediatricVisitDraft({
-      occurredAt: occurredIso,
+      occurredAt: occurredAt.trim(),
       birthDate,
       isFirstVisit,
       details: {
@@ -170,15 +180,16 @@ export default function ClinicalPediatricVisitModal({
       }
 
       if (canWriteMeasurements && weightKg.trim() && !nextDone.has("weight")) {
+        const weightNumber = Number(weightKg.trim().replace(",", "."));
         await recordMeasurement({
           patientId,
-          encounterId: null,
+          encounter: null,
           kind: "weight",
           measuredAt: occurredIso,
           capturedAtLocal: new Date().toISOString(),
           method: null,
           bodySite: null,
-          value: weightKg.trim(),
+          value: weightNumber,
           systolicValue: null,
           diastolicValue: null,
           unit: "kg",
@@ -195,11 +206,12 @@ export default function ClinicalPediatricVisitModal({
       ) {
         await recordImmunization({
           patientId,
-          encounterId: null,
+          encounter: null,
           vaccineName: vaccineName.trim(),
           recordKind: "reported",
           sourceType: "related_person",
           occurrenceDate: vaccineDate.trim(),
+          capturedAtLocal: new Date().toISOString(),
         });
         nextDone.add("vaccine");
         setCompletedSteps(new Set(nextDone));
@@ -222,10 +234,11 @@ export default function ClinicalPediatricVisitModal({
     <Modal
       open={open}
       title={isFirstVisit ? "Registrar primer control pediátrico" : "Registrar control pediátrico"}
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       maxWidth={640}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-pediatric`}
         className="clinical-editor-form"
@@ -248,12 +261,13 @@ export default function ClinicalPediatricVisitModal({
         <div className="clinical-editor-grid">
           <div className="field">
             <label htmlFor={`${formId}-occurred`}>Fecha y hora del control</label>
-            <input
+            <DatePicker
               id={`${formId}-occurred`}
-              type="datetime-local"
+              mode="datetime"
+              timeZone={zone}
               required
               value={occurredAt}
-              onChange={(e) => setOccurredAt(e.target.value)}
+              onChange={setOccurredAt}
             />
           </div>
 
@@ -360,11 +374,11 @@ export default function ClinicalPediatricVisitModal({
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-vax-date`}>Fecha de la dosis</label>
-                  <input
+                  <DatePicker
                     id={`${formId}-vax-date`}
-                    type="date"
+                    timeZone={zone}
                     value={vaccineDate}
-                    onChange={(e) => setVaccineDate(e.target.value)}
+                    onChange={setVaccineDate}
                   />
                 </div>
               </div>
@@ -379,11 +393,11 @@ export default function ClinicalPediatricVisitModal({
               <label htmlFor={`${formId}-next-date`}>
                 Fecha del próximo control (opcional)
               </label>
-              <input
+              <DatePicker
                 id={`${formId}-next-date`}
-                type="date"
+                timeZone={zone}
                 value={nextDate}
-                onChange={(e) => setNextDate(e.target.value)}
+                onChange={setNextDate}
               />
             </div>
             <div className="field">

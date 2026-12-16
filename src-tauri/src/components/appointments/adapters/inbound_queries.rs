@@ -133,6 +133,12 @@ pub(crate) fn list_appointments(
             "la paginación exige página ≥1 y tamaño 1–500",
         ));
     }
+    let start = usize::try_from(page - 1)
+        .ok()
+        .and_then(|offset| offset.checked_mul(shows as usize))
+        .ok_or_else(|| {
+            AppointmentsError::validation("la paginación exige página ≥1 y tamaño 1–500")
+        })?;
 
     run(connection, |repo, access| {
         let mut rows: Vec<EntityRow<AppointmentState>> =
@@ -186,13 +192,14 @@ pub(crate) fn list_appointments(
             let (Some(x), Some(y)) = (a.visible(), b.visible()) else {
                 return std::cmp::Ordering::Equal;
             };
-            x.starts_at
-                .cmp(&y.starts_at)
-                .then_with(|| x.appointment_id.cmp(&y.appointment_id))
+            let cmp_starts = match (instant(&x.starts_at), instant(&y.starts_at)) {
+                (Ok(tx), Ok(ty)) => tx.cmp(&ty),
+                _ => x.starts_at.cmp(&y.starts_at),
+            };
+            cmp_starts.then_with(|| x.appointment_id.cmp(&y.appointment_id))
         });
 
         let total = rows.len();
-        let start = ((page - 1) as usize) * shows as usize;
         let items = rows.into_iter().skip(start).take(shows as usize).collect();
 
         Ok(AppointmentPage { items, total })

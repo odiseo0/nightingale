@@ -62,10 +62,12 @@ export default function ClinicalInformedConsentEditorModal({
   const [invalidField, setInvalidField] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const procedureRef = useRef<HTMLInputElement>(null);
   const teethRef = useRef<HTMLInputElement>(null);
   const risksRef = useRef<HTMLTextAreaElement>(null);
+  const busyRef = useRef(false);
 
   const visibleAppointments = useMemo(
     () =>
@@ -90,6 +92,7 @@ export default function ClinicalInformedConsentEditorModal({
     setError(null);
     setInvalidField(null);
     setSaving(false);
+    setConfirmDiscard(false);
     if (sourceDoc) {
       setAppointmentId(sourceDoc.appointmentId ?? "");
       setEncounterId(sourceDoc.encounterId ?? "");
@@ -122,7 +125,7 @@ export default function ClinicalInformedConsentEditorModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (busyRef.current || saving) return;
 
     const trimmedProc = procedureName.trim();
     if (!trimmedProc) {
@@ -148,6 +151,7 @@ export default function ClinicalInformedConsentEditorModal({
       return;
     }
 
+    busyRef.current = true;
     setSaving(true);
     setError(null);
     setInvalidField(null);
@@ -191,7 +195,7 @@ export default function ClinicalInformedConsentEditorModal({
           base,
           patch,
         });
-        onSaved(saved, "Borrador de consentimiento informado actualizado localmente.");
+        onSaved(saved, "Borrador de consentimiento informado actualizado.");
       } else {
         const saved = await createInformedConsentDraft({
           patientId,
@@ -203,13 +207,42 @@ export default function ClinicalInformedConsentEditorModal({
           alternativesDiscussed: nextAlternatives,
           generalInstructions: nextInstructions,
         });
-        onSaved(saved, "Borrador de consentimiento informado guardado localmente.");
+        onSaved(saved, "Borrador de consentimiento informado guardado.");
       }
     } catch (err: unknown) {
       setError(formatDocumentError(err));
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
+  }
+
+  const consentDirty =
+    open &&
+    (sourceDoc
+      ? appointmentId !== (sourceDoc.appointmentId ?? "") ||
+        encounterId !== (sourceDoc.encounterId ?? "") ||
+        procedureName !== (sourceDoc.procedureName ?? "") ||
+        teethFdiInput !== (sourceDoc.teethFdi?.join(", ") ?? "") ||
+        specificRisks !== (sourceDoc.specificRisks ?? "") ||
+        alternativesDiscussed !== (sourceDoc.alternativesDiscussed ?? "") ||
+        generalInstructions !== (sourceDoc.generalInstructions ?? "")
+      : appointmentId !== (initialAppointmentId ?? "") ||
+        encounterId !== "" ||
+        procedureName !== "" ||
+        teethFdiInput !== "" ||
+        specificRisks !== "" ||
+        alternativesDiscussed !== "" ||
+        generalInstructions !== "");
+
+  function requestClose() {
+    if (saving) return;
+    if (consentDirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setConfirmDiscard(false);
+    onClose();
   }
 
   return (
@@ -220,10 +253,10 @@ export default function ClinicalInformedConsentEditorModal({
           ? "Editar consentimiento informado"
           : "Nuevo consentimiento informado (privado)"
       }
-      onClose={onClose}
+      onClose={requestClose}
       maxWidth={680}
     >
-      <p className="notice small" role="status">
+      <p className="notice small">
         <ShieldCheck size={16} aria-hidden="true" />{" "}
         Documento clínico privado: no se comparte en el Portal del Paciente.
       </p>
@@ -376,9 +409,32 @@ export default function ClinicalInformedConsentEditorModal({
           )}
         </div>
 
+        {confirmDiscard && (
+          <p className="notice small">
+            Hay cambios sin guardar. Presione "Descartar cambios" para cerrar o siga editando.
+          </p>
+        )}
+
         <div className="dialog-actions">
-          <button type="button" className="btn" onClick={onClose} disabled={saving}>
-            Cancelar
+          {confirmDiscard && (
+            <button
+              type="button"
+              className="btn btn--danger"
+              onClick={() => {
+                setConfirmDiscard(false);
+                onClose();
+              }}
+            >
+              Descartar cambios
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => (confirmDiscard ? setConfirmDiscard(false) : requestClose())}
+            disabled={saving}
+          >
+            {confirmDiscard ? "Seguir editando" : "Cancelar"}
           </button>
           <button type="submit" className="btn btn--primary" disabled={saving}>
             {saving ? "Guardando..." : isEditing ? "Guardar cambios" : "Guardar borrador"}

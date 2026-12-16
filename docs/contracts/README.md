@@ -6,15 +6,15 @@ Nightingale API posee la fuente editable: `src.application:app`, los esquemas Py
 
 | Campo | Valor |
 |---|---|
-| Corte | 2026-12-14 |
+| Corte | 2026-12-15 |
 | Contrato / revisión | `1` / `api-v1.3` |
-| API HEAD / árbol | `092ab28d0e62b2215592701f224a8357a6472f2c` (+ cambios locales `P-20261213-02-dentistry-module-api` verificados en `sourceSha256`) |
-| `sourceHead` | `092ab28d0e62b2215592701f224a8357a6472f2c` |
-| `sourceSha256` | `588d70f2d531d2e29c7928e2a0d4a4fa8687015ec4eed1a5dbc1e13c8b7ec311` |
-| Rutas / esquemas / acciones | 185 / 367 / 139 (16 online-only) |
-| Permisos clínicos / documentos / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos / 50 proyecciones |
+| API HEAD / árbol | `3ca6b829ce6452b00644bb2e5328808048b165c7` (+ cambios locales verificados en `sourceSha256`) |
+| `sourceHead` | `3ca6b829ce6452b00644bb2e5328808048b165c7` |
+| `sourceSha256` | `496e06361f6f1403cf73cd0431fd12445135b210143a5c04adebb3307e6f15cd` |
+| Rutas / esquemas / acciones | 191 / 378 / 142 (16 online-only) |
+| Permisos clínicos / documentos / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos / 51 proyecciones |
 
-Este corte procede de la exportación oficial completa generada en `nightingale-api/contracts/api-v1/` tras aceptar `C03` de `nightingale-api/tasks/P-20261213-02-dentistry-module-api` (`sourceSha256=588d70f2d531d2e29c7928e2a0d4a4fa8687015ec4eed1a5dbc1e13c8b7ec311`, validada con `scripts/export_contracts.py --check`). Incorpora las capacidades de Odontología Fase 3 (`3A–3D`): odontograma en 3 capas (`DentalFindingResponse.layer`, `preexisting` inmutable, catálogo ampliado y dentición mixta `11–48` + `51–85`), periodontograma de 6 puntos con `NIC`/`% BOP` y comparativa longitudinal (`Record/Update/InvalidateDentalPeriodontalChart` + 4 GET), 5 fases biológicas + `Plan A/B/C` sin finanzas + provisionales vencidos en `care_plans`, evolución técnica por sesión dental y laboratorio dental externo (`Record/Update/InvalidateDentalSessionNote`, `Create/Update/InvalidateDentalLabOrder` + 6 GET), imagenología dental tipada en `diagnostic_results` (`imagingModality`, `teethFdi`), consentimientos informados privados `CON` (`Create/UpdateInformedConsentDraft`) y cruce sistémico dental no bloqueante (`GET /dental/systemic-crosscheck`). Los cortes anteriores (`2026-12-13`, `09a7e19ef49578dc9a9911c39573f8588e8935fc528d3060136fe1671c821b6d`, 174 / 347 / 128; `a3300d3530620709fe275b762bfdbc232f51d1d1d9b25043b9110651b4cb6b1f`, 168 / 324 / 122; `2026-12-06`, `00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde`, 168 / 323 / 120; y `2026-11-22`, `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 / 205 / 104) quedan como referencia histórica.
+Este corte procede de la exportación oficial completa generada en `nightingale-api/contracts/api-v1/` tras aceptar `C03` de `nightingale-api/tasks/P-20261214-01-pediatric-dentistry-synergy-api` (`sourceSha256=496e06361f6f1403cf73cd0431fd12445135b210143a5c04adebb3307e6f15cd`, validada con `scripts/export_contracts.py --check`). Incorpora las capacidades de Odontopediatría y Sinergia Agenda $\leftrightarrow$ Clínica Fase 4 (`4A–4C`): evaluador AAPD de tope ponderal de anestésicos locales (`GET /dental/anesthetic-ceiling`), protocolos preventivos odontopediátricos tipados (`Record/Update/InvalidatePediatricDentalPreventive` + 3 GET + proyección `pediatric_dental_preventive_record`), sugerencias no invasivas Clínica $\rightarrow$ Agenda (`GET /clinical-follow-up-suggestions`) y contexto de apertura Agenda $\rightarrow$ Clínica (`GET /appointments/{appointment_id}/clinical-context`). Los cortes anteriores (`2026-12-14`, `6930e92b195f70f0f15aae0570077444c02a7028d2839837bd0f446fb22fdfef`, 185 / 369 / 139; `588d70f2d531d2e29c7928e2a0d4a4fa8687015ec4eed1a5dbc1e13c8b7ec311`, 185 / 367 / 139; `2026-12-13`, `09a7e19ef49578dc9a9911c39573f8588e8935fc528d3060136fe1671c821b6d`, 174 / 347 / 128; `a3300d3530620709fe275b762bfdbc232f51d1d1d9b25043b9110651b4cb6b1f`, 168 / 324 / 122; `2026-12-06`, `00162f4f4b42e25933cd434296d773eb6fb621870231fa2585747eb3398b8bde`, 168 / 323 / 120; y `2026-11-22`, `6bf5dbfc8de399670d8d7b59f4569bbd4e4094db`, 117 / 205 / 104) quedan como referencia histórica.
 
 ## Propiedad de los archivos
 

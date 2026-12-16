@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   addCarePlanAction,
@@ -38,6 +39,7 @@ import {
   CLINICAL_LIFECYCLE_LABELS,
   TREATMENT_PHASE_LABELS,
 } from "./care-helpers";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -55,26 +57,43 @@ export type CareInvalidateTarget =
 interface PlanModalProps {
   open: boolean;
   patientId: string;
-  patientName: string;
+  patientName?: string;
   zone: string;
   encounters: EntityView<EncounterState>[];
   conditions: EntityView<ConditionState>[];
   canReadEncounters: boolean;
   canReadConditions: boolean;
+  dentistryModuleActive?: boolean;
   editingRow: EntityView<CarePlanState> | null;
   onClose: () => void;
   onSaved: (planId?: string) => Promise<void>;
 }
 
+function generateUuidV7(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const ms = Date.now();
+  bytes[0] = (ms / 2 ** 40) & 0xff;
+  bytes[1] = (ms / 2 ** 32) & 0xff;
+  bytes[2] = (ms / 2 ** 24) & 0xff;
+  bytes[3] = (ms / 2 ** 16) & 0xff;
+  bytes[4] = (ms / 2 ** 8) & 0xff;
+  bytes[5] = ms & 0xff;
+  bytes[6] = (bytes[6] & 0x0f) | 0x70;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function CarePlanEditorModal({
   open,
   patientId,
-  patientName,
   zone,
   encounters,
   conditions,
   canReadEncounters,
   canReadConditions,
+  dentistryModuleActive = true,
   editingRow,
   onClose,
   onSaved,
@@ -128,7 +147,7 @@ export function CarePlanEditorModal({
     } else {
       setTitle("");
       setPurpose("");
-      setStartDate(new Date().toISOString().slice(0, 10));
+      setStartDate(civilToday(zone));
       setExpectedEndDate("");
       setEncounterId("");
       setConditionId("");
@@ -159,7 +178,8 @@ export function CarePlanEditorModal({
       setError("Indica una fecha prevista de fin válida.");
       return;
     }
-    const cleanProvDue = provisionalDueDate.trim();
+    const cleanProvDue =
+      clinicalLifecycleStatus === "in_progress_provisional" ? provisionalDueDate.trim() : "";
     if (cleanProvDue && !isValidClinicalDate(cleanProvDue)) {
       setError("Indica una fecha límite de provisional válida (AAAA, AAAA-MM o AAAA-MM-DD).");
       return;
@@ -254,7 +274,6 @@ export function CarePlanEditorModal({
       title={isEditing ? "Editar plan de cuidados" : "Nuevo plan de cuidados"}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        <p className="small muted">{patientName}</p>
         <label className="field">
           <span>Nombre</span>
           <input
@@ -302,94 +321,122 @@ export function CarePlanEditorModal({
             />
           </label>
         </div>
-        <div className="field-pair">
-          <label className="field">
-            <span>
-              Fase biológica odontológica <small>(opcional)</small>
-            </span>
-            <select
-              value={treatmentPhase}
-              onChange={(e) => setTreatmentPhase(e.target.value as TreatmentPhase | "")}
-            >
-              <option value="">Sin fase específica</option>
-              {(Object.keys(TREATMENT_PHASE_LABELS) as TreatmentPhase[]).map((phase) => (
-                <option key={phase} value={phase}>
-                  {TREATMENT_PHASE_LABELS[phase]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>
-              Ciclo clínico <small>(opcional)</small>
-            </span>
-            <select
-              value={clinicalLifecycleStatus}
-              onChange={(e) =>
-                setClinicalLifecycleStatus(e.target.value as ClinicalLifecycleStatus | "")
-              }
-            >
-              <option value="">Sin ciclo específico</option>
-              {(Object.keys(CLINICAL_LIFECYCLE_LABELS) as ClinicalLifecycleStatus[]).map((st) => (
-                <option key={st} value={st}>
-                  {CLINICAL_LIFECYCLE_LABELS[st]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {clinicalLifecycleStatus === "in_progress_provisional" && (
-          <label className="field">
-            <span>
-              Fecha límite del provisional <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              maxLength={10}
-              placeholder="AAAA-MM-DD"
-              value={provisionalDueDate}
-              onChange={(e) => setProvisionalDueDate(e.target.value)}
-            />
-          </label>
-        )}
-        <div className="field-pair">
-          <label className="field">
-            <span>
-              Alternativa clínica (Plan A/B/C) <small>(sin finanzas)</small>
-            </span>
-            <select
-              value={alternativeLabel}
-              onChange={(e) => setAlternativeLabel(e.target.value as AlternativeLabel | "")}
-            >
-              <option value="">Sin alternativa</option>
-              {(Object.keys(ALTERNATIVE_LABEL_LABELS) as AlternativeLabel[]).map((alt) => (
-                <option key={alt} value={alt}>
-                  {ALTERNATIVE_LABEL_LABELS[alt]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>
-              Grupo de alternativas (UUIDv7) <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              value={alternativeGroupId}
-              onChange={(e) => setAlternativeGroupId(e.target.value)}
-              placeholder="Ej. UUIDv7 del grupo"
-            />
-          </label>
-        </div>
-        {alternativeLabel && (
-          <label className="perio-check">
-            <input
-              type="checkbox"
-              checked={isSelectedAlternative}
-              onChange={(e) => setIsSelectedAlternative(e.target.checked)}
-            />
-            Alternativa elegida por el paciente
-          </label>
+        {(dentistryModuleActive ||
+          Boolean(current?.treatmentPhase) ||
+          Boolean(current?.clinicalLifecycleStatus) ||
+          Boolean(current?.alternativeLabel) ||
+          Boolean(current?.alternativeGroupId)) && (
+          <>
+            <div className="field-pair">
+              <label className="field">
+                <span>
+                  Fase biológica odontológica <small>(opcional)</small>
+                </span>
+                <select
+                  value={treatmentPhase}
+                  onChange={(e) => setTreatmentPhase(e.target.value as TreatmentPhase | "")}
+                >
+                  <option value="">Sin fase específica</option>
+                  {(Object.keys(TREATMENT_PHASE_LABELS) as TreatmentPhase[]).map((phase) => (
+                    <option key={phase} value={phase}>
+                      {TREATMENT_PHASE_LABELS[phase]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>
+                  Ciclo clínico <small>(opcional)</small>
+                </span>
+                <select
+                  value={clinicalLifecycleStatus}
+                  onChange={(e) => {
+                    const next = e.target.value as ClinicalLifecycleStatus | "";
+                    setClinicalLifecycleStatus(next);
+                    if (next !== "in_progress_provisional") {
+                      setProvisionalDueDate("");
+                    }
+                  }}
+                >
+                  <option value="">Sin ciclo específico</option>
+                  {(Object.keys(CLINICAL_LIFECYCLE_LABELS) as ClinicalLifecycleStatus[]).map((st) => (
+                    <option key={st} value={st}>
+                      {CLINICAL_LIFECYCLE_LABELS[st]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {clinicalLifecycleStatus === "in_progress_provisional" && (
+              <label className="field">
+                <span>
+                  Fecha límite del provisional <small>(opcional)</small>
+                </span>
+                <input
+                  type="text"
+                  maxLength={10}
+                  placeholder="AAAA-MM-DD"
+                  value={provisionalDueDate}
+                  onChange={(e) => setProvisionalDueDate(e.target.value)}
+                />
+              </label>
+            )}
+            <div className="field-pair">
+              <label className="field">
+                <span>
+                  Alternativa clínica (Plan A/B/C) <small>(sin finanzas)</small>
+                </span>
+                <select
+                  value={alternativeLabel}
+                  onChange={(e) => {
+                    const next = e.target.value as AlternativeLabel | "";
+                    setAlternativeLabel(next);
+                    if (!next) {
+                      setIsSelectedAlternative(false);
+                    }
+                  }}
+                >
+                  <option value="">Sin alternativa</option>
+                  {(Object.keys(ALTERNATIVE_LABEL_LABELS) as AlternativeLabel[]).map((alt) => (
+                    <option key={alt} value={alt}>
+                      {ALTERNATIVE_LABEL_LABELS[alt]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="field">
+                <label htmlFor="care-plan-alt-group-id">
+                  Grupo de alternativas (UUIDv7) <small>(opcional)</small>
+                </label>
+                <div className="group">
+                  <input
+                    id="care-plan-alt-group-id"
+                    type="text"
+                    value={alternativeGroupId}
+                    onChange={(e) => setAlternativeGroupId(e.target.value)}
+                    placeholder="Ej. UUIDv7 del grupo"
+                  />
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() => setAlternativeGroupId(generateUuidV7())}
+                  >
+                    Generar UUIDv7
+                  </button>
+                </div>
+              </div>
+            </div>
+            {alternativeLabel && (
+              <label className="perio-check">
+                <input
+                  type="checkbox"
+                  checked={isSelectedAlternative}
+                  onChange={(e) => setIsSelectedAlternative(e.target.checked)}
+                />
+                Alternativa elegida por el paciente
+              </label>
+            )}
+          </>
         )}
         {!isEditing && canReadEncounters && validEncounters.length > 0 && (
           <label className="field">
@@ -1203,6 +1250,7 @@ export function CareReviewModal({
   const [summary, setSummary] = useState("");
   const [findings, setFindings] = useState("");
   const [nextReviewDate, setNextReviewDate] = useState("");
+  const nextReviewId = useId();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -1282,16 +1330,16 @@ export function CareReviewModal({
             onChange={(e) => setFindings(e.target.value)}
           />
         </label>
-        <label className="field">
-          <span>
+        <div className="field">
+          <label htmlFor={nextReviewId}>
             Próxima revisión <small>(opcional)</small>
-          </span>
-          <input
-            type="date"
+          </label>
+          <DatePicker
+            id={nextReviewId}
             value={nextReviewDate}
-            onChange={(e) => setNextReviewDate(e.target.value)}
+            onChange={setNextReviewDate}
           />
-        </label>
+        </div>
         {error && (
           <p className="field-error small" role="alert">
             {error}

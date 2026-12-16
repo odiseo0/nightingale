@@ -1,6 +1,9 @@
+import { useEffect } from "react";
 import { createHashRouter, Navigate, RouterProvider } from "react-router-dom";
+import { installUserInvalidAriaSync } from "./shared/ui/syncUserInvalidAria";
 import AppLayout from "./app/AppLayout";
 import DevelopmentPage from "./app/DevelopmentPage";
+import { RouteErrorBoundary } from "./app/ErrorBoundary";
 import AgendaPage from "./features/appointments/AgendaPage";
 import AppointmentPage from "./features/appointments/AppointmentPage";
 import AppointmentEditorPage from "./features/appointments/AppointmentEditorPage";
@@ -32,45 +35,52 @@ import "./App.css";
 const router = createHashRouter([
   {
     element: <AppLayout />,
+    errorElement: <RouteErrorBoundary />,
     children: [
-      { index: true, element: <Navigate to="/agenda" replace /> },
-      { path: "/agenda", element: <AgendaPage /> },
-      { path: "/pacientes", element: <PatientsPage /> },
-      { path: "/pacientes/nueva", element: <PatientEditorPage /> },
-      { path: "/paciente/:patientId/editar", element: <PatientEditorPage /> },
-      { path: "/paciente/:patientId/clinica", element: <ClinicalRecordPage /> },
-      { path: "/paciente/:patientId/clinica/:section/nuevo", element: <ClinicalEditorPage /> },
-      { path: "/paciente/:patientId/clinica/:section/:entityId/editar", element: <ClinicalEditorPage /> },
-      { path: "/paciente/:patientId", element: <PatientRecordPage /> },
-      { path: "/cita/nueva", element: <AppointmentEditorPage /> },
-      { path: "/cita/:appointmentId/reprogramar", element: <ReschedulePage /> },
-      { path: "/cita/:appointmentId", element: <AppointmentPage /> },
-      { path: "/vademecum", element: <VademecumPage /> },
-      { path: "/vademecum/monografia/:monographId", element: <VademecumMonographPage /> },
-      { path: "/vademecum/producto", element: <VademecumProductPage /> },
-      { path: "/cambios", element: <SyncReviewPage /> },
-      { path: "/acceso", element: <AccessPage /> },
-      { path: "/diagnostico", element: <DiagnosticsPage /> },
       {
-        path: "/configuracion",
-        element: <SettingsLayout />,
+        errorElement: <RouteErrorBoundary />,
         children: [
-          { index: true, element: <Navigate to="/configuracion/cuenta" replace /> },
-          { path: "cuenta", element: <AccountSettingsPage /> },
-          { path: "servicios", element: <ServicesPage /> },
-          { path: "horarios", element: <ScheduleSettingsPage /> },
-          { path: "comunicaciones", element: <CommunicationsSettingsPage /> },
-          { path: "permisos-clinicos", element: <TeamClinicalSettingsPage /> },
-          { path: "dispositivos", element: <DevicesSettingsPage /> },
-          { path: "plantillas", element: <ClinicalTemplateSettingsPage /> },
+          { index: true, element: <Navigate to="/agenda" replace /> },
+          { path: "/agenda", element: <AgendaPage /> },
+          { path: "/pacientes", element: <PatientsPage /> },
+          { path: "/pacientes/nueva", element: <PatientEditorPage /> },
+          { path: "/paciente/:patientId/editar", element: <PatientEditorPage /> },
+          { path: "/paciente/:patientId/clinica", element: <ClinicalRecordPage /> },
+          { path: "/paciente/:patientId/clinica/:section/nuevo", element: <ClinicalEditorPage /> },
+          { path: "/paciente/:patientId/clinica/:section/:entityId/editar", element: <ClinicalEditorPage /> },
+          { path: "/paciente/:patientId", element: <PatientRecordPage /> },
+          { path: "/cita/nueva", element: <AppointmentEditorPage /> },
+          { path: "/cita/:appointmentId/reprogramar", element: <ReschedulePage /> },
+          { path: "/cita/:appointmentId", element: <AppointmentPage /> },
+          { path: "/vademecum", element: <VademecumPage /> },
+          { path: "/vademecum/monografia/:monographId", element: <VademecumMonographPage /> },
+          { path: "/vademecum/producto", element: <VademecumProductPage /> },
+          { path: "/cambios", element: <SyncReviewPage /> },
+          { path: "/acceso", element: <AccessPage /> },
+          { path: "/diagnostico", element: <DiagnosticsPage /> },
+          {
+            path: "/configuracion",
+            element: <SettingsLayout />,
+            children: [
+              { index: true, element: <Navigate to="/configuracion/cuenta" replace /> },
+              { path: "cuenta", element: <AccountSettingsPage /> },
+              { path: "servicios", element: <ServicesPage /> },
+              { path: "horarios", element: <ScheduleSettingsPage /> },
+              { path: "comunicaciones", element: <CommunicationsSettingsPage /> },
+              { path: "permisos-clinicos", element: <TeamClinicalSettingsPage /> },
+              { path: "dispositivos", element: <DevicesSettingsPage /> },
+              { path: "plantillas", element: <ClinicalTemplateSettingsPage /> },
+            ],
+          },
+          { path: "/desarrollo", element: <DevelopmentPage /> },
+          { path: "*", element: <Navigate to="/agenda" replace /> },
         ],
       },
-      { path: "/desarrollo", element: <DevelopmentPage /> },
-      { path: "*", element: <Navigate to="/agenda" replace /> },
     ],
   },
 ]);
 
 export default function App() {
+  useEffect(() => installUserInvalidAriaSync(), []);
   return <RouterProvider router={router} />;
 }

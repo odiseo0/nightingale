@@ -5,11 +5,12 @@
 
 use super::application::{ClinicalRecords, Section};
 use super::domain::{
-    Allergy, AllergyClinicalStatus, AllergyVerificationStatus, Antecedent, Condition,
-    ConditionClinicalStatus, ConditionVerificationStatus, RecordStatus, Result,
+    Allergy, AllergyClinicalStatus, AllergyVerificationStatus, Antecedent, ClinicalDate,
+    Condition, ConditionClinicalStatus, ConditionVerificationStatus, RecordStatus, Result,
 };
 use super::medication::DeclaredMedication;
 use crate::components::identity::domain::ClinicalLevel;
+use chrono::{Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,41 +74,110 @@ const ANTICOAGULANT_TERMS: &[&str] = &[
     "dabigatran",
     "edoxaban",
     "heparina",
+    "heparin",
     "enoxaparina",
+    "enoxaparin",
     "clopidogrel",
     "aspirina",
+    "aspirin",
     "acido acetilsalicilico",
+    "acetylsalicylic acid",
     "anticoagulante",
+    "anticoagulant",
 ];
 
 const BISPHOSPHONATE_TERMS: &[&str] = &[
     "alendronato",
+    "alendronate",
     "risedronato",
+    "risedronate",
     "ibandronato",
+    "ibandronate",
     "zoledronato",
+    "zoledronate",
     "acido zoledronico",
+    "zoledronic acid",
     "pamidronato",
+    "pamidronate",
     "bifosfonato",
+    "bisphosphonate",
     "denosumab",
 ];
 
-const PENICILLIN_TERMS: &[&str] = &["penicilina", "amoxicilina", "ampicilina", "betalactamico"];
+const PENICILLIN_TERMS: &[&str] = &[
+    "penicilina",
+    "penicillin",
+    "amoxicilina",
+    "amoxicillin",
+    "ampicilina",
+    "ampicillin",
+    "betalactamico",
+    "beta-lactam",
+    "betalactam",
+];
 
-const LATEX_TERMS: &[&str] = &["latex", "guante"];
+const LATEX_TERMS: &[&str] = &["latex"];
+
+const LATEX_NEGATIONS: &[&str] = &[
+    "sin latex",
+    "libre de latex",
+    "latex free",
+    "latex-free",
+    "no latex",
+    "niega alergia al latex",
+    "niega latex",
+    "negativo a latex",
+    "denies latex",
+    "no latex allergy",
+];
 
 const ANESTHETIC_TERMS: &[&str] = &[
     "lidocaina",
+    "lidocaine",
     "articaina",
+    "articaine",
     "mepivacaina",
+    "mepivacaine",
     "bupivacaina",
+    "bupivacaine",
     "prilocaina",
+    "prilocaine",
     "anestesico",
+    "anesthetic",
+    "anaesthetic",
     "anestesia",
 ];
 
-const PREGNANCY_TERMS: &[&str] = &["embarazo", "gestacion", "gestante", "prenatal"];
-const HTN_TERMS: &[&str] = &["hipertension", "hta", "presion arterial alta"];
+const PREGNANCY_TERMS: &[&str] = &[
+    "embarazo",
+    "gestacion",
+    "gestante",
+    "prenatal",
+    "pregnancy",
+    "pregnant",
+];
+const HTN_TERMS: &[&str] = &[
+    "hipertension",
+    "hypertension",
+    "hta",
+    "presion arterial alta",
+    "high blood pressure",
+];
 const DIABETES_TERMS: &[&str] = &["diabetes", "dm1", "dm2", "hiperglucemia"];
+const INVASIVE_PROCEDURE_TERMS: &[&str] = &[
+    "exodoncia",
+    "extraccion",
+    "extraction",
+    "cirugia",
+    "surgery",
+    "surgical",
+    "implante",
+    "implant",
+    "curetaje",
+    "periodontal",
+    "biopsia",
+    "biopsy",
+];
 
 fn fold_spanish_ascii(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
@@ -127,24 +197,90 @@ fn fold_spanish_ascii(input: &str) -> String {
     out
 }
 
-fn matching_terms(texts: &[String], keywords: &[&str]) -> Vec<String> {
+fn is_word_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn term_matches(norm: &str, kw: &str) -> bool {
+    let bytes = norm.as_bytes();
+    let kw_bytes = kw.as_bytes();
+    if kw_bytes.is_empty() || kw_bytes.len() > bytes.len() {
+        return false;
+    }
+    let exact_end = kw.len() <= 4;
+    let mut idx = 0;
+    while let Some(pos) = norm[idx..].find(kw) {
+        let start = idx + pos;
+        let end = start + kw_bytes.len();
+        let left_ok = start == 0 || !is_word_char(bytes[start - 1]);
+        let right_ok = !exact_end || end == bytes.len() || !is_word_char(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        idx = start + 1;
+    }
+    false
+}
+
+fn matching_terms_with_exclusions(
+    texts: &[String],
+    keywords: &[&str],
+    exclude_phrases: &[&str],
+) -> Vec<String> {
     let mut matches = Vec::new();
     for raw in texts {
         let norm = fold_spanish_ascii(raw);
         if norm.is_empty() {
             continue;
         }
-        if keywords.iter().any(|kw| norm.contains(kw)) && !matches.contains(raw) {
+        if !exclude_phrases.is_empty() && exclude_phrases.iter().any(|neg| norm.contains(neg)) {
+            continue;
+        }
+        if keywords.iter().any(|kw| term_matches(&norm, kw)) && !matches.contains(raw) {
             matches.push(raw.clone());
         }
     }
     matches
 }
 
+fn matching_terms(texts: &[String], keywords: &[&str]) -> Vec<String> {
+    matching_terms_with_exclusions(texts, keywords, &[])
+}
+
+fn days_in_month(year: i32, month: u32) -> Option<u32> {
+    let next = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)?
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1)?
+    };
+    Some(next.pred_opt()?.day())
+}
+
+fn parse_clinical_date_end(value: &ClinicalDate) -> Option<NaiveDate> {
+    let parts: Vec<&str> = value.as_str().split('-').collect();
+    let nums: std::result::Result<Vec<i32>, _> = parts.iter().map(|p| p.parse::<i32>()).collect();
+    let nums = nums.ok()?;
+    match nums.as_slice() {
+        [y] => NaiveDate::from_ymd_opt(*y, 12, 31),
+        [y, m] => {
+            let month = u32::try_from(*m).ok()?;
+            let last_day = days_in_month(*y, month)?;
+            NaiveDate::from_ymd_opt(*y, month, last_day)
+        }
+        [y, m, d] => {
+            let month = u32::try_from(*m).ok()?;
+            let day = u32::try_from(*d).ok()?;
+            NaiveDate::from_ymd_opt(*y, month, day)
+        }
+        _ => None,
+    }
+}
+
 pub fn evaluate_pure_systemic_crosscheck(
     patient_id: &str,
     allergy_texts: &[String],
     medication_texts: &[String],
+    historical_medication_texts: &[String],
     condition_texts: &[String],
     antecedent_texts: &[String],
     missing_read_sections: Vec<String>,
@@ -155,6 +291,21 @@ pub fn evaluate_pure_systemic_crosscheck(
     clinical_context.extend_from_slice(condition_texts);
     clinical_context.extend_from_slice(antecedent_texts);
 
+    let proc_norm = query
+        .planned_procedure
+        .as_deref()
+        .map(fold_spanish_ascii)
+        .unwrap_or_default();
+    let invasive_note = if let Some(proc_raw) = query.planned_procedure.as_deref()
+        && INVASIVE_PROCEDURE_TERMS
+            .iter()
+            .any(|kw| term_matches(&proc_norm, kw))
+    {
+        format!(" (procedimiento previsto: {})", proc_raw.trim())
+    } else {
+        String::new()
+    };
+
     let matched = matching_terms(medication_texts, ANTICOAGULANT_TERMS);
     if !matched.is_empty() {
         alerts.push(DentalSystemicAlert {
@@ -162,18 +313,27 @@ pub fn evaluate_pure_systemic_crosscheck(
             severity: SystemicAlertSeverity::Warning,
             source_section: "declared_medications".into(),
             matched_terms: matched,
-            message: "Antecedente de anticoagulación/antiagregación: evaluar riesgo hemorrágico y hemostasia local.".into(),
+            message: format!(
+                "Antecedente de anticoagulación/antiagregación: evaluar riesgo hemorrágico y hemostasia local{invasive_note}."
+            ),
         });
     }
 
-    let matched = matching_terms(medication_texts, BISPHOSPHONATE_TERMS);
+    let mut bisphosphonate_texts = Vec::with_capacity(
+        medication_texts.len() + historical_medication_texts.len(),
+    );
+    bisphosphonate_texts.extend_from_slice(medication_texts);
+    bisphosphonate_texts.extend_from_slice(historical_medication_texts);
+    let matched = matching_terms(&bisphosphonate_texts, BISPHOSPHONATE_TERMS);
     if !matched.is_empty() {
         alerts.push(DentalSystemicAlert {
             code: SystemicAlertCode::BisphosphonateOnjRisk,
             severity: SystemicAlertSeverity::Warning,
             source_section: "declared_medications".into(),
             matched_terms: matched,
-            message: "Exposición a bifosfonatos/antirresortivos: riesgo de osteonecrosis maxilar en procedimientos invasivos.".into(),
+            message: format!(
+                "Exposición a bifosfonatos/antirresortivos: riesgo de osteonecrosis maxilar en procedimientos invasivos{invasive_note}."
+            ),
         });
     }
 
@@ -188,7 +348,7 @@ pub fn evaluate_pure_systemic_crosscheck(
         });
     }
 
-    let matched = matching_terms(allergy_texts, LATEX_TERMS);
+    let matched = matching_terms_with_exclusions(allergy_texts, LATEX_TERMS, LATEX_NEGATIONS);
     if !matched.is_empty() {
         alerts.push(DentalSystemicAlert {
             code: SystemicAlertCode::LatexAllergy,
@@ -223,7 +383,9 @@ pub fn evaluate_pure_systemic_crosscheck(
             severity: SystemicAlertSeverity::Warning,
             source_section: source_section.into(),
             matched_terms: matched,
-            message: "Embarazo registrado: ajustar fármacos, radioprotección y momento de procedimientos electivos.".into(),
+            message: format!(
+                "Embarazo registrado: ajustar fármacos, radioprotección y momento de procedimientos electivos{invasive_note}."
+            ),
         });
     }
 
@@ -293,9 +455,25 @@ impl ClinicalRecords<'_> {
     ) -> Result<DentalSystemicCrossCheckResult> {
         self.authorize(Section::SpecialtyTemplates, ClinicalLevel::Read)?;
 
+        if query
+            .planned_procedure
+            .as_deref()
+            .is_some_and(|raw| raw.trim().is_empty())
+            || query
+                .planned_analgesic
+                .as_deref()
+                .is_some_and(|raw| raw.trim().is_empty())
+            || query
+                .planned_duration_days
+                .is_some_and(|days| !(1..=60).contains(&days))
+        {
+            return Err(super::domain::ClinicalError::validation());
+        }
+
         let mut missing_read_sections = Vec::new();
         let mut allergy_texts = Vec::new();
         let mut medication_texts = Vec::new();
+        let mut historical_medication_texts = Vec::new();
         let mut condition_texts = Vec::new();
         let mut antecedent_texts = Vec::new();
 
@@ -311,9 +489,15 @@ impl ClinicalRecords<'_> {
                                 | AllergyVerificationStatus::EnteredInError
                         )
                     {
-                        allergy_texts.push(item.substance);
-                        if let Some(rx) = item.reaction_description {
-                            allergy_texts.push(rx);
+                        let joined = match item.reaction_description {
+                            Some(rx) if !rx.trim().is_empty() => {
+                                format!("{} {}", item.substance, rx)
+                            }
+                            _ => item.substance,
+                        };
+                        let trimmed = joined.trim().to_owned();
+                        if !trimmed.is_empty() {
+                            allergy_texts.push(trimmed);
                         }
                     }
                 }
@@ -324,6 +508,7 @@ impl ClinicalRecords<'_> {
             Err(err) => return Err(err),
         }
 
+        let today = Utc::now().date_naive();
         match self.list(Section::DeclaredMedications, patient_id) {
             Ok(rows) => {
                 for row in rows {
@@ -331,9 +516,15 @@ impl ClinicalRecords<'_> {
                         && let Ok(item) = serde_json::from_value::<DeclaredMedication>(val.clone())
                         && item.record_status != RecordStatus::EnteredInError
                     {
-                        medication_texts.push(item.medication_name);
-                        if let Some(dose) = item.dose_description {
-                            medication_texts.push(dose);
+                        let expired = item
+                            .end_date
+                            .as_ref()
+                            .and_then(parse_clinical_date_end)
+                            .is_some_and(|end| end < today);
+                        if expired {
+                            historical_medication_texts.push(item.medication_name);
+                        } else {
+                            medication_texts.push(item.medication_name);
                         }
                     }
                 }
@@ -392,6 +583,7 @@ impl ClinicalRecords<'_> {
             patient_id,
             &allergy_texts,
             &medication_texts,
+            &historical_medication_texts,
             &condition_texts,
             &antecedent_texts,
             missing_read_sections,

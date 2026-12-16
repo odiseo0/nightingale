@@ -147,6 +147,62 @@ fn collect_intents(
         .collect()
 }
 
+pub fn provisional_patient_operation(
+    connection: &Connection,
+    scope: &OperationContext,
+    patient_id: &str,
+) -> super::super::domain::Result<Option<String>> {
+    connection
+        .query_row(
+            "SELECT operation_id FROM patient_local
+             WHERE account_id=?1 AND user_id=?2 AND device_id=?3
+               AND entity_type='patient_profile' AND patient_id=?4 AND action='RegisterPatient'
+               AND NOT EXISTS (
+                   SELECT 1 FROM patient_profile_view v
+                   WHERE v.account_id=?1 AND v.user_id=?2 AND v.device_id=?3 AND v.patient_id=?4
+               )
+             ORDER BY created_at DESC, operation_id DESC
+             LIMIT 1",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                patient_id
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(storage_error)
+}
+
+pub fn provisional_appointment_operation(
+    connection: &Connection,
+    scope: &OperationContext,
+    appointment_id: &str,
+) -> super::super::domain::Result<Option<String>> {
+    connection
+        .query_row(
+            "SELECT operation_id FROM appointment_local
+             WHERE account_id=?1 AND user_id=?2 AND device_id=?3
+               AND appointment_id=?4 AND action='CreateAppointment'
+               AND NOT EXISTS (
+                   SELECT 1 FROM appointment_view v
+                   WHERE v.account_id=?1 AND v.user_id=?2 AND v.device_id=?3 AND v.appointment_id=?4
+               )
+             ORDER BY created_at DESC, operation_id DESC
+             LIMIT 1",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                appointment_id
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(storage_error)
+}
+
 pub fn intents(
     connection: &Connection,
     scope: &OperationContext,
@@ -369,6 +425,11 @@ pub fn stage_three_view(entity_type: &str) -> Option<StageThreeView> {
             entity_type: "dental_lab_order",
             parents: &[],
         },
+        "pediatric_dental_preventive_record" => StageThreeView {
+            table: "clinical_pediatric_dental_preventive_view",
+            entity_type: "pediatric_dental_preventive_record",
+            parents: &[],
+        },
         "pediatric_development_assessment" => StageThreeView {
             table: "clinical_pediatric_development_view",
             entity_type: "pediatric_development_assessment",
@@ -562,16 +623,6 @@ pub fn list_stage_three_ids(
         "SELECT entity_id FROM {table} WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
         table = view.table
     );
-
-    if patient_id.is_some() {
-        accepted_sql.push_str(" AND patient_id=?4");
-    }
-
-    if let Some((column, _, _)) = parent_column {
-        accepted_sql.push_str(&format!(" AND {column}=?5"));
-    }
-
-    let mut statement = connection.prepare(&accepted_sql).map_err(storage_error)?;
     let account = scope.account_id.as_str();
     let user = scope.user_id.as_str();
     let device = scope.device_id.as_str();
@@ -580,16 +631,19 @@ pub fn list_stage_three_ids(
 
     if let Some(patient_id) = patient_id {
         patient_param = patient_id;
+        accepted_sql.push_str(&format!(" AND patient_id=?{}", bound.len() + 1));
         bound.push(&patient_param);
     }
 
     let parent_param;
 
-    if let Some((_, _, value)) = parent_column {
+    if let Some((column, _, value)) = parent_column {
         parent_param = value;
+        accepted_sql.push_str(&format!(" AND {column}=?{}", bound.len() + 1));
         bound.push(&parent_param);
     }
 
+    let mut statement = connection.prepare(&accepted_sql).map_err(storage_error)?;
     let mut ids = statement
         .query_map(bound.as_slice(), |row| row.get::<_, String>(0))
         .map_err(storage_error)?
@@ -597,35 +651,31 @@ pub fn list_stage_three_ids(
         .map_err(storage_error)?;
     drop(statement);
 
-    let mut local_sql = format!(
-        "SELECT DISTINCT entity_id FROM clinical_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_type=?4{}",
-        if patient_id.is_some() {
-            " AND patient_id=?5"
-        } else {
-            ""
-        }
+    let mut local_sql = String::from(
+        "SELECT DISTINCT entity_id FROM clinical_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_type=?4",
     );
-
-    if let Some((_, payload_path, _)) = parent_column {
-        local_sql.push_str(&format!(" AND json_extract(payload,'$.{payload_path}')=?6"));
-    }
-
-    let mut statement = connection.prepare(&local_sql).map_err(storage_error)?;
     let mut local_bound: Vec<&dyn rusqlite::ToSql> =
         vec![&account, &user, &device, &view.entity_type];
     let local_patient_param;
 
     if let Some(patient_id) = patient_id {
         local_patient_param = patient_id;
+        local_sql.push_str(&format!(" AND patient_id=?{}", local_bound.len() + 1));
         local_bound.push(&local_patient_param);
     }
 
     let local_parent_param;
 
-    if let Some((_, _, value)) = parent_column {
+    if let Some((_, payload_path, value)) = parent_column {
         local_parent_param = value;
+        local_sql.push_str(&format!(
+            " AND json_extract(payload,'$.{payload_path}')=?{}",
+            local_bound.len() + 1
+        ));
         local_bound.push(&local_parent_param);
     }
+
+    let mut statement = connection.prepare(&local_sql).map_err(storage_error)?;
 
     ids.extend(
         statement
@@ -746,4 +796,27 @@ pub fn remove_stage_three(
     }
 
     Ok(())
+}
+
+pub fn read_account_specialty_modules(
+    connection: &Connection,
+    scope: &OperationContext,
+) -> super::super::domain::Result<Vec<String>> {
+    let raw: Option<String> = connection
+        .query_row(
+            "SELECT enabled_specialty_modules FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str()
+            ],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage_error)?;
+    match raw {
+        Some(json) => serde_json::from_str::<Vec<String>>(&json)
+            .map_err(|_| super::super::domain::ClinicalError::validation()),
+        None => Ok(Vec::new()),
+    }
 }

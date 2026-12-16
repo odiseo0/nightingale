@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   createAntecedent,
@@ -34,8 +35,8 @@ interface EditorProps {
   open: boolean;
   section: "antecedents" | "immunizations";
   patientId: string;
-  patientName: string;
-  identityLine: string;
+  patientName?: string;
+  identityLine?: string;
   zone: string;
   encounters: EntityView<EncounterState>[];
   canReadEncounters: boolean;
@@ -49,8 +50,6 @@ export function ClinicalBackgroundEditorModal({
   open,
   section,
   patientId,
-  patientName,
-  identityLine,
   zone,
   encounters,
   canReadEncounters,
@@ -95,6 +94,7 @@ export function ClinicalBackgroundEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const knownDateHintId = useId();
 
   const validEncounters = encounters
     .map((row) => ({ row, state: visibleClinical(row) }))
@@ -341,6 +341,7 @@ export function ClinicalBackgroundEditorModal({
       onClose={() => {
         if (!saving) onClose();
       }}
+      maxWidth={540}
       title={
         isVaccine
           ? isEditing
@@ -352,11 +353,6 @@ export function ClinicalBackgroundEditorModal({
       }
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        <div className="clinical-editor-visit">
-          <strong>{patientName}</strong>
-          {identityLine && <span className="small muted">{identityLine}</span>}
-        </div>
-
         {isVaccine ? (
           <>
             <label className="field">
@@ -469,36 +465,41 @@ export function ClinicalBackgroundEditorModal({
           </>
         )}
 
-        <label className="field">
-          <span>
-            Fecha conocida {isVaccine ? "" : <small>(opcional)</small>}
-          </span>
-          <input
-            type="text"
-            maxLength={10}
-            value={knownDate}
-            onChange={(e) => setKnownDate(e.target.value)}
-            placeholder="AAAA-MM-DD"
-            required={isVaccine}
-          />
-          <small className="muted">AAAA, AAAA-MM o AAAA-MM-DD</small>
-        </label>
+        <div className="field-pair">
+          <label className="field">
+            <span>
+              Fecha conocida {isVaccine ? "" : <small>(opcional)</small>}
+            </span>
+            <small id={knownDateHintId} className="muted">
+              AAAA, AAAA-MM o AAAA-MM-DD
+            </small>
+            <input
+              type="text"
+              maxLength={10}
+              value={knownDate}
+              onChange={(e) => setKnownDate(e.target.value)}
+              placeholder="AAAA-MM-DD"
+              aria-describedby={knownDateHintId}
+              required={isVaccine}
+            />
+          </label>
 
-        <label className="field">
-          <span>Fuente</span>
-          <select
-            value={sourceType}
-            onChange={(e) => setSourceType(e.target.value as SourceType)}
-          >
-            {(Object.entries(SOURCE_TYPE_LABELS) as [SourceType, string][]).map(
-              ([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ),
-            )}
-          </select>
-        </label>
+          <label className="field">
+            <span>Fuente</span>
+            <select
+              value={sourceType}
+              onChange={(e) => setSourceType(e.target.value as SourceType)}
+            >
+              {(Object.entries(SOURCE_TYPE_LABELS) as [SourceType, string][]).map(
+                ([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+        </div>
 
         {isVaccine && (
           <details className="medication-form-details">
@@ -606,14 +607,14 @@ export function ClinicalBackgroundEditorModal({
 
                 <div className="field">
                   <label htmlFor="imm-expiration-date">Fecha de vencimiento</label>
-                  <input
+                  <DatePicker
                     id="imm-expiration-date"
-                    type="date"
+                    timeZone={zone}
                     value={expirationDate}
                     aria-invalid={expirationError ? true : undefined}
                     aria-describedby={expirationError ? "imm-expiration-error" : undefined}
-                    onChange={(e) => {
-                      setExpirationDate(e.target.value);
+                    onChange={(val) => {
+                      setExpirationDate(val);
                       if (expirationError) setExpirationError(null);
                     }}
                   />

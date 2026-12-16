@@ -14,6 +14,27 @@ impl Clock for SystemClock {
     }
 }
 
+pub fn canonical_interval(starts: jiff::Timestamp, ends: jiff::Timestamp) -> (String, String) {
+    if starts.subsec_nanosecond() == 0 && ends.subsec_nanosecond() == 0 {
+        (starts.to_string(), ends.to_string())
+    } else {
+        let fmt = |ts: jiff::Timestamp| {
+            let dt = ts.to_zoned(jiff::tz::TimeZone::UTC);
+            format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:09}Z",
+                dt.year(),
+                dt.month(),
+                dt.day(),
+                dt.hour(),
+                dt.minute(),
+                dt.second(),
+                dt.subsec_nanosecond()
+            )
+        };
+        (fmt(starts), fmt(ends))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { safeFormatDateTime } from "../../shared/ui/format";
 import {
   checkRemoteAvailability, getLocalAvailability,
   type AvailabilityEvaluation, type RemoteAvailability,
@@ -19,7 +20,7 @@ const coverageLabel: Record<AvailabilityEvaluation["coverage"], string> = {
 
 const asUtc = (iso: string) => iso;
 const inZone = (iso: string, timeZone: string) =>
-  new Intl.DateTimeFormat("es-VE", { dateStyle: "short", timeStyle: "short", timeZone }).format(new Date(iso));
+  safeFormatDateTime(iso, "es-VE", { dateStyle: "short", timeStyle: "short", timeZone });
 
 export default function AvailabilityPanel() {
   const [state, setState] = useState<LocalState>({ status: "idle" });

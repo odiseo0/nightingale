@@ -187,11 +187,6 @@ export default function ClinicalRiskSection({
               <span className="small">
                 {SECTION_REVIEW_LABELS[review.informationStatus] ?? review.informationStatus}
               </span>
-              {reviewView?.view.provisional && (
-                <span className="badge" data-tone="amber">
-                  Guardado localmente
-                </span>
-              )}
             </div>
             {review.reviewedAt && (
               <span className="small muted">
@@ -250,11 +245,6 @@ export default function ClinicalRiskSection({
                   ? selectedState.substance
                   : selectedState.name}
               </h3>
-              {selectedRow.provisional && (
-                <span className="badge" data-tone="amber">
-                  Guardado localmente
-                </span>
-              )}
             </div>
             {writable && isEditableRisk(selectedState.verificationStatus) && (
               <div className="group">
@@ -408,11 +398,6 @@ export default function ClinicalRiskSection({
                   <span className="chart-record-meta">
                     <span className="group">
                       <strong>{title}</strong>
-                      {row.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
-                        </span>
-                      )}
                     </span>
                     <span className="small muted">{metaParts.join(" · ")}</span>
                   </span>

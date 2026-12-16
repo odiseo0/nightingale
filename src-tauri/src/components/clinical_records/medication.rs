@@ -35,6 +35,10 @@ pub struct DeclaredMedication {
     pub start_date: Option<ClinicalDate>,
     pub end_date: Option<ClinicalDate>,
     pub captured_at_local: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -81,8 +85,18 @@ impl ClinicalRecords<'_> {
             start_date: input.start_date,
             end_date: input.end_date,
             captured_at_local: input.captured_at_local,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on = self
+            .provisional_dependency_for_section(
+                Section::Encounters,
+                medication.encounter_id.as_deref(),
+            )?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -92,7 +106,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(medication.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: medication_payload(&medication)?,
                 draft: serde_json::to_value(&medication)

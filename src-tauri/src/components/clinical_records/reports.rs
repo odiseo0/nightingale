@@ -39,6 +39,10 @@ pub struct DiagnosticReport {
     pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -59,6 +63,10 @@ pub struct DiagnosticResult {
     pub text_value: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -339,8 +347,15 @@ impl ClinicalRecords<'_> {
             captured_at_local: input.captured_at_local,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::Encounters, report.encounter_id.as_deref())?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -350,7 +365,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(report.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: report_payload(&report),
                 draft: draft(&report)?,
@@ -546,8 +561,15 @@ impl ClinicalRecords<'_> {
             text_value: input.text_value,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::DiagnosticReports, Some(&result.report_id))?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -557,7 +579,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(result.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: result_payload(&result),
                 draft: draft(&result)?,
@@ -680,6 +702,12 @@ impl ClinicalRecords<'_> {
             return Err(ClinicalError::validation());
         }
 
+        if input.content_base64.len() > MAX_OPERATION_BYTES
+            || input.byte_size > MAX_OPERATION_BYTES as i64
+        {
+            return Err(too_large());
+        }
+
         let bytes = base64_decode(&input.content_base64)?;
 
         if bytes.len() as i64 != input.byte_size {
@@ -704,8 +732,15 @@ impl ClinicalRecords<'_> {
             self.ensure_report_parent(report_id, &input.patient_id)?;
         }
 
-        // Encoded-operation ceiling before persistence; dependsOn is empty for
-        // uploads, so this measure is exact for the real envelope.
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(
+                Section::DiagnosticReports,
+                input.report_id.as_deref(),
+            )?
+            .into_iter()
+            .collect();
+
+        // Encoded-operation ceiling before persistence including real dependsOn.
         let envelope = json!({
             "operationId": "00000000-0000-7000-8000-000000000000",
             "contractVersion": 1,
@@ -721,7 +756,7 @@ impl ClinicalRecords<'_> {
                 "sha256": input.sha256,
                 "contentBase64": input.content_base64,
             },
-            "dependsOn": [],
+            "dependsOn": depends_on,
         });
 
         if serde_json::to_string(&envelope)
@@ -731,7 +766,6 @@ impl ClinicalRecords<'_> {
         {
             return Err(too_large());
         }
-
         let attachment_id = ids.new_id().to_string();
 
         self.mutate(
@@ -742,7 +776,7 @@ impl ClinicalRecords<'_> {
                 entity_id: attachment_id.clone(),
                 patient_id: Some(input.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: json!({
                     "patientId": input.patient_id,

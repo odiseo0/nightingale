@@ -18,7 +18,9 @@ import {
   REVIEW_STATUS_META,
   TRIMESTER_META,
   formatVademecumDate,
+  labelMetaOrFallback,
   productDetailUrl,
+  textMetaOrFallback,
 } from "./vademecum-helpers";
 
 const TOC_SECTIONS = [
@@ -39,7 +41,14 @@ type SectionId = (typeof TOC_SECTIONS)[number]["id"];
 
 export default function VademecumMonographPage() {
   const { monographId } = useParams<{ monographId: string }>();
-  const decodedId = monographId ? decodeURIComponent(monographId) : "";
+  const decodedId = (() => {
+    if (!monographId) return "";
+    try {
+      return decodeURIComponent(monographId);
+    } catch {
+      return "";
+    }
+  })();
 
   const [reloadTick, setReloadTick] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -163,7 +172,7 @@ export default function VademecumMonographPage() {
   }
 
   const { catalog, monograph } = data;
-  const reviewMeta = REVIEW_STATUS_META[monograph.review.status];
+  const reviewMeta = labelMetaOrFallback(REVIEW_STATUS_META, monograph.review.status);
   const allProfileOpen = Object.values(openProfileKeys).every(Boolean);
 
   const toggleAllProfile = () => {
@@ -283,7 +292,7 @@ export default function VademecumMonographPage() {
             ) : (
               <ul className="vad-indication-list">
                 {monograph.indications.map((ind, idx) => {
-                  const meta = INDICATION_TYPE_META[ind.type];
+                  const meta = labelMetaOrFallback(INDICATION_TYPE_META, ind.type);
                   return (
                     <li key={`${ind.name}-${idx}`} className="vad-indication-item">
                       <span className={`vad-badge vad-badge--${meta.tone}`}>{meta.label}</span>
@@ -302,7 +311,7 @@ export default function VademecumMonographPage() {
             ) : (
               <div className="vad-stack">
                 {monograph.alerts.map((alert, idx) => {
-                  const meta = ALERT_SEVERITY_META[alert.severity];
+                  const meta = labelMetaOrFallback(ALERT_SEVERITY_META, alert.severity);
                   return (
                     <article
                       key={`${alert.name}-${idx}`}
@@ -326,7 +335,7 @@ export default function VademecumMonographPage() {
             <div className="vad-population-grid">
               {(() => {
                 const preg = monograph.specialPopulations.pregnancy;
-                const statusMeta = POPULATION_STATUS_META[preg.status];
+                const statusMeta = labelMetaOrFallback(POPULATION_STATUS_META, preg.status);
                 return (
                   <article className="vad-subcard">
                     <div className="vad-subcard__head">
@@ -339,7 +348,7 @@ export default function VademecumMonographPage() {
                       <div className="vad-chip-row">
                         {preg.trimesters.map((t) => (
                           <span key={t} className="vad-chip">
-                            {TRIMESTER_META[t]}
+                            {textMetaOrFallback(TRIMESTER_META, t)}
                           </span>
                         ))}
                       </div>
@@ -350,7 +359,7 @@ export default function VademecumMonographPage() {
               })()}
 
               {populationCards.map(({ key, data: pop }) => {
-                const statusMeta = POPULATION_STATUS_META[pop.status];
+                const statusMeta = labelMetaOrFallback(POPULATION_STATUS_META, pop.status);
                 return (
                   <article key={key} className="vad-subcard">
                     <div className="vad-subcard__head">
@@ -618,7 +627,7 @@ export default function VademecumMonographPage() {
                   </thead>
                   <tbody>
                     {products.map((p) => {
-                      const linkMeta = INGREDIENT_LINK_STATUS_META[p.ingredientLinkStatus];
+                      const linkMeta = labelMetaOrFallback(INGREDIENT_LINK_STATUS_META, p.ingredientLinkStatus);
                       return (
                         <tr key={p.registrationNumber}>
                           <td>
@@ -718,7 +727,7 @@ export default function VademecumMonographPage() {
                           <td>
                             <code className="vad-code">{prov.path}</code>
                           </td>
-                          <td>{EXTRACTION_METHOD_META[prov.extractionMethod]}</td>
+                          <td>{textMetaOrFallback(EXTRACTION_METHOD_META, prov.extractionMethod)}</td>
                         </tr>
                       ))}
                     </tbody>

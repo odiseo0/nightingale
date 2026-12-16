@@ -20,7 +20,7 @@ import {
 interface EditorProps {
   open: boolean;
   patientId: string;
-  patientName: string;
+  patientName?: string;
   zone: string;
   encounters: EntityView<EncounterState>[];
   canReadEncounters: boolean;
@@ -37,7 +37,6 @@ interface EditorProps {
 export function SpecialtyRecordEditorModal({
   open,
   patientId,
-  patientName,
   zone,
   encounters,
   canReadEncounters,
@@ -177,7 +176,6 @@ export function SpecialtyRecordEditorModal({
       onClose={onClose}
       maxWidth={620}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-specialty`}
         className="clinical-editor-form"
@@ -361,14 +359,13 @@ export function SpecialtyRecordEditorModal({
 
 interface InvalidateProps {
   row: EntityView<SpecialtyRecordState> | null;
-  patientName: string;
+  patientName?: string;
   onClose: () => void;
   onInvalidated: () => Promise<void>;
 }
 
 export function SpecialtyRecordInvalidateModal({
   row,
-  patientName,
   onClose,
   onInvalidated,
 }: InvalidateProps) {
@@ -425,7 +422,6 @@ export function SpecialtyRecordInvalidateModal({
       alert
       maxWidth={520}
     >
-      <p className="muted">{patientName}</p>
       <form
         id={`${formId}-invalidate`}
         className="clinical-editor-form"

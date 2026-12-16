@@ -210,4 +210,23 @@ fn permissions_and_failed_intent_insert_preserve_atomicity() {
             .unwrap(),
         0
     );
+
+    let mut missing_action_access = full_access();
+    missing_action_access
+        .allowed_actions
+        .retain(|action| action != "CreatePatientCondition");
+    assert_eq!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &missing_action_access,
+        }
+        .mutate(
+            mutation(None, json!({"name":"MissingAction"})),
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap_err()
+        .code,
+        "PERMISSION_DENIED"
+    );
 }

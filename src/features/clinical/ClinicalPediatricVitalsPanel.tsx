@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle,
   CircleNotch,
@@ -60,30 +60,41 @@ export default function ClinicalPediatricVitalsPanel({
   const [offlineFallback, setOfflineFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<PediatricVitalsResponse | null>(null);
+  const generationRef = useRef(0);
 
   const loadVitals = useCallback(async () => {
+    const gen = ++generationRef.current;
     setLoading(true);
     setError(null);
     setOfflineFallback(false);
     try {
       const res = await getPediatricVitals(patientId);
+      if (gen !== generationRef.current) return;
       setData(res);
     } catch (onlineErr: unknown) {
+      if (gen !== generationRef.current) return;
       try {
         const localRes = await computeLocalPediatricVitals(patientId);
+        if (gen !== generationRef.current) return;
         setData(localRes);
         setOfflineFallback(true);
       } catch {
+        if (gen !== generationRef.current) return;
         setData(null);
         setError(clinicalErrorMessage(onlineErr));
       }
     } finally {
-      setLoading(false);
+      if (gen === generationRef.current) {
+        setLoading(false);
+      }
     }
   }, [patientId]);
 
   useEffect(() => {
     void loadVitals();
+    return () => {
+      generationRef.current += 1;
+    };
   }, [loadVitals]);
 
   const hrMeta = data?.heartRate
@@ -122,8 +133,8 @@ export default function ClinicalPediatricVitalsPanel({
       </div>
 
       {loading ? (
-        <p className="muted">
-          <CircleNotch size={14} aria-hidden="true" /> Evaluando signos vitales pediátricos...
+        <p className="muted" role="status">
+          <CircleNotch size={14} className="spin" aria-hidden="true" /> Evaluando signos vitales pediátricos...
         </p>
       ) : error ? (
         <p className="notice" role="alert">
@@ -153,7 +164,7 @@ export default function ClinicalPediatricVitalsPanel({
                 Rango {data.heartRate.referenceMin}–{data.heartRate.referenceMax}{" "}
                 {data.heartRate.unit} · {data.heartRate.ageGroup}
               </p>
-              <p className="pediatric-vital-note" role="status">
+              <p className="pediatric-vital-note">
                 {data.heartRate.message}
               </p>
               <p className="muted small">
@@ -181,7 +192,7 @@ export default function ClinicalPediatricVitalsPanel({
                 {data.respiratoryRate.referenceMax} {data.respiratoryRate.unit} ·{" "}
                 {data.respiratoryRate.ageGroup}
               </p>
-              <p className="pediatric-vital-note" role="status">
+              <p className="pediatric-vital-note">
                 {data.respiratoryRate.message}
               </p>
               <p className="muted small">
@@ -213,7 +224,7 @@ export default function ClinicalPediatricVitalsPanel({
                   {data.bloodPressure.p95Sbp}/{data.bloodPressure.p95Dbp} mmHg
                 </p>
               )}
-              <p className="pediatric-vital-note" role="status">
+              <p className="pediatric-vital-note">
                 {data.bloodPressure.message}
               </p>
               {data.bloodPressure.limitExplanation && (

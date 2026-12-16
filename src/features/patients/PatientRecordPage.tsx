@@ -28,6 +28,7 @@ import {
   type ProfileState,
   type RelationshipView,
 } from "../../shared/api/patients";
+import { formatPatientDisplayName } from "../../shared/ui/format";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
 import { AGENDA_STATE_KEY } from "../appointments/booking-helpers";
 import {
@@ -48,25 +49,27 @@ import {
   partitionPatientAppointments,
 } from "./directory-helpers";
 import { relationshipKindLabel } from "./presentation";
+import { safeFormatDateTime, safeTimeZone } from "../../shared/ui/format";
 
 function formatValidity(zone: string, from: string, until: string | null): string {
+  const safeZone = safeTimeZone(zone);
   const dateOf = (iso: string) =>
-    new Intl.DateTimeFormat("es", {
-      timeZone: zone,
+    safeFormatDateTime(iso, "es", {
+      timeZone: safeZone,
       day: "numeric",
       month: "short",
       year: "numeric",
-    }).format(new Date(iso));
+    });
   return until ? `${dateOf(from)} – ${dateOf(until)}` : `desde ${dateOf(from)}`;
 }
 
 function formatShortDate(zone: string, iso: string): string {
-  return new Intl.DateTimeFormat("es", {
-    timeZone: zone,
+  return safeFormatDateTime(iso, "es", {
+    timeZone: safeTimeZone(zone),
     day: "numeric",
     month: "short",
     year: "numeric",
-  }).format(new Date(iso));
+  });
 }
 
 function formatBirthDate(birthDate: string | null): string {
@@ -116,9 +119,11 @@ export default function PatientRecordPage() {
         setCanBook(hasProf && hasOffer);
       }
       if (clinical) {
-        const hasAnyRead = Object.values(clinical.clinicalPermissions).some(
-          (level) => level !== "none",
-        );
+        const hasAnyDocRead =
+          clinical.clinicalDocumentPermissions?.clinicalDocumentsRead === "granted";
+        const hasAnyRead =
+          Object.values(clinical.clinicalPermissions).some((level) => level !== "none") ||
+          hasAnyDocRead;
         setCanReadClinical(hasAnyRead);
       }
     });
@@ -230,7 +235,7 @@ export default function PatientRecordPage() {
   }
 
   const state = profile ? visibleOf(profile) : null;
-  const patientName = state?.fullName?.trim() || "Paciente sin nombre registrado";
+  const patientName = formatPatientDisplayName(state?.fullName);
   const complete = state?.completionStatus === "complete";
   const today = civilToday(zone);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, CircleNotch, Plus } from "@phosphor-icons/react";
 import {
   getReportAttachment,
@@ -37,6 +37,7 @@ interface Props {
   patientName: string;
   zone: string;
   writable: boolean;
+  dentistryModuleActive?: boolean;
   canReadEncounters: boolean;
   encounters: EntityView<EncounterState>[];
   rows: EntityView<DiagnosticReportState>[];
@@ -59,6 +60,7 @@ export default function ClinicalDiagnosticReportsSection({
   patientName,
   zone,
   writable,
+  dentistryModuleActive = true,
   canReadEncounters,
   encounters,
   rows,
@@ -91,9 +93,14 @@ export default function ClinicalDiagnosticReportsSection({
     rows.find((r) => visibleClinical(r)?.reportId === selectedId) ?? null;
   const selectedReport = selectedRow ? visibleClinical(selectedRow) : null;
   const selectedAttachmentId = selectedReport?.attachmentId ?? null;
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+  const childrenGenRef = useRef(0);
 
   const loadChildren = useCallback(async () => {
-    if (!patientId || !selectedId) {
+    const targetPatient = patientId;
+    const gen = ++childrenGenRef.current;
+    if (!targetPatient || !selectedId) {
       setResults([]);
       setAttachments([]);
       setFallbackAttachment(null);
@@ -103,25 +110,29 @@ export default function ClinicalDiagnosticReportsSection({
     setChildrenError(null);
     try {
       const [resRows, attRows, linkedAtt] = await Promise.all([
-        listDiagnosticReportResults(patientId, selectedId) as Promise<
+        listDiagnosticReportResults(targetPatient, selectedId) as Promise<
           EntityView<DiagnosticResultState>[]
         >,
-        listReportAttachments(patientId, selectedId) as Promise<
+        listReportAttachments(targetPatient, selectedId) as Promise<
           EntityView<ReportAttachmentState>[]
         >,
         selectedAttachmentId
-          ? (getReportAttachment(patientId, selectedAttachmentId).catch(
+          ? (getReportAttachment(targetPatient, selectedAttachmentId).catch(
               () => null,
             ) as Promise<EntityView<ReportAttachmentState> | null>)
           : Promise.resolve(null),
       ]);
+      if (gen !== childrenGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setResults(resRows);
       setAttachments(attRows);
       setFallbackAttachment(linkedAtt);
     } catch (err: unknown) {
+      if (gen !== childrenGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setChildrenError(clinicalErrorMessage(err));
     } finally {
-      setChildrenLoading(false);
+      if (gen === childrenGenRef.current && activePatientIdRef.current === targetPatient) {
+        setChildrenLoading(false);
+      }
     }
   }, [patientId, selectedId, selectedAttachmentId]);
 
@@ -212,11 +223,6 @@ export default function ClinicalDiagnosticReportsSection({
                           >
                             {REPORT_STATUS_LABELS[state.reportStatus]}
                           </span>
-                          {row.provisional && (
-                            <span className="badge" data-tone="amber">
-                              Guardado localmente
-                            </span>
-                          )}
                         </span>
                         <span className="muted">
                           {REPORT_KIND_LABELS[state.reportKind]}
@@ -235,7 +241,7 @@ export default function ClinicalDiagnosticReportsSection({
             {invalidatedReports.length > 0 && (
               <details className="care-disclosure">
                 <summary>
-                  Estudios invalidados ({invalidatedReports.length})
+                  Estudios anulados ({invalidatedReports.length})
                 </summary>
                 <ul className="chart-record-list">
                   {invalidatedReports.map((row) => {
@@ -254,7 +260,7 @@ export default function ClinicalDiagnosticReportsSection({
                             <span className="group">
                               <strong>{state.sourceName}</strong>
                               <span className="badge" data-tone="neutral">
-                                Invalidado
+                                Anulado
                               </span>
                             </span>
                             {state.correctionReason && (
@@ -291,12 +297,7 @@ export default function ClinicalDiagnosticReportsSection({
                       </span>
                       {!reportValid && (
                         <span className="badge" data-tone="neutral">
-                          Invalidado
-                        </span>
-                      )}
-                      {selectedRow.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
+                          Anulado
                         </span>
                       )}
                     </div>
@@ -343,7 +344,7 @@ export default function ClinicalDiagnosticReportsSection({
                           })
                         }
                       >
-                        Invalidar estudio
+                        Anular estudio
                       </button>
                     </div>
                   )}
@@ -357,7 +358,7 @@ export default function ClinicalDiagnosticReportsSection({
 
                 {!reportValid && selectedReport.correctionReason && (
                   <p className="notice">
-                    Estudio invalidado: {selectedReport.correctionReason}
+                    Estudio anulado: {selectedReport.correctionReason}
                   </p>
                 )}
 
@@ -502,7 +503,7 @@ export default function ClinicalDiagnosticReportsSection({
                                         })
                                       }
                                     >
-                                      Invalidar
+                                      Anular
                                     </button>
                                   </div>
                                 )}
@@ -515,7 +516,7 @@ export default function ClinicalDiagnosticReportsSection({
                       {invalidatedResults.length > 0 && (
                         <details className="care-disclosure">
                           <summary>
-                            Resultados invalidados ({invalidatedResults.length})
+                            Resultados anulados ({invalidatedResults.length})
                           </summary>
                           <dl className="diagnostic-result-list">
                             {invalidatedResults.map((row) => {
@@ -535,7 +536,7 @@ export default function ClinicalDiagnosticReportsSection({
                                     </dd>
                                   </div>
                                   <span className="badge" data-tone="neutral">
-                                    Invalidado
+                                    Anulado
                                   </span>
                                 </div>
                               );
@@ -577,6 +578,7 @@ export default function ClinicalDiagnosticReportsSection({
         zone={zone}
         encounters={encounters}
         canReadEncounters={canReadEncounters}
+        dentistryModuleActive={dentistryModuleActive}
         editingRow={editingReportRow}
         onClose={() => setReportModalOpen(false)}
         onSaved={async (newId) => {

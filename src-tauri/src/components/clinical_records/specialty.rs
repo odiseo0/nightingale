@@ -41,6 +41,10 @@ pub struct SpecialtyTemplate {
     pub change_note: Option<String>,
     pub version: i64,
     pub fields: Vec<SpecialtyTemplateField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +71,10 @@ pub struct SpecialtyRecord {
     pub values: Vec<SpecialtyRecordValue>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -360,6 +368,8 @@ impl ClinicalRecords<'_> {
             change_note: input.change_note,
             version: 1,
             fields: input.fields,
+            created_at: None,
+            updated_at: None,
         };
 
         self.mutate(
@@ -493,8 +503,15 @@ impl ClinicalRecords<'_> {
             values: input.values,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::Encounters, record.encounter_id.as_deref())?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -504,7 +521,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(record.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: record_payload(&record),
                 draft: draft(&record)?,

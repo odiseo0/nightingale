@@ -150,11 +150,6 @@ export default function ClinicalMedicationsSection({
                   <span className="chart-record-meta">
                     <span className="group">
                       <strong>{st.medicationName}</strong>
-                      {row.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
-                        </span>
-                      )}
                     </span>
                     <span className="small muted">{metaParts.join(" · ")}</span>
                   </span>
@@ -302,11 +297,6 @@ export default function ClinicalMedicationsSection({
               <h3 id="clinical-detail-title" tabIndex={-1}>
                 {selectedState.medicationName}
               </h3>
-              {selectedRow.provisional && (
-                <span className="badge" data-tone="amber">
-                  Guardado localmente
-                </span>
-              )}
             </div>
             <span
               className="badge"

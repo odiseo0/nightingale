@@ -1,6 +1,13 @@
 import type {
   BookingContext, EditBase, EntityRow, ProfileState,
 } from "../../shared/api/appointments";
+import {
+  formatPatientDisplayName,
+  isStrictCivilDate,
+  safeFormatDateTime,
+  safeFormatToParts,
+  safeTimeZone,
+} from "../../shared/ui/format.ts";
 
 export const statusLabel: Record<string, string> = {
   scheduled: "Programada",
@@ -33,23 +40,65 @@ export function errorMessage(error: unknown): string {
   return `No se pudo completar la lectura local (${code}).`;
 }
 
+function zonedWallMs(zone: string, instantMs: number): number | null {
+  const safeZone = safeTimeZone(zone);
+  const parts = safeFormatToParts(new Date(instantMs), "en-US", {
+    timeZone: safeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  if (!parts) return null;
+  const val = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return Date.UTC(
+    val("year"),
+    val("month") - 1,
+    val("day"),
+    val("hour") % 24,
+    val("minute"),
+    val("second"),
+  );
+}
+
 /** Medianoche civil de un día en una zona, como instante UTC (solo
  * presentación; Rust sigue siendo la autoridad en reglas de tiempo). */
 export function civilMidnightUtc(zone: string, y: number, m: number, d: number): number {
-  const guess = Date.UTC(y, m - 1, d);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone, hour12: false,
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit",
-  }).formatToParts(guess);
-  const value = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
-  const civilHours = value("hour") % 24;
-  // Diferencia zona: reloj civil del instante de referencia menos el UTC.
-  // Para zonas al oeste de GMT el valor bruto supera 12 h y hay que envolverlo.
-  let offsetMinutes = civilHours * 60 + value("minute");
-  if (offsetMinutes > 720) offsetMinutes -= 1440;
-  if (offsetMinutes <= -720) offsetMinutes += 1440;
-  return guess - offsetMinutes * 60_000;
+  const safeZone = safeTimeZone(zone);
+  const targetWall = Date.UTC(y, m - 1, d, 0, 0, 0);
+  let guess = targetWall;
+  for (let i = 0; i < 3; i += 1) {
+    const wall = zonedWallMs(safeZone, guess);
+    if (wall === null) return guess;
+    const diff = targetWall - wall;
+    if (diff === 0) break;
+    guess += diff;
+  }
+  const settledWall = zonedWallMs(safeZone, guess);
+  if (settledWall === targetWall) {
+    const earlier = guess - 3_600_000;
+    if (zonedWallMs(safeZone, earlier) === targetWall) {
+      return earlier;
+    }
+    return guess;
+  }
+  // Transición DST exactamente a medianoche (p. ej. America/Santiago, America/Havana):
+  // 00:00 no existe y salta directo a 01:00; buscar el primer minuto del día civil.
+  let low = settledWall !== null && settledWall < targetWall ? guess : guess - 4 * 3_600_000;
+  let high = low + 6 * 3_600_000;
+  while (high - low > 60_000) {
+    const mid = Math.floor((low + high) / 120_000) * 60_000;
+    const midWall = zonedWallMs(safeZone, mid);
+    if (midWall !== null && midWall >= targetWall) {
+      high = mid;
+    } else {
+      low = mid + 60_000;
+    }
+  }
+  return high;
 }
 
 export function civilToday(zone: string): string {
@@ -62,25 +111,88 @@ export function civilOfInstant(zone: string, iso: string): string {
 }
 
 function civilToDateParts(zone: string, instant: Date): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(instant);
+  const parts = safeFormatToParts(instant, "en-CA", {
+    timeZone: safeTimeZone(zone),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  if (!parts) return "";
   const value = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
-export function shiftCivil(zone: string, civil: string, deltaDays: number): string {
+export function shiftCivil(_zone: string, civil: string, deltaDays: number): string {
   const [y, m, d] = civil.split("-").map(Number);
-  return civilToDateParts(zone, new Date(civilMidnightUtc(zone, y, m, d) + deltaDays * 86_400_000));
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = String(dt.getUTCFullYear()).padStart(4, "0");
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
 }
 
 export function dayRange(zone: string, civil: string): { from: string; until: string } {
   const [y, m, d] = civil.split("-").map(Number);
   const start = civilMidnightUtc(zone, y, m, d);
+  const nextCivil = shiftCivil(zone, civil, 1);
+  const [ny, nm, nd] = nextCivil.split("-").map(Number);
+  const until = civilMidnightUtc(zone, ny, nm, nd);
   return {
     from: new Date(start).toISOString(),
-    until: new Date(start + 86_400_000).toISOString(),
+    until: new Date(until).toISOString(),
   };
+}
+
+/** Hora de reloj garantizada en formato 24h (`HH:mm`), independiente de preferencias de UI. */
+export function formatClock24(zone: string, iso: string): string {
+  const raw = safeFormatDateTime(
+    iso,
+    "en-GB",
+    {
+      timeZone: safeTimeZone(zone),
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    },
+    "",
+  );
+  return raw === "24:00" ? "00:00" : raw;
+}
+
+/** Resuelve todos los instantes UTC exactos que coinciden con `(civil, HH:mm)` en `zone`. */
+export function resolveWallClockCandidatesUtcMs(
+  zone: string,
+  civil: string,
+  clockHHmm: string,
+): number[] {
+  if (!isStrictCivilDate(civil)) return [];
+  const clockMatch = /^(\d{2}):(\d{2})$/.exec(clockHHmm.trim());
+  if (!clockMatch) return [];
+  const hh = Number(clockMatch[1]);
+  const mm = Number(clockMatch[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return [];
+
+  const [y, m, d] = civil.split("-").map(Number);
+  const safeZone = safeTimeZone(zone);
+  const targetWall = Date.UTC(y, m - 1, d, hh, mm, 0);
+  let guess = targetWall;
+  for (let i = 0; i < 3; i += 1) {
+    const wall = zonedWallMs(safeZone, guess);
+    if (wall === null) return [];
+    const diff = targetWall - wall;
+    if (diff === 0) break;
+    guess += diff;
+  }
+
+  const probeOffsets = [-3_600_000, -2_700_000, -1_800_000, 0, 1_800_000, 2_700_000, 3_600_000];
+  const matches = new Set<number>();
+  for (const offset of probeOffsets) {
+    const candidate = guess + offset;
+    if (zonedWallMs(safeZone, candidate) === targetWall) {
+      matches.add(candidate);
+    }
+  }
+  return Array.from(matches).sort((a, b) => a - b);
 }
 
 let activeDisplayHourFormat: "24" | "12" = "24";
@@ -93,48 +205,75 @@ export function getDisplayHourFormat(): "24" | "12" {
   return activeDisplayHourFormat;
 }
 
-const timeFormatter24 = (zone: string) => new Intl.DateTimeFormat("es", {
-  timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
-
-const timeFormatter12 = (zone: string) => new Intl.DateTimeFormat("es", {
-  timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true,
-});
-
 export function formatTime(zone: string, iso: string): string {
-  const formatter =
-    activeDisplayHourFormat === "12" ? timeFormatter12(zone) : timeFormatter24(zone);
-  return formatter.format(new Date(iso));
+  const safeZone = safeTimeZone(zone);
+  return activeDisplayHourFormat === "12"
+    ? safeFormatDateTime(iso, "es", {
+        timeZone: safeZone,
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      })
+    : safeFormatDateTime(iso, "es", {
+        timeZone: safeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
 }
 
 /** Hora de fin de intervalo: una medianoche como final se presenta 24:00
  * en formato de 24 h (fin del día anterior), nunca 00:00. */
 export function formatTimeEnd(zone: string, iso: string): string {
+  const safeZone = safeTimeZone(zone);
   if (activeDisplayHourFormat === "12") {
-    return timeFormatter12(zone).format(new Date(iso));
+    return safeFormatDateTime(iso, "es", {
+      timeZone: safeZone,
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    });
   }
-  const formatted = timeFormatter24(zone).format(new Date(iso));
+  const formatted = safeFormatDateTime(iso, "es", {
+    timeZone: safeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
   return formatted === "00:00" ? "24:00" : formatted;
 }
 
 export function formatDateLong(zone: string, civil: string): string {
   const [y, m, d] = civil.split("-").map(Number);
-  return new Intl.DateTimeFormat("es", {
-    timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric",
-  }).format(new Date(civilMidnightUtc(zone, y, m, d)));
+  return safeFormatDateTime(new Date(civilMidnightUtc(zone, y, m, d)), "es", {
+    timeZone: safeTimeZone(zone),
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 }
 
 export function formatDateFull(zone: string, iso: string): string {
-  return new Intl.DateTimeFormat("es", {
-    timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric",
-  }).format(new Date(iso));
+  return safeFormatDateTime(iso, "es", {
+    timeZone: safeTimeZone(zone),
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 }
 
 export function formatDateTime(zone: string, iso: string): string {
-  return new Intl.DateTimeFormat("es", {
-    timeZone: zone, day: "numeric", month: "short", year: "numeric",
-    hour: "2-digit", minute: "2-digit", hour12: false,
-  }).format(new Date(iso));
+  const datePart = safeFormatDateTime(iso, "es", {
+    timeZone: safeTimeZone(zone),
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  if (datePart === "—") return "—";
+  const timePart = formatTime(zone, iso);
+  return `${datePart} · ${timePart}`;
 }
 
 export function baseOf<T>(row: EntityRow<T>): EditBase {
@@ -182,7 +321,7 @@ export function patientNameOf(context: BookingContext | null, patientId: string)
     (p.provisional?.state ?? p.accepted?.state)?.patientId === patientId,
   );
   const profile: ProfileState | null = row?.provisional?.state ?? row?.accepted?.state ?? null;
-  return profile?.fullName?.trim() || "Paciente sin nombre registrado";
+  return formatPatientDisplayName(profile?.fullName);
 }
 
 export function patientPhoneOf(context: BookingContext | null, patientId: string): string | null {

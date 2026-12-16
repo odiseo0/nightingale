@@ -1,5 +1,8 @@
 import type {
+  AgeGuidanceBand,
+  CariesRiskLevel,
   CementType,
+  ClinicalFollowUpSuggestion,
   DentalBranch,
   DentalFindingKind,
   DentalFindingState,
@@ -9,11 +12,14 @@ import type {
   DentalTreatmentState,
   DentalTreatmentStatus,
   EntityView,
+  EruptionStage,
   ExtractionComplexity,
+  FollowUpUrgency,
   IsolationKind,
   LabClinicalStage,
   LabOrderStatus,
   OdontogramLayer,
+  PediatricDentalPreventiveState,
   PeriodontalChartSummary,
   PeriodontalSiteCode,
   PeriodontalToothInput,
@@ -827,4 +833,162 @@ export function parseFdiListInput(raw: string): number[] | null {
     out.push(num);
   }
   return out;
+}
+
+export const CARIES_RISK_LABELS: Record<CariesRiskLevel, string> = {
+  low: "Bajo",
+  moderate: "Moderado",
+  high: "Alto",
+};
+
+export const ERUPTION_STAGE_LABELS: Record<EruptionStage, string> = {
+  pre_eruption: "Pre-erupción",
+  primary: "Temporal",
+  mixed: "Mixta",
+  permanent: "Permanente",
+};
+
+export const AGE_GUIDANCE_BAND_LABELS: Record<AgeGuidanceBand, string> = {
+  "0_12m": "0–12 meses",
+  "1_3y": "1–3 años",
+  "3_6y": "3–6 años",
+  "6_12y": "6–12 años",
+  "12_18y": "12–18 años",
+};
+
+export function isValidPrimaryToothFdi(toothFdi: number): boolean {
+  if (!Number.isInteger(toothFdi)) return false;
+  const quadrant = Math.trunc(toothFdi / 10);
+  const tooth = toothFdi % 10;
+  return quadrant >= 5 && quadrant <= 8 && tooth >= 1 && tooth <= 5;
+}
+
+export function parseFdiTeethInput(
+  raw: string,
+  primaryOnly = false,
+): { ok: true; teeth: number[] } | { ok: false; invalidToken: string } {
+  const tokens = raw
+    .split(/[,\s;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    return { ok: true, teeth: [] };
+  }
+  const teeth: number[] = [];
+  const seen = new Set<number>();
+  for (const token of tokens) {
+    const num = Number(token);
+    const valid = primaryOnly ? isValidPrimaryToothFdi(num) : isValidToothFdi(num);
+    if (!Number.isInteger(num) || !valid || seen.has(num)) {
+      return { ok: false, invalidToken: token };
+    }
+    seen.add(num);
+    teeth.push(num);
+  }
+  return { ok: true, teeth };
+}
+
+export function partitionPediatricDentalPreventive(
+  rows: EntityView<PediatricDentalPreventiveState>[],
+): {
+  valid: EntityView<PediatricDentalPreventiveState>[];
+  invalidated: EntityView<PediatricDentalPreventiveState>[];
+} {
+  const valid: EntityView<PediatricDentalPreventiveState>[] = [];
+  const invalidated: EntityView<PediatricDentalPreventiveState>[] = [];
+  for (const row of rows) {
+    const state = visibleOf(row);
+    if (!state) continue;
+    if (state.recordStatus === "entered-in-error") invalidated.push(row);
+    else valid.push(row);
+  }
+  const byNewest = (
+    a: EntityView<PediatricDentalPreventiveState>,
+    b: EntityView<PediatricDentalPreventiveState>,
+  ) => (visibleOf(b)?.recordedAt ?? "").localeCompare(visibleOf(a)?.recordedAt ?? "");
+  valid.sort(byNewest);
+  invalidated.sort(byNewest);
+  return { valid, invalidated };
+}
+
+export const FOLLOW_UP_URGENCY_META: Record<
+  FollowUpUrgency,
+  { label: string; tone: "red" | "amber" | "blue" }
+> = {
+  overdue: { label: "Atrasado", tone: "red" },
+  upcoming: { label: "Próximo", tone: "amber" },
+  routine: { label: "Control", tone: "blue" },
+};
+
+/** Construye un enlace a borrador editable en Agenda usando únicamente etiqueta neutra y fecha tentativa. */
+export function buildFollowUpBookingHref(
+  patientId: string,
+  suggestion: Pick<ClinicalFollowUpSuggestion, "suggestedDate" | "neutralBookingLabel">,
+): string {
+  const params = new URLSearchParams({
+    paciente: patientId,
+    fecha: suggestion.suggestedDate,
+    motivo: suggestion.neutralBookingLabel,
+    origen: "clinica",
+  });
+  return `/cita/nueva?${params.toString()}`;
+}
+
+export interface DentalSessionFormDraft {
+  patientId: string;
+  encounterId: string | null;
+  carePlanId: string | null;
+  sessionAt: string;
+  branch: DentalBranch;
+  teethFdi: number[];
+  anestheticDrug: string;
+  anesthesiaCarpules: string;
+  isolationKind: IsolationKind | "";
+  adhesiveSystem: string;
+  resinShade: string;
+  canalCount: string;
+  workingLengthMm: string;
+  irrigant: string;
+  extractionComplexity: ExtractionComplexity | "";
+  sutureMaterial: string;
+  implantBrand: string;
+  cementType: CementType | "";
+  postOpBitePrecaution: boolean;
+  postOpExtractionCare: boolean;
+  postOpWhiteDiet: boolean;
+  postOpNotes: string;
+  capturedAtLocal: string;
+}
+
+export function buildDentalSessionPayload(draft: DentalSessionFormDraft) {
+  const isOperative = draft.branch === "operative";
+  const isEndo = draft.branch === "endodontics";
+  const isSurgery = draft.branch === "surgery_extraction";
+  const isRehab = draft.branch === "rehabilitation_implants";
+  const canalNum = draft.canalCount.trim() ? Number(draft.canalCount.trim()) : null;
+  return {
+    patientId: draft.patientId,
+    encounterId: draft.encounterId,
+    carePlanId: draft.carePlanId,
+    sessionAt: draft.sessionAt,
+    branch: draft.branch,
+    teethFdi: draft.teethFdi,
+    anestheticDrug: draft.anestheticDrug.trim() || null,
+    anesthesiaCarpules: draft.anesthesiaCarpules.trim() || null,
+    isolationKind: draft.isolationKind || null,
+    adhesiveSystem: isOperative ? draft.adhesiveSystem.trim() || null : null,
+    resinShade: isOperative ? draft.resinShade.trim() || null : null,
+    canalCount: isEndo && canalNum !== null && Number.isFinite(canalNum) ? canalNum : null,
+    workingLengthMm: isEndo ? draft.workingLengthMm.trim() || null : null,
+    irrigant: isEndo ? draft.irrigant.trim() || null : null,
+    extractionComplexity: isSurgery ? draft.extractionComplexity || null : null,
+    sutureMaterial: isSurgery ? draft.sutureMaterial.trim() || null : null,
+    implantBrand: isRehab ? draft.implantBrand.trim() || null : null,
+    cementType: isRehab ? draft.cementType || null : null,
+    postOpBitePrecaution: draft.postOpBitePrecaution,
+    postOpExtractionCare: draft.postOpExtractionCare,
+    postOpWhiteDiet: draft.postOpWhiteDiet,
+    postOpNotes: draft.postOpNotes.trim() || null,
+    capturedAtLocal: draft.capturedAtLocal,
+  };
 }

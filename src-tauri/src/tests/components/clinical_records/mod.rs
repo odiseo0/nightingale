@@ -10,6 +10,7 @@ mod history_privacy_tests;
 mod ipc_tests;
 mod medication_tests;
 mod online_tests;
+mod pediatric_dentistry_tests;
 mod pediatrics_e2e_tests;
 mod periodontogram_tests;
 mod projection_tests;

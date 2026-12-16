@@ -207,6 +207,53 @@ export const evaluateLocalDentalSystemicCrossCheck = (
   invoke<DentalSystemicCrossCheckResult>("clinical_evaluate_local_dental_systemic_crosscheck", {
     request: { patientId, ...query },
   });
+export const evaluateLocalDentalAnestheticCeiling = (
+  patientId: string,
+  query: {
+    weightKgOverride?: string | null;
+    cartridgeVolumeMl?: string | null;
+  } = {},
+) =>
+  invoke<DentalAnestheticCeilingResult>("clinical_evaluate_local_dental_anesthetic_ceiling", {
+    request: {
+      patientId,
+      weightKgOverride: query.weightKgOverride ?? null,
+      cartridgeVolumeMl: query.cartridgeVolumeMl ?? null,
+    },
+  });
+export const listPediatricDentalPreventive = (
+  patientId: string,
+  filters: {
+    cariesRiskLevel?: CariesRiskLevel;
+    eruptionStage?: EruptionStage;
+    recordStatus?: "valid" | "entered-in-error";
+  } = {},
+) =>
+  invoke<EntityView<PediatricDentalPreventiveState>[]>("clinical_list_pediatric_dental_preventive", {
+    request: {
+      patientId,
+      cariesRiskLevel: filters.cariesRiskLevel ?? null,
+      eruptionStage: filters.eruptionStage ?? null,
+      recordStatus: filters.recordStatus ?? null,
+    },
+  });
+export const getPediatricDentalPreventive = (recordId: string) =>
+  invoke<EntityView<PediatricDentalPreventiveState>>("clinical_get_pediatric_dental_preventive", {
+    request: { patientId: "", entityId: recordId },
+  });
+export const recordPediatricDentalPreventive = (input: NewPediatricDentalPreventiveInput) =>
+  create("clinical_record_pediatric_dental_preventive", input);
+export const updatePediatricDentalPreventive = (
+  id: string,
+  base: EditBase,
+  patch: Record<string, unknown>,
+) => update("clinical_update_pediatric_dental_preventive", id, base, patch);
+export const invalidatePediatricDentalPreventive = (id: string, base: EditBase, reason: string) =>
+  invalidate("clinical_invalidate_pediatric_dental_preventive", id, base, reason);
+export const evaluateLocalClinicalFollowUpSuggestions = (patientId: string) =>
+  invoke<ClinicalFollowUpSuggestionsResponse>("clinical_evaluate_local_follow_up_suggestions", {
+    patientId,
+  });
 export const listDentalSessionNotes = (
   patientId: string,
   filters: { branch?: DentalBranch; recordStatus?: "valid" | "entered-in-error" } = {},
@@ -515,7 +562,7 @@ export interface AntecedentState {
   relatedPersonDescription: string | null;
   occurrenceDate: string | null;
   sourceType: SourceType;
-  capturedAtLocal: string;
+  capturedAtLocal?: string | null;
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;
@@ -1150,6 +1197,7 @@ export interface GrowthPoint {
   percentile: string | null;
   lengthHeightAdjustmentCm: string | null;
   limitExplanation: string | null;
+  referenceCode?: "who2006" | "who2007" | null;
   sourceMeasurementId: string;
   sourceVersion: number;
 }
@@ -1358,4 +1406,124 @@ export interface NewPediatricScreeningInput {
   riskBand: ScreeningRiskBand;
   domainSummary: string | null;
   followUpNote: string | null;
+}
+
+export type AnestheticAgentCode =
+  | "lidocaine_2"
+  | "articaine_4"
+  | "mepivacaine_2"
+  | "mepivacaine_3"
+  | "prilocaine_4"
+  | "bupivacaine_0_5";
+
+export type WeightSource = "measured" | "override" | "missing";
+
+export interface DentalAnestheticAgentCeiling {
+  agentCode: AnestheticAgentCode;
+  displayName: string;
+  concentrationPercent: string;
+  mgPerMl: string;
+  mgPerCartridge: string;
+  maxMgPerKg: string;
+  absoluteMaxMg: string;
+  weightBasedMaxMg: string;
+  effectiveMaxMg: string;
+  maxCartridgesExact: string;
+  maxCartridgesSafeFloor: string;
+  agePrecaution: string | null;
+}
+
+export interface DentalAnestheticCeilingResult {
+  patientId: string;
+  evaluatedAt: string;
+  evaluatedLocally: boolean;
+  nonBlocking: boolean;
+  referenceCode: string;
+  referenceVersion: string;
+  cartridgeVolumeMl: string;
+  weightKgUsed: string | null;
+  weightMeasuredAt: string | null;
+  weightSource: WeightSource;
+  patientAgeYears: number | null;
+  missingReadSections: string[];
+  warnings: string[];
+  agents: DentalAnestheticAgentCeiling[];
+}
+
+export type CariesRiskLevel = "low" | "moderate" | "high";
+export type EruptionStage = "pre_eruption" | "primary" | "mixed" | "permanent";
+export type AgeGuidanceBand = "0_12m" | "1_3y" | "3_6y" | "6_12y" | "12_18y";
+
+export interface PediatricDentalPreventiveState {
+  recordId: string;
+  patientId: string;
+  encounterId: string | null;
+  recordedAt: string;
+  capturedAtLocal: string | null;
+  cariesRiskLevel: CariesRiskLevel;
+  fluorideVarnishApplied: boolean;
+  fluorideVarnishProduct: string | null;
+  fluorideNextDueDate: string | null;
+  sealantTeethFdi: number[];
+  eruptionStage: EruptionStage;
+  eruptingTeethFdi: number[];
+  exfoliatingTeethFdi: number[];
+  hygieneGuidanceGiven: boolean;
+  dietCounselingGiven: boolean;
+  ageGuidanceBand: AgeGuidanceBand | null;
+  notes: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface NewPediatricDentalPreventiveInput {
+  patientId: string;
+  encounterId: string | null;
+  recordedAt: string;
+  capturedAtLocal?: string | null;
+  cariesRiskLevel: CariesRiskLevel;
+  fluorideVarnishApplied: boolean;
+  fluorideVarnishProduct: string | null;
+  fluorideNextDueDate: string | null;
+  sealantTeethFdi: number[];
+  eruptionStage: EruptionStage;
+  eruptingTeethFdi: number[];
+  exfoliatingTeethFdi: number[];
+  hygieneGuidanceGiven: boolean;
+  dietCounselingGiven: boolean;
+  ageGuidanceBand: AgeGuidanceBand | null;
+  notes: string | null;
+}
+
+export type FollowUpSourceKind =
+  | "pediatric_control"
+  | "immunization_next_dose"
+  | "dental_lab_order"
+  | "dental_provisional"
+  | "fluoride_varnish";
+export type FollowUpUrgency = "overdue" | "upcoming" | "routine";
+export type NeutralBookingLabel =
+  | "Control pediátrico sugerido"
+  | "Refuerzo de vacunación"
+  | "Prueba o cementado dental"
+  | "Control de provisional dental"
+  | "Control preventivo odontopediátrico";
+
+export interface ClinicalFollowUpSuggestion {
+  suggestionKey: string;
+  sourceKind: FollowUpSourceKind;
+  sourceEntityId: string | null;
+  suggestedDate: string;
+  urgency: FollowUpUrgency;
+  neutralBookingLabel: NeutralBookingLabel;
+  suggestedDurationMinutes: number | null;
+  clinicalRationale: string;
+}
+
+export interface ClinicalFollowUpSuggestionsResponse {
+  patientId: string;
+  evaluatedAt: string;
+  missingReadSections: string[];
+  suggestions: ClinicalFollowUpSuggestion[];
 }

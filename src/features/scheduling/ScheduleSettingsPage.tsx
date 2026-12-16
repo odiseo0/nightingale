@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CircleNotch, Lock, Plus, Power } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
 import {
   createBlock, createException, createRule, listBlocks, listExceptions, listRules,
   setBlockStatus, setExceptionStatus, setRuleStatus,
@@ -7,7 +8,8 @@ import {
 } from "../../shared/api/scheduling";
 import { getBookingContext } from "../../shared/api/appointments";
 import { getAccountView } from "../../shared/api/account";
-import { mutationErrorMessage } from "../appointments/presentation";
+import { civilToday, formatDateTime, mutationErrorMessage } from "../appointments/presentation";
+import { fromLocalDateTimeInput } from "../clinical/visit-helpers";
 
 const weekdayLabel = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
@@ -36,6 +38,8 @@ export default function ScheduleSettingsPage() {
   const [rules, setRules] = useState<EntityRow<RuleState>[] | null>(null);
   const [exceptions, setExceptions] = useState<EntityRow<ExceptionState>[] | null>(null);
   const [blocks, setBlocks] = useState<EntityRow<BlockState>[] | null>(null);
+  const [zone, setZone] = useState("UTC");
+  const [professionals, setProfessionals] = useState<{ professionalId: string; publicName: string }[]>([]);
   const [professionalId, setProfessionalId] = useState("");
   const [accountId, setAccountId] = useState<string | null>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
@@ -48,6 +52,7 @@ export default function ScheduleSettingsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const savingRef = useRef(false);
   const generation = useRef(0);
+  const dateBaseId = useId();
 
   const load = useCallback(async () => {
     const request = ++generation.current;
@@ -56,10 +61,20 @@ export default function ScheduleSettingsPage() {
         listRules(), listExceptions(), listBlocks(), getBookingContext(), getAccountView(),
       ]);
       if (request !== generation.current) return;
+      const activeProfs = (context.professionals ?? [])
+        .map((row) => row.provisional ?? row.accepted ?? null)
+        .filter((p): p is NonNullable<typeof p> => p !== null && (!("status" in p) || p.status === "active"))
+        .map((p) => ({ professionalId: p.professionalId, publicName: p.publicName }));
       setRules(ruleRows);
       setExceptions(exceptionRows);
       setBlocks(blockRows);
-      setProfessionalId(context.professionals[0]?.accepted?.professionalId ?? "");
+      setZone(screen.account?.timeZone ?? context.timeZone ?? "UTC");
+      setProfessionals(activeProfs);
+      setProfessionalId((prev) =>
+        prev && activeProfs.some((p) => p.professionalId === prev)
+          ? prev
+          : (activeProfs[0]?.professionalId ?? ""),
+      );
       setAccountId(screen.account?.accountId ?? null);
       setPhase("ready");
     } catch {
@@ -93,22 +108,37 @@ export default function ScheduleSettingsPage() {
 
   function submitRule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
     const start = timeToMinutes(ruleDraft.start);
     const end = timeToMinutes(ruleDraft.end);
     if (end <= start) { setFormError("La hora de fin debe ser posterior al inicio."); return; }
+    const validFrom = ruleDraft.validFrom.trim() || civilToday(zone);
+    if (ruleDraft.validUntil.trim() && ruleDraft.validUntil.trim() < validFrom) {
+      setFormError("La fecha límite de la regla no puede ser anterior al inicio.");
+      return;
+    }
     void run(() => createRule({
       professionalId,
       isoWeekday: Number(ruleDraft.weekday),
       localStartMinute: start,
       localEndMinute: end,
-      validFrom: ruleDraft.validFrom || new Date().toISOString().slice(0, 10),
+      validFrom,
       ...(ruleDraft.validUntil ? { validUntil: ruleDraft.validUntil } : {}),
     }), "Regla guardada.");
   }
 
   function submitException(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
     if (!exceptionDraft.date) { setFormError("Indica la fecha de la excepción."); return; }
+    if (exceptionDraft.kind === "replacement") {
+      const start = timeToMinutes(exceptionDraft.start);
+      const end = timeToMinutes(exceptionDraft.end);
+      if (end <= start) {
+        setFormError("La hora de fin de la excepción debe ser posterior al inicio.");
+        return;
+      }
+    }
     void run(() => createException({
       professionalId,
       localDate: exceptionDraft.date,
@@ -121,7 +151,18 @@ export default function ScheduleSettingsPage() {
 
   function submitBlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
     if (!blockDraft.start || !blockDraft.end) { setFormError("Indica inicio y fin del bloqueo."); return; }
+    const startsAtIso = fromLocalDateTimeInput(blockDraft.start, zone);
+    const endsAtIso = fromLocalDateTimeInput(blockDraft.end, zone);
+    if (!startsAtIso || !endsAtIso) {
+      setFormError("Indica fechas y horas válidas para el bloqueo.");
+      return;
+    }
+    if (Date.parse(endsAtIso) <= Date.parse(startsAtIso)) {
+      setFormError("El fin del bloqueo debe ser posterior al inicio.");
+      return;
+    }
     void run(() => createBlock({
       professionalId,
       /* El contrato usa accountId ausente/null = bloqueo global; el bloqueo de
@@ -129,8 +170,8 @@ export default function ScheduleSettingsPage() {
       ...(blockDraft.global || !accountId
         ? { accountId: null }
         : { accountId }),
-      startsAt: new Date(blockDraft.start).toISOString(),
-      endsAt: new Date(blockDraft.end).toISOString(),
+      startsAt: startsAtIso,
+      endsAt: endsAtIso,
       reasonCode: blockDraft.reason as "vacation" | "administrative" | "unavailable",
     }), "Bloqueo guardado.");
   }
@@ -160,6 +201,22 @@ export default function ScheduleSettingsPage() {
           <h1 className="page-heading">Horarios y bloqueos</h1>
           <p className="muted">Reglas semanales, excepciones por fecha y bloqueos de la cuenta.</p>
         </div>
+        {professionals.length > 1 && (
+          <label className="field-label">
+            Profesional
+            <select
+              className="select"
+              value={professionalId}
+              onChange={(e) => setProfessionalId(e.target.value)}
+            >
+              {professionals.map((p) => (
+                <option key={p.professionalId} value={p.professionalId}>
+                  {p.publicName}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       {notice && <div className="notice" role="status"><p>{notice}</p></div>}
@@ -177,7 +234,7 @@ export default function ScheduleSettingsPage() {
           <h2 id="reglas-titulo" style={{ fontSize: 20 }}>Reglas semanales</h2>
           {editor !== "rule" && (
             <button type="button" className="btn btn--primary"
-              onClick={() => { setEditor("rule"); setRuleDraft({ weekday: "2", start: "09:00", end: "12:00", validFrom: "", validUntil: "" }); }}>
+              onClick={() => { setEditor("rule"); setRuleDraft({ weekday: "2", start: "09:00", end: "12:00", validFrom: civilToday(zone), validUntil: "" }); }}>
               <Plus size={16} aria-hidden="true" />
               Nueva regla
             </button>
@@ -207,16 +264,24 @@ export default function ScheduleSettingsPage() {
               </label>
             </div>
             <div className="toolbar">
-              <label className="field-label">
-                Válida desde
-                <input type="date" className="input-date" value={ruleDraft.validFrom}
-                  onChange={(e) => setRuleDraft({ ...ruleDraft, validFrom: e.target.value })} />
-              </label>
-              <label className="field-label">
-                Válida hasta (opcional)
-                <input type="date" className="input-date" value={ruleDraft.validUntil}
-                  onChange={(e) => setRuleDraft({ ...ruleDraft, validUntil: e.target.value })} />
-              </label>
+              <div className="field-label">
+                <label htmlFor={`${dateBaseId}-rule-from`}>Válida desde</label>
+                <DatePicker
+                  id={`${dateBaseId}-rule-from`}
+                  timeZone={zone}
+                  value={ruleDraft.validFrom}
+                  onChange={(val) => setRuleDraft({ ...ruleDraft, validFrom: val })}
+                />
+              </div>
+              <div className="field-label">
+                <label htmlFor={`${dateBaseId}-rule-until`}>Válida hasta (opcional)</label>
+                <DatePicker
+                  id={`${dateBaseId}-rule-until`}
+                  timeZone={zone}
+                  value={ruleDraft.validUntil}
+                  onChange={(val) => setRuleDraft({ ...ruleDraft, validUntil: val })}
+                />
+              </div>
             </div>
             <div className="toolbar">
               <button type="submit" className="btn btn--primary" disabled={saving}>Guardar regla</button>
@@ -232,7 +297,7 @@ export default function ScheduleSettingsPage() {
               </thead>
               <tbody>
                 {rules.map((row) => {
-                  const rule = row.accepted?.state ?? row.provisional?.state ?? null;
+                  const rule = row.provisional?.state ?? row.accepted?.state ?? null;
                   if (!rule) return null;
                   const busy = row.provisional !== null;
                   return (
@@ -278,11 +343,15 @@ export default function ScheduleSettingsPage() {
           <form className="card" style={{ padding: 16, display: "grid", gap: 12, marginBottom: 12 }} onSubmit={(e) => void submitException(e)}>
             <p className="muted" style={{ fontSize: 12 }}>Una excepción cambia la atención de un día concreto: cierre total o horario de reemplazo.</p>
             <div className="toolbar">
-              <label className="field-label">
-                Fecha
-                <input type="date" className="input-date" value={exceptionDraft.date}
-                  onChange={(e) => setExceptionDraft({ ...exceptionDraft, date: e.target.value })} />
-              </label>
+              <div className="field-label">
+                <label htmlFor={`${dateBaseId}-exc-date`}>Fecha</label>
+                <DatePicker
+                  id={`${dateBaseId}-exc-date`}
+                  timeZone={zone}
+                  value={exceptionDraft.date}
+                  onChange={(val) => setExceptionDraft({ ...exceptionDraft, date: val })}
+                />
+              </div>
               <label className="field-label">
                 Tipo
                 <select className="select" value={exceptionDraft.kind}
@@ -320,7 +389,7 @@ export default function ScheduleSettingsPage() {
               </thead>
               <tbody>
                 {exceptions.map((row) => {
-                  const exception = row.accepted?.state ?? row.provisional?.state ?? null;
+                  const exception = row.provisional?.state ?? row.accepted?.state ?? null;
                   if (!exception) return null;
                   const busy = row.provisional !== null;
                   return (
@@ -369,16 +438,26 @@ export default function ScheduleSettingsPage() {
               profesional propio; el proceso local valida el permiso.
             </p>
             <div className="toolbar">
-              <label className="field-label">
-                Inicio
-                <input type="datetime-local" className="input-date" value={blockDraft.start}
-                  onChange={(e) => setBlockDraft({ ...blockDraft, start: e.target.value })} />
-              </label>
-              <label className="field-label">
-                Fin
-                <input type="datetime-local" className="input-date" value={blockDraft.end}
-                  onChange={(e) => setBlockDraft({ ...blockDraft, end: e.target.value })} />
-              </label>
+              <div className="field-label">
+                <label htmlFor={`${dateBaseId}-block-start`}>Inicio</label>
+                <DatePicker
+                  id={`${dateBaseId}-block-start`}
+                  mode="datetime"
+                  timeZone={zone}
+                  value={blockDraft.start}
+                  onChange={(val) => setBlockDraft({ ...blockDraft, start: val })}
+                />
+              </div>
+              <div className="field-label">
+                <label htmlFor={`${dateBaseId}-block-end`}>Fin</label>
+                <DatePicker
+                  id={`${dateBaseId}-block-end`}
+                  mode="datetime"
+                  timeZone={zone}
+                  value={blockDraft.end}
+                  onChange={(val) => setBlockDraft({ ...blockDraft, end: val })}
+                />
+              </div>
               <label className="field-label">
                 Motivo
                 <select className="select" value={blockDraft.reason}
@@ -408,12 +487,12 @@ export default function ScheduleSettingsPage() {
               </thead>
               <tbody>
                 {blocks.map((row) => {
-                  const block = row.accepted?.state ?? row.provisional?.state ?? null;
+                  const block = row.provisional?.state ?? row.accepted?.state ?? null;
                   if (!block) return null;
                   const busy = row.provisional !== null;
                   return (
                     <tr key={block.blockId}>
-                      <td className="num">{new Date(block.startsAt).toLocaleString("es")} – {new Date(block.endsAt).toLocaleString("es")}</td>
+                      <td className="num">{formatDateTime(zone, block.startsAt)} – {formatDateTime(zone, block.endsAt)}</td>
                       <td>{block.blockAccountId ? "Cuenta" : "Global"}</td>
                       <td>{block.reasonCode ? (blockReasonLabel[block.reasonCode] ?? block.reasonCode) : "No registrado"}</td>
                       <td><span className="badge">{block.status === "active" ? "Activo" : "Inactivo"}</span></td>

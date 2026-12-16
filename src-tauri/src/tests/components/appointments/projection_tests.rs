@@ -370,3 +370,112 @@ fn invalid_appointments_leave_no_appointment_view_effects() {
     assert!(accepted_view(&c, &s).is_empty());
     assert!(occupancy(&c, &s).is_empty());
 }
+
+#[test]
+fn canonical_interval_projects_dst_fallback_and_mixed_subsecond_offsets() {
+    let mut c = database();
+    let s = scope();
+
+    let mut dst_fallback = appointment(&s, 1, "scheduled");
+    dst_fallback.state = serde_json::json!({
+        "id": APPOINTMENT, "accountId": s.account_id, "patientId": PATIENT,
+        "professionalId": PROFESSIONAL, "serviceId": SERVICE,
+        "startsAt": "2026-11-01T01:30:00-04:00", "endsAt": "2026-11-01T01:15:00-05:00",
+        "status": "scheduled", "confirmedAt": null,
+        "serviceNameSnapshot": "Consulta", "offeredDurationMinutesSnapshot": 45,
+        "professionalNameSnapshot": "Profesional ficticio",
+        "locationNameSnapshot": "Consultorio", "locationAddressSnapshot": "Calle 0",
+        "locationCountrySnapshot": "VE", "locationStateSnapshot": "DC",
+        "locationCitySnapshot": "Caracas", "timeZoneSnapshot": "America/New_York",
+        "responsibleContactId": null,
+        "createdAt": null, "updatedAt": null, "version": 1
+    });
+    apply_groups(&mut c, &s, &[group(vec![dst_fallback])], &AppointmentProjector).unwrap();
+
+    let mut mixed_subsec = appointment(&s, 2, "confirmed");
+    mixed_subsec.state = serde_json::json!({
+        "id": APPOINTMENT, "accountId": s.account_id, "patientId": PATIENT,
+        "professionalId": PROFESSIONAL, "serviceId": SERVICE,
+        "startsAt": "2026-11-01T05:30:00Z", "endsAt": "2026-11-01T05:30:00.5Z",
+        "status": "confirmed", "confirmedAt": null,
+        "serviceNameSnapshot": "Consulta", "offeredDurationMinutesSnapshot": 1,
+        "professionalNameSnapshot": "Profesional ficticio",
+        "locationNameSnapshot": "Consultorio", "locationAddressSnapshot": "Calle 0",
+        "locationCountrySnapshot": "VE", "locationStateSnapshot": "DC",
+        "locationCitySnapshot": "Caracas", "timeZoneSnapshot": "America/New_York",
+        "responsibleContactId": null,
+        "createdAt": null, "updatedAt": null, "version": 2
+    });
+    apply_groups(&mut c, &s, &[group(vec![mixed_subsec])], &AppointmentProjector).unwrap();
+
+    let view = accepted_view(&c, &s);
+    assert_eq!(view[0].0, 2);
+    assert_eq!(view[0].2, "2026-11-01T05:30:00.000000000Z");
+    assert_eq!(view[0].3, "2026-11-01T05:30:00.500000000Z");
+}
+
+#[test]
+fn mixed_subsecond_and_whole_second_occupancy_sorts_and_filters_chronologically() {
+    let mut c = database();
+    let s = scope();
+    let later_id = "019a1234-0000-7000-8000-000000000011";
+    let earlier_id = APPOINTMENT;
+
+    let make_appt = |appt_id: &str, starts: &str, ends: &str| {
+        let mut ch = appointment(&s, 1, "scheduled");
+        ch.entity_key = serde_json::json!(appt_id);
+        ch.state = serde_json::json!({
+            "id": appt_id, "accountId": s.account_id, "patientId": PATIENT,
+            "professionalId": PROFESSIONAL, "serviceId": SERVICE,
+            "startsAt": starts, "endsAt": ends,
+            "status": "scheduled", "confirmedAt": null,
+            "serviceNameSnapshot": "Consulta", "offeredDurationMinutesSnapshot": 15,
+            "professionalNameSnapshot": "Profesional ficticio",
+            "locationNameSnapshot": "Consultorio", "locationAddressSnapshot": "Calle 0",
+            "locationCountrySnapshot": "VE", "locationStateSnapshot": "DC",
+            "locationCitySnapshot": "Caracas", "timeZoneSnapshot": "America/New_York",
+            "responsibleContactId": null,
+            "createdAt": null, "updatedAt": null, "version": 1
+        });
+        ch
+    };
+
+    apply_groups(
+        &mut c,
+        &s,
+        &[group(vec![
+            make_appt(later_id, "2026-11-01T05:30:00.5Z", "2026-11-01T05:45:00Z"),
+            make_appt(earlier_id, "2026-11-01T05:30:00Z", "2026-11-01T05:30:00.5Z"),
+        ])],
+        &AppointmentProjector,
+    )
+    .unwrap();
+
+    // Window ending right at 05:30:00Z must NOT include the 05:30:00.5Z appointment
+    // even though '.' (46) < 'Z' (90) in ASCII.
+    let before = SqliteScheduleOccupancyQuery {
+        connection: &c,
+        scope: &s,
+    }
+    .list_occupancy(
+        PROFESSIONAL,
+        jiff::Timestamp::from_str("2026-11-01T05:00:00Z").unwrap(),
+        jiff::Timestamp::from_str("2026-11-01T05:30:00Z").unwrap(),
+    )
+    .unwrap();
+    assert!(before.is_empty());
+
+    let window = SqliteScheduleOccupancyQuery {
+        connection: &c,
+        scope: &s,
+    }
+    .list_occupancy(
+        PROFESSIONAL,
+        jiff::Timestamp::from_str("2026-11-01T05:00:00Z").unwrap(),
+        jiff::Timestamp::from_str("2026-11-01T06:00:00Z").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(window.len(), 2);
+    assert_eq!(window[0].appointment_id, earlier_id);
+    assert_eq!(window[1].appointment_id, later_id);
+}

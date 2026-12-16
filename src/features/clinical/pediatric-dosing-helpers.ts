@@ -31,10 +31,48 @@ export interface PediatricDosingResult {
 
 function posNum(raw: string | undefined): number | null {
   if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
+  const trimmed = raw.trim().replace(",", ".");
+  if (!trimmed || !/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
   const n = Number(trimmed);
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+const STRICT_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function parseStrictDate(raw: string | null | undefined): [number, number, number] | null {
+  if (!raw) return null;
+  const m = STRICT_DATE_RE.exec(raw.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return [y, mo, d];
+}
+
+export function ageMonthsOn(
+  birthDate: string | null | undefined,
+  asOfDate: string | null | undefined,
+): number | null {
+  const b = parseStrictDate(birthDate);
+  const a = parseStrictDate(asOfDate);
+  if (!b || !a) return null;
+  if (
+    a[0] < b[0] ||
+    (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] < b[2])))
+  ) {
+    return null;
+  }
+  const months = (a[0] - b[0]) * 12 + (a[1] - b[1]) - (a[2] < b[2] ? 1 : 0);
+  return months >= 0 ? months : null;
 }
 
 export function computePediatricDosing(
@@ -62,11 +100,32 @@ export function computePediatricDosing(
     return { ok: false, error: "Indica una duración entera en días (1–365)." };
   }
 
-  const adultMaxDailyMg = posNum(input.adultMaxDailyMg);
-  const bottleVolumeMl = posNum(input.bottleVolumeMl);
+  const hasAdultMax =
+    input.adultMaxDailyMg !== undefined && input.adultMaxDailyMg.trim() !== "";
+  const adultMaxDailyMg = hasAdultMax ? posNum(input.adultMaxDailyMg) : null;
+  if (hasAdultMax && adultMaxDailyMg === null) {
+    return {
+      ok: false,
+      error: "Indica un tope adulto diario válido (> 0 mg/día) o déjalo vacío.",
+    };
+  }
+
+  const hasBottleVol =
+    input.bottleVolumeMl !== undefined && input.bottleVolumeMl.trim() !== "";
+  const bottleVolumeMl = hasBottleVol ? posNum(input.bottleVolumeMl) : null;
+  if (hasBottleVol && bottleVolumeMl === null) {
+    return {
+      ok: false,
+      error: "Indica un volumen de frasco válido (> 0 ml) o déjalo vacío.",
+    };
+  }
 
   // Step 1: Daily and per-dose mg
-  const dailyMg = Number((weightKg * mgPerKg).toFixed(2));
+  const rawDaily = weightKg * mgPerKg;
+  const dailyMg = Number(rawDaily.toFixed(2));
+  if (!Number.isFinite(rawDaily) || !Number.isFinite(dailyMg)) {
+    return { ok: false, error: "Los valores ingresados exceden el rango calculable." };
+  }
 
   // Step 2: Adult ceiling check (non-blocking transparency)
   const adultCeilingExceeded =
@@ -74,22 +133,57 @@ export function computePediatricDosing(
   const effectiveDailyMg = adultCeilingExceeded
     ? adultMaxDailyMg
     : dailyMg;
-  const doseMg = Number((effectiveDailyMg / dosesPerDay).toFixed(2));
+  const rawPerDose = effectiveDailyMg / dosesPerDay;
+  const doseMg = Number(rawPerDose.toFixed(2));
+  if (!Number.isFinite(rawPerDose) || !Number.isFinite(doseMg)) {
+    return { ok: false, error: "Los valores ingresados exceden el rango calculable." };
+  }
 
-  // Step 3: Volume in ml and 0.5 ml syringe rounding
-  const rawDoseMl = Number((doseMg * (concMl / concMg)).toFixed(2));
-  const roundedDoseMl = Math.max(0.5, Math.round(rawDoseMl * 2) / 2);
+  // Step 3: Volume in ml (0.1 ml precision below 0.5 ml, 0.5 ml increments at/above 0.5 ml)
+  const ratioMlPerMg = concMl / concMg;
+  const rawDoseUnrounded = doseMg * ratioMlPerMg;
+  const rawDoseMl = Number(rawDoseUnrounded.toFixed(2));
+  if (rawDoseMl < 0.05) {
+    return {
+      ok: false,
+      error:
+        "Dosis calculada menor a 0.05 ml (debajo del incremento medible seguro de 0.1 ml); ajuste concentración o peso.",
+    };
+  }
+  const roundedDoseMl =
+    rawDoseMl < 0.5
+      ? Math.round(rawDoseMl * 10) / 10
+      : Math.round(rawDoseMl * 2) / 2;
+  if (
+    !Number.isFinite(ratioMlPerMg) ||
+    !Number.isFinite(rawDoseUnrounded) ||
+    !Number.isFinite(rawDoseMl) ||
+    !Number.isFinite(roundedDoseMl)
+  ) {
+    return { ok: false, error: "Los valores ingresados exceden el rango calculable." };
+  }
 
   // Step 4: Total volume & bottles
-  const totalVolumeMl = Number(
-    (roundedDoseMl * dosesPerDay * durationDays).toFixed(1),
-  );
+  const rawTotalVolume = roundedDoseMl * dosesPerDay * durationDays;
+  const totalVolumeMl = Number(rawTotalVolume.toFixed(1));
   const bottlesCount =
     bottleVolumeMl !== null
       ? Math.min(99, Math.max(1, Math.ceil(totalVolumeMl / bottleVolumeMl)))
       : null;
+  if (
+    !Number.isFinite(rawTotalVolume) ||
+    !Number.isFinite(totalVolumeMl) ||
+    (bottlesCount !== null && !Number.isFinite(bottlesCount))
+  ) {
+    return { ok: false, error: "Los valores ingresados exceden el rango calculable." };
+  }
 
   const notices: string[] = [];
+  if (rawDoseMl < 0.5) {
+    notices.push(
+      "Dosis menor a 0.5 ml: utilizar jeringa graduada de 1 ml (incrementos de 0.1 ml).",
+    );
+  }
   if (adultCeilingExceeded && adultMaxDailyMg !== null) {
     notices.push(
       `Dosis calculada (${dailyMg} mg/día) supera el techo adulto indicado (${adultMaxDailyMg} mg/día); volumen ajustado al techo como referencia editable.`,
@@ -141,6 +235,22 @@ export function pediatricAgeSafetyNotices(
   ) {
     notices.push(
       "Aviso por edad (< 12 años): evitar opioides como codeína o tramadol por riesgo respiratorio.",
+    );
+  }
+  if (
+    ageMonths < 12 &&
+    /(?:^|[^a-z\u00e0-\u00ff])(miel|honey)(?:$|[^a-z\u00e0-\u00ff])/i.test(med)
+  ) {
+    notices.push(
+      "Aviso por edad (< 12 meses): no administrar miel por riesgo de botulismo del lactante.",
+    );
+  }
+  if (
+    ageMonths < 24 &&
+    (med.includes("loperamida") || med.includes("loperamide"))
+  ) {
+    notices.push(
+      "Aviso por edad (< 24 meses): la loperamida está contraindicada en menores de 2 años.",
     );
   }
   if (

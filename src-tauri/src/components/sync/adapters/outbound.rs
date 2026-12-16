@@ -291,7 +291,8 @@ impl SqliteOperationStore {
         id: &crate::shared_kernel::id::OperationId,
     ) -> Result<Option<StoredOperationResult>> {
         connection.query_row(&format!("SELECT {OPERATION_COLUMNS},status,result,last_error FROM sync_outbox
-            WHERE operation_id=?1 AND account_id=?2 AND user_id=?3 AND device_id=?4 AND permission_epoch=?5"),
+            WHERE operation_id=?1 AND account_id=?2 AND user_id=?3 AND device_id=?4
+              AND (permission_epoch=?5 OR status='accepted')"),
             params![id.as_str(),scope.account_id.as_str(),scope.user_id.as_str(),scope.device_id.as_str(),scope.permission_epoch], |row| {
                 let error: Option<String> = row.get(17)?;
                 let code = error.and_then(|value| serde_json::from_str::<APICode>(&value).ok());
@@ -342,6 +343,9 @@ impl SqliteOperationStore {
             let stored = self
                 .operation_result(&tx, &lease.context, &record.operation_id)?
                 .ok_or_else(|| NightingaleError::not_found("intención fuera del alcance"))?;
+            if stored.operation.context.as_ref() != Some(&lease.context) {
+                return Err(NightingaleError::not_found("intención fuera del alcance"));
+            }
             let receipt = serde_json::to_value(record)
                 .map_err(|_| NightingaleError::internal("recibo inválido"))?;
             let (attempt, until): (i64, Option<i64>) = tx

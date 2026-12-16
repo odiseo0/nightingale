@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, CircleNotch, Info } from "@phosphor-icons/react";
 import {
   computeLocalGrowth,
@@ -21,6 +21,22 @@ interface Props {
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
 }
 
+function isAuthOrPermissionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { code?: unknown; status?: unknown };
+  if (record.status === 401 || record.status === 403) return true;
+  if (typeof record.code === "string") {
+    const c = record.code.toUpperCase();
+    return (
+      c === "PERMISSION_DENIED" ||
+      c === "ACCESS_DENIED" ||
+      c === "UNAUTHORIZED" ||
+      c === "FORBIDDEN"
+    );
+  }
+  return false;
+}
+
 /** Vistas de los cinco indicadores de crecimiento (en línea con respaldo local OMS SHA-256). */
 export default function ClinicalGrowthPanel({
   patientId,
@@ -33,30 +49,47 @@ export default function ClinicalGrowthPanel({
   const [offlineFallback, setOfflineFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GrowthResponse | null>(null);
+  const generationRef = useRef(0);
 
   const loadGrowth = useCallback(async () => {
+    const gen = ++generationRef.current;
     setLoading(true);
+    setData(null);
     setError(null);
     setOfflineFallback(false);
     try {
       const res = await getGrowth(patientId, indicator);
+      if (gen !== generationRef.current) return;
       setData(res);
     } catch (onlineErr: unknown) {
+      if (gen !== generationRef.current) return;
+      if (isAuthOrPermissionError(onlineErr)) {
+        setData(null);
+        setError(clinicalErrorMessage(onlineErr));
+        return;
+      }
       try {
         const localRes = await computeLocalGrowth(patientId, indicator);
+        if (gen !== generationRef.current) return;
         setData(localRes);
         setOfflineFallback(true);
       } catch {
+        if (gen !== generationRef.current) return;
         setData(null);
         setError(clinicalErrorMessage(onlineErr));
       }
     } finally {
-      setLoading(false);
+      if (gen === generationRef.current) {
+        setLoading(false);
+      }
     }
   }, [patientId, indicator]);
 
   useEffect(() => {
     void loadGrowth();
+    return () => {
+      generationRef.current += 1;
+    };
   }, [loadGrowth]);
 
   const meta =
@@ -232,7 +265,7 @@ export default function ClinicalGrowthPanel({
                       cx={p.cx}
                       cy={p.cy}
                       r={4.5}
-                      fill="var(--color-accent-primary)"
+                      fill="var(--color-accent)"
                     />
                   ))}
                 </svg>

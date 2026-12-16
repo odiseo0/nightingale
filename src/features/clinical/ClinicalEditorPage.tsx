@@ -1,7 +1,8 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleNotch, Plus, Trash } from "@phosphor-icons/react";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import { getAccountView } from "../../shared/api/account";
 import {
@@ -70,6 +71,7 @@ export default function ClinicalEditorPage() {
   const initialRow = (location.state as { row?: api.EntityView<Record<string, unknown>> } | null)?.row ?? null;
 
   const [zone, setZone] = useState("UTC");
+  const editorBaseId = useId();
   const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
   const [identifiers, setIdentifiers] = useState<IdentifierState[]>([]);
   const [permissions, setPermissions] = useState<api.ClinicalPermissions | null>(null);
@@ -108,6 +110,9 @@ export default function ClinicalEditorPage() {
 
   const busyRef = useRef(false);
   const discardCancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const createdEncounterOpIdRef = useRef<string | null>(null);
+  const createdEncounterLinkRef = useRef<api.EncounterLinkInput | null>(null);
+  const savedMeasurementCountRef = useRef(0);
 
   const blocker = useBlocker(dirty && status !== "saving" && status !== "saved");
 
@@ -122,6 +127,9 @@ export default function ClinicalEditorPage() {
   useEffect(() => {
     let cancelled = false;
     if (!patientId) return;
+    createdEncounterOpIdRef.current = null;
+    createdEncounterLinkRef.current = null;
+    savedMeasurementCountRef.current = 0;
     setLoading(true);
 
     Promise.all([
@@ -200,9 +208,19 @@ export default function ClinicalEditorPage() {
         if (citaId && !entityId) {
           setValues((prev) => ({ ...prev, appointmentId: prev.appointmentId ?? citaId }));
         }
-        setLoading(false);
       }
-    });
+    })
+      .catch((loadErr: unknown) => {
+        if (!cancelled) {
+          setStatus("error");
+          setError(clinicalErrorMessage(loadErr));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -452,45 +470,56 @@ export default function ClinicalEditorPage() {
 
       busyRef.current = true;
       setStatus("saving");
+      setError("");
       try {
-        const outcome = await api.createEncounter({
-          patientId,
-          appointmentId: value("appointmentId") || null,
-          attendingProfessionalId: profId,
-          assistantUserId: null,
-          occurredAt: occurredIso,
-          endedAt: endedIso,
-          capturedAtLocal: new Date().toISOString(),
-          reason: value("reason").trim() || null,
-          reasonSourceType: (value("reasonSourceType", "professional") || "professional") as api.SourceType,
-          historyPresentIllness: value("historyPresentIllness").trim() || null,
-          findings: value("findings").trim() || null,
-          assessment: value("assessment").trim() || null,
-          indications: serializeEncounterIndications(value("indications"), medicationInstructions),
-        });
+        let opId = createdEncounterOpIdRef.current;
+        if (!opId) {
+          const outcome = await api.createEncounter({
+            patientId,
+            appointmentId: value("appointmentId") || null,
+            attendingProfessionalId: profId,
+            assistantUserId: null,
+            occurredAt: occurredIso,
+            endedAt: endedIso,
+            capturedAtLocal: new Date().toISOString(),
+            reason: value("reason").trim() || null,
+            reasonSourceType: (value("reasonSourceType", "professional") || "professional") as api.SourceType,
+            historyPresentIllness: value("historyPresentIllness").trim() || null,
+            findings: value("findings").trim() || null,
+            assessment: value("assessment").trim() || null,
+            indications: serializeEncounterIndications(value("indications"), medicationInstructions),
+          });
+          if (outcome !== "noChanges" && "saved" in outcome) {
+            opId = outcome.saved.operationId;
+            createdEncounterOpIdRef.current = opId;
+          }
+        }
 
-        let createdEncounterId: string | null = null;
-        if (draftMeasurements.length > 0 && outcome !== "noChanges" && "saved" in outcome) {
+        let link = createdEncounterLinkRef.current;
+        if (!link && draftMeasurements.length > 0 && opId) {
           const allEnc = (await api.listEncounters(patientId)) as api.EntityView<api.EncounterState>[];
-          const match = allEnc.find((r) => r.provisional?.operationId === outcome.saved.operationId);
-          const link = encounterLinkFromRow(match);
-          createdEncounterId = link?.encounterId ?? null;
-          if (link) {
-            for (const m of draftMeasurements) {
-              await api.recordMeasurement({
-                patientId,
-                encounter: link,
-                kind: m.kind,
-                measuredAt: m.measuredAtIso,
-                capturedAtLocal: new Date().toISOString(),
-                method: null,
-                bodySite: null,
-                value: m.value,
-                systolicValue: m.systolicValue,
-                diastolicValue: m.diastolicValue,
-                unit: m.unit,
-              });
-            }
+          const match = allEnc.find((r) => r.provisional?.operationId === opId);
+          link = encounterLinkFromRow(match);
+          if (link) createdEncounterLinkRef.current = link;
+        }
+        const createdEncounterId = link?.encounterId ?? null;
+        if (link && draftMeasurements.length > 0) {
+          for (let i = savedMeasurementCountRef.current; i < draftMeasurements.length; i += 1) {
+            const m = draftMeasurements[i];
+            await api.recordMeasurement({
+              patientId,
+              encounter: link,
+              kind: m.kind,
+              measuredAt: m.measuredAtIso,
+              capturedAtLocal: new Date().toISOString(),
+              method: null,
+              bodySite: null,
+              value: m.value,
+              systolicValue: m.systolicValue,
+              diastolicValue: m.diastolicValue,
+              unit: m.unit,
+            });
+            savedMeasurementCountRef.current = i + 1;
           }
         }
         setStatus("saved");
@@ -756,24 +785,28 @@ export default function ClinicalEditorPage() {
                       </>
                     )}
 
-                    <label className="field">
-                      <span>Fecha y hora</span>
-                      <input
-                        type="datetime-local"
+                    <div className="field">
+                      <label htmlFor={`${editorBaseId}-occurred`}>Fecha y hora</label>
+                      <DatePicker
+                        id={`${editorBaseId}-occurred`}
+                        mode="datetime"
+                        timeZone={zone}
                         name="occurredAtLocal"
                         value={value("occurredAtLocal", defaultOccurredLocal)}
-                        onChange={(e) => set("occurredAtLocal", e.target.value)}
+                        onChange={(val) => set("occurredAtLocal", val)}
                         required
                       />
-                    </label>
+                    </div>
 
                     {isEditing && (
-                      <label className="field">
-                        <span>
+                      <div className="field">
+                        <label htmlFor={`${editorBaseId}-ended`}>
                           Fin de la atención <small>(opcional)</small>
-                        </span>
-                        <input
-                          type="datetime-local"
+                        </label>
+                        <DatePicker
+                          id={`${editorBaseId}-ended`}
+                          mode="datetime"
+                          timeZone={zone}
                           name="endedAtLocal"
                           value={value(
                             "endedAtLocal",
@@ -781,9 +814,9 @@ export default function ClinicalEditorPage() {
                               ? toLocalDateTimeInput(String(current.endedAt), zone)
                               : "",
                           )}
-                          onChange={(e) => set("endedAtLocal", e.target.value)}
+                          onChange={(val) => set("endedAtLocal", val)}
                         />
-                      </label>
+                      </div>
                     )}
                   </fieldset>
 
@@ -1326,15 +1359,17 @@ export default function ClinicalEditorPage() {
             </label>
           )}
 
-          <label className="field">
-            <span>Fecha y hora de la toma</span>
-            <input
-              type="datetime-local"
+          <div className="field">
+            <label htmlFor={`${editorBaseId}-measure-time`}>Fecha y hora de la toma</label>
+            <DatePicker
+              id={`${editorBaseId}-measure-time`}
+              mode="datetime"
+              timeZone={zone}
               value={measureLocalTime}
-              onChange={(e) => setMeasureLocalTime(e.target.value)}
+              onChange={setMeasureLocalTime}
               required
             />
-          </label>
+          </div>
 
           {measureError && (
             <p className="field-error small" role="alert">
@@ -1457,7 +1492,7 @@ function LegacyFields({
       {section === "clinicalProfile" && (
         <>
           <LegacySelect
-            label="Sexo al nacer"
+            label="Sexo"
             name="sexAtBirth"
             value={value}
             set={set}

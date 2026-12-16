@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, CircleNotch, Clock, Plus } from "@phosphor-icons/react";
 import {
   getRemoteCarePlanHistory,
@@ -48,6 +48,7 @@ interface Props {
   patientName: string;
   zone: string;
   writable: boolean;
+  dentistryModuleActive?: boolean;
   canReadEncounters: boolean;
   canReadConditions: boolean;
   encounters: EntityView<EncounterState>[];
@@ -72,6 +73,7 @@ export default function ClinicalCarePlansSection({
   patientName,
   zone,
   writable,
+  dentistryModuleActive = true,
   canReadEncounters,
   canReadConditions,
   encounters,
@@ -115,9 +117,15 @@ export default function ClinicalCarePlansSection({
   const selectedRow =
     rows.find((r) => visibleClinical(r)?.planId === selectedId) ?? null;
   const selectedPlan = selectedRow ? visibleClinical(selectedRow) : null;
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+  const childrenGenRef = useRef(0);
+  const historyGenRef = useRef(0);
 
   const loadChildren = useCallback(async () => {
-    if (!patientId || !selectedId) {
+    const targetPatient = patientId;
+    const gen = ++childrenGenRef.current;
+    if (!targetPatient || !selectedId) {
       setGoals([]);
       setActions([]);
       setReviews([]);
@@ -127,17 +135,21 @@ export default function ClinicalCarePlansSection({
     setChildrenError(null);
     try {
       const [g, a, r] = await Promise.all([
-        listCarePlanGoals(patientId, selectedId) as Promise<EntityView<CarePlanGoalState>[]>,
-        listCarePlanActions(patientId, selectedId) as Promise<EntityView<CarePlanActionState>[]>,
-        listCarePlanReviews(patientId, selectedId) as Promise<EntityView<CarePlanReviewState>[]>,
+        listCarePlanGoals(targetPatient, selectedId) as Promise<EntityView<CarePlanGoalState>[]>,
+        listCarePlanActions(targetPatient, selectedId) as Promise<EntityView<CarePlanActionState>[]>,
+        listCarePlanReviews(targetPatient, selectedId) as Promise<EntityView<CarePlanReviewState>[]>,
       ]);
+      if (gen !== childrenGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setGoals(g);
       setActions(a);
       setReviews(r);
     } catch (err: unknown) {
+      if (gen !== childrenGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setChildrenError(clinicalErrorMessage(err));
     } finally {
-      setChildrenLoading(false);
+      if (gen === childrenGenRef.current && activePatientIdRef.current === targetPatient) {
+        setChildrenLoading(false);
+      }
     }
   }, [patientId, selectedId]);
 
@@ -150,22 +162,31 @@ export default function ClinicalCarePlansSection({
 
   async function loadPlanHistory(open: boolean) {
     if (!open || !selectedId || remoteHistory !== null || historyLoading) return;
+    const targetPatient = patientId;
+    const gen = ++historyGenRef.current;
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const response = (await getRemoteCarePlanHistory(patientId, selectedId)) as
+      const response = (await getRemoteCarePlanHistory(targetPatient, selectedId)) as
         | { items?: Record<string, unknown>[] }
         | Record<string, unknown>[];
+      if (gen !== historyGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setRemoteHistory(Array.isArray(response) ? response : response.items ?? []);
     } catch (err: unknown) {
+      if (gen !== historyGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setHistoryError(clinicalErrorMessage(err));
     } finally {
-      setHistoryLoading(false);
+      if (gen === historyGenRef.current && activePatientIdRef.current === targetPatient) {
+        setHistoryLoading(false);
+      }
     }
   }
 
+  const showPhaseFilter =
+    dentistryModuleActive ||
+    rows.some((r) => Boolean(visibleClinical(r)?.treatmentPhase));
   const filteredRows =
-    phaseFilter === "all"
+    !showPhaseFilter || phaseFilter === "all"
       ? rows
       : rows.filter((r) => visibleClinical(r)?.treatmentPhase === phaseFilter);
   const { open: openPlans, past: pastPlans } = partitionCarePlans(filteredRows);
@@ -229,11 +250,6 @@ export default function ClinicalCarePlansSection({
                           <Clock size={12} aria-hidden="true" /> Provisional vencido
                         </span>
                       )}
-                      {row.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
-                        </span>
-                      )}
                     </span>
                     {plan.purpose && (
                       <span className="small muted">{plan.purpose}</span>
@@ -291,7 +307,7 @@ export default function ClinicalCarePlansSection({
         </p>
       )}
 
-      {!selectedRow && (
+      {!selectedRow && showPhaseFilter && (
         <div className="clinical-filter" role="group" aria-label="Filtrar por fase biológica">
           <button
             type="button"
@@ -327,11 +343,6 @@ export default function ClinicalCarePlansSection({
                 <h3 className="care-text" id="clinical-detail-title" tabIndex={-1}>
                   {selectedPlan.title}
                 </h3>
-                {selectedRow.provisional && (
-                  <span className="badge" data-tone="amber">
-                    Guardado localmente
-                  </span>
-                )}
               </div>
               {selectedPlan.purpose && (
                 <p className="care-text muted">{selectedPlan.purpose}</p>
@@ -828,6 +839,7 @@ export default function ClinicalCarePlansSection({
         conditions={conditions}
         canReadEncounters={canReadEncounters}
         canReadConditions={canReadConditions}
+        dentistryModuleActive={dentistryModuleActive}
         editingRow={editingPlanRow}
         onClose={() => setPlanModalOpen(false)}
         onSaved={async (savedId) => {

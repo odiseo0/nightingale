@@ -24,7 +24,9 @@ import {
   type ProfileState,
 } from "../../shared/api/patients";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
+import { formatPatientDisplayName, safeFormatDateTime } from "../../shared/ui/format";
 import {
+  civilOfInstant,
   civilToday,
   dayRange,
   errorMessage,
@@ -90,11 +92,11 @@ function readStoredState(): DirectoryState {
 }
 
 function formatShortDate(zone: string, iso: string): string {
-  return new Intl.DateTimeFormat("es", {
+  return safeFormatDateTime(iso, "es", {
     timeZone: zone,
     day: "numeric",
     month: "short",
-  }).format(new Date(iso));
+  });
 }
 
 /** S05 · Directorio de pacientes (Open Design + consultas locales reales). */
@@ -472,7 +474,12 @@ export default function PatientsPage() {
         )}
 
         {displayedRows.length > 0 && (
-          <div className="table-wrap directory-table-wrap" role="region" aria-label="Resultados de pacientes">
+          <div
+            className="table-wrap directory-table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Resultados de pacientes"
+          >
             <table className="directory-table">
               <caption className="sr-only">Pacientes de la consulta</caption>
               <thead>
@@ -488,7 +495,7 @@ export default function PatientsPage() {
               </thead>
               <tbody>
                 {displayedRows.map(({ state }) => {
-                  const name = state.fullName?.trim() || "Paciente sin nombre registrado";
+                  const name = formatPatientDisplayName(state.fullName);
                   const info = enrichment.get(state.patientId);
                   const directPhone = formatPatientPhone(state);
                   const contact = directPhone || info?.responsiblePhone || "";
@@ -496,7 +503,7 @@ export default function PatientsPage() {
                   const next = info?.nextUpcoming ?? null;
                   const last = info?.latestCompleted ?? null;
                   const complete = state.completionStatus === "complete";
-                  const nextIsToday = next ? next.startsAt.startsWith(today) : false;
+                  const nextIsToday = next ? civilOfInstant(zone, next.startsAt) === today : false;
 
                   const nextCell = next ? (
                     <span className="od-field">

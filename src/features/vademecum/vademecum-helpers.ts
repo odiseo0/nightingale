@@ -20,6 +20,34 @@ export interface LabelMeta {
   tone: BadgeTone;
 }
 
+const DEFAULT_LABEL_META: LabelMeta = { label: "Desconocido", tone: "neutral" };
+
+export function labelMetaOrFallback<K extends string>(
+  table: Record<K, LabelMeta>,
+  key: string | null | undefined,
+  fallback?: string,
+): LabelMeta {
+  if (key && Object.prototype.hasOwnProperty.call(table, key)) {
+    return table[key as K];
+  }
+  return fallback
+    ? { label: fallback, tone: "neutral" }
+    : key
+      ? { label: key, tone: "neutral" }
+      : DEFAULT_LABEL_META;
+}
+
+export function textMetaOrFallback<K extends string>(
+  table: Record<K, string>,
+  key: string | null | undefined,
+  fallback = "Desconocido",
+): string {
+  if (key && Object.prototype.hasOwnProperty.call(table, key)) {
+    return table[key as K];
+  }
+  return key || fallback;
+}
+
 export const INGREDIENT_LINK_STATUS_META: Record<IngredientLinkStatus, LabelMeta> = {
   complete: { label: "Vinculación completa", tone: "success" },
   unlinked: { label: "Sin vínculo a monografía", tone: "neutral" },

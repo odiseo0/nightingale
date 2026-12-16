@@ -632,3 +632,85 @@ fn booking_reason_owner_save_and_permission_scoped_reads() {
         None
     );
 }
+
+#[test]
+fn list_sorts_mixed_subsecond_instants_chronologically_and_guards_pagination_overflow() {
+    use crate::components::appointments::adapters::projector::AppointmentProjector;
+    use crate::components::sync::remote::{ChangeGroup, ChangeKind, EntityType, SyncChange, apply_groups};
+
+    let mut connection = database();
+    let access = access();
+    let scope = access.context.clone();
+    let later_id = "019a1234-0000-7000-8000-000000000091";
+    let earlier_id = "019a1234-0000-7000-8000-000000000090";
+
+    let make_change = |appt_id: &str, starts: &str, ends: &str| SyncChange {
+        entity_type: EntityType::Appointment,
+        entity_key: serde_json::json!(appt_id),
+        entity_version: 1,
+        change_kind: ChangeKind::Upsert,
+        state: serde_json::json!({
+            "id": appt_id, "accountId": scope.account_id, "patientId": PATIENT,
+            "professionalId": PROFESSIONAL, "serviceId": SERVICE,
+            "startsAt": starts, "endsAt": ends,
+            "status": "scheduled", "confirmedAt": null,
+            "serviceNameSnapshot": "Consulta", "offeredDurationMinutesSnapshot": 15,
+            "professionalNameSnapshot": "Profesional ficticio",
+            "locationNameSnapshot": "Consultorio", "locationAddressSnapshot": "Calle 0",
+            "locationCountrySnapshot": "VE", "locationStateSnapshot": "DC",
+            "locationCitySnapshot": "Caracas", "timeZoneSnapshot": "America/New_York",
+            "responsibleContactId": null,
+            "createdAt": null, "updatedAt": null, "version": 1
+        }),
+    };
+
+    apply_groups(
+        &mut connection,
+        &scope,
+        &[ChangeGroup {
+            group_id: uuid::Uuid::now_v7().to_string().try_into().unwrap(),
+            operation_id: uuid::Uuid::now_v7().to_string().try_into().unwrap(),
+            accepted_at: "2026-11-08T12:00:00Z".into(),
+            changes: vec![
+                make_change(later_id, "2026-11-01T05:30:00.5Z", "2026-11-01T05:45:00Z"),
+                make_change(earlier_id, "2026-11-01T05:30:00Z", "2026-11-01T05:30:00.5Z"),
+            ],
+        }],
+        &AppointmentProjector,
+    )
+    .unwrap();
+
+    let page = list_appointments(
+        &mut connection,
+        ListAppointmentsRequest {
+            from: "2026-11-01T05:00:00Z".into(),
+            until: "2026-11-01T06:00:00Z".into(),
+            professional_id: None,
+            service_id: None,
+            patient_id: None,
+            status: None,
+            page: Some(1),
+            shows: Some(10),
+        },
+    )
+    .unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(page.items[0].accepted.as_ref().unwrap().state.appointment_id, earlier_id);
+    assert_eq!(page.items[1].accepted.as_ref().unwrap().state.appointment_id, later_id);
+
+    let err = list_appointments(
+        &mut connection,
+        ListAppointmentsRequest {
+            from: "2026-11-01T05:00:00Z".into(),
+            until: "2026-11-01T06:00:00Z".into(),
+            professional_id: None,
+            service_id: None,
+            patient_id: None,
+            status: None,
+            page: Some(i64::MAX),
+            shows: Some(10),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "VALIDATION_ERROR");
+}

@@ -33,6 +33,8 @@ fn instant(value: &str) -> Result<Timestamp> {
     Timestamp::from_str(value).map_err(|_| NightingaleError::validation("instante remoto inválido"))
 }
 
+use crate::shared_kernel::canonical_interval;
+
 fn status_str(status: &AppointmentResponseStatus) -> &'static str {
     match status {
         AppointmentResponseStatus::Scheduled => "scheduled",
@@ -161,6 +163,7 @@ fn project_history(
     .map_err(storage_error)?;
 
     for item in &v.items {
+        let (starts_at, ends_at) = canonical_interval(instant(&item.starts_at)?, instant(&item.ends_at)?);
         tx.execute(
             "INSERT INTO appointment_history_view (account_id,user_id,device_id,appointment_id,version,action,actor_kind,actor_user_id,actor_contact_person_id,change_reason,changed_at,starts_at,ends_at,status,confirmed_at,service_name_snapshot,offered_duration_minutes_snapshot,professional_name_snapshot,location_name_snapshot,location_address_snapshot,location_country_snapshot,location_state_snapshot,location_city_snapshot,time_zone_snapshot) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)",
             params![
@@ -175,8 +178,8 @@ fn project_history(
                 item.actor_contact_person_id.as_ref().map(id),
                 item.change_reason,
                 item.changed_at,
-                item.starts_at,
-                item.ends_at,
+                starts_at,
+                ends_at,
                 status_str(&item.status),
                 item.confirmed_at,
                 item.service_name_snapshot,
@@ -251,11 +254,14 @@ impl RemoteProjector for AppointmentProjector {
                         return Err(NightingaleError::validation("cita remota fuera de ámbito"));
                     }
 
-                    if instant(&v.starts_at)? >= instant(&v.ends_at)? {
+                    let starts = instant(&v.starts_at)?;
+                    let ends = instant(&v.ends_at)?;
+                    if starts >= ends {
                         return Err(NightingaleError::validation(
                             "intervalo remoto de cita inválido",
                         ));
                     }
+                    let (starts_at, ends_at) = canonical_interval(starts, ends);
 
                     // Full accepted row: snapshots stay exactly as the server
                     // computed them; versions never regress.
@@ -272,8 +278,8 @@ impl RemoteProjector for AppointmentProjector {
                             id(&v.professional_id),
                             id(&v.service_id),
                             v.responsible_contact_id.as_ref().map(id),
-                            v.starts_at,
-                            v.ends_at,
+                            &starts_at,
+                            &ends_at,
                             status_str(&v.status),
                             v.confirmed_at,
                             v.service_name_snapshot,
@@ -304,8 +310,8 @@ impl RemoteProjector for AppointmentProjector {
                                     s.device_id.as_str(),
                                     id(&v.id),
                                     id(&v.professional_id),
-                                    v.starts_at,
-                                    v.ends_at,
+                                    &starts_at,
+                                    &ends_at,
                                     status,
                                     v.version
                                 ],

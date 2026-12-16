@@ -4,13 +4,14 @@ use super::{
         domain::{
             ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
             ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
-            CreateInformedConsentDraftInput, CreatePrescriptionDraftInput, DocumentDraftSaved,
+            CreateInformedConsentDraftInput, CreateParentGuidanceDraftInput,
+            CreatePrescriptionDraftInput, DocumentDraftSaved,
             DocumentGrant, DocumentGrantAction, DocumentGrantIssued, DocumentListFilter,
             DocumentMutationStatus, DocumentRefreshStatus, DownloadedDocumentArtifact,
             EmitClinicalDocumentInput, OnlineDocumentMutationResult, OpenedDocumentArtifact,
             Result, SupersedeClinicalDocumentInput, UpdateDiagnosticOrderDraftInput,
-            UpdateInformedConsentDraftInput, UpdatePrescriptionDraftInput,
-            VoidClinicalDocumentInput,
+            UpdateInformedConsentDraftInput, UpdateParentGuidanceDraftInput,
+            UpdatePrescriptionDraftInput, VoidClinicalDocumentInput,
         },
     },
     online::{OnlineClinicalDocuments, remote_error},
@@ -205,6 +206,42 @@ pub fn update_informed_consent_draft(
     )
 }
 
+pub fn create_parent_guidance_draft(
+    app: &AppHandle,
+    input: &CreateParentGuidanceDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::create_parent_guidance_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        input,
+    )
+}
+
+pub fn update_parent_guidance_draft(
+    app: &AppHandle,
+    document_id: &str,
+    base: &drafts::DraftEditBase,
+    input: &UpdateParentGuidanceDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::update_parent_guidance_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        document_id,
+        base,
+        input,
+    )
+}
+
 pub enum LifecycleAction {
     Emit {
         document_id: String,
@@ -316,14 +353,6 @@ pub async fn get_history(
 ) -> Result<ClinicalDocumentPage<ClinicalDocumentHistoryEntry>> {
     let session = app.state::<DesktopSession>();
     let _gate = session.gate.lock().await;
-    {
-        let database = app.state::<Mutex<Connection>>();
-        let connection = lock_db(&database)?;
-        let access = load_local_access(&connection)?;
-        if let Ok(doc) = queries::get_document(&connection, &access, &document_id) {
-            artifacts_grants::ensure_grantable_document(doc.visible.document_type)?;
-        }
-    }
     let (http, cred, access) = load_online_context(&app)?;
     let remote = OnlineClinicalDocuments {
         http: &http,
@@ -340,14 +369,6 @@ pub async fn download_artifact(
 ) -> Result<DownloadedDocumentArtifact> {
     let session = app.state::<DesktopSession>();
     let _gate = session.gate.lock().await;
-    {
-        let database = app.state::<Mutex<Connection>>();
-        let connection = lock_db(&database)?;
-        let access = load_local_access(&connection)?;
-        if let Ok(doc) = queries::get_document(&connection, &access, &document_id) {
-            artifacts_grants::ensure_grantable_document(doc.visible.document_type)?;
-        }
-    }
     let (http, cred, access) = load_online_context(&app)?;
     let remote = OnlineClinicalDocuments {
         http: &http,
@@ -411,6 +432,7 @@ pub async fn create_grant(
         let database = app.state::<Mutex<Connection>>();
         let connection = lock_db(&database)?;
         let access = load_local_access(&connection)?;
+        artifacts_grants::require_owner_grant_access(&access)?;
         if let Ok(doc) = queries::get_document(&connection, &access, &document_id) {
             artifacts_grants::ensure_grantable_document(doc.visible.document_type)?;
         }

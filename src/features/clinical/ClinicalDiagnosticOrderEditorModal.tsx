@@ -112,6 +112,7 @@ export default function ClinicalDiagnosticOrderEditorModal({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const busyRef = useRef(false);
 
   const initialSnapshot = useMemo(
     () =>
@@ -224,7 +225,7 @@ export default function ClinicalDiagnosticOrderEditorModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting) return;
+    if (busyRef.current || submitting) return;
     setSubmitError(null);
 
     const nextErrors: Record<string, string> = {};
@@ -260,8 +261,9 @@ export default function ClinicalDiagnosticOrderEditorModal({
       return;
     }
 
+    busyRef.current = true;
     setSubmitting(true);
-    setStatusMessage("Guardando borrador localmente…");
+    setStatusMessage("Guardando borrador…");
     try {
       const payloadItems = toPayloadItems(rows);
       const nextAppt = appointmentId.trim() || null;
@@ -304,12 +306,13 @@ export default function ClinicalDiagnosticOrderEditorModal({
         });
       }
 
-      onSaved(saved, "Borrador guardado localmente.");
+      onSaved(saved, "Borrador guardado.");
     } catch (err: unknown) {
       const msg = formatDocumentError(err);
       setSubmitError(msg);
       setStatusMessage(msg);
     } finally {
+      busyRef.current = false;
       setSubmitting(false);
     }
   }

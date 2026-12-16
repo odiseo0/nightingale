@@ -1,5 +1,7 @@
-import { FormEvent, useCallback, useEffect, useId, useState } from "react";
+import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Plus } from "@phosphor-icons/react";
+import Modal from "../../components/primitives/Modal";
+import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
   createDentalLabOrder,
   invalidateDentalLabOrder,
@@ -22,6 +24,7 @@ import {
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
 import {
+  buildDentalSessionPayload,
   CEMENT_TYPE_LABELS,
   DENTAL_BRANCH_LABELS,
   EXTRACTION_COMPLEXITY_LABELS,
@@ -37,6 +40,7 @@ interface PanelProps {
   zone: string;
   writable: boolean;
   moduleInactive?: boolean;
+  appointments?: AppointmentRow<AppointmentState>[];
   onChanged: () => Promise<void>;
 }
 
@@ -74,20 +78,66 @@ export function ClinicalDentalSessionsPanel({
   const [postOpWhiteDiet, setPostOpWhiteDiet] = useState(false);
   const [postOpNotes, setPostOpNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [invalidatingRow, setInvalidatingRow] = useState<EntityView<DentalSessionNoteState> | null>(
+    null,
+  );
+  const [invalidateReason, setInvalidateReason] = useState("");
+  const [invalidateError, setInvalidateError] = useState<string | null>(null);
+  const [invalidating, setInvalidating] = useState(false);
+  const busyRef = useRef(false);
+  const loadGenRef = useRef(0);
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+  const invalidateReasonRef = useRef<HTMLTextAreaElement>(null);
+  const cancelInvalidateBtnRef = useRef<HTMLButtonElement>(null);
+
+  const resetSessionForm = useCallback(() => {
+    setBranch("operative");
+    setTeethInput("16");
+    setAnestheticDrug("");
+    setCarpules("");
+    setIsolationKind("absolute_rubber_dam");
+    setAdhesiveSystem("");
+    setResinShade("");
+    setCanalCount("");
+    setWorkingLengthMm("");
+    setIrrigant("");
+    setExtractionComplexity("");
+    setSutureMaterial("");
+    setImplantBrand("");
+    setCementType("");
+    setPostOpBite(false);
+    setPostOpExtraction(false);
+    setPostOpWhiteDiet(false);
+    setPostOpNotes("");
+  }, []);
+
+  useEffect(() => {
+    setRows([]);
+    setEditorOpen(false);
+    setError(null);
+    resetSessionForm();
+  }, [patientId, resetSessionForm]);
 
   const loadSessions = useCallback(async () => {
+    const targetPatient = patientId;
+    const gen = ++loadGenRef.current;
     setLoading(true);
     setError(null);
     try {
       const list = await listDentalSessionNotes(
-        patientId,
+        targetPatient,
         branchFilter === "all" ? {} : { branch: branchFilter },
       );
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setRows(list);
     } catch (err: unknown) {
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setError(clinicalErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (gen === loadGenRef.current && activePatientIdRef.current === targetPatient) {
+        setLoading(false);
+      }
     }
   }, [patientId, branchFilter]);
 
@@ -102,60 +152,81 @@ export function ClinicalDentalSessionsPanel({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (busyRef.current || saving) return;
     const teethFdi = parseFdiListInput(teethInput);
     if (!teethFdi) {
       setError("Indique al menos una pieza FDI válida separada por coma (ej. 16, 26).");
       return;
     }
+    busyRef.current = true;
     setSaving(true);
     setError(null);
     try {
-      await recordDentalSessionNote({
-        patientId,
-        encounterId: null,
-        carePlanId: null,
-        sessionAt: new Date().toISOString(),
-        branch,
-        teethFdi,
-        anestheticDrug: anestheticDrug.trim() || null,
-        anesthesiaCarpules: carpules.trim() || null,
-        isolationKind: isolationKind || null,
-        adhesiveSystem: adhesiveSystem.trim() || null,
-        resinShade: resinShade.trim() || null,
-        canalCount: canalCount.trim() ? Number(canalCount.trim()) : null,
-        workingLengthMm: workingLengthMm.trim() || null,
-        irrigant: irrigant.trim() || null,
-        extractionComplexity: extractionComplexity || null,
-        sutureMaterial: sutureMaterial.trim() || null,
-        implantBrand: implantBrand.trim() || null,
-        cementType: cementType || null,
-        postOpBitePrecaution: postOpBite,
-        postOpExtractionCare: postOpExtraction,
-        postOpWhiteDiet: postOpWhiteDiet,
-        postOpNotes: postOpNotes.trim() || null,
-        capturedAtLocal: new Date().toISOString(),
-      });
+      await recordDentalSessionNote(
+        buildDentalSessionPayload({
+          patientId,
+          encounterId: null,
+          carePlanId: null,
+          sessionAt: new Date().toISOString(),
+          branch,
+          teethFdi,
+          anestheticDrug,
+          anesthesiaCarpules: carpules,
+          isolationKind,
+          adhesiveSystem,
+          resinShade,
+          canalCount,
+          workingLengthMm,
+          irrigant,
+          extractionComplexity,
+          sutureMaterial,
+          implantBrand,
+          cementType,
+          postOpBitePrecaution: postOpBite,
+          postOpExtractionCare: postOpExtraction,
+          postOpWhiteDiet,
+          postOpNotes,
+          capturedAtLocal: new Date().toISOString(),
+        }),
+      );
       setEditorOpen(false);
+      resetSessionForm();
       await loadSessions();
       await onChanged();
     } catch (err: unknown) {
       setError(clinicalErrorMessage(err));
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   }
 
-  async function handleInvalidate(row: EntityView<DentalSessionNoteState>) {
-    const state = visibleClinical(row);
-    const base = baseOfClinical(row);
+  async function handleConfirmInvalidate(event: FormEvent) {
+    event.preventDefault();
+    if (!invalidatingRow || busyRef.current || invalidating) return;
+    const trimmedReason = invalidateReason.trim();
+    if (!trimmedReason) {
+      setInvalidateError("Indique el motivo de anulación para registrar la corrección.");
+      invalidateReasonRef.current?.focus();
+      return;
+    }
+    const state = visibleClinical(invalidatingRow);
+    const base = baseOfClinical(invalidatingRow);
     if (!state || !base) return;
+    busyRef.current = true;
+    setInvalidating(true);
+    setInvalidateError(null);
     try {
-      await invalidateDentalSessionNote(state.sessionId, base, "Registro técnico anulado");
+      await invalidateDentalSessionNote(state.sessionId, base, trimmedReason);
+      setInvalidatingRow(null);
+      setInvalidateReason("");
       await loadSessions();
       await onChanged();
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      setInvalidateError(clinicalErrorMessage(err));
+    } finally {
+      busyRef.current = false;
+      setInvalidating(false);
     }
   }
 
@@ -199,7 +270,27 @@ export function ClinicalDentalSessionsPanel({
               <select
                 id={`${formId}-branch`}
                 value={branch}
-                onChange={(e) => setBranch(e.target.value as DentalBranch)}
+                onChange={(e) => {
+                  const next = e.target.value as DentalBranch;
+                  setBranch(next);
+                  if (next !== "operative") {
+                    setAdhesiveSystem("");
+                    setResinShade("");
+                  }
+                  if (next !== "endodontics") {
+                    setCanalCount("");
+                    setWorkingLengthMm("");
+                    setIrrigant("");
+                  }
+                  if (next !== "surgery_extraction") {
+                    setExtractionComplexity("");
+                    setSutureMaterial("");
+                  }
+                  if (next !== "rehabilitation_implants") {
+                    setImplantBrand("");
+                    setCementType("");
+                  }
+                }}
               >
                 {(Object.keys(DENTAL_BRANCH_LABELS) as DentalBranch[]).map((b) => (
                   <option key={b} value={b}>
@@ -474,16 +565,15 @@ export function ClinicalDentalSessionsPanel({
                       {s.postOpNotes && <div className="muted">{s.postOpNotes}</div>}
                     </div>
                     <div className="group">
-                      {row.provisional && (
-                        <span className="badge" data-tone="amber">
-                          Guardado localmente
-                        </span>
-                      )}
                       {writable && (
                         <button
                           type="button"
                           className="btn small-button"
-                          onClick={() => handleInvalidate(row)}
+                          onClick={() => {
+                            setInvalidatingRow(row);
+                            setInvalidateReason("");
+                            setInvalidateError(null);
+                          }}
                         >
                           Anular
                         </button>
@@ -496,6 +586,70 @@ export function ClinicalDentalSessionsPanel({
           )}
         </>
       )}
+
+      <Modal
+        open={Boolean(invalidatingRow)}
+        title="Anular nota técnica dental"
+        onClose={() => {
+          if (!invalidating) {
+            setInvalidatingRow(null);
+            setInvalidateReason("");
+            setInvalidateError(null);
+          }
+        }}
+        alert
+        initialFocusRef={cancelInvalidateBtnRef}
+        maxWidth={500}
+      >
+        <p className="small muted">
+          Esta acción es irreversible: la nota técnica quedará anulada por error sin borrarse del
+          historial de auditoría.
+        </p>
+        <form className="clinical-editor-form" onSubmit={handleConfirmInvalidate} noValidate>
+          {invalidateError && (
+            <p className="field-error small" role="alert">
+              {invalidateError}
+            </p>
+          )}
+          <div className="field">
+            <label htmlFor={`${formId}-session-inv-reason`}>
+              Motivo de anulación <span aria-hidden="true">*</span>
+            </label>
+            <textarea
+              ref={invalidateReasonRef}
+              id={`${formId}-session-inv-reason`}
+              name="correctionReason"
+              rows={3}
+              required
+              aria-invalid={Boolean(invalidateError)}
+              value={invalidateReason}
+              onChange={(e) => {
+                setInvalidateReason(e.target.value);
+                setInvalidateError(null);
+              }}
+              placeholder="Ej. Error de captura en paciente o piezas registradas"
+            />
+          </div>
+          <div className="dialog-actions">
+            <button
+              ref={cancelInvalidateBtnRef}
+              type="button"
+              className="btn"
+              disabled={invalidating}
+              onClick={() => {
+                setInvalidatingRow(null);
+                setInvalidateReason("");
+                setInvalidateError(null);
+              }}
+            >
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--danger" disabled={invalidating}>
+              {invalidating ? "Anulando..." : "Anular por error"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
@@ -506,6 +660,7 @@ export function ClinicalDentalLabPanel({
   zone,
   writable,
   moduleInactive = false,
+  appointments = [],
   onChanged,
 }: PanelProps) {
   const formId = useId();
@@ -514,6 +669,7 @@ export function ClinicalDentalLabPanel({
   const [error, setError] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
 
+  const [appointmentId, setAppointmentId] = useState("");
   const [laboratoryName, setLaboratoryName] = useState("");
   const [workType, setWorkType] = useState("");
   const [teethInput, setTeethInput] = useState("16");
@@ -521,17 +677,57 @@ export function ClinicalDentalLabPanel({
   const [shadeSpec, setShadeSpec] = useState("");
   const [promisedDate, setPromisedDate] = useState("");
   const [saving, setSaving] = useState(false);
+  const [invalidatingRow, setInvalidatingRow] = useState<EntityView<DentalLabOrderState> | null>(
+    null,
+  );
+  const [invalidateReason, setInvalidateReason] = useState("");
+  const [invalidateError, setInvalidateError] = useState<string | null>(null);
+  const [invalidating, setInvalidating] = useState(false);
+  const invalidateReasonRef = useRef<HTMLTextAreaElement>(null);
+  const cancelInvalidateBtnRef = useRef<HTMLButtonElement>(null);
+  const busyRef = useRef(false);
+  const loadGenRef = useRef(0);
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+
+  const visibleAppointments = useMemo(
+    () =>
+      appointments.filter((row) => {
+        const s = row.provisional?.state ?? row.accepted?.state;
+        return Boolean(s && s.status !== "cancelled");
+      }),
+    [appointments],
+  );
+
+  useEffect(() => {
+    setRows([]);
+    setEditorOpen(false);
+    setError(null);
+    setAppointmentId("");
+    setLaboratoryName("");
+    setWorkType("");
+    setTeethInput("16");
+    setMaterial("");
+    setShadeSpec("");
+    setPromisedDate("");
+  }, [patientId]);
 
   const loadOrders = useCallback(async () => {
+    const targetPatient = patientId;
+    const gen = ++loadGenRef.current;
     setLoading(true);
     setError(null);
     try {
-      const list = await listDentalLabOrders(patientId);
+      const list = await listDentalLabOrders(targetPatient);
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setRows(list);
     } catch (err: unknown) {
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setError(clinicalErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (gen === loadGenRef.current && activePatientIdRef.current === targetPatient) {
+        setLoading(false);
+      }
     }
   }, [patientId]);
 
@@ -546,12 +742,13 @@ export function ClinicalDentalLabPanel({
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (busyRef.current || saving) return;
     const teethFdi = parseFdiListInput(teethInput);
     if (!teethFdi || !laboratoryName.trim() || !workType.trim()) {
       setError("Complete laboratorio, trabajo y piezas FDI válidas.");
       return;
     }
+    busyRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -559,7 +756,7 @@ export function ClinicalDentalLabPanel({
         patientId,
         encounterId: null,
         carePlanId: null,
-        appointmentId: null,
+        appointmentId: appointmentId.trim() || null,
         laboratoryName: laboratoryName.trim(),
         workType: workType.trim(),
         teethFdi,
@@ -570,6 +767,7 @@ export function ClinicalDentalLabPanel({
         promisedDate: promisedDate.trim() || null,
       });
       setEditorOpen(false);
+      setAppointmentId("");
       setLaboratoryName("");
       setWorkType("");
       setMaterial("");
@@ -580,36 +778,57 @@ export function ClinicalDentalLabPanel({
     } catch (err: unknown) {
       setError(clinicalErrorMessage(err));
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   }
 
   async function handleAdvance(
     row: EntityView<DentalLabOrderState>,
-    patch: { orderStatus?: LabOrderStatus; clinicalStage?: LabClinicalStage },
+    patch: { orderStatus?: LabOrderStatus; clinicalStage?: LabClinicalStage; appointmentId?: string | null },
   ) {
+    if (busyRef.current) return;
     const state = visibleClinical(row);
     const base = baseOfClinical(row);
     if (!state || !base) return;
+    busyRef.current = true;
     try {
       await updateDentalLabOrder(state.orderId, base, patch);
       await loadOrders();
       await onChanged();
     } catch (err: unknown) {
       setError(clinicalErrorMessage(err));
+    } finally {
+      busyRef.current = false;
     }
   }
 
-  async function handleInvalidate(row: EntityView<DentalLabOrderState>) {
-    const state = visibleClinical(row);
-    const base = baseOfClinical(row);
+  async function handleConfirmInvalidate(event: FormEvent) {
+    event.preventDefault();
+    if (!invalidatingRow || busyRef.current || invalidating) return;
+    const trimmedReason = invalidateReason.trim();
+    if (!trimmedReason) {
+      setInvalidateError("Indique el motivo de anulación para registrar la corrección.");
+      invalidateReasonRef.current?.focus();
+      return;
+    }
+    const state = visibleClinical(invalidatingRow);
+    const base = baseOfClinical(invalidatingRow);
     if (!state || !base) return;
+    busyRef.current = true;
+    setInvalidating(true);
+    setInvalidateError(null);
     try {
-      await invalidateDentalLabOrder(state.orderId, base, "Orden de laboratorio anulada");
+      await invalidateDentalLabOrder(state.orderId, base, trimmedReason);
+      setInvalidatingRow(null);
+      setInvalidateReason("");
       await loadOrders();
       await onChanged();
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      setInvalidateError(clinicalErrorMessage(err));
+    } finally {
+      busyRef.current = false;
+      setInvalidating(false);
     }
   }
 
@@ -710,6 +929,27 @@ export function ClinicalDentalLabPanel({
                 onChange={(e) => setPromisedDate(e.target.value)}
               />
             </div>
+            {visibleAppointments.length > 0 && (
+              <div className="field">
+                <label htmlFor={`${formId}-appt`}>Cita vinculada (opcional)</label>
+                <select
+                  id={`${formId}-appt`}
+                  value={appointmentId}
+                  onChange={(e) => setAppointmentId(e.target.value)}
+                >
+                  <option value="">Sin cita asociada</option>
+                  {visibleAppointments.map((row) => {
+                    const s = row.provisional?.state ?? row.accepted?.state;
+                    if (!s) return null;
+                    return (
+                      <option key={s.appointmentId} value={s.appointmentId}>
+                        {formatClinicalKnownDate(s.startsAt, zone)} · {s.bookingReason || s.serviceName || "Cita"}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
           </div>
           <div className="dialog-actions">
             <button type="button" className="btn" onClick={() => setEditorOpen(false)}>
@@ -742,34 +982,82 @@ export function ClinicalDentalLabPanel({
                   </div>
                 </div>
                 <div className="group">
-                  {row.provisional && (
-                    <span className="badge" data-tone="amber">
-                      Guardado localmente
-                    </span>
-                  )}
                   {writable && o.orderStatus !== "cemented" && o.orderStatus !== "cancelled" && (
-                    <button
-                      type="button"
-                      className="btn small-button"
-                      onClick={() =>
-                        handleAdvance(row, {
-                          orderStatus:
-                            o.orderStatus === "ordered"
-                              ? "sent_to_lab"
-                              : o.orderStatus === "sent_to_lab"
-                                ? "received_from_lab"
-                                : "cemented",
-                        })
-                      }
-                    >
-                      Avanzar estado
-                    </button>
+                    <>
+                      <label className="field">
+                        <span className="small muted">Etapa clínica</span>
+                        <select
+                          aria-label={`Etapa clínica para ${o.workType}`}
+                          value={o.clinicalStage}
+                          onChange={(e) =>
+                            void handleAdvance(row, {
+                              clinicalStage: e.target.value as LabClinicalStage,
+                            })
+                          }
+                        >
+                          {(Object.keys(LAB_CLINICAL_STAGE_LABELS) as LabClinicalStage[]).map(
+                            (st) => (
+                              <option key={st} value={st}>
+                                {LAB_CLINICAL_STAGE_LABELS[st]}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                      {visibleAppointments.length > 0 && (
+                        <label className="field">
+                          <span className="small muted">Cita vinculada</span>
+                          <select
+                            aria-label={`Cita vinculada para ${o.workType}`}
+                            value={o.appointmentId ?? ""}
+                            onChange={(e) =>
+                              void handleAdvance(row, {
+                                appointmentId: e.target.value.trim() || null,
+                              })
+                            }
+                          >
+                            <option value="">Sin cita asociada</option>
+                            {visibleAppointments.map((appt) => {
+                              const s = appt.provisional?.state ?? appt.accepted?.state;
+                              if (!s) return null;
+                              return (
+                                <option key={s.appointmentId} value={s.appointmentId}>
+                                  {formatClinicalKnownDate(s.startsAt, zone)} · {s.bookingReason || s.serviceName || "Cita"}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </label>
+                      )}
+                      <button
+                        type="button"
+                        className="btn small-button"
+                        onClick={() =>
+                          handleAdvance(row, {
+                            orderStatus:
+                              o.orderStatus === "ordered"
+                                ? "sent_to_lab"
+                                : o.orderStatus === "sent_to_lab"
+                                  ? "received_from_lab"
+                                  : o.orderStatus === "received_from_lab"
+                                    ? "try_in_completed"
+                                    : "cemented",
+                          })
+                        }
+                      >
+                        Avanzar estado
+                      </button>
+                    </>
                   )}
                   {writable && (
                     <button
                       type="button"
                       className="btn small-button"
-                      onClick={() => handleInvalidate(row)}
+                      onClick={() => {
+                        setInvalidatingRow(row);
+                        setInvalidateReason("");
+                        setInvalidateError(null);
+                      }}
                     >
                       Anular
                     </button>
@@ -780,6 +1068,70 @@ export function ClinicalDentalLabPanel({
           })}
         </ul>
       )}
+
+      <Modal
+        open={Boolean(invalidatingRow)}
+        title="Anular orden de laboratorio dental"
+        onClose={() => {
+          if (!invalidating) {
+            setInvalidatingRow(null);
+            setInvalidateReason("");
+            setInvalidateError(null);
+          }
+        }}
+        alert
+        initialFocusRef={cancelInvalidateBtnRef}
+        maxWidth={500}
+      >
+        <p className="small muted">
+          Esta acción es irreversible: la orden quedará anulada por error sin borrarse del historial
+          de auditoría.
+        </p>
+        <form className="clinical-editor-form" onSubmit={handleConfirmInvalidate} noValidate>
+          {invalidateError && (
+            <p className="field-error small" role="alert">
+              {invalidateError}
+            </p>
+          )}
+          <div className="field">
+            <label htmlFor={`${formId}-lab-inv-reason`}>
+              Motivo de anulación <span aria-hidden="true">*</span>
+            </label>
+            <textarea
+              ref={invalidateReasonRef}
+              id={`${formId}-lab-inv-reason`}
+              name="correctionReason"
+              rows={3}
+              required
+              aria-invalid={Boolean(invalidateError)}
+              value={invalidateReason}
+              onChange={(e) => {
+                setInvalidateReason(e.target.value);
+                setInvalidateError(null);
+              }}
+              placeholder="Ej. Orden duplicada o asignada a paciente incorrecto"
+            />
+          </div>
+          <div className="dialog-actions">
+            <button
+              ref={cancelInvalidateBtnRef}
+              type="button"
+              className="btn"
+              disabled={invalidating}
+              onClick={() => {
+                setInvalidatingRow(null);
+                setInvalidateReason("");
+                setInvalidateError(null);
+              }}
+            >
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--danger" disabled={invalidating}>
+              {invalidating ? "Anulando..." : "Anular por error"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -1,13 +1,16 @@
 pub mod adapters;
 pub mod analytics;
+pub mod anesthetic_ceiling;
 pub mod application;
 pub mod care;
 pub mod dental_sessions;
 pub mod dentistry;
 pub mod domain;
+pub mod follow_up_suggestions;
 pub mod immunization_rules;
 pub mod medication;
 pub mod pediatric_development;
+pub mod pediatric_preventive;
 pub mod periodontogram;
 pub mod reports;
 pub mod specialty;

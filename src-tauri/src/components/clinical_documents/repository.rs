@@ -434,6 +434,103 @@ impl SqliteClinicalDocumentRepository {
         rows.into_iter().map(map_local).collect()
     }
 
+    pub fn resolve_link_dependencies(
+        connection: &Connection,
+        scope: &OperationContext,
+        patient_id: Option<&str>,
+        appointment_id: Option<&str>,
+        encounter_id: Option<&str>,
+    ) -> Result<Vec<crate::shared_kernel::id::OperationId>> {
+        let mut deps = Vec::new();
+        let mut push_op = |raw: Option<String>| -> Result<()> {
+            if let Some(op) = raw {
+                let parsed = crate::shared_kernel::id::OperationId::try_from(op)
+                    .map_err(|err| ClinicalDocumentError::internal(err.message))?;
+                if !deps.contains(&parsed) {
+                    deps.push(parsed);
+                }
+            }
+            Ok(())
+        };
+
+        if let Some(pid) = patient_id {
+            let op: Option<String> = connection
+                .query_row(
+                    "SELECT operation_id FROM patient_local
+                     WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+                       AND entity_type = 'patient_profile' AND patient_id = ?4 AND action = 'RegisterPatient'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM patient_profile_view v
+                           WHERE v.account_id = ?1 AND v.user_id = ?2 AND v.device_id = ?3 AND v.patient_id = ?4
+                       )
+                     ORDER BY created_at DESC, operation_id DESC
+                     LIMIT 1",
+                    params![
+                        scope.account_id.as_str(),
+                        scope.user_id.as_str(),
+                        scope.device_id.as_str(),
+                        pid
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage_error)?;
+            push_op(op)?;
+        }
+
+        if let Some(aid) = appointment_id {
+            let op: Option<String> = connection
+                .query_row(
+                    "SELECT operation_id FROM appointment_local
+                     WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+                       AND appointment_id = ?4 AND action = 'CreateAppointment'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM appointment_view v
+                           WHERE v.account_id = ?1 AND v.user_id = ?2 AND v.device_id = ?3 AND v.appointment_id = ?4
+                       )
+                     ORDER BY created_at DESC, operation_id DESC
+                     LIMIT 1",
+                    params![
+                        scope.account_id.as_str(),
+                        scope.user_id.as_str(),
+                        scope.device_id.as_str(),
+                        aid
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage_error)?;
+            push_op(op)?;
+        }
+
+        if let Some(eid) = encounter_id {
+            let op: Option<String> = connection
+                .query_row(
+                    "SELECT operation_id FROM clinical_local
+                     WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+                       AND entity_type = 'clinical_encounter' AND entity_id = ?4 AND action = 'CreatePatientEncounter'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM clinical_encounter_view v
+                           WHERE v.account_id = ?1 AND v.user_id = ?2 AND v.device_id = ?3 AND v.entity_id = ?4
+                       )
+                     ORDER BY created_at DESC, operation_id DESC
+                     LIMIT 1",
+                    params![
+                        scope.account_id.as_str(),
+                        scope.user_id.as_str(),
+                        scope.device_id.as_str(),
+                        eid
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage_error)?;
+            push_op(op)?;
+        }
+
+        Ok(deps)
+    }
+
     pub fn delete_local_operation(
         tx: &Transaction,
         scope: &OperationContext,

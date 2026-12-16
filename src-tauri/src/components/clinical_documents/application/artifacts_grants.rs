@@ -19,7 +19,7 @@ pub fn ensure_grantable_document(document_type: DocumentType) -> Result<()> {
     Ok(())
 }
 
-fn require_owner_grant_access(access: &AccountAccess) -> Result<()> {
+pub(crate) fn require_owner_grant_access(access: &AccountAccess) -> Result<()> {
     if access.status == AccessStatus::Active && access.role == AccessRole::Owner {
         Ok(())
     } else {

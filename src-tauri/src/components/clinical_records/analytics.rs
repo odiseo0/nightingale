@@ -70,6 +70,8 @@ pub struct GrowthPointDto {
     pub length_height_adjustment_cm: Option<String>,
     #[serde(default)]
     pub limit_explanation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_code: Option<String>,
     pub source_measurement_id: String,
     pub source_version: i64,
 }

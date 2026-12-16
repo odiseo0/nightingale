@@ -139,13 +139,29 @@ const MIGRATIONS: &[Migration] = &[
         name: "0025_clinical_documents_informed_consent",
         sql: include_str!("../../../migrations/0025_clinical_documents_informed_consent.sql"),
     },
+    Migration {
+        version: 26,
+        name: "0026_pediatric_dental_preventive",
+        sql: include_str!("../../../migrations/0026_pediatric_dental_preventive.sql"),
+    },
+    Migration {
+        version: 27,
+        name: "0027_clinical_documents_parent_guidance_actions",
+        sql: include_str!("../../../migrations/0027_clinical_documents_parent_guidance_actions.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub fn open(path: &Path) -> Result<Connection> {
     let mut connection = Connection::open(path)?;
+    connection.busy_timeout(std::time::Duration::from_millis(5_000))?;
     migrate(&mut connection, MIGRATIONS)?;
+    let journal_mode: String =
+        connection.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+    if !journal_mode.eq_ignore_ascii_case("wal") && !journal_mode.eq_ignore_ascii_case("memory") {
+        let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+    }
     connection.pragma_update(None, "foreign_keys", true)?;
     // A prior process can stop after sending but before saving the result.
     connection.execute(
@@ -607,7 +623,7 @@ mod tests {
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
                 .unwrap(),
-            25
+            MIGRATIONS.last().unwrap().version
         );
         assert!(
             connection

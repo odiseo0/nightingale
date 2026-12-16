@@ -151,7 +151,7 @@
 
 .app-brand {
   font-family: var(--font-display);
-  font-size: 1.125rem;
+  font-size: var(--type-mid);
   font-weight: 600;
   letter-spacing: -0.24px;
   color: var(--color-text-primary);
@@ -726,6 +726,152 @@
   color: var(--color-text-secondary);
 }
 
+small,
+.small {
+  font-size: var(--type-small);
+  line-height: 1.67;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fields {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-inline-size: 0;
+  font-size: var(--type-base);
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.field > span,
+.field > label {
+  font-size: var(--type-small);
+  line-height: 1.67;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.field small {
+  color: var(--color-text-tertiary);
+  font-weight: 400;
+}
+
+.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 400;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled),
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled) {
+  border-color: var(--color-text-disabled);
+}
+
+.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus-visible,
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus-visible {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.field :is(input:not([type="checkbox"]):not([type="radio"]), textarea)::placeholder,
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]), textarea)::placeholder {
+  color: var(--color-text-disabled);
+}
+
+.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled,
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled {
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+textarea {
+  resize: none;
+  overflow-y: auto;
+}
+
+.field textarea,
+.od-field textarea {
+  block-size: 6rem;
+  min-block-size: 4.5rem;
+  padding: 10px 12px;
+  resize: none;
+  overflow-y: auto;
+}
+
+textarea[rows="2"] {
+  block-size: 4.5rem;
+}
+
+textarea[rows="3"] {
+  block-size: 6rem;
+}
+
+textarea[rows="4"] {
+  block-size: 7.5rem;
+}
+
+textarea[rows="5"],
+textarea[rows="6"] {
+  block-size: 9.5rem;
+}
+
+:is(.field, .od-field)
+  :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):is(:user-invalid, [aria-invalid="true"]),
+.select:is(:user-invalid, [aria-invalid="true"]),
+.input-date:is(:user-invalid, [aria-invalid="true"]),
+.input-text:is(:user-invalid, [aria-invalid="true"]) {
+  border-color: var(--color-status-red);
+  background-color: var(--color-status-red-bg);
+}
+
+:is(.field, .od-field)
+  :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):is(:user-invalid, [aria-invalid="true"]):focus-visible,
+.select:is(:user-invalid, [aria-invalid="true"]):focus-visible,
+.input-date:is(:user-invalid, [aria-invalid="true"]):focus-visible,
+.input-text:is(:user-invalid, [aria-invalid="true"]):focus-visible {
+  border-color: var(--color-status-red);
+  outline: 2px solid var(--color-status-red);
+  outline-offset: 2px;
+}
+
+:is(.field, .od-field, .field-label):has(
+  :is(input:not(.ng-date-validity), select, textarea):is(:user-invalid, [aria-invalid="true"]),
+  .ng-date-trigger[aria-invalid="true"]
+) > :is(span, label) {
+  color: var(--color-status-red);
+}
+
+.field-error {
+  color: var(--color-status-red);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 /* ---- Badges y avisos ---- */
 
 .badge {
@@ -751,7 +897,6 @@
 
 .badge--local {
   background: var(--color-surface-elevated);
-  border-style: dashed;
 }
 
 .badge--success {
@@ -992,7 +1137,7 @@
   padding-block: 4px;
 }
 
-.btn--primary {
+.agenda-header > .btn--primary {
   margin-inline-start: auto;
   margin-block-end: 6px;
 }
@@ -1440,10 +1585,11 @@
 }
 
 .week-event--provisional {
-  border-style: dashed;
+  background: var(--color-surface-elevated);
 }
 
 .week-card-name {
+  min-inline-size: 0;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.33;
@@ -1572,6 +1718,7 @@
   min-inline-size: 0;
   min-block-size: 7rem;
   padding: 4px;
+  overflow: hidden;
   border-block-start: 1px solid var(--color-border);
   border-inline-start: 1px solid var(--color-border);
 }
@@ -1625,10 +1772,16 @@
 
 .month-events {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
+  min-inline-size: 0;
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.month-events > li {
+  min-inline-size: 0;
 }
 
 .month-appointment {
@@ -1636,7 +1789,9 @@
   align-items: center;
   gap: 4px;
   inline-size: 100%;
+  max-inline-size: 100%;
   min-inline-size: 0;
+  overflow: hidden;
   padding: 2px 4px;
   border-radius: var(--radius-control);
   border: 1px solid var(--event-line, var(--color-border));
@@ -1682,6 +1837,8 @@
 }
 
 .month-appointment-name {
+  min-inline-size: 0;
+  flex: 1 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1761,7 +1918,18 @@
 }
 
 .week-event--brief {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   padding: 1px 6px;
+}
+
+.week-event-time {
+  flex: none;
+  font-size: var(--type-small);
+  line-height: 1.33;
+  font-variant-numeric: tabular-nums;
 }
 
 .week-event-status {
@@ -1817,12 +1985,17 @@
   max-block-size: calc(100dvh - 32px);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 20px;
+  padding: 24px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
   background: var(--color-surface-elevated);
   color: var(--color-text-primary);
   box-shadow: var(--shadow-dialog);
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 0.16s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
 }
 
 .modal:modal,
@@ -1833,7 +2006,8 @@ dialog:modal {
 .modal[open] {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
+  opacity: 1;
 }
 
 .modal::backdrop,
@@ -1843,11 +2017,50 @@ dialog::backdrop {
   overscroll-behavior: contain;
 }
 
+.modal::backdrop {
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 0.16s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.modal[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  .modal[open],
+  .modal[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal {
+    transform: translateY(6px) scale(0.98);
+    transition-property: opacity, transform, display, overlay;
+  }
+
+  .modal[open] {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    .modal[open] {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+  }
+}
+
 .dialog-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding-block-end: 12px;
+  border-block-end: 1px solid var(--color-border);
 }
 
 .dialog-head h2 {
@@ -1933,17 +2146,45 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
+.clinical-editor-form {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+
+.clinical-editor-grid {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
 .field-pair {
   display: grid;
   gap: 12px;
 }
 
-.form-actions {
+.form-actions,
+.dialog-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-block-start: 8px;
+  margin-block-start: 4px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.modal .clinical-editor-form > p.muted {
+  font-size: var(--type-small);
+  line-height: 1.5;
+}
+
+@media (min-width: 34rem) {
+  .modal .field-pair,
+  .modal .clinical-editor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .form-error {
@@ -2251,7 +2492,7 @@ dialog::backdrop {
   color: inherit;
   font-family: var(--font-sans);
   font-size: var(--type-base);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.5;
   margin: 0;
 }
@@ -2734,6 +2975,10 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 12px 16px;
+}
+
+.profile-header .toolbar {
+  align-items: center;
 }
 
 .profile-identity {
@@ -3263,10 +3508,18 @@ dialog::backdrop {
   font-size: var(--type-mid);
 }
 
+.clinical-history.card,
+.chart-section-panel.card,
+.clinical-editor.card,
+.clinical-context.card {
+  padding: 20px 24px;
+  border-radius: var(--radius-panel);
+}
+
 .clinical-history,
 .chart-section-panel {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 
 .clinical-history-head {
@@ -3274,35 +3527,51 @@ dialog::backdrop {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
+  gap: 12px 16px;
 }
 
-.clinical-history-head h2,
+.clinical-history-head h2 {
+  margin: 0;
+  font-size: var(--type-mid);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
 .clinical-history-head h3 {
   margin: 0;
+  font-size: var(--type-base);
+  font-weight: 600;
+  line-height: 1.25;
 }
 
 .chart-date-filter {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
-  padding-block-end: 8px;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border-subtle);
 }
 
 .chart-date-filter > .field {
-  flex: 0 1 10rem;
+  flex: 0 1 11rem;
 }
 
 .chart-date-filter > .field--search {
-  flex: 1 1 16rem;
+  flex: 1 1 14rem;
 }
 
 .chart-date-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+}
+
+.chart-date-actions .btn {
+  min-block-size: 40px;
 }
 
 .chart-date-filter > .field-error {
@@ -3394,11 +3663,13 @@ dialog::backdrop {
 
 .chart-record-button.btn {
   display: flex;
-  inline-size: 100%;
+  inline-size: calc(100% + 24px);
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   text-align: start;
-  padding-inline: 8px;
+  margin-inline: -12px;
+  padding: 12px;
+  border-radius: var(--radius-control);
   border-color: transparent;
   background: transparent;
   color: var(--color-text-primary);
@@ -3417,7 +3688,7 @@ dialog::backdrop {
 
 .chart-record-meta {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   min-inline-size: 0;
 }
 
@@ -3457,21 +3728,34 @@ dialog::backdrop {
   margin: 0;
 }
 
+.clinical-profile-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 16px 24px;
+}
+
 .clinical-entry-fields > div {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 
 .clinical-entry-fields dt {
   font-size: var(--type-small);
-  color: var(--color-text-secondary);
+  line-height: 1.67;
+  color: var(--color-text-tertiary);
   font-weight: 600;
+}
+
+.clinical-entry-fields dd {
+  font-size: var(--type-base);
+  font-weight: 500;
+  color: var(--color-text-primary);
 }
 
 .clinical-empty {
   border-block-start: 1px solid var(--color-border);
-  padding-block: 16px;
+  padding-block: 24px 8px;
   margin: 0;
+  color: var(--color-text-secondary);
 }
 
 .clinical-detail-actions {
@@ -3487,23 +3771,27 @@ dialog::backdrop {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  padding: 12px;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-secondary);
 }
 
 .clinical-section-review-meta {
   display: grid;
-  gap: 2px;
+  gap: 4px;
 }
 
 .clinical-version-history {
   border-block-start: 1px solid var(--color-border);
-  padding-block-start: 8px;
+  padding-block-start: 12px;
+  margin-block-start: 4px;
 }
 
 .clinical-version-history summary {
+  font-size: var(--type-small);
+  line-height: 1.67;
   color: var(--color-on-accent-soft);
   font-weight: 600;
   cursor: pointer;
@@ -3606,6 +3894,13 @@ dialog::backdrop {
     gap: 12px;
   }
 
+  .clinical-history.card,
+  .chart-section-panel.card,
+  .clinical-editor.card,
+  .clinical-context.card {
+    padding: 16px;
+  }
+
   #clinical-section-title {
     scroll-margin-block-start: 12px;
   }
@@ -3676,15 +3971,39 @@ dialog::backdrop {
 .clinical-editor-visit {
   display: grid;
   gap: 2px;
-  padding: 8px 12px;
-  border-radius: var(--radius-card);
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
   background: var(--color-surface-secondary);
   overflow-wrap: anywhere;
 }
 
 .clinical-editor-visit strong {
+  font-size: var(--type-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.clinical-modal-safety {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #ead79e;
+  border-radius: var(--radius-control);
+  background: #fffbeb;
+  color: var(--color-status-amber);
   font-size: var(--type-small);
+  line-height: 1.67;
+}
+
+.modal .clinical-editor-group legend {
+  font-size: var(--type-small);
+  font-weight: 600;
   color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-block-end: 8px;
 }
 
 .clinical-editor-actions {
@@ -3923,6 +4242,14 @@ dialog::backdrop {
 .measurement-table {
   inline-size: 100%;
   border-collapse: collapse;
+}
+
+.table-scroll > .measurement-table {
+  margin: 0;
+}
+
+.table-scroll > .measurement-table caption {
+  padding: 10px 12px 8px;
 }
 
 .measurement-table caption {
@@ -4198,7 +4525,7 @@ dialog::backdrop {
 }
 
 .diagnostic-radio-option input[type="radio"] {
-  accent-color: var(--color-accent-primary);
+  accent-color: var(--color-accent);
 }
 
 .diagnostic-correction-row.clinical-editor-group {
@@ -4320,8 +4647,8 @@ dialog::backdrop {
 }
 
 .chart-teeth .btn[aria-pressed="true"] {
-  border-color: var(--color-accent-primary);
-  box-shadow: inset 0 0 0 1px var(--color-accent-primary);
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 
 @media (pointer: coarse), (max-width: 40rem) {
@@ -4355,7 +4682,7 @@ dialog::backdrop {
   content: "";
   position: absolute;
   inset: auto 0 -4px;
-  border-block-end: 3px solid var(--color-accent-primary);
+  border-block-end: 3px solid var(--color-accent);
 }
 
 .dental-odontogram-controls {
@@ -4518,7 +4845,7 @@ dialog::backdrop {
 .perio-flag-btn[aria-pressed="true"] {
   background: var(--color-accent-soft);
   color: var(--color-on-accent-soft);
-  border-color: var(--color-accent-primary);
+  border-color: var(--color-accent);
   font-weight: 600;
 }
 
@@ -4618,8 +4945,8 @@ dialog::backdrop {
 .pediatric-tabs .btn[aria-pressed="true"] {
   background: var(--color-accent-soft);
   color: var(--color-on-accent-soft);
-  border-color: var(--color-accent-primary);
-  box-shadow: inset 0 -2px 0 var(--color-accent-primary);
+  border-color: var(--color-accent);
+  box-shadow: inset 0 -2px 0 var(--color-accent);
 }
 
 .pediatric-growth .care-overview strong {
@@ -4666,7 +4993,7 @@ dialog::backdrop {
 }
 
 .growth-trend {
-  stroke: var(--color-accent-primary);
+  stroke: var(--color-accent);
   stroke-width: 2.5;
   stroke-linejoin: round;
 }
@@ -4702,7 +5029,7 @@ dialog::backdrop {
 }
 
 .pediatric-table-wrap:focus-visible {
-  outline: 2px solid var(--color-accent-primary);
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: var(--radius-control);
 }
@@ -4814,7 +5141,7 @@ dialog::backdrop {
 
 .pediatric-vital-value {
   margin: 0;
-  font-size: var(--type-title-m);
+  font-size: var(--type-mid);
   font-weight: 600;
   color: var(--color-text-primary);
 }
@@ -4878,7 +5205,7 @@ dialog::backdrop {
 .specialty-module-row input[type="checkbox"] {
   inline-size: 18px;
   block-size: 18px;
-  accent-color: var(--color-accent-primary);
+  accent-color: var(--color-accent);
   flex: none;
 }
 
@@ -4966,7 +5293,7 @@ dialog::backdrop {
 .cd-chip.btn {
   padding: 4px 10px;
   border-radius: 9999px;
-  font-size: 0.875rem;
+  font-size: var(--type-base);
   background: var(--color-surface-elevated);
   border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
@@ -5263,7 +5590,7 @@ dialog::backdrop {
 }
 
 .cd-instructions-box h4 {
-  font-size: 0.875rem;
+  font-size: var(--type-base);
   font-weight: 600;
 }
 
@@ -5393,7 +5720,7 @@ dialog::backdrop {
 
 .cd-disclosure > summary {
   cursor: pointer;
-  font-size: 0.875rem;
+  font-size: var(--type-base);
   font-weight: 500;
   color: var(--color-accent-hover);
 }
@@ -5514,8 +5841,8 @@ dialog::backdrop {
 .vad-page-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.35rem, 2vw, 1.75rem);
-  font-weight: 700;
+  font-size: var(--type-section);
+  font-weight: 600;
   color: var(--color-text-primary);
 }
 
@@ -5542,8 +5869,9 @@ dialog::backdrop {
 }
 
 .vad-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.85em;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-small);
   padding: 2px 6px;
   border-radius: 6px;
   background: var(--color-surface-secondary);
@@ -5562,8 +5890,9 @@ dialog::backdrop {
 
 .vad-url-text {
   margin: 4px 0 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.82rem;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-small);
   color: var(--color-text-secondary);
   word-break: break-all;
   user-select: all;
@@ -5617,7 +5946,7 @@ dialog::backdrop {
   gap: 5px;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: var(--type-small);
   font-weight: 600;
   line-height: 1.4;
   border: 1px solid transparent;
@@ -5703,7 +6032,7 @@ dialog::backdrop {
 }
 
 .vad-tab-count {
-  font-size: 0.78rem;
+  font-size: var(--type-small);
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--color-surface-secondary);
@@ -5787,7 +6116,7 @@ dialog::backdrop {
 .vad-monograph-card__title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.05rem;
+  font-size: var(--type-base);
 }
 
 .vad-card-link {
@@ -5837,7 +6166,7 @@ dialog::backdrop {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: var(--type-small);
   background: var(--color-surface-secondary);
   color: var(--color-text-primary);
   border: 1px solid var(--color-border);
@@ -5881,7 +6210,7 @@ dialog::backdrop {
   background: var(--color-surface-secondary);
   color: var(--color-text-secondary);
   font-size: var(--type-small);
-  font-weight: 700;
+  font-weight: 600;
   padding: 10px 12px;
   border-block-end: 1px solid var(--color-border);
   white-space: nowrap;
@@ -5935,8 +6264,8 @@ dialog::backdrop {
 
   .vad-table td::before {
     display: block;
-    font-size: 0.75rem;
-    font-weight: 700;
+    font-size: var(--type-small);
+    font-weight: 600;
     color: var(--color-text-secondary);
     margin-block-end: 2px;
   }
@@ -5991,7 +6320,7 @@ dialog::backdrop {
 
 .vad-error-card__head h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--type-mid);
 }
 
 .vad-monograph-hero {
@@ -6042,7 +6371,7 @@ dialog::backdrop {
   margin: 0 0 8px;
   padding-inline: 8px;
   font-size: var(--type-small);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -6075,7 +6404,7 @@ dialog::backdrop {
 .vad-toc__link[aria-current="true"] {
   background: var(--color-accent-soft);
   color: var(--color-on-accent-soft);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .vad-monograph-main {
@@ -6097,12 +6426,12 @@ dialog::backdrop {
 .vad-section h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.15rem;
+  font-size: var(--type-mid);
 }
 
 .vad-section h3 {
   margin: 0 0 4px;
-  font-size: 0.98rem;
+  font-size: var(--type-base);
 }
 
 .vad-section-head-row {
@@ -6136,7 +6465,7 @@ dialog::backdrop {
 
 .vad-subcard__head h3 {
   margin: 0;
-  font-size: 0.96rem;
+  font-size: var(--type-base);
 }
 
 .vad-alert-card {
@@ -6303,4 +6632,945 @@ dialog::backdrop {
 
 .vad-dl dd {
   margin: 0;
+}
+
+/* ---- Divulgaciones nativas (<details>) y barras de desplazamiento ---- */
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary::-webkit-details-marker {
+  display: none;
+}
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  flex-shrink: 0;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  rotate: -45deg;
+  translate: 0 -1px;
+}
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior)[open] > summary::before {
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary::before {
+    transition: rotate 0.2s ease;
+  }
+}
+
+@supports (interpolate-size: allow-keywords) {
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) {
+    interpolate-size: allow-keywords;
+  }
+
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior)::details-content {
+    overflow: clip;
+    contain: layout;
+  }
+
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior):not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior)::details-content {
+      transition:
+        block-size 0.2s ease,
+        content-visibility 0.2s ease,
+        display 0.2s ease;
+      transition-behavior: allow-discrete;
+    }
+  }
+}
+
+.app-sidebar,
+.chart-navigation,
+.modal,
+.week-scroll,
+.table-scroll,
+.table-wrap,
+.callback-list {
+  --scrollbar-thumb: var(--color-text-tertiary);
+  --scrollbar-track: var(--color-surface-secondary);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (prefers-contrast: more) {
+  .app-sidebar,
+  .chart-navigation,
+  .modal,
+  .week-scroll,
+  .table-scroll,
+  .table-wrap,
+  .callback-list {
+    --scrollbar-thumb: var(--color-text-primary);
+    --scrollbar-track: var(--color-surface-elevated);
+  }
+}
+
+@media (forced-colors: active) {
+  .app-sidebar,
+  .chart-navigation,
+  .modal,
+  .week-scroll,
+  .table-scroll,
+  .table-wrap,
+  .callback-list {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  .app-sidebar,
+  .chart-navigation,
+  .modal,
+  .week-scroll,
+  .table-scroll,
+  .table-wrap,
+  .callback-list {
+    scrollbar-width: auto;
+  }
+
+  .app-sidebar::-webkit-scrollbar,
+  .chart-navigation::-webkit-scrollbar,
+  .modal::-webkit-scrollbar,
+  .week-scroll::-webkit-scrollbar,
+  .table-scroll::-webkit-scrollbar,
+  .table-wrap::-webkit-scrollbar,
+  .callback-list::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .app-sidebar::-webkit-scrollbar-thumb,
+  .chart-navigation::-webkit-scrollbar-thumb,
+  .modal::-webkit-scrollbar-thumb,
+  .week-scroll::-webkit-scrollbar-thumb,
+  .table-scroll::-webkit-scrollbar-thumb,
+  .table-wrap::-webkit-scrollbar-thumb,
+  .callback-list::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  .app-sidebar::-webkit-scrollbar-track,
+  .chart-navigation::-webkit-scrollbar-track,
+  .modal::-webkit-scrollbar-track,
+  .week-scroll::-webkit-scrollbar-track,
+  .table-scroll::-webkit-scrollbar-track,
+  .table-wrap::-webkit-scrollbar-track,
+  .callback-list::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* ---- Selectores generales (<Select> / base-select) ---- */
+
+.ng-select {
+  min-block-size: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 400;
+  line-height: 1.5;
+  max-inline-size: 100%;
+}
+
+.ng-select--full {
+  inline-size: 100%;
+}
+
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .field select,
+  .od-field select,
+  .ng-select--full {
+    inline-size: 100%;
+  }
+
+  .toolbar .select,
+  .agenda-filter .select {
+    inline-size: auto;
+    min-inline-size: 9.5rem;
+    max-inline-size: 16rem;
+    min-block-size: 36px;
+    padding: 6px 10px;
+  }
+
+  select::picker-icon {
+    content: "";
+    inline-size: 6px;
+    block-size: 6px;
+    flex-shrink: 0;
+    margin-inline-start: auto;
+    border-inline-end: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    color: var(--color-text-secondary);
+    rotate: 45deg;
+    translate: 0 -2px;
+  }
+
+  select:open::picker-icon {
+    rotate: -135deg;
+    translate: 0 2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon {
+      transition: rotate 0.16s ease;
+    }
+  }
+
+  select::picker(select) {
+    background: var(--color-surface-elevated);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-dialog);
+    padding: 4px;
+    margin-block: 4px;
+    min-inline-size: anchor-size(width);
+    max-block-size: min(18rem, 45dvh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-text-tertiary) var(--color-surface-secondary);
+    opacity: 0;
+    transition-property: opacity, display, overlay;
+    transition-duration: 0.14s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  select:open::picker(select) {
+    opacity: 1;
+  }
+
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+    }
+  }
+
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-family: var(--font-sans);
+    font-size: var(--type-base);
+    line-height: 1.4;
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: var(--color-surface-interaction);
+  }
+
+  select option:checked {
+    background: var(--color-surface-selected);
+    color: var(--color-on-accent-soft);
+    font-weight: 600;
+  }
+
+  select option::checkmark {
+    color: var(--color-accent);
+    margin-inline-start: auto;
+    order: 2;
+  }
+}
+
+/* ---- Selector general de fechas (<DatePicker>) ---- */
+
+.ng-date-field {
+  position: relative;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.field .ng-date-validity,
+.od-field .ng-date-validity,
+.ng-date-validity {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: 100%;
+  block-size: 1px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.toolbar .ng-date-field {
+  inline-size: auto;
+}
+
+.ng-date-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  inline-size: 100%;
+  min-inline-size: 11rem;
+  min-block-size: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 400;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ng-date-trigger:hover:not(:disabled) {
+  border-color: var(--color-text-disabled);
+}
+
+.ng-date-trigger:focus-visible {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.ng-date-trigger:disabled {
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.ng-date-trigger[aria-invalid="true"] {
+  border-color: var(--color-status-red);
+  background-color: var(--color-status-red-bg);
+}
+
+.ng-date-trigger[aria-invalid="true"]:focus-visible {
+  border-color: var(--color-status-red);
+  outline: 2px solid var(--color-status-red);
+  outline-offset: 2px;
+}
+
+.ng-date-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-date-placeholder {
+  color: var(--color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-date-icon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.ng-date-popover {
+  margin: auto;
+  padding: 12px;
+  inline-size: min(19rem, calc(100vw - 24px));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-dialog);
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 0.14s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.ng-date-popover:popover-open {
+  display: grid;
+  gap: 10px;
+  opacity: 1;
+}
+
+@starting-style {
+  .ng-date-popover:popover-open {
+    opacity: 0;
+  }
+}
+
+@supports (position-area: block-end) {
+  .ng-date-popover {
+    inset: auto;
+    margin: 4px 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.ng-date-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ng-date-nav {
+  flex: none;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+}
+
+.ng-date-selectors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.field .ng-date-popover .ng-date-select,
+.od-field .ng-date-popover .ng-date-select,
+.ng-date-popover .ng-date-select {
+  inline-size: auto;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  padding: 4px 8px;
+  font-size: var(--type-small);
+  line-height: 1.4;
+}
+
+.ng-date-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+}
+
+.ng-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.ng-date-day {
+  display: grid;
+  place-items: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ng-date-day:hover:not(:disabled) {
+  background: var(--color-surface-interaction);
+}
+
+.ng-date-day.is-outside {
+  color: var(--color-text-tertiary);
+}
+
+.ng-date-day.is-today:not(.is-selected) {
+  border-color: var(--color-accent);
+  color: var(--color-on-accent-soft);
+  font-weight: 600;
+}
+
+.ng-date-day.is-selected {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+.ng-date-day:disabled {
+  color: var(--color-text-disabled);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .ng-date-nav,
+  .ng-date-day,
+  .vad-search-clear {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}
+
+.ng-date-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.ng-date-time-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.ng-date-time-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ng-date-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.ng-date-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- Hilo de notas clínicas ---- */
+
+.clinical-notes-section {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+
+.clinical-notes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.clinical-notes-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.clinical-notes-title-group h2 {
+  font-size: var(--type-mid);
+}
+
+.clinical-notes-empty {
+  padding: 24px;
+}
+
+.clinical-notes-thread {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.clinical-note-item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.clinical-note-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block-start: 10px;
+}
+
+.clinical-note-avatar {
+  inline-size: 28px;
+  block-size: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.clinical-note-line {
+  inline-size: 2px;
+  flex: 1 1 auto;
+  margin-block: 6px;
+  background: var(--color-border);
+  border-radius: 9999px;
+}
+
+.clinical-note-item:last-child .clinical-note-line {
+  display: none;
+}
+
+.clinical-note-card {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  margin-block-end: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.clinical-note-item:last-child .clinical-note-card {
+  margin-block-end: 0;
+}
+
+.clinical-note-item[data-selected] .clinical-note-card {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-soft), var(--shadow-card);
+}
+
+.clinical-note-item[data-selected] .clinical-note-avatar {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent-soft);
+}
+
+.clinical-note-item[data-invalidated] .clinical-note-card {
+  background: var(--color-surface-secondary);
+}
+
+.clinical-note-item[data-invalidated] .clinical-note-body .clinical-prose {
+  color: var(--color-text-tertiary);
+  text-decoration: line-through;
+}
+
+.clinical-note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.clinical-note-meta-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.clinical-note-time {
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.clinical-note-encounter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  min-block-size: 28px;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-secondary);
+  color: var(--color-on-accent-soft);
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clinical-note-encounter > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clinical-note-encounter:hover {
+  background: var(--color-surface-interaction);
+  border-color: var(--color-accent);
+}
+
+.clinical-note-body {
+  display: grid;
+  gap: 4px;
+}
+
+.clinical-note-body .clinical-prose {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--type-base);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clinical-note-correction {
+  margin: 0;
+}
+
+.clinical-note-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.clinical-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.clinical-note-danger {
+  color: var(--color-status-red);
+}
+
+.clinical-note-history {
+  border-block-start: 1px solid var(--color-border-subtle);
+  padding-block-start: 6px;
+}
+
+.clinical-note-history summary {
+  font-size: var(--type-small);
+  line-height: 1.67;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 2px;
+}
+
+.clinical-note-history ol {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+  margin-block: 4px 0;
+}
+
+/* ---- Fase 4: Odontopediatría (AAPD + Preventivos) ---- */
+.ped-dental-prose {
+  max-inline-size: 60ch;
+}
+
+.ped-aapd-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  container-type: inline-size;
+}
+
+.ped-aapd-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--type-small);
+}
+
+.ped-aapd-table caption {
+  text-align: start;
+  padding: 12px 16px 8px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.ped-aapd-table th,
+.ped-aapd-table td {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.ped-aapd-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.ped-aapd-table thead th.ped-aapd-num {
+  text-align: end;
+}
+
+.ped-aapd-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  text-align: start;
+}
+
+.ped-aapd-table tbody tr:last-child th,
+.ped-aapd-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.ped-aapd-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ped-aapd-safe {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+@container (width < 600px) {
+  .ped-aapd-table,
+  .ped-aapd-table thead,
+  .ped-aapd-table tbody,
+  .ped-aapd-table tr,
+  .ped-aapd-table th,
+  .ped-aapd-table td {
+    display: block;
+  }
+
+  .ped-aapd-table thead {
+    display: none;
+  }
+
+  .ped-aapd-table tbody tr {
+    margin: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface-elevated);
+    overflow: hidden;
+  }
+
+  .ped-aapd-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--color-surface-secondary);
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .ped-aapd-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    text-align: end;
+    white-space: normal;
+  }
+
+  .ped-aapd-table tbody td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    text-align: start;
+  }
+}
+
+.ped-dental-fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 12px 16px;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.ped-dental-fieldset > legend {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  padding-inline: 4px;
+  color: var(--color-text-primary);
+}
+
+.ped-dental-badge-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+code {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.ped-dental-status-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@keyframes ng-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: ng-spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
 }

@@ -1,5 +1,7 @@
 import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowsLeftRight, Plus } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
+import Modal from "../../components/primitives/Modal";
 import {
   compareDentalPeriodontalCharts,
   invalidateDentalPeriodontalChart,
@@ -23,6 +25,13 @@ import {
   shouldAutoAdvanceProbing,
   summarizePeriodontalTeethLocal,
 } from "./specialty-helpers";
+import { fromLocalDateTimeInput, toLocalDateTimeInput } from "./visit-helpers";
+
+function parseGrade(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const n = Number.parseInt(raw, 10);
+  return Number.isNaN(n) ? null : Math.max(0, Math.min(3, n));
+}
 
 interface Props {
   patientId: string;
@@ -123,22 +132,53 @@ export default function ClinicalPeriodontogramPanel({
   const [chartedAt, setChartedAt] = useState("");
   const [notes, setNotes] = useState("");
   const [draftTeeth, setDraftTeeth] = useState<PeriodontalToothInput[]>(createDefaultTeeth);
+  const [marginDrafts, setMarginDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const savingRef = useRef(false);
 
   const [invalidateReason, setInvalidateReason] = useState("");
   const [invalidatingId, setInvalidatingId] = useState<string | null>(null);
+  const [invalidateModalError, setInvalidateModalError] = useState<string | null>(null);
+  const [invalidating, setInvalidating] = useState(false);
+  const invalidatingRef = useRef(false);
+  const invalidateReasonRef = useRef<HTMLTextAreaElement>(null);
+  const cancelInvalidateBtnRef = useRef<HTMLButtonElement>(null);
 
   const [baselineId, setBaselineId] = useState<string>("");
   const [currentCompareId, setCurrentCompareId] = useState<string>("");
   const [comparison, setComparison] = useState<DentalPeriodontalComparison | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
+  const loadGenRef = useRef(0);
+  const compareGenRef = useRef(0);
+  const activePatientIdRef = useRef(patientId);
+  activePatientIdRef.current = patientId;
+
+  useEffect(() => {
+    setRows([]);
+    setSelectedChartId(null);
+    setEditingChartRow(null);
+    setEditorOpen(false);
+    setDraftTeeth(createDefaultTeeth());
+    setMarginDrafts({});
+    setBaselineId("");
+    setCurrentCompareId("");
+    setComparison(null);
+    setCompareError(null);
+    setSaveMessage(null);
+    setError(null);
+    setInvalidatingId(null);
+    setInvalidateReason("");
+  }, [patientId]);
 
   const loadCharts = useCallback(async () => {
+    const targetPatient = patientId;
+    const gen = ++loadGenRef.current;
     setLoading(true);
     setError(null);
     try {
-      const list = await listDentalPeriodontalCharts(patientId);
+      const list = await listDentalPeriodontalCharts(targetPatient);
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setRows(list);
       const valid = list
         .map((r) => visibleClinical(r))
@@ -153,16 +193,28 @@ export default function ClinicalPeriodontogramPanel({
           prev && valid.some((c) => c.chartId === prev) ? prev : valid[0].chartId,
         );
         if (valid.length >= 2) {
-          setBaselineId((prev) => prev || valid[1].chartId);
-          setCurrentCompareId((prev) => prev || valid[0].chartId);
+          setBaselineId((prev) =>
+            prev && valid.some((c) => c.chartId === prev) ? prev : valid[1].chartId,
+          );
+          setCurrentCompareId((prev) =>
+            prev && valid.some((c) => c.chartId === prev) ? prev : valid[0].chartId,
+          );
+        } else {
+          setBaselineId("");
+          setCurrentCompareId("");
         }
       } else {
         setSelectedChartId(null);
+        setBaselineId("");
+        setCurrentCompareId("");
       }
     } catch (err: unknown) {
+      if (gen !== loadGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setError(clinicalErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (gen === loadGenRef.current && activePatientIdRef.current === targetPatient) {
+        setLoading(false);
+      }
     }
   }, [patientId]);
 
@@ -199,9 +251,10 @@ export default function ClinicalPeriodontogramPanel({
 
   function openNewEditor() {
     setEditingChartRow(null);
-    setChartedAt(new Date().toISOString().slice(0, 16));
+    setChartedAt(toLocalDateTimeInput(new Date().toISOString(), zone));
     setNotes("");
     setDraftTeeth(createDefaultTeeth());
+    setMarginDrafts({});
     setSaveMessage(null);
     setError(null);
     setEditorOpen(true);
@@ -212,9 +265,10 @@ export default function ClinicalPeriodontogramPanel({
     state: DentalPeriodontalChartState;
   }) {
     setEditingChartRow(entry.row);
-    setChartedAt(entry.state.chartedAt.slice(0, 16));
+    setChartedAt(toLocalDateTimeInput(entry.state.chartedAt, zone));
     setNotes(entry.state.notes ?? "");
     setDraftTeeth(cloneFromChart(entry.state));
+    setMarginDrafts({});
     setSaveMessage(null);
     setError(null);
     setEditorOpen(true);
@@ -282,14 +336,40 @@ export default function ClinicalPeriodontogramPanel({
 
   async function handleSaveChart(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (savingRef.current || saving) return;
+    const isoChartedAt = chartedAt.trim()
+      ? fromLocalDateTimeInput(chartedAt, zone)
+      : new Date().toISOString();
+    if (!isoChartedAt) {
+      setError("Indique una fecha y hora válida para el periodontograma.");
+      return;
+    }
+    const targetPatient = patientId;
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     setSaveMessage(null);
+    const flushedTeeth = draftTeeth.map((tooth) => ({
+      ...tooth,
+      sites: tooth.sites.map((site) => {
+        const draftKey = `${tooth.toothFdi}-${site.siteCode}`;
+        const rawDraft = marginDrafts[draftKey];
+        if (rawDraft === undefined) return site;
+        const trimmedDraft = rawDraft.trim();
+        if (trimmedDraft === "" || trimmedDraft === "-") {
+          return site;
+        }
+        const parsed = Number.parseInt(trimmedDraft, 10);
+        if (Number.isNaN(parsed)) return site;
+        return {
+          ...site,
+          gingivalMarginMm: Math.max(-10, Math.min(10, parsed)),
+        };
+      }),
+    }));
+    setDraftTeeth(flushedTeeth);
+    setMarginDrafts({});
     try {
-      const isoChartedAt = chartedAt
-        ? new Date(chartedAt).toISOString()
-        : new Date().toISOString();
       const trimmedNotes = notes.trim() || null;
 
       if (editingChartRow) {
@@ -302,43 +382,54 @@ export default function ClinicalPeriodontogramPanel({
         await updateDentalPeriodontalChart(current.chartId, base, {
           chartedAt: isoChartedAt,
           notes: trimmedNotes,
-          teeth: draftTeeth,
+          teeth: flushedTeeth,
         });
       } else {
         await recordDentalPeriodontalChart({
-          patientId,
+          patientId: targetPatient,
           encounterId: null,
           chartedAt: isoChartedAt,
           notes: trimmedNotes,
           capturedAtLocal: new Date().toISOString(),
-          teeth: draftTeeth,
+          teeth: flushedTeeth,
         });
       }
+      if (activePatientIdRef.current !== targetPatient) return;
       setEditorOpen(false);
-      setSaveMessage("Cambios guardados localmente.");
+      setSaveMessage("Periodontograma guardado.");
       await loadCharts();
       await onChanged();
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (activePatientIdRef.current === targetPatient) {
+        setError(clinicalErrorMessage(err));
+      }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
-  async function handleInvalidate(entry: {
-    row: EntityView<DentalPeriodontalChartState>;
-    state: DentalPeriodontalChartState;
-  }) {
+  async function handleInvalidate(
+    entry: {
+      row: EntityView<DentalPeriodontalChartState>;
+      state: DentalPeriodontalChartState;
+    },
+  ) {
+    if (invalidatingRef.current || invalidating) return;
     const reason = invalidateReason.trim();
     if (!reason) {
-      setError("Indique el motivo para anular el periodontograma.");
+      setInvalidateModalError("Indique el motivo para anular el periodontograma.");
+      invalidateReasonRef.current?.focus();
       return;
     }
     const base = baseOfClinical(entry.row);
     if (!base) {
-      setError("Base de edición no disponible.");
+      setInvalidateModalError("Base de edición no disponible.");
       return;
     }
+    invalidatingRef.current = true;
+    setInvalidating(true);
+    setInvalidateModalError(null);
     setError(null);
     try {
       await invalidateDentalPeriodontalChart(entry.state.chartId, base, reason);
@@ -347,11 +438,16 @@ export default function ClinicalPeriodontogramPanel({
       await loadCharts();
       await onChanged();
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      setInvalidateModalError(clinicalErrorMessage(err));
+    } finally {
+      invalidatingRef.current = false;
+      setInvalidating(false);
     }
   }
 
   async function handleCompare() {
+    const targetPatient = patientId;
+    const gen = ++compareGenRef.current;
     setCompareError(null);
     setComparison(null);
     if (!baselineId || !currentCompareId || baselineId === currentCompareId) {
@@ -360,12 +456,14 @@ export default function ClinicalPeriodontogramPanel({
     }
     try {
       const result = await compareDentalPeriodontalCharts(
-        patientId,
+        targetPatient,
         baselineId,
         currentCompareId,
       );
+      if (gen !== compareGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setComparison(result);
     } catch (err: unknown) {
+      if (gen !== compareGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setCompareError(clinicalErrorMessage(err));
     }
   }
@@ -448,11 +546,12 @@ export default function ClinicalPeriodontogramPanel({
           <div className="clinical-editor-grid">
             <div className="field">
               <label htmlFor={`${panelId}-charted-at`}>Fecha y hora de registro</label>
-              <input
+              <DatePicker
                 id={`${panelId}-charted-at`}
-                type="datetime-local"
+                mode="datetime"
+                timeZone={zone}
                 value={chartedAt}
-                onChange={(e) => setChartedAt(e.target.value)}
+                onChange={setChartedAt}
                 required
               />
             </div>
@@ -550,15 +649,13 @@ export default function ClinicalPeriodontogramPanel({
                                   type="number"
                                   min={0}
                                   max={3}
+                                  step={1}
                                   aria-label={`Movilidad pieza ${tooth.toothFdi}`}
                                   value={tooth.mobilityGrade ?? ""}
                                   onChange={(e) =>
                                     updateTooth(tooth.toothFdi, (t) => ({
                                       ...t,
-                                      mobilityGrade:
-                                        e.target.value === ""
-                                          ? null
-                                          : Math.max(0, Math.min(3, Number(e.target.value))),
+                                      mobilityGrade: parseGrade(e.target.value),
                                     }))
                                   }
                                 />
@@ -569,15 +666,13 @@ export default function ClinicalPeriodontogramPanel({
                                   type="number"
                                   min={0}
                                   max={3}
+                                  step={1}
                                   aria-label={`Furca pieza ${tooth.toothFdi}`}
                                   value={tooth.furcationGrade ?? ""}
                                   onChange={(e) =>
                                     updateTooth(tooth.toothFdi, (t) => ({
                                       ...t,
-                                      furcationGrade:
-                                        e.target.value === ""
-                                          ? null
-                                          : Math.max(0, Math.min(3, Number(e.target.value))),
+                                      furcationGrade: parseGrade(e.target.value),
                                     }))
                                   }
                                 />
@@ -623,23 +718,52 @@ export default function ClinicalPeriodontogramPanel({
                                 <span className="visually-hidden">
                                   Margen gingival {tooth.toothFdi} {siteCode} (mm)
                                 </span>
-                                <input
-                                  type="number"
-                                  min={-10}
-                                  max={15}
-                                  className="tabular-nums"
-                                  value={site.gingivalMarginMm}
-                                  onChange={(e) => {
-                                    const parsed = Number.parseInt(e.target.value, 10);
-                                    const val = Number.isNaN(parsed)
-                                      ? 0
-                                      : Math.max(-10, Math.min(15, parsed));
-                                    updateSiteField(tooth.toothFdi, siteCode, {
-                                      gingivalMarginMm: val,
-                                    });
-                                  }}
-                                  title="Margen gingival (mm, negativo si sobrecrecimiento)"
-                                />
+                                {(() => {
+                                  const draftKey = `${tooth.toothFdi}-${siteCode}`;
+                                  const displayValue =
+                                    marginDrafts[draftKey] ?? String(site.gingivalMarginMm);
+                                  return (
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      className="tabular-nums"
+                                      value={displayValue}
+                                      onChange={(e) => {
+                                        const raw = e.target.value.trim();
+                                        if (raw !== "" && !/^-?\d*$/.test(raw)) return;
+                                        setMarginDrafts((prev) => ({ ...prev, [draftKey]: raw }));
+                                        if (raw !== "" && raw !== "-") {
+                                          const parsed = Number.parseInt(raw, 10);
+                                          if (!Number.isNaN(parsed)) {
+                                            const clamped = Math.max(-10, Math.min(15, parsed));
+                                            updateSiteField(tooth.toothFdi, siteCode, {
+                                              gingivalMarginMm: clamped,
+                                            });
+                                          }
+                                        }
+                                      }}
+                                      onBlur={() => {
+                                        if (!(draftKey in marginDrafts)) return;
+                                        const raw = (marginDrafts[draftKey] ?? "").trim();
+                                        const parsed =
+                                          raw === "" || raw === "-" ? 0 : Number.parseInt(raw, 10);
+                                        const clamped = Number.isNaN(parsed)
+                                          ? 0
+                                          : Math.max(-10, Math.min(15, parsed));
+                                        updateSiteField(tooth.toothFdi, siteCode, {
+                                          gingivalMarginMm: clamped,
+                                        });
+                                        setMarginDrafts((prev) => {
+                                          if (!(draftKey in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[draftKey];
+                                          return next;
+                                        });
+                                      }}
+                                      title="Margen gingival (mm; positivo en recesión: NIC = PD + MG)"
+                                    />
+                                  );
+                                })()}
                               </label>
                             </div>
                             <div className="perio-cell-meta tabular-nums">
@@ -723,7 +847,7 @@ export default function ClinicalPeriodontogramPanel({
         <>
           <div className="perio-sessions-bar">
             <div className="clinical-filter" role="group" aria-label="Sesiones periodontales">
-              {validCharts.map(({ row, state }) => (
+              {validCharts.map(({ state }) => (
                 <button
                   key={state.chartId}
                   type="button"
@@ -732,7 +856,6 @@ export default function ClinicalPeriodontogramPanel({
                   onClick={() => setSelectedChartId(state.chartId)}
                 >
                   {formatClinicalKnownDate(state.chartedAt, zone)}
-                  {row.provisional ? " · Local" : ""}
                 </button>
               ))}
             </div>
@@ -748,11 +871,11 @@ export default function ClinicalPeriodontogramPanel({
                 <button
                   type="button"
                   className="btn small-button"
-                  onClick={() =>
-                    setInvalidatingId((prev) =>
-                      prev === selectedEntry.state.chartId ? null : selectedEntry.state.chartId,
-                    )
-                  }
+                  onClick={() => {
+                    setInvalidateReason("");
+                    setInvalidateModalError(null);
+                    setInvalidatingId(selectedEntry.state.chartId);
+                  }}
                 >
                   Anular
                 </button>
@@ -760,36 +883,76 @@ export default function ClinicalPeriodontogramPanel({
             )}
           </div>
 
-          {selectedEntry && invalidatingId === selectedEntry.state.chartId && (
-            <div className="care-block">
+          <Modal
+            open={Boolean(selectedEntry && invalidatingId === selectedEntry.state.chartId)}
+            title="Anular periodontograma"
+            onClose={() => {
+              if (!invalidating) {
+                setInvalidatingId(null);
+                setInvalidateReason("");
+                setInvalidateModalError(null);
+              }
+            }}
+            alert
+            initialFocusRef={cancelInvalidateBtnRef}
+            maxWidth={500}
+          >
+            <p className="small muted">
+              Esta acción es irreversible: el periodontograma quedará anulado por error sin
+              eliminarse del historial de auditoría.
+            </p>
+            <form
+              className="clinical-editor-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (selectedEntry) void handleInvalidate(selectedEntry);
+              }}
+              noValidate
+            >
+              {invalidateModalError && (
+                <p className="field-error small" role="alert">
+                  {invalidateModalError}
+                </p>
+              )}
               <div className="field">
-                <label htmlFor={`${panelId}-inv-reason`}>Motivo de anulación</label>
-                <input
+                <label htmlFor={`${panelId}-inv-reason`}>
+                  Motivo de anulación <span aria-hidden="true">*</span>
+                </label>
+                <textarea
+                  ref={invalidateReasonRef}
                   id={`${panelId}-inv-reason`}
-                  type="text"
+                  name="correctionReason"
+                  rows={3}
+                  required
+                  aria-invalid={Boolean(invalidateModalError)}
                   value={invalidateReason}
-                  onChange={(e) => setInvalidateReason(e.target.value)}
+                  onChange={(e) => {
+                    setInvalidateReason(e.target.value);
+                    setInvalidateModalError(null);
+                  }}
                   placeholder="Explique el motivo"
                 />
               </div>
-              <div className="group">
+              <div className="dialog-actions">
                 <button
+                  ref={cancelInvalidateBtnRef}
                   type="button"
-                  className="btn btn--danger small-button"
-                  onClick={() => handleInvalidate(selectedEntry)}
-                >
-                  Confirmar anulación
-                </button>
-                <button
-                  type="button"
-                  className="btn small-button"
-                  onClick={() => setInvalidatingId(null)}
+                  className="btn"
+                  disabled={invalidating}
+                  onClick={() => {
+                    setInvalidatingId(null);
+                    setInvalidateReason("");
+                    setInvalidateModalError(null);
+                  }}
                 >
                   Cancelar
                 </button>
+                <button type="submit" className="btn btn--danger" disabled={invalidating}>
+                  {invalidating ? "Anulando..." : "Anular por error"}
+                </button>
               </div>
-            </div>
-          )}
+            </form>
+          </Modal>
 
           {selectedEntry && (
             <div

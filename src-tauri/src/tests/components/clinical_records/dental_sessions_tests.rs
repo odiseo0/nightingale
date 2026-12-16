@@ -5,6 +5,7 @@ use crate::components::clinical_records::{
         DentalBranch, DentalLabOrder, DentalSessionNote, LabClinicalStage, LabOrderStatus,
         NewDentalLabOrder, NewDentalSessionNote,
     },
+    domain::ClinicalDate,
 };
 use crate::components::identity::domain::{AccountAccess, ClinicalLevel};
 use crate::components::sync::remote::{
@@ -230,23 +231,142 @@ fn dental_session_notes_and_lab_orders_persist_offline_and_stay_isolated() {
     )
     .unwrap();
 
-    let records = ClinicalRecords {
+    let mut records = ClinicalRecords {
         connection: &mut conn,
         access: &acc,
     };
-    assert!(
-        records
-            .dental_session_note_view(remote_session)
-            .unwrap()
-            .visible()
-            .is_some()
+    let projected_session: DentalSessionNote =
+        serde_json::from_value(
+            records
+                .dental_session_note_view(remote_session)
+                .unwrap()
+                .visible()
+                .cloned()
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        projected_session.created_at.as_deref(),
+        Some("2026-12-14T10:15:00Z")
     );
-    assert!(
+    let projected_order: DentalLabOrder =
+        serde_json::from_value(
+            records
+                .dental_lab_order_view(remote_order)
+                .unwrap()
+                .visible()
+                .cloned()
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        projected_order.created_at.as_deref(),
+        Some("2026-12-14T10:15:00Z")
+    );
+
+    // Offline validation parity: reject future sessionAt, sentDate > promisedDate, and terminal lab transitions.
+    assert_eq!(
         records
-            .dental_lab_order_view(remote_order)
-            .unwrap()
-            .visible()
-            .is_some()
+            .record_dental_session_note(
+                NewDentalSessionNote {
+                    patient_id: patient.into(),
+                    encounter_id: None,
+                    care_plan_id: None,
+                    session_at: "2099-01-01T10:00:00Z".into(),
+                    branch: DentalBranch::Operative,
+                    teeth_fdi: vec![11],
+                    surfaces: None,
+                    anesthesia_technique: None,
+                    anesthetic_drug: None,
+                    vasoconstrictor: None,
+                    anesthesia_carpules: None,
+                    isolation_kind: None,
+                    adhesive_system: None,
+                    resin_brand: None,
+                    resin_shade: None,
+                    canal_count: None,
+                    working_length_mm: None,
+                    reference_point: None,
+                    master_apical_file: None,
+                    irrigant: None,
+                    obturation_or_medication: None,
+                    extraction_complexity: None,
+                    suture_material: None,
+                    suture_removal_due_date: None,
+                    implant_brand: None,
+                    implant_diameter_mm: None,
+                    implant_length_mm: None,
+                    insertion_torque_ncm: None,
+                    shade_guide: None,
+                    cement_type: None,
+                    post_op_bite_precaution: false,
+                    post_op_extraction_care: false,
+                    post_op_white_diet: false,
+                    post_op_notes: None,
+                    captured_at_local: None,
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap_err()
+            .code,
+        "VALIDATION_ERROR"
+    );
+    assert_eq!(
+        records
+            .create_dental_lab_order(
+                NewDentalLabOrder {
+                    patient_id: patient.into(),
+                    encounter_id: None,
+                    care_plan_id: None,
+                    appointment_id: None,
+                    laboratory_name: "Lab B".into(),
+                    work_type: "Corona".into(),
+                    teeth_fdi: vec![16],
+                    material: None,
+                    shade_spec: None,
+                    bite_registration_note: None,
+                    clinical_stage: LabClinicalStage::StructureTryIn,
+                    order_status: LabOrderStatus::Ordered,
+                    sent_date: Some(ClinicalDate::parse("2026-12-20").unwrap()),
+                    promised_date: Some(ClinicalDate::parse("2026-12-10").unwrap()),
+                    received_date: None,
+                    notes: None,
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap_err()
+            .code,
+        "VALIDATION_ERROR"
+    );
+    records
+        .update_dental_lab_order(
+            remote_order,
+            EditBase::Accepted(1),
+            json!({ "orderStatus": "cemented" }),
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap();
+    let cemented_op = records
+        .dental_lab_order_view(remote_order)
+        .unwrap()
+        .provisional
+        .unwrap()
+        .operation_id;
+    assert_eq!(
+        records
+            .update_dental_lab_order(
+                remote_order,
+                EditBase::LocalOperation(OperationId::try_from(cemented_op).unwrap()),
+                json!({ "orderStatus": "ordered" }),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap_err()
+            .code,
+        "INVALID_STATE_TRANSITION"
     );
 
     // Permission check.
@@ -263,4 +383,47 @@ fn dental_session_notes_and_lab_orders_persist_offline_and_stay_isolated() {
         .code,
         "PERMISSION_DENIED"
     );
+}
+
+#[test]
+fn all_clinical_ipc_commands_in_lib_are_registered_in_build_and_capabilities() {
+    let lib_src = include_str!("../../../lib.rs");
+    let build_src = include_str!("../../../../build.rs");
+    let cap_json: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../capabilities/default.json")).unwrap();
+    let permissions: Vec<String> = cap_json["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+
+    let start = lib_src
+        .find("tauri::generate_handler!")
+        .expect("generate_handler present in lib.rs");
+    let tail = &lib_src[start..];
+    let end = tail.find(']').expect("closing bracket of generate_handler");
+    let handler_block = &tail[..end];
+
+    let mut checked = 0usize;
+    for raw_line in handler_block.lines() {
+        let trimmed = raw_line.trim().trim_end_matches(',');
+        let Some(cmd) = trimmed.rsplit("::").next() else {
+            continue;
+        };
+        if !cmd.starts_with("clinical_") {
+            continue;
+        }
+        checked += 1;
+        assert!(
+            build_src.contains(&format!("\"{cmd}\"")),
+            "build.rs missing command {cmd}"
+        );
+        let allow_perm = format!("allow-{}", cmd.replace('_', "-"));
+        assert!(
+            permissions.iter().any(|p| p == &allow_perm),
+            "capabilities/default.json missing {allow_perm}"
+        );
+    }
+    assert!(checked > 20, "expected clinical_* commands in lib.rs, found {checked}");
 }

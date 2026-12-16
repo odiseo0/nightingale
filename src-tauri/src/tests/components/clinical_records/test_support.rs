@@ -34,12 +34,29 @@ pub fn scope() -> OperationContext {
     serde_json::from_value(json!({"accountId":"019a1234-0000-7000-8000-000000000001","userId":"019a1234-0000-7000-8000-000000000002","deviceId":"019a1234-0000-7000-8000-000000000003","permissionEpoch":1})).unwrap()
 }
 
+pub fn offline_clinical_actions() -> Vec<String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Capabilities {
+        online_only_actions: Vec<String>,
+        operation_catalog: Vec<String>,
+    }
+    let caps: Capabilities = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    caps.operation_catalog
+        .into_iter()
+        .filter(|action| !caps.online_only_actions.contains(action))
+        .collect()
+}
+
 pub fn access() -> AccountAccess {
     AccountAccess {
         context: scope(),
         role: AccessRole::Owner,
         status: AccessStatus::Active,
-        allowed_actions: vec![],
+        allowed_actions: offline_clinical_actions(),
         clinical_permissions: Some(serde_json::from_value(json!({"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write","carePlans":"read_write","declaredMedications":"read_write","diagnosticReports":"read_write","specialtyTemplates":"read_write"})).unwrap()),
         clinical_document_permissions: None,
         checked_at_millis: 1,

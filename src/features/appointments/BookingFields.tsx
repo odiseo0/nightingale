@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { CircleNotch, Info, Plus, Warning } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
 import type { ProfileState, ServiceOfferView } from "../../shared/api/appointments";
 import {
   listPatients,
@@ -33,7 +34,7 @@ interface Props {
   onBookingReasonChange: (value: string) => void;
   patientId: string | null;
   patientRegisteredNotice?: string | null;
-  onPatientChange: (patientId: string | null) => void;
+  onPatientChange: (patientId: string | null, patient?: ProfileState | null) => void;
   offer: ServiceOfferView | null;
   onOfferChange: (offer: ServiceOfferView | null) => void;
   civil: string;
@@ -50,7 +51,7 @@ interface Props {
   onRegisterPatient: () => void;
   patientQueryRef?: RefObject<HTMLInputElement | null>;
   serviceSelectRef?: RefObject<HTMLSelectElement | null>;
-  dateInputRef?: RefObject<HTMLInputElement | null>;
+  dateInputRef?: RefObject<HTMLButtonElement | null>;
   patientError?: boolean;
   serviceError?: boolean;
   dateError?: boolean;
@@ -112,6 +113,7 @@ export default function BookingFields({
 }: Props) {
   const [query, setQuery] = useState("");
   const [remoteMatches, setRemoteMatches] = useState<ProfileState[] | null>(null);
+  const [selectedPatientRecord, setSelectedPatientRecord] = useState<ProfileState | null>(null);
   const [searching, setSearching] = useState(false);
   const searchGeneration = useRef(0);
   const localQueryRef = useRef<HTMLInputElement>(null);
@@ -119,6 +121,7 @@ export default function BookingFields({
 
   const selectedPatient =
     patients.find((p) => p.patientId === patientId) ??
+    (selectedPatientRecord?.patientId === patientId ? selectedPatientRecord : null) ??
     remoteMatches?.find((p) => p.patientId === patientId) ??
     null;
 
@@ -180,7 +183,8 @@ export default function BookingFields({
     .filter((v): v is RelationshipView => v !== null);
 
   function clearSelection() {
-    onPatientChange(null);
+    setSelectedPatientRecord(null);
+    onPatientChange(null, null);
     setQuery("");
     setRemoteMatches(null);
     window.requestAnimationFrame(() => {
@@ -283,7 +287,8 @@ export default function BookingFields({
                             type="button"
                             className="btn btn--subtle booking-patient-match"
                             onClick={() => {
-                              onPatientChange(person.patientId);
+                              setSelectedPatientRecord(person);
+                              onPatientChange(person.patientId, person);
                               setQuery("");
                             }}
                           >
@@ -423,19 +428,18 @@ export default function BookingFields({
       <fieldset className="booking-fields">
         <legend>Horario</legend>
 
-        <label className="field-label" htmlFor="booking-date">
-          <span>Fecha</span>
-          <input
+        <div className="field-label">
+          <label htmlFor="booking-date">Fecha</label>
+          <DatePicker
             id="booking-date"
             ref={dateInputRef}
-            type="date"
-            className="input-date"
+            timeZone={zone}
             required
             value={civil}
             aria-invalid={dateError || undefined}
-            onChange={(event) => onCivilChange(event.target.value)}
+            onChange={onCivilChange}
           />
-        </label>
+        </div>
 
         <div className="booking-availability">
           {availability.status === "loading" && (
@@ -509,7 +513,7 @@ export default function BookingFields({
             <span>Hasta</span>
             <input
               id="booking-end"
-              type="time"
+              type={endClock === "24:00" ? "text" : "time"}
               className="input-text tabular"
               readOnly
               value={endClock}

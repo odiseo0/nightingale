@@ -237,6 +237,23 @@ export interface UpdateInformedConsentDraftInput {
   generalInstructions?: string | null;
 }
 
+export interface CreateParentGuidanceDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  safetyNettingNotes?: string | null;
+  anticipatoryGuidanceNotes?: string | null;
+  generalInstructions?: string | null;
+}
+
+export interface UpdateParentGuidanceDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  safetyNettingNotes?: string | null;
+  anticipatoryGuidanceNotes?: string | null;
+  generalInstructions?: string | null;
+}
+
 export interface OnlineDocumentMutationResult {
   operationId: string;
   status: DocumentMutationStatus;
@@ -335,6 +352,15 @@ export const updateInformedConsentDraft = (request: {
   base: DraftBaseInput;
   patch: UpdateInformedConsentDraftInput;
 }) => invoke<DocumentDraftSaved>("clinical_documents_update_informed_consent_draft", { request });
+
+export const createParentGuidanceDraft = (request: CreateParentGuidanceDraftInput) =>
+  invoke<DocumentDraftSaved>("clinical_documents_create_parent_guidance_draft", { request });
+
+export const updateParentGuidanceDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdateParentGuidanceDraftInput;
+}) => invoke<DocumentDraftSaved>("clinical_documents_update_parent_guidance_draft", { request });
 
 export const emitClinicalDocument = (request: {
   documentId: string;

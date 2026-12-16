@@ -588,9 +588,13 @@ pub enum PeriodontalSiteCode {
 pub struct PeriodontalSiteResponse {
     pub site_code: PeriodontalSiteCode,
     pub probing_depth_mm: i64,
+    #[serde(default)]
     pub gingival_margin_mm: i64,
+    #[serde(default)]
     pub bleeding_on_probing: bool,
+    #[serde(default)]
     pub suppuration: bool,
+    #[serde(default)]
     pub plaque: bool,
     pub nic_mm: i64,
     pub is_active_pocket: bool,
@@ -689,17 +693,19 @@ pub enum CementType {
     Definitive,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LabClinicalStage {
+    #[default]
     StructureTryIn,
     EstheticTryIn,
     FinalCementation,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LabOrderStatus {
+    #[default]
     Ordered,
     SentToLab,
     ReceivedFromLab,
@@ -820,6 +826,77 @@ pub struct DentalLabOrderResponse {
     pub notes: Option<String>,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CariesRiskLevel {
+    Low,
+    Moderate,
+    High,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EruptionStage {
+    PreEruption,
+    Primary,
+    Mixed,
+    Permanent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AgeGuidanceBand {
+    #[serde(rename = "0_12m")]
+    M0_12,
+    #[serde(rename = "1_3y")]
+    Y1_3,
+    #[serde(rename = "3_6y")]
+    Y3_6,
+    #[serde(rename = "6_12y")]
+    Y6_12,
+    #[serde(rename = "12_18y")]
+    Y12_18,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricDentalPreventiveResponse {
+    pub record_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(default)]
+    pub encounter_id: Option<ProjectionId>,
+    pub recorded_at: String,
+    #[serde(default)]
+    pub captured_at_local: Option<String>,
+    pub caries_risk_level: CariesRiskLevel,
+    #[serde(default)]
+    pub fluoride_varnish_applied: bool,
+    #[serde(default)]
+    pub fluoride_varnish_product: Option<String>,
+    #[serde(default)]
+    pub fluoride_next_due_date: Option<String>,
+    #[serde(default)]
+    pub sealant_teeth_fdi: Vec<i64>,
+    pub eruption_stage: EruptionStage,
+    #[serde(default)]
+    pub erupting_teeth_fdi: Vec<i64>,
+    #[serde(default)]
+    pub exfoliating_teeth_fdi: Vec<i64>,
+    #[serde(default)]
+    pub hygiene_guidance_given: bool,
+    #[serde(default)]
+    pub diet_counseling_given: bool,
+    #[serde(default)]
+    pub age_guidance_band: Option<AgeGuidanceBand>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(default)]
     pub correction_reason: Option<String>,
     pub created_at: String,
     pub updated_at: String,

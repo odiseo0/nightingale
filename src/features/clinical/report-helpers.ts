@@ -429,7 +429,7 @@ export function buildAtomicCorrectionPayload(
       rowIndex: null,
       field: "results",
       message:
-        "La corrección atómica debe incluir al menos un resultado vigente. Para anular el estudio completo use Invalidar estudio.",
+        "La corrección atómica debe incluir al menos un resultado vigente. Para anular el estudio completo use Anular estudio.",
     };
   }
 
@@ -484,6 +484,29 @@ export function buildAtomicCorrectionPayload(
     payload: { correctionReason, results },
     diff: { added, modified, removed, unchanged },
   };
+}
+
+const EXTENSION_TO_MIME: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".txt": "text/plain",
+};
+
+export function resolveAttachmentContentType(file: {
+  type?: string;
+  name?: string;
+}): string {
+  const mime = (file.type ?? "").split(";")[0].trim().toLowerCase();
+  if (mime) return mime;
+  const name = (file.name ?? "").trim().toLowerCase();
+  const dot = name.lastIndexOf(".");
+  if (dot >= 0) {
+    const ext = name.slice(dot);
+    if (ext in EXTENSION_TO_MIME) return EXTENSION_TO_MIME[ext];
+  }
+  return "";
 }
 
 export function validateAttachmentFile(input: {

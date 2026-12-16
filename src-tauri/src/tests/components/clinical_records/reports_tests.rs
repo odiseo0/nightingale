@@ -310,6 +310,47 @@ fn attachment_upload_validates_hash_size_and_persists_bytes_atomically() {
         .unwrap_err();
     assert_eq!(outcome.code, "PAYLOAD_TOO_LARGE");
     drop(connection);
+
+    // Oversized byte_size or content_base64 rejects with PAYLOAD_TOO_LARGE before base64_decode.
+    let mut connection = db.open();
+    let mut records = ClinicalRecords {
+        connection: &mut connection,
+        access: &access(),
+    };
+    let oversized_size_err = records
+        .upload_report_attachment(
+            NewReportAttachment {
+                patient_id: patient.into(),
+                report_id: None,
+                file_name: "huge.bin".into(),
+                content_type: "application/pdf".into(),
+                byte_size: 64 * 1024 + 1,
+                sha256: "a".repeat(64),
+                content_base64: "not-valid-base64!!!".into(),
+            },
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap_err();
+    assert_eq!(oversized_size_err.code, "PAYLOAD_TOO_LARGE");
+
+    let oversized_b64_err = records
+        .upload_report_attachment(
+            NewReportAttachment {
+                patient_id: patient.into(),
+                report_id: None,
+                file_name: "huge-b64.bin".into(),
+                content_type: "application/pdf".into(),
+                byte_size: 10,
+                sha256: "a".repeat(64),
+                content_base64: "!".repeat(64 * 1024 + 1),
+            },
+            &UuidV7Generator,
+            &SystemClock,
+        )
+        .unwrap_err();
+    assert_eq!(oversized_b64_err.code, "PAYLOAD_TOO_LARGE");
+    drop(connection);
     assert_eq!(
         db.open()
             .query_row(

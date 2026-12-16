@@ -70,17 +70,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "092ab28d0e62b2215592701f224a8357a6472f2c"
+        "3ca6b829ce6452b00644bb2e5328808048b165c7"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "588d70f2d531d2e29c7928e2a0d4a4fa8687015ec4eed1a5dbc1e13c8b7ec311"
+        "ef756b83f14f0018515b1741aef5817d56a31f195f31b1d08ca20ea16059da8d"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        139
+        144
     );
 
     for action in administrative_actions {
@@ -1573,6 +1573,13 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "InvalidateDentalLabOrder",
         "CreateInformedConsentDraft",
         "UpdateInformedConsentDraft",
+        "CreateParentGuidanceDraft",
+        "UpdateParentGuidanceDraft",
+    ];
+    let pediatric_dentistry_fase4 = [
+        "RecordPediatricDentalPreventive",
+        "UpdatePediatricDentalPreventive",
+        "InvalidatePediatricDentalPreventive",
     ];
     for action in administrative
         .into_iter()
@@ -1582,6 +1589,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         .chain(specialty_foundation)
         .chain(pediatrics_fase2)
         .chain(dentistry_fase3)
+        .chain(pediatric_dentistry_fase4)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1591,7 +1599,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 11 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 actions"
     );
 }
 
@@ -2268,6 +2276,12 @@ fn dentistry_fase3_paths_actions_and_schemas_match_fixed_bundle() {
         "/v1/accounts/{account_id}/patients/{patient_id}/dental-lab-orders/{order_id}",
         "/v1/accounts/{account_id}/patients/{patient_id}/dental-lab-orders/{order_id}/history",
         "/v1/accounts/{account_id}/patients/{patient_id}/dental/systemic-crosscheck",
+        "/v1/accounts/{account_id}/patients/{patient_id}/dental/anesthetic-ceiling",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-dental-preventive",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-dental-preventive/{record_id}",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-dental-preventive/{record_id}/history",
+        "/v1/accounts/{account_id}/patients/{patient_id}/clinical-follow-up-suggestions",
+        "/v1/accounts/{account_id}/appointments/{appointment_id}/clinical-context",
     ] {
         assert!(
             root["paths"][path]["get"].is_object(),
@@ -2287,6 +2301,11 @@ fn dentistry_fase3_paths_actions_and_schemas_match_fixed_bundle() {
         "InvalidateDentalLabOrder",
         "CreateInformedConsentDraft",
         "UpdateInformedConsentDraft",
+        "CreateParentGuidanceDraft",
+        "UpdateParentGuidanceDraft",
+        "RecordPediatricDentalPreventive",
+        "UpdatePediatricDentalPreventive",
+        "InvalidatePediatricDentalPreventive",
     ] {
         assert!(
             capabilities["operationCatalog"]

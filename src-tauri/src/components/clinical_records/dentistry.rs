@@ -35,6 +35,10 @@ pub struct DentalFinding {
     pub note: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -50,6 +54,10 @@ pub struct DentalTreatment {
     pub note: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -294,9 +302,16 @@ impl ClinicalRecords<'_> {
             note: input.note,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
         self.ensure_no_duplicate_finding(&finding.patient_id, &finding, None)?;
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_section(Section::Encounters, finding.encounter_id.as_deref())?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -306,7 +321,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(finding.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: finding_payload(&finding),
                 draft: draft(&finding)?,
@@ -533,8 +548,19 @@ impl ClinicalRecords<'_> {
             note: input.note,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         };
+
+        let depends_on: Vec<_> = self
+            .provisional_dependency_for_kind(
+                "clinical_dental_finding_view",
+                "dental_finding",
+                Some(&treatment.finding_id),
+            )?
+            .into_iter()
+            .collect();
 
         self.mutate(
             Mutation {
@@ -544,7 +570,7 @@ impl ClinicalRecords<'_> {
                 entity_id: id,
                 patient_id: Some(treatment.patient_id.clone()),
                 review: None,
-                depends_on: vec![],
+                depends_on,
                 base: None,
                 payload: treatment_payload(&treatment),
                 draft: draft(&treatment)?,

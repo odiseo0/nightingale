@@ -5,6 +5,7 @@ pub mod clinical_records;
 pub mod devices;
 pub mod diagnostics;
 pub mod identity;
+pub mod inventory;
 pub mod patients;
 pub(crate) mod projector;
 pub mod scheduling;

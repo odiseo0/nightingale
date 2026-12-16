@@ -1,7 +1,7 @@
 use super::super::application::{
     AccountDeviceView, AccountDevicesPage, AccountError, AccountInvitationView, AccountMemberView,
     AccountMutationResult, AccountOnlinePort, AccountPage, MemberClinicalPermissionsView,
-    MutationStatus, RefreshStatus, Result,
+    MemberInventoryPermissionsView, MutationStatus, RefreshStatus, Result,
 };
 use crate::{
     components::{
@@ -59,6 +59,7 @@ impl AccountOnlinePort for OnlineAccount<'_> {
             allowed_actions: access.allowed_actions,
             clinical_permissions: Some(access.clinical_permissions),
             clinical_document_permissions: access.clinical_document_permissions,
+            inventory_permissions: access.inventory_permissions,
             checked_at_millis: 0,
         })
     }
@@ -152,6 +153,28 @@ impl OnlineAccount<'_> {
                 Method::GET,
                 &format!(
                     "v1/accounts/{}/members/{}/clinical-permissions",
+                    self.scope.account_id.as_str(),
+                    user_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
+    }
+
+    pub async fn get_member_inventory_permissions(
+        &self,
+        user_id: &UserId,
+    ) -> Result<MemberInventoryPermissionsView> {
+        let response = self
+            .http
+            .request::<MemberInventoryPermissionsView>(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/members/{}/inventory-permissions",
                     self.scope.account_id.as_str(),
                     user_id.as_str()
                 ),

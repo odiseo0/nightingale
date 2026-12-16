@@ -243,7 +243,7 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                         .to_ascii_lowercase()
                         .contains(&format!("authorization: bearer {OIDC_TOKEN}"))
                 );
-                assert_eq!(body(request)["localSchemaVersion"], 27);
+                assert_eq!(body(request)["localSchemaVersion"], 30);
 
                 return (201, issue());
             }
@@ -958,6 +958,7 @@ fn legacy_missing_or_incomplete_clinical_access_stays_ungranted_for_twelve_secti
             }))
             .unwrap(),
         ),
+        inventory_permissions: None,
         checked_at_millis: 2,
     };
     let tx = connection.transaction().unwrap();

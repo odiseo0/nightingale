@@ -46,6 +46,7 @@ fn owner_access() -> AccountAccess {
             clinical_documents_read: ClinicalDocumentAccess::Granted,
             clinical_documents_draft: ClinicalDocumentAccess::Granted,
         }),
+        inventory_permissions: None,
         checked_at_millis: 1,
     }
 }

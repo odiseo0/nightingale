@@ -1448,6 +1448,7 @@ mod tests {
             allowed_actions: crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
             clinical_permissions: Some(serde_json::from_value(full_perms_val).unwrap()),
             clinical_document_permissions: None,
+            inventory_permissions: None,
             checked_at_millis: 1,
         };
         let as_of = NaiveDate::from_ymd_opt(2026, 4, 11).unwrap();

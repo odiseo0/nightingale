@@ -751,6 +751,7 @@ mod tests {
             allowed_actions: crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
             clinical_permissions: Some(perms),
             clinical_document_permissions: None,
+            inventory_permissions: None,
             checked_at_millis: 1,
         };
 

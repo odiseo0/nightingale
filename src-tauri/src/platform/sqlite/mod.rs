@@ -149,6 +149,21 @@ const MIGRATIONS: &[Migration] = &[
         name: "0027_clinical_documents_parent_guidance_actions",
         sql: include_str!("../../../migrations/0027_clinical_documents_parent_guidance_actions.sql"),
     },
+    Migration {
+        version: 28,
+        name: "0028_identity_inventory_access",
+        sql: include_str!("../../../migrations/0028_identity_inventory_access.sql"),
+    },
+    Migration {
+        version: 29,
+        name: "0029_inventory",
+        sql: include_str!("../../../migrations/0029_inventory.sql"),
+    },
+    Migration {
+        version: 30,
+        name: "0030_inventory_batch_quarantine_reason",
+        sql: include_str!("../../../migrations/0030_inventory_batch_quarantine_reason.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;

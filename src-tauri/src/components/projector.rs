@@ -3,6 +3,7 @@ use super::{
     appointments::adapters::projector::AppointmentProjector,
     clinical_documents::adapters::projector::ClinicalDocumentProjector,
     clinical_records::adapters::projector::ClinicalProjector,
+    inventory::adapters::projector::InventoryProjector,
     patients::adapters::projector::PatientsProjector,
     scheduling::adapters::projector::SchedulingProjector,
     services::adapters::projector::ServicesProjector,
@@ -22,7 +23,8 @@ impl RemoteProjector for DesktopProjector {
         SchedulingProjector.reset(tx, scope)?;
         AppointmentProjector.reset(tx, scope)?;
         ClinicalProjector.reset(tx, scope)?;
-        ClinicalDocumentProjector.reset(tx, scope)
+        ClinicalDocumentProjector.reset(tx, scope)?;
+        InventoryProjector.reset(tx, scope)
     }
 
     fn project(
@@ -37,6 +39,7 @@ impl RemoteProjector for DesktopProjector {
         SchedulingProjector.project(tx, scope, change)?;
         AppointmentProjector.project(tx, scope, change)?;
         ClinicalProjector.project(tx, scope, change)?;
-        ClinicalDocumentProjector.project(tx, scope, change)
+        ClinicalDocumentProjector.project(tx, scope, change)?;
+        InventoryProjector.project(tx, scope, change)
     }
 }

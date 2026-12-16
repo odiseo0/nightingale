@@ -11,6 +11,9 @@ pub use clinical::*;
 mod stage_three;
 pub use stage_three::*;
 
+mod inventory;
+pub use inventory::*;
+
 /// UUIDv7 for a transport reference, without adding business IDs to the kernel.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -783,6 +786,12 @@ pub enum RemoteState {
     PediatricDevelopmentAssessment(PediatricDevelopmentAssessmentResponse),
     PediatricScreening(PediatricScreeningResponse),
     ClinicalDocument(Box<ClinicalDocumentResponse>),
+    InventoryLocation(InventoryLocationResponse),
+    InventorySupplier(InventorySupplierResponse),
+    InventoryItem(Box<InventoryItemResponse>),
+    InventoryBatch(InventoryBatchResponse),
+    InventoryMovement(InventoryMovementResponse),
+    InventoryRestockOrder(RestockOrderResponse),
 }
 
 impl RemoteState {
@@ -833,6 +842,12 @@ impl RemoteState {
             Self::PediatricDevelopmentAssessment(state) => state.version,
             Self::PediatricScreening(state) => state.version,
             Self::ClinicalDocument(state) => state.version,
+            Self::InventoryLocation(state) => state.version,
+            Self::InventorySupplier(state) => state.version,
+            Self::InventoryItem(state) => state.version,
+            Self::InventoryBatch(state) => state.version,
+            Self::InventoryMovement(_) => 1,
+            Self::InventoryRestockOrder(state) => state.version,
         }
     }
 
@@ -891,6 +906,12 @@ impl RemoteState {
             Self::PediatricDevelopmentAssessment(state) => serde_json::json!(state.assessment_id),
             Self::PediatricScreening(state) => serde_json::json!(state.screening_id),
             Self::ClinicalDocument(state) => serde_json::json!(state.id),
+            Self::InventoryLocation(state) => serde_json::json!(state.id),
+            Self::InventorySupplier(state) => serde_json::json!(state.id),
+            Self::InventoryItem(state) => serde_json::json!(state.id),
+            Self::InventoryBatch(state) => serde_json::json!(state.id),
+            Self::InventoryMovement(state) => serde_json::json!(state.id),
+            Self::InventoryRestockOrder(state) => serde_json::json!(state.id),
         }
     }
 }

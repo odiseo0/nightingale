@@ -70,6 +70,7 @@ fn access_with(clinical: serde_json::Value, docs_read: &str, docs_draft: &str) -
             }))
             .unwrap(),
         ),
+        inventory_permissions: None,
         checked_at_millis: 1,
     }
 }

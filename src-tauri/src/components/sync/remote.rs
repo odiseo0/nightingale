@@ -59,6 +59,12 @@ pub enum EntityType {
     PediatricDevelopmentAssessment,
     PediatricScreening,
     ClinicalDocument,
+    InventoryLocation,
+    InventorySupplier,
+    InventoryItem,
+    InventoryBatch,
+    InventoryMovement,
+    InventoryRestockOrder,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -179,6 +185,12 @@ impl EntityType {
             Self::PediatricDevelopmentAssessment => "pediatric_development_assessment",
             Self::PediatricScreening => "pediatric_screening",
             Self::ClinicalDocument => "clinical_document",
+            Self::InventoryLocation => "inventory_location",
+            Self::InventorySupplier => "inventory_supplier",
+            Self::InventoryItem => "inventory_item",
+            Self::InventoryBatch => "inventory_batch",
+            Self::InventoryMovement => "inventory_movement",
+            Self::InventoryRestockOrder => "inventory_restock_order",
         }
     }
 

@@ -1,4 +1,7 @@
-use super::domain::{AccessRole, AccessStatus, ClinicalDocumentPermissions, ClinicalPermissions};
+use super::domain::{
+    AccessRole, AccessStatus, ClinicalDocumentPermissions, ClinicalPermissions,
+    InventoryPermissions,
+};
 use crate::platform::http::{APICode, APIFailure, APIResponse, APIResult, APITransport};
 use crate::platform::secrets::Secret;
 use crate::shared_kernel::id::{AccountId, DeviceId, OperationId, UserId};
@@ -102,6 +105,8 @@ pub struct AccountAccessResponse {
     pub clinical_permissions: ClinicalPermissions,
     #[serde(default)]
     pub clinical_document_permissions: Option<ClinicalDocumentPermissions>,
+    #[serde(default)]
+    pub inventory_permissions: Option<InventoryPermissions>,
 }
 
 pub struct IdentityAPI<'a>(pub &'a APITransport);

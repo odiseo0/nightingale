@@ -22,6 +22,7 @@ import {
   type ClinicalSectionKey,
 } from "../clinical/presentation";
 import TeamInvitationsSection from "./TeamInvitationsSection";
+import TeamInventoryPermissionsSection from "./TeamInventoryPermissionsSection";
 
 const initial: ClinicalPermissions = {
   clinicalProfile: "read_write",
@@ -443,6 +444,23 @@ export default function TeamClinicalSettingsPage() {
           </button>
         </div>
       </form>
+
+      <TeamInventoryPermissionsSection
+        role={role}
+        userId={userId}
+        version={version}
+        onRefresh={loadTeam}
+        onNotice={(msg) => {
+          setError("");
+          setPendingOperationId(null);
+          setMessage(msg);
+        }}
+        onError={(msg, opId) => {
+          setMessage("");
+          setPendingOperationId(opId ?? null);
+          setError(msg);
+        }}
+      />
 
       {role === "owner" && (
         <TeamInvitationsSection

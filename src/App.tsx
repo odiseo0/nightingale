@@ -27,6 +27,10 @@ import DevicesSettingsPage from "./features/settings/DevicesSettingsPage";
 import VademecumMonographPage from "./features/vademecum/VademecumMonographPage";
 import VademecumPage from "./features/vademecum/VademecumPage";
 import VademecumProductPage from "./features/vademecum/VademecumProductPage";
+import InventoryPage from "./features/inventory/InventoryPage";
+import InventoryItemDetailPage from "./features/inventory/InventoryItemDetailPage";
+import InventoryCycleCountPage from "./features/inventory/InventoryCycleCountPage";
+import InventoryRestockPage from "./features/inventory/InventoryRestockPage";
 import "./App.css";
 
 // createHashRouter (data router) habilita la API oficial de bloqueo de
@@ -55,6 +59,10 @@ const router = createHashRouter([
           { path: "/vademecum", element: <VademecumPage /> },
           { path: "/vademecum/monografia/:monographId", element: <VademecumMonographPage /> },
           { path: "/vademecum/producto", element: <VademecumProductPage /> },
+          { path: "/inventario", element: <InventoryPage /> },
+          { path: "/inventario/conteo", element: <InventoryCycleCountPage /> },
+          { path: "/inventario/reposicion", element: <InventoryRestockPage /> },
+          { path: "/inventario/articulo/:itemId", element: <InventoryItemDetailPage /> },
           { path: "/cambios", element: <SyncReviewPage /> },
           { path: "/acceso", element: <AccessPage /> },
           { path: "/diagnostico", element: <DiagnosticsPage /> },

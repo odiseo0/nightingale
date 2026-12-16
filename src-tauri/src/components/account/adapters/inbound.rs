@@ -3,7 +3,7 @@ use super::super::{
     application::{
         self, AccountChange, AccountDevicesPage, AccountError, AccountInvitationView,
         AccountMemberView, AccountMutationResult, AccountPage, MemberClinicalPermissionsView,
-        Result,
+        MemberInventoryPermissionsView, Result,
     },
     domain::{
         AccountDetailsPatch, AccountPolicyPatch, AccountStatus, AccountView, HourFormat,
@@ -13,7 +13,10 @@ use super::super::{
 use super::{desktop, outbound::SqliteAccountRepository};
 use crate::{
     components::identity::{
-        domain::{AccessRole, AccountAccess, ClinicalDocumentPermissions, ClinicalPermissions},
+        domain::{
+            AccessRole, AccountAccess, ClinicalDocumentPermissions, ClinicalPermissions,
+            InventoryPermissions,
+        },
         repository::SqliteAccessStore,
     },
     shared_kernel::{
@@ -183,6 +186,14 @@ pub struct MemberClinicalDocumentPermissionsRequest {
     pub user_id: UserId,
     pub expected_membership_version: i64,
     pub clinical_document_permissions: ClinicalDocumentPermissions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemberInventoryPermissionsRequest {
+    pub user_id: UserId,
+    pub expected_membership_version: i64,
+    pub inventory_permissions: InventoryPermissions,
 }
 
 #[derive(Deserialize)]
@@ -411,6 +422,22 @@ pub async fn account_set_member_clinical_document_permissions(
 }
 
 #[tauri::command]
+pub async fn account_set_member_inventory_permissions(
+    app: AppHandle,
+    request: MemberInventoryPermissionsRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_membership_version,
+        AccountChange::MemberInventoryPermissions {
+            user_id: request.user_id,
+            permissions: request.inventory_permissions,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn account_list_members(
     app: AppHandle,
     request: Option<PageRequest>,
@@ -437,6 +464,24 @@ pub async fn account_get_member_clinical_permissions(
     .await?
     {
         desktop::AccountQueryOutput::MemberClinicalPermissions(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_get_member_inventory_permissions(
+    app: AppHandle,
+    request: UserIdRequest,
+) -> Result<MemberInventoryPermissionsView> {
+    match desktop::query_owner(
+        app,
+        desktop::AccountQuery::MemberInventoryPermissions {
+            user_id: request.user_id,
+        },
+    )
+    .await?
+    {
+        desktop::AccountQueryOutput::MemberInventoryPermissions(result) => Ok(result),
         _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
     }
 }
@@ -609,6 +654,7 @@ mod tests {
                 allowed_actions,
                 clinical_permissions: None,
                 clinical_document_permissions: None,
+                inventory_permissions: None,
                 checked_at_millis: 10,
             };
             let tx = connection.transaction().unwrap();
@@ -647,6 +693,7 @@ mod tests {
                             allowed_actions: vec![],
                             clinical_permissions: None,
                             clinical_document_permissions: None,
+                            inventory_permissions: None,
                             checked_at_millis: 1,
                         },
                     )
@@ -777,6 +824,7 @@ mod tests {
             "account_set_status",
             "account_set_member_clinical_permissions",
             "account_set_member_clinical_document_permissions",
+            "account_set_member_inventory_permissions",
             "account_list_members",
             "account_get_member_clinical_permissions",
             "account_list_invitations",

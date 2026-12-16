@@ -5,6 +5,7 @@ use super::domain::{
 };
 use crate::components::identity::domain::{
     AccessRole, AccessStatus, AccountAccess, ClinicalDocumentPermissions, ClinicalPermissions,
+    InventoryPermissions,
 };
 use crate::components::sync::domain::{CONTRACT_VERSION, OperationEnvelope};
 use crate::shared_kernel::{
@@ -145,6 +146,10 @@ pub enum AccountChange {
         user_id: UserId,
         permissions: ClinicalDocumentPermissions,
     },
+    MemberInventoryPermissions {
+        user_id: UserId,
+        permissions: InventoryPermissions,
+    },
     CreateInvitation {
         invitation_id: OperationId,
         invitee_user_id: UserId,
@@ -175,6 +180,7 @@ impl AccountChange {
             Self::MemberClinicalDocumentPermissions { .. } => {
                 "SetMemberClinicalDocumentPermissions"
             }
+            Self::MemberInventoryPermissions { .. } => "SetMemberInventoryPermissions",
             Self::CreateInvitation { .. } => "CreateInvitation",
             Self::RevokeInvitation { .. } => "RevokeInvitation",
             Self::SetMembershipStatus { .. } => "SetMembershipStatus",
@@ -198,6 +204,9 @@ impl AccountChange {
             Self::MemberClinicalDocumentPermissions { permissions, .. } => {
                 serde_json::json!({"clinicalDocumentPermissions": permissions})
             }
+            Self::MemberInventoryPermissions { permissions, .. } => {
+                serde_json::json!({"inventoryPermissions": permissions})
+            }
             Self::CreateInvitation {
                 invitee_user_id, ..
             } => serde_json::json!({"inviteeUserId": invitee_user_id}),
@@ -214,6 +223,7 @@ impl AccountChange {
         match self {
             Self::MemberClinicalPermissions { user_id, .. }
             | Self::MemberClinicalDocumentPermissions { user_id, .. }
+            | Self::MemberInventoryPermissions { user_id, .. }
             | Self::SetMembershipStatus { user_id, .. } => serde_json::json!(user_id),
             Self::CreateInvitation { invitation_id, .. }
             | Self::RevokeInvitation { invitation_id } => serde_json::json!(invitation_id),
@@ -242,6 +252,14 @@ pub struct AccountMemberView {
 pub struct MemberClinicalPermissionsView {
     pub user_id: String,
     pub clinical_permissions: ClinicalPermissions,
+    pub membership_version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberInventoryPermissionsView {
+    pub user_id: String,
+    pub inventory_permissions: InventoryPermissions,
     pub membership_version: i64,
 }
 
@@ -617,6 +635,27 @@ pub async fn set_member_clinical_document_permissions(
     .await
 }
 
+pub async fn set_member_inventory_permissions(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    user_id: UserId,
+    expected_membership_version: i64,
+    permissions: InventoryPermissions,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    change_account(
+        remote,
+        access,
+        expected_membership_version,
+        AccountChange::MemberInventoryPermissions {
+            user_id,
+            permissions,
+        },
+        ids,
+    )
+    .await
+}
+
 pub async fn set_member_clinical_permissions(
     remote: &impl AccountOnlinePort,
     access: &AccountAccess,
@@ -696,6 +735,7 @@ mod tests {
             allowed_actions: vec![],
             clinical_permissions: None,
             clinical_document_permissions: None,
+            inventory_permissions: None,
             checked_at_millis: 1,
         }
     }

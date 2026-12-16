@@ -30,6 +30,15 @@ pub enum APICode {
     ServiceUnavailable,
     InvalidResponse,
     ResponseTooLarge,
+    InsufficientStock,
+    DuplicateName,
+    BatchUnavailable,
+    BatchExpired,
+    ItemInactive,
+    ItemKindMismatch,
+    BatchRequiredForExpirable,
+    EntityInactive,
+    AlreadyExists,
     #[serde(other)]
     Unknown,
 }

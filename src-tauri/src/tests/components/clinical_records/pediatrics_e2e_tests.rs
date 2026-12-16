@@ -64,6 +64,7 @@ fn access_with(clinical: serde_json::Value, docs_read: &str, docs_draft: &str) -
             }))
             .unwrap(),
         ),
+        inventory_permissions: None,
         checked_at_millis: 1,
     }
 }
@@ -467,7 +468,7 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
     let user_version: i64 = conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(user_version, 27);
+    assert!(user_version >= 27);
 
     let mut access = access_with(full_clinical_perms(), "granted", "granted");
     access.allowed_actions.push("CreateParentGuidanceDraft".into());

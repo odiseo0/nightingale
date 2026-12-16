@@ -7,6 +7,7 @@ import {
   CaretDown,
   Gear,
   MagnifyingGlass,
+  Package,
   Plus,
   Question,
   SignIn,
@@ -17,6 +18,7 @@ import Modal from "../components/primitives/Modal";
 import { getAccountView, type AccountScreen } from "../shared/api/account";
 import { setDisplayHourFormat } from "../features/appointments/presentation";
 import { getCoreStatus, type CoreStatus } from "../shared/api/identity";
+import { getInventoryAccess } from "../shared/api/inventory";
 import { listCatalog } from "../shared/api/services";
 import { activeWorkArea, breadcrumbFor, identitySummary } from "./navigation";
 
@@ -29,6 +31,7 @@ export default function AppLayout() {
   const [attentionCount, setAttentionCount] = useState(0);
   const [signedIn, setSignedIn] = useState(true);
   const [accessStatus, setAccessStatus] = useState<CoreStatus["access"]>(null);
+  const [canReadInventory, setCanReadInventory] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpNavigating, setHelpNavigating] = useState(false);
@@ -42,15 +45,20 @@ export default function AppLayout() {
 
   useEffect(() => {
     let cancelled = false;
-    getAccountView()
-      .then((screen) => {
+    Promise.all([
+      getAccountView(),
+      getInventoryAccess().catch(() => null),
+    ])
+      .then(([screen, invAccess]) => {
         if (cancelled) return;
         setAccountScreen(screen);
         setDisplayHourFormat(screen.preferences.hourFormat);
+        setCanReadInventory(Boolean(invAccess?.canRead));
       })
       .catch(() => {
         if (cancelled) return;
         setAccountScreen(null);
+        setCanReadInventory(false);
       });
     return () => { cancelled = true; };
   }, [location.pathname]);
@@ -175,6 +183,11 @@ export default function AppLayout() {
             <NavLink to="/configuracion" className="nav-link" onClick={() => setPhoneMenu(null)}>
               Configuración
             </NavLink>
+            {canReadInventory && (
+              <NavLink to="/inventario" className="nav-link" onClick={() => setPhoneMenu(null)}>
+                Inventario
+              </NavLink>
+            )}
             <NavLink to="/acceso" className="nav-link" onClick={() => setPhoneMenu(null)}>
               Acceso
             </NavLink>
@@ -231,6 +244,16 @@ export default function AppLayout() {
             <Users size={18} aria-hidden="true" />
             <span>Pacientes</span>
           </Link>
+          {canReadInventory && (
+            <Link
+              to="/inventario"
+              className="nav-link nav-link--wide"
+              aria-current={workArea === "inventario" ? "page" : undefined}
+            >
+              <Package size={18} aria-hidden="true" />
+              <span>Inventario</span>
+            </Link>
+          )}
           <Link
             to="/vademecum"
             className="nav-link"
@@ -332,6 +355,9 @@ export default function AppLayout() {
         <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
           <li>Agenda: día, semana y mes de citas con detalle y acciones del ciclo.</li>
           <li>Pacientes: directorio, ficha administrativa, registro y registro clínico.</li>
+          {canReadInventory && (
+            <li>Inventario: existencias del consultorio, lotes FEFO, instrumental y reposición.</li>
+          )}
           <li>Por revisar: aparece solo cuando un conflicto o rechazo necesita tu decisión.</li>
           <li>Vademecum: consulta en línea del catálogo venezolano de referencia (solo lectura).</li>
           <li>Configuración: cuenta, servicios, horarios y permisos clínicos.</li>

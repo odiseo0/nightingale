@@ -92,6 +92,22 @@ pub struct ClinicalDocumentPermissions {
     pub clinical_documents_draft: ClinicalDocumentAccess,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InventoryAccess {
+    #[default]
+    None,
+    Granted,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InventoryPermissions {
+    pub inventory_read: InventoryAccess,
+    pub inventory_use: InventoryAccess,
+    pub inventory_manage: InventoryAccess,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountAccess {
     pub context: OperationContext,
@@ -100,6 +116,7 @@ pub struct AccountAccess {
     pub allowed_actions: Vec<String>,
     pub clinical_permissions: Option<ClinicalPermissions>,
     pub clinical_document_permissions: Option<ClinicalDocumentPermissions>,
+    pub inventory_permissions: Option<InventoryPermissions>,
     pub checked_at_millis: i64,
 }
 
@@ -134,6 +151,57 @@ impl AccountAccess {
     pub fn can_draft_clinical_documents(&self) -> bool {
         self.status == AccessStatus::Active
             && self.clinical_document_draft() == ClinicalDocumentAccess::Granted
+    }
+
+    pub fn inventory_read(&self) -> InventoryAccess {
+        if self.role == AccessRole::Owner {
+            return InventoryAccess::Granted;
+        }
+        self.inventory_permissions.map_or(InventoryAccess::None, |permissions| {
+            if permissions.inventory_read == InventoryAccess::Granted
+                || permissions.inventory_use == InventoryAccess::Granted
+                || permissions.inventory_manage == InventoryAccess::Granted
+            {
+                InventoryAccess::Granted
+            } else {
+                InventoryAccess::None
+            }
+        })
+    }
+
+    pub fn inventory_use(&self) -> InventoryAccess {
+        if self.role == AccessRole::Owner {
+            return InventoryAccess::Granted;
+        }
+        self.inventory_permissions.map_or(InventoryAccess::None, |permissions| {
+            if permissions.inventory_use == InventoryAccess::Granted
+                || permissions.inventory_manage == InventoryAccess::Granted
+            {
+                InventoryAccess::Granted
+            } else {
+                InventoryAccess::None
+            }
+        })
+    }
+
+    pub fn inventory_manage(&self) -> InventoryAccess {
+        if self.role == AccessRole::Owner {
+            return InventoryAccess::Granted;
+        }
+        self.inventory_permissions
+            .map_or(InventoryAccess::None, |permissions| permissions.inventory_manage)
+    }
+
+    pub fn can_read_inventory(&self) -> bool {
+        self.status == AccessStatus::Active && self.inventory_read() == InventoryAccess::Granted
+    }
+
+    pub fn can_use_inventory(&self) -> bool {
+        self.status == AccessStatus::Active && self.inventory_use() == InventoryAccess::Granted
+    }
+
+    pub fn can_manage_inventory(&self) -> bool {
+        self.status == AccessStatus::Active && self.inventory_manage() == InventoryAccess::Granted
     }
 
     pub fn allows_offline(&self, action: &str) -> bool {

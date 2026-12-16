@@ -4,6 +4,8 @@
 
 > **Registro clínico, vademecum y documentos clínicos, alcance actualizado al 2026-12-06:** la [especificación de escritorio para API v1.3](specifications/desktop-api-v1.3.md) incorpora las Etapas clínicas 1–3 y el vademecum online al objetivo del escritorio. `clinical_records` poseerá las doce secciones clínicas; `identity` sus permisos y `sync` su transporte. Etapa 3 añade medicación declarada, cuidados, informes/resultados con adjuntos privados, especialidades/odontología y analítica individual online. El vademecum es un catálogo global separado, autenticado y de solo lectura, sin paciente, permiso clínico, SQLite, Outbox o sincronización. Por decisión del 2026-12-06, los **documentos clínicos imprimibles (récipes con copia farmacia/paciente y órdenes de diagnóstico con firma manuscrita sobre papel, instantáneas inmutables, PDF privado y QR de verificación mínima)** definidos en Nightingale API (`P-20261117-04-clinical-documents`) también forman parte del objetivo del escritorio una vez API publique su contrato y se apruebe su plan de implementación propio. Firma electrónica/digital, envío a farmacias/laboratorios, decisiones automatizadas e integraciones de laboratorio siguen fuera. Pacientes y citas siguen siendo administrativos. Esta alineación no acredita implementación, diseño o activación del nuevo alcance.
 
+> **Inventario de consultorio (`inventory`), alcance incorporado el 2026-12-16 (`D44`):** el componente `inventory` gestiona de forma local-first los insumos consumibles, caducables FEFO, instrumental reutilizable, ubicaciones, proveedores, conteos físicos rápidos y órdenes de reposición del consultorio. Mantiene aislamiento estricto frente a `clinical_records`, búsqueda global de pacientes y `billing`; sus costos unitarios opcionales (`USD`/`VES`) son informativos de compra. Su referencia técnica en escritorio vive en [inventory.md](technical/components/inventory.md).
+
 **Versión:** 0.3\
 **Fecha:** 21/10/2026\
 **Estado:** Fuente de verdad técnica\
@@ -919,6 +921,7 @@ Rust posee los casos de uso locales. Nightingale API posee la aceptación remota
 | Servicios | Gestión y consulta nativas | Estado compartido | Nightingale API acepta operaciones; Hub recibe solo el servicio asociado |
 | Agenda | Reglas, bloqueos y disponibilidad local | Restricciones de integridad entre dispositivos | Nightingale API valida aceptación; el Hub no consulta la agenda general |
 | Citas | Ciclo operativo y reservas locales pendientes | Reservas compartidas, versiones e historial | Nightingale API acepta cambios nativos y del Hub con reglas comunes |
+| Inventario | Catálogo, FEFO, conteos, órdenes y Kardex local offline (`0028`/`0029`) | Stock, lotes, movimientos y órdenes compartidas | Nightingale API autoriza por permisos `inventory_*` y sincroniza audiencia `"inventory"` |
 | Patient Hub | Cliente HTTP y vista local de resultados | Estado versionado de las acciones aceptadas | Único propietario de accesos, acciones y solicitudes del Hub |
 | Recordatorios | Configuración e intención de programación; consulta de resultados | Trabajos y resultados compartidos | Módulos y workers de Nightingale API; n8n por API interna |
 | Lista de espera | Gestión y decisión de asignación nativas | Oferta y reserva compartidas | Comunicaciones y respuesta limitada según contrato |

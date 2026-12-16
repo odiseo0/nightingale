@@ -47,6 +47,7 @@ pub fn access() -> AccountAccess {
         status: AccessStatus::Active,
         clinical_permissions: None,
         clinical_document_permissions: None,
+        inventory_permissions: None,
         checked_at_millis: 1,
         allowed_actions: [
             "RegisterPatient",

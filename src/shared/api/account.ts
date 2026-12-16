@@ -72,6 +72,12 @@ export interface ClinicalDocumentPermissions {
   clinicalDocumentsRead: ClinicalDocumentAccess;
   clinicalDocumentsDraft: ClinicalDocumentAccess;
 }
+export type InventoryAccess = "none" | "granted";
+export interface InventoryPermissions {
+  inventoryRead: InventoryAccess;
+  inventoryUse: InventoryAccess;
+  inventoryManage: InventoryAccess;
+}
 export type ClinicalPermissions = Record<"clinicalProfile"|"conditions"|"allergies"|"encounters"|"notes"|"measurements"|"immunizations"|"antecedents"|"carePlans"|"declaredMedications"|"diagnosticReports"|"specialtyTemplates","none"|"read"|"read_write">;
 export const setMemberClinicalPermissions = (request: { userId: string; expectedMembershipVersion: number; clinicalPermissions: ClinicalPermissions }) => invoke<AccountMutationResult>("account_set_member_clinical_permissions", { request });
 export const setMemberClinicalDocumentPermissions = (request: {
@@ -79,6 +85,11 @@ export const setMemberClinicalDocumentPermissions = (request: {
   expectedMembershipVersion: number;
   clinicalDocumentPermissions: ClinicalDocumentPermissions;
 }) => invoke<AccountMutationResult>("account_set_member_clinical_document_permissions", { request });
+export const setMemberInventoryPermissions = (request: {
+  userId: string;
+  expectedMembershipVersion: number;
+  inventoryPermissions: InventoryPermissions;
+}) => invoke<AccountMutationResult>("account_set_member_inventory_permissions", { request });
 
 export interface AccountMember {
   userId: string;
@@ -93,6 +104,12 @@ export interface AccountMember {
 export interface MemberClinicalPermissionsView {
   userId: string;
   clinicalPermissions: ClinicalPermissions;
+  membershipVersion: number;
+}
+
+export interface MemberInventoryPermissionsView {
+  userId: string;
+  inventoryPermissions: InventoryPermissions;
   membershipVersion: number;
 }
 
@@ -135,6 +152,11 @@ export const listAccountMembers = (request?: { page?: number; shows?: number }) 
 
 export const getMemberClinicalPermissions = (userId: string) =>
   invoke<MemberClinicalPermissionsView>("account_get_member_clinical_permissions", {
+    request: { userId },
+  });
+
+export const getMemberInventoryPermissions = (userId: string) =>
+  invoke<MemberInventoryPermissionsView>("account_get_member_inventory_permissions", {
     request: { userId },
   });
 

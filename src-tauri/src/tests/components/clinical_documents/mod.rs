@@ -370,6 +370,7 @@ fn projector_reconciles_accepted_draft_preserves_pending_and_gates_timeline() {
             clinical_documents_read: ClinicalDocumentAccess::None,
             clinical_documents_draft: ClinicalDocumentAccess::None,
         }),
+        inventory_permissions: None,
         checked_at_millis: 1,
     };
 
@@ -453,6 +454,7 @@ fn draft_access(
                 ClinicalDocumentAccess::None
             },
         }),
+        inventory_permissions: None,
         checked_at_millis: 1,
     }
 }

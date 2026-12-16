@@ -70,17 +70,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "3ca6b829ce6452b00644bb2e5328808048b165c7"
+        "2495bdc00f6b1e36306971d0c2018a7bff54772f"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "ef756b83f14f0018515b1741aef5817d56a31f195f31b1d08ca20ea16059da8d"
+        "e2afc2998f6a31c528c3716d701b52f3beafa9d5ec528cff26accda36c57a0cf"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        144
+        166
     );
 
     for action in administrative_actions {
@@ -1581,6 +1581,30 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "UpdatePediatricDentalPreventive",
         "InvalidatePediatricDentalPreventive",
     ];
+    let practice_inventory = [
+        "SetMemberInventoryPermissions",
+        "CreateInventoryLocation",
+        "UpdateInventoryLocation",
+        "SetInventoryLocationStatus",
+        "CreateInventorySupplier",
+        "UpdateInventorySupplier",
+        "SetInventorySupplierStatus",
+        "CreateInventoryItem",
+        "UpdateInventoryItem",
+        "SetInventoryItemStatus",
+        "ApplyInventoryTemplate",
+        "RecordInventoryUsage",
+        "RecordInventoryWaste",
+        "RecordInventoryRestockIn",
+        "SetInventoryBatchQuarantine",
+        "SubmitInventoryCycleCount",
+        "UpdateInventoryInstrumentStatus",
+        "CreateInventoryRestockOrder",
+        "UpdateInventoryRestockOrder",
+        "MarkInventoryRestockOrderSent",
+        "ReceiveInventoryRestockOrder",
+        "CancelInventoryRestockOrder",
+    ];
     for action in administrative
         .into_iter()
         .chain(previous_clinical)
@@ -1590,6 +1614,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         .chain(pediatrics_fase2)
         .chain(dentistry_fase3)
         .chain(pediatric_dentistry_fase4)
+        .chain(practice_inventory)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1599,7 +1624,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 actions"
     );
 }
 
@@ -2351,5 +2376,123 @@ fn dentistry_fase3_paths_actions_and_schemas_match_fixed_bundle() {
             .as_object()
             .unwrap()
             .contains_key("specificRisks")
+    );
+}
+
+#[test]
+fn inventory_paths_actions_and_schemas_match_fixed_bundle() {
+    let root = contract();
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let public_models: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/public-models.schema.json"
+    ))
+    .unwrap();
+
+    for path in [
+        "/v1/accounts/{account_id}/inventory/summary",
+        "/v1/accounts/{account_id}/inventory/locations",
+        "/v1/accounts/{account_id}/inventory/suppliers",
+        "/v1/accounts/{account_id}/inventory/items",
+        "/v1/accounts/{account_id}/inventory/items/{item_id}",
+        "/v1/accounts/{account_id}/inventory/items/{item_id}/movements",
+        "/v1/accounts/{account_id}/inventory/templates",
+        "/v1/accounts/{account_id}/inventory/batches/expiring",
+        "/v1/accounts/{account_id}/inventory/restock-suggestions",
+        "/v1/accounts/{account_id}/inventory/restock-orders",
+        "/v1/accounts/{account_id}/inventory/restock-orders/{order_id}",
+        "/v1/accounts/{account_id}/members/{user_id}/inventory-permissions",
+    ] {
+        assert!(
+            root["paths"][path]["get"].is_object(),
+            "missing inventory GET path {path}"
+        );
+    }
+    assert_eq!(
+        root["paths"]["/v1/accounts/{account_id}/members/{user_id}/inventory-permissions"]["get"]
+            ["operationId"],
+        "getMemberInventoryPermissions"
+    );
+
+    let offline_inventory_actions = [
+        "CreateInventoryLocation",
+        "UpdateInventoryLocation",
+        "SetInventoryLocationStatus",
+        "CreateInventorySupplier",
+        "UpdateInventorySupplier",
+        "SetInventorySupplierStatus",
+        "CreateInventoryItem",
+        "UpdateInventoryItem",
+        "SetInventoryItemStatus",
+        "ApplyInventoryTemplate",
+        "RecordInventoryUsage",
+        "RecordInventoryWaste",
+        "RecordInventoryRestockIn",
+        "SetInventoryBatchQuarantine",
+        "SubmitInventoryCycleCount",
+        "UpdateInventoryInstrumentStatus",
+        "CreateInventoryRestockOrder",
+        "UpdateInventoryRestockOrder",
+        "MarkInventoryRestockOrderSent",
+        "ReceiveInventoryRestockOrder",
+        "CancelInventoryRestockOrder",
+    ];
+    let online_actions = capabilities["onlineOnlyActions"].as_array().unwrap();
+    let catalog = capabilities["operationCatalog"].as_array().unwrap();
+    assert!(catalog.contains(&json!("SetMemberInventoryPermissions")));
+    assert!(online_actions.contains(&json!("SetMemberInventoryPermissions")));
+
+    for action in offline_inventory_actions {
+        assert!(catalog.contains(&json!(action)), "missing {action}");
+        assert!(
+            !online_actions.contains(&json!(action)),
+            "{action} should remain offline-capable"
+        );
+    }
+
+    for (schema, field) in [
+        ("InventorySummaryResponse", "expiring30DCount"),
+        ("InventoryItemResponse", "suggestedReorderQty"),
+        ("InventoryBatchResponse", "expiryBand"),
+        ("InventoryBatchResponse", "quarantineReason"),
+        ("InventoryMovementResponse", "movementKind"),
+        ("RestockOrderResponse", "lines"),
+    ] {
+        assert!(
+            public_models["$defs"][schema]["properties"]
+                .as_object()
+                .unwrap()
+                .contains_key(field),
+            "missing {schema}.{field}"
+        );
+    }
+
+    assert_eq!(
+        serde_json::to_value(crate::components::inventory::domain::ExpiryBand::Expiring30d)
+            .unwrap(),
+        json!("expiring_30d")
+    );
+    assert_eq!(
+        serde_json::to_value(crate::components::inventory::domain::ExpiryBand::Expiring60d)
+            .unwrap(),
+        json!("expiring_60d")
+    );
+    assert_eq!(
+        serde_json::to_value(crate::components::inventory::domain::ExpiryBand::Expiring90d)
+            .unwrap(),
+        json!("expiring_90d")
+    );
+    assert_eq!(
+        serde_json::to_value(crate::components::inventory::domain::CountingUnit::Tray).unwrap(),
+        json!("tray")
+    );
+    assert_eq!(
+        serde_json::to_value(
+            crate::components::inventory::domain::InstrumentStatus::InSterilization
+        )
+        .unwrap(),
+        json!("in_sterilization")
     );
 }

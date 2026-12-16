@@ -32,6 +32,27 @@ export const actionLabel: Record<string, string> = {
   AddPatientIdentifier: "Añadir documento",
   CreateContactPerson: "Registrar contacto",
   CreatePatientContactRelationship: "Vincular responsable",
+  CreateInventoryLocation: "Crear ubicación de inventario",
+  UpdateInventoryLocation: "Editar ubicación de inventario",
+  SetInventoryLocationStatus: "Cambiar estado de ubicación",
+  CreateInventorySupplier: "Crear proveedor de inventario",
+  UpdateInventorySupplier: "Editar proveedor de inventario",
+  SetInventorySupplierStatus: "Cambiar estado de proveedor",
+  CreateInventoryItem: "Crear artículo de inventario",
+  UpdateInventoryItem: "Editar artículo de inventario",
+  SetInventoryItemStatus: "Archivar o reactivar artículo",
+  ApplyInventoryTemplate: "Cargar plantilla inicial de inventario",
+  RecordInventoryUsage: "Registrar uso en consulta (-1)",
+  RecordInventoryWaste: "Registrar merma de inventario",
+  RecordInventoryRestockIn: "Registrar ingreso de stock",
+  SetInventoryBatchQuarantine: "Cambiar cuarentena de lote",
+  SubmitInventoryCycleCount: "Guardar conteo rápido",
+  UpdateInventoryInstrumentStatus: "Actualizar estado de instrumental",
+  CreateInventoryRestockOrder: "Crear orden de reposición",
+  UpdateInventoryRestockOrder: "Editar orden de reposición",
+  MarkInventoryRestockOrderSent: "Marcar orden como enviada",
+  ReceiveInventoryRestockOrder: "Recibir orden de reposición",
+  CancelInventoryRestockOrder: "Cancelar orden de reposición",
 };
 
 export const entityLabel: Record<string, string> = {
@@ -43,6 +64,12 @@ export const entityLabel: Record<string, string> = {
   service: "Servicio",
   service_offer: "Oferta",
   schedule_rule: "Horario",
+  inventory_item: "Artículo de inventario",
+  inventory_location: "Ubicación de inventario",
+  inventory_supplier: "Proveedor de inventario",
+  inventory_batch: "Lote de inventario",
+  inventory_restock_order: "Orden de reposición",
+  inventory_movement: "Movimiento Kardex",
 };
 
 /** Solo estos estados requieren una decisión del personal; pendiente,
@@ -68,5 +95,14 @@ export function reviewRoute(entityType: string, entityKey: unknown): string | nu
   if (key === null) return null;
   if (entityType === "appointment") return `/cita/${key}`;
   if (entityType === "patient_profile") return `/paciente/${key}`;
+  if (entityType === "inventory_item") return `/inventario/articulo/${key}`;
+  if (entityType === "inventory_restock_order") return "/inventario/reposicion";
+  if (
+    entityType === "inventory_location" ||
+    entityType === "inventory_supplier" ||
+    entityType === "inventory_batch"
+  ) {
+    return "/inventario";
+  }
   return null;
 }

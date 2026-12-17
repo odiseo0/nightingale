@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, StackPlus } from "@phosphor-icons/react";
+import { CaretLeft, CaretRight, Check, StackPlus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   applyInventoryTemplate,
@@ -20,6 +20,20 @@ interface Props {
 }
 
 const PROFILES: TemplateProfile[] = ["general", "pediatrics", "dentistry"];
+const PAGE_SIZE = 8;
+
+function templatePageChoices(current: number, total: number): (number | "gap")[] {
+  if (total <= 1) return [];
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const keep = new Set([1, current - 1, current, current + 1, total]);
+  const nums = [...keep].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+  const out: (number | "gap")[] = [];
+  for (let i = 0; i < nums.length; i += 1) {
+    if (i > 0 && nums[i] - nums[i - 1] > 1) out.push("gap");
+    out.push(nums[i]);
+  }
+  return out;
+}
 
 export default function InventoryTemplatesModal({ open, onClose, onApplied }: Props) {
   const [selected, setSelected] = useState<TemplateProfile[]>(["general"]);
@@ -27,12 +41,14 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setLoading(true);
     setError("");
+    setPage(1);
     listInventoryTemplates()
       .then((items) => {
         if (!cancelled) {
@@ -55,8 +71,17 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
     () => catalog.filter((item) => selected.includes(item.profile)),
     [catalog, selected],
   );
+  const totalPages = Math.max(1, Math.ceil(previewItems.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * PAGE_SIZE;
+  const pagedItems = useMemo(
+    () => previewItems.slice(startIdx, startIdx + PAGE_SIZE),
+    [previewItems, startIdx],
+  );
+  const pagerItems = templatePageChoices(safePage, totalPages);
 
   function toggleProfile(profile: TemplateProfile) {
+    setPage(1);
     setSelected((prev) =>
       prev.includes(profile) ? prev.filter((p) => p !== profile) : [...prev, profile],
     );
@@ -83,7 +108,23 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
       onClose={onClose}
       title="Cargar plantilla inicial por especialidad"
       closedBy="closerequest"
-      maxWidth={660}
+      maxWidth={780}
+      footer={
+        <>
+          <button type="button" className="btn" disabled={saving} onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={saving || selected.length === 0}
+            onClick={() => void handleApply()}
+          >
+            <StackPlus size={16} aria-hidden="true" />
+            <span>{saving ? "Cargando..." : `Cargar ${previewItems.length} artículos`}</span>
+          </button>
+        </>
+      }
     >
       <div className="fields">
         <p className="muted">
@@ -124,54 +165,87 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
         {loading ? (
           <p className="muted">Cargando vista previa...</p>
         ) : (
-          <div className="table-scroll" tabIndex={0} role="region" aria-label="Vista previa de plantilla">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Artículo</th>
-                  <th scope="col">Naturaleza</th>
-                  <th scope="col">Ubicación</th>
-                  <th scope="col">Mín. / Ideal</th>
-                </tr>
-              </thead>
-              <tbody>
-                {previewItems.length === 0 ? (
+          <>
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Vista previa de plantilla">
+              <table className="data-table inv-template-table">
+                <thead>
                   <tr>
-                    <td colSpan={4} className="muted">
-                      Selecciona al menos una especialidad para previsualizar.
-                    </td>
+                    <th scope="col">Artículo</th>
+                    <th scope="col">Naturaleza</th>
+                    <th scope="col">Ubicación</th>
+                    <th scope="col">Mín. / Ideal</th>
                   </tr>
-                ) : (
-                  previewItems.map((item) => (
-                    <tr key={item.templateItemCode}>
-                      <th scope="row">{item.name}</th>
-                      <td>{ITEM_KIND_LABELS[item.itemKind]}</td>
-                      <td>{item.defaultLocationName}</td>
-                      <td className="num">
-                        {item.defaultMinStock} / {item.defaultParLevel}
+                </thead>
+                <tbody>
+                  {previewItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="muted">
+                        Selecciona al menos una especialidad para previsualizar.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  ) : (
+                    pagedItems.map((item) => (
+                      <tr key={item.templateItemCode}>
+                        <th scope="row">{item.name}</th>
+                        <td>{ITEM_KIND_LABELS[item.itemKind]}</td>
+                        <td>{item.defaultLocationName}</td>
+                        <td className="num">
+                          {item.defaultMinStock} / {item.defaultParLevel}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
 
-        <div className="dialog-actions">
-          <button type="button" className="btn" disabled={saving} onClick={onClose}>
-            Cancelar
-          </button>
-          <button
-            type="button"
-            className="btn btn--primary"
-            disabled={saving || selected.length === 0}
-            onClick={() => void handleApply()}
-          >
-            <StackPlus size={16} aria-hidden="true" />
-            <span>{saving ? "Cargando..." : `Cargar ${previewItems.length} artículos`}</span>
-          </button>
-        </div>
+            {previewItems.length > PAGE_SIZE && (
+              <div className="inv-template-pagination">
+                <span className="small muted num">
+                  Mostrando {startIdx + 1}–{Math.min(startIdx + PAGE_SIZE, previewItems.length)} de{" "}
+                  {previewItems.length} artículos
+                </span>
+                <nav className="directory-pager" aria-label="Paginación de artículos de plantilla">
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    disabled={safePage <= 1}
+                    aria-label="Página anterior"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <CaretLeft size={14} aria-hidden="true" />
+                  </button>
+                  {pagerItems.map((item, idx) =>
+                    item === "gap" ? (
+                      <span key={`gap-${idx}`} className="pager-gap" aria-hidden="true">
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        className="btn small-button pager-page num"
+                        aria-current={item === safePage ? "page" : undefined}
+                        onClick={() => setPage(item)}
+                      >
+                        {item}
+                      </button>
+                    ),
+                  )}
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    disabled={safePage >= totalPages}
+                    aria-label="Página siguiente"
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    <CaretRight size={14} aria-hidden="true" />
+                  </button>
+                </nav>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </Modal>
   );

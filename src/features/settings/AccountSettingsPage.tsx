@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useBlocker } from "react-router-dom";
 import { CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
@@ -26,6 +26,7 @@ export default function AccountSettingsPage() {
   const savingRef = useRef(false);
   const savedRef = useRef(false);
   const dirtyRef = useRef(false);
+  const baseId = useId();
 
   const load = useCallback(async (options?: { preserveForm?: boolean }) => {
     try {
@@ -38,12 +39,10 @@ export default function AccountSettingsPage() {
       if (account && !options?.preserveForm) {
         setForm({
           displayName: account.displayName,
-          timeZone: account.timeZone,
           locationName: account.locationName,
           locationAddress: account.locationAddress,
           locationCity: account.locationCity,
           locationState: account.locationState,
-          locationCountry: account.locationCountry,
         });
         setGrace(String(account.policy.noShowGraceMinutes));
         setModules(account.enabledSpecialtyModules ?? []);
@@ -64,12 +63,10 @@ export default function AccountSettingsPage() {
   const account: AccountView | null = screen?.account ?? null;
   const original = account ? {
     displayName: account.displayName,
-    timeZone: account.timeZone,
     locationName: account.locationName,
     locationAddress: account.locationAddress,
     locationCity: account.locationCity,
     locationState: account.locationState,
-    locationCountry: account.locationCountry,
   } : null;
   const originalModules = account?.enabledSpecialtyModules ?? [];
   const originalModulesSet = new Set(originalModules);
@@ -224,15 +221,19 @@ export default function AccountSettingsPage() {
     <>
       <div className="page-header">
         <div>
-          <h1 className="page-heading">Cuenta</h1>
+          <h1 className="page-heading">Cuenta y preferencias</h1>
           <p className="muted">
-            Datos compartidos de la cuenta
+            Datos compartidos de la consulta y ajustes locales de este equipo
             {!canManage && " · solo lectura (sin permiso de gestión)"}
           </p>
         </div>
       </div>
 
-      {notice && <div className="notice" role="status"><p>{notice}</p></div>}
+      {notice && (
+        <div className="notice" role="status" aria-live="polite">
+          <p>{notice}</p>
+        </div>
+      )}
       {formError && (
         <div className="notice" role="alert">
           <p>{formError}</p>
@@ -249,155 +250,237 @@ export default function AccountSettingsPage() {
         </div>
       )}
 
-      <div style={{ display: "grid", gap: 24, maxWidth: 640 }}>
-      <form onSubmit={(event) => void saveDetails(event)} style={{ display: "grid", gap: 16 }}>
-        <fieldset className="card" style={{ padding: 16, display: "grid", gap: 12, border: "1px solid var(--color-border)" }} disabled={!canManage || saving !== null}>
-          <legend className="muted">Datos compartidos (requieren conexión y permiso)</legend>
-          <label className="field-label">
-            Nombre de la consulta
-            <input type="text" className="input-text" value={form.displayName ?? ""}
-              onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
-          </label>
-          <div className="toolbar">
-            <label className="field-label" style={{ flex: 1, minWidth: 160 }}>
-              Zona horaria
-              <input type="text" className="input-text" value={form.timeZone ?? ""}
-                placeholder="America/Caracas"
-                onChange={(e) => setForm({ ...form, timeZone: e.target.value })} />
-            </label>
-            <label className="field-label" style={{ flex: 1, minWidth: 160 }}>
-              Nombre del lugar
-              <input type="text" className="input-text" value={form.locationName ?? ""}
-                onChange={(e) => setForm({ ...form, locationName: e.target.value })} />
-            </label>
-          </div>
-          <label className="field-label">
-            Dirección
-            <input type="text" className="input-text" value={form.locationAddress ?? ""}
-              onChange={(e) => setForm({ ...form, locationAddress: e.target.value })} />
-          </label>
-          <div className="toolbar">
-            <label className="field-label" style={{ flex: 1, minWidth: 120 }}>
-              Ciudad
-              <input type="text" className="input-text" value={form.locationCity ?? ""}
-                onChange={(e) => setForm({ ...form, locationCity: e.target.value })} />
-            </label>
-            <label className="field-label" style={{ flex: 1, minWidth: 120 }}>
-              Estado/Provincia
-              <input type="text" className="input-text" value={form.locationState ?? ""}
-                onChange={(e) => setForm({ ...form, locationState: e.target.value })} />
-            </label>
-            <label className="field-label" style={{ width: 90 }}>
-              País
-              <input type="text" className="input-text" value={form.locationCountry ?? ""}
-                onChange={(e) => setForm({ ...form, locationCountry: e.target.value })} />
-            </label>
-          </div>
-          <label className="field-label" style={{ maxWidth: 220 }}>
-            Margen de ausencia (minutos)
-            <input type="number" className="input-text" min={0} value={grace}
-              onChange={(e) => setGrace(e.target.value)} />
-          </label>
-          <fieldset className="specialty-modules-group" aria-describedby="specialty-modules-hint">
-            <legend>Módulos clínicos de la cuenta</legend>
-            <p id="specialty-modules-hint" className="muted specialty-modules-hint">
-              Activa solo los módulos que usa tu consulta. Desactivar un módulo oculta la captura activa y conserva los registros históricos en solo lectura.
-            </p>
-            <div className="specialty-modules-clusters">
-              {(
-                [
-                  [
-                    { id: "pediatrics", label: "Pediatría", parent: null, parentLabel: null },
-                    { id: "neonatology", label: "Neonatología", parent: "pediatrics", parentLabel: "Pediatría" },
-                    { id: "adolescent_medicine", label: "Medicina del Adolescente", parent: "pediatrics", parentLabel: "Pediatría" },
-                  ],
-                  [
-                    { id: "dentistry", label: "Odontología", parent: null, parentLabel: null },
-                    { id: "orthodontics", label: "Ortodoncia", parent: "dentistry", parentLabel: "Odontología" },
-                    { id: "endodontics", label: "Endodoncia", parent: "dentistry", parentLabel: "Odontología" },
-                  ],
-                  [
-                    { id: "pediatric_dentistry", label: "Odontopediatría · Activa Pediatría y Odontología", parent: null, parentLabel: null },
-                  ],
-                ] as { id: SpecialtyModule; label: string; parent: SpecialtyModule | null; parentLabel: string | null }[][]
-              ).map((cluster, clusterIdx) => (
-                <div key={clusterIdx} className="specialty-module-cluster">
-                  {cluster.map((item) => {
-                    const parentMissing = item.parent !== null && !modules.includes(item.parent);
-                    const inputId = `specialty-module-${item.id}`;
-                    const depId = `specialty-module-dep-${item.id}`;
-                    return (
-                      <div
-                        key={item.id}
-                        className={`specialty-module-row${item.parent ? " specialty-module-row--child" : ""}`}
-                        data-disabled={parentMissing ? "true" : undefined}
-                      >
-                        <input
-                          id={inputId}
-                          name={`specialtyModule_${item.id}`}
-                          type="checkbox"
-                          checked={modules.includes(item.id)}
-                          disabled={parentMissing}
-                          aria-describedby={parentMissing ? depId : undefined}
-                          onChange={(e) => setModules((prev) => toggleSpecialtyModule(prev, item.id, e.target.checked))}
-                        />
-                        <label htmlFor={inputId}>{item.label}</label>
-                        {parentMissing && item.parentLabel && (
-                          <span id={depId} className="specialty-module-dep">
-                            Requiere {item.parentLabel}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ))}
+      <div className="settings-stack">
+        <section className="settings-panel" aria-labelledby={`${baseId}-shared-title`}>
+          <div className="settings-block-head">
+            <div className="settings-block-head-copy">
+              <h2 id={`${baseId}-shared-title`}>Datos compartidos de la cuenta</h2>
             </div>
-          </fieldset>
-          <div className="toolbar">
-            <button type="submit" className="btn btn--primary" disabled={!dirty}>
-              {saving === "details" ? "Guardando…" : "Guardar datos de cuenta"}
-            </button>
-            {!canManage && <p className="muted">Tu acceso permite solo lectura de estos datos.</p>}
-            {canManage && <p className="muted">Estos cambios requieren conexión y permiso de gestión; aquí se muestra solo el resultado conocido.</p>}
+            <span className="badge" data-tone={canManage ? "blue" : "neutral"}>
+              {canManage ? "Editable" : "Solo lectura"}
+            </span>
           </div>
-        </fieldset>
-      </form>
 
-      <fieldset className="card" style={{ padding: 16, display: "grid", gap: 12, border: "1px solid var(--color-border)" }}>
-        <legend className="muted">Preferencias de este dispositivo (sin conexión)</legend>
-        <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <input
-            type="checkbox"
-            checked={showInactive}
-            onChange={(event) => void toggleShowInactive(event.target.checked)}
-          />
-          Mostrar servicios inactivos en el catálogo
-        </label>
-        <div className="field">
-          <label htmlFor="account-hour-format">Formato de hora en este dispositivo</label>
-          <select
-            id="account-hour-format"
-            value={hourFormat}
-            onChange={(event) => void changeHourFormat(event.target.value as HourFormat)}
-          >
-            <option value="24">24 horas</option>
-            <option value="12">12 horas</option>
-          </select>
-        </div>
-        <div>
-          <p style={{ fontWeight: 600 }}>Tema</p>
-          <p className="muted" style={{ fontSize: 12 }}>
-            Claro (único tema implementado). Otras opciones llegarán con la decisión de diseño correspondiente.
-          </p>
-        </div>
-      </fieldset>
+          <form className="settings-form" onSubmit={(event) => void saveDetails(event)}>
+            <fieldset className="settings-fieldset-root" disabled={!canManage || saving !== null}>
+              <fieldset className="settings-fieldset">
+                <legend className="settings-fieldset-legend">Identidad de la consulta</legend>
+                <div className="settings-grid-2">
+                  <div className="field">
+                    <label htmlFor={`${baseId}-display-name`}>Nombre de la consulta</label>
+                    <input
+                      id={`${baseId}-display-name`}
+                      name="displayName"
+                      type="text"
+                      autoComplete="organization"
+                      value={form.displayName ?? ""}
+                      onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${baseId}-location-name`}>Nombre del lugar</label>
+                    <input
+                      id={`${baseId}-location-name`}
+                      name="locationName"
+                      type="text"
+                      value={form.locationName ?? ""}
+                      onChange={(e) => setForm({ ...form, locationName: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset className="settings-fieldset">
+                <legend className="settings-fieldset-legend">Ubicación</legend>
+                <div className="field">
+                  <label htmlFor={`${baseId}-location-address`}>Dirección</label>
+                  <input
+                    id={`${baseId}-location-address`}
+                    name="locationAddress"
+                    type="text"
+                    autoComplete="street-address"
+                    value={form.locationAddress ?? ""}
+                    onChange={(e) => setForm({ ...form, locationAddress: e.target.value })}
+                  />
+                </div>
+                <div className="settings-grid-2">
+                  <div className="field">
+                    <label htmlFor={`${baseId}-location-city`}>Ciudad</label>
+                    <input
+                      id={`${baseId}-location-city`}
+                      name="locationCity"
+                      type="text"
+                      autoComplete="address-level2"
+                      value={form.locationCity ?? ""}
+                      onChange={(e) => setForm({ ...form, locationCity: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${baseId}-location-state`}>Estado</label>
+                    <input
+                      id={`${baseId}-location-state`}
+                      name="locationState"
+                      type="text"
+                      autoComplete="address-level1"
+                      value={form.locationState ?? ""}
+                      onChange={(e) => setForm({ ...form, locationState: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset className="settings-fieldset">
+                <legend className="settings-fieldset-legend">Política de ausencias</legend>
+                <div className="field settings-field-compact">
+                  <label htmlFor={`${baseId}-grace-minutes`}>Margen de ausencia (minutos)</label>
+                  <input
+                    id={`${baseId}-grace-minutes`}
+                    name="noShowGraceMinutes"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    aria-describedby={`${baseId}-grace-hint`}
+                    value={grace}
+                    onChange={(e) => setGrace(e.target.value)}
+                  />
+                  <small id={`${baseId}-grace-hint`}>
+                    Tiempo de espera antes de considerar ausente una cita.
+                  </small>
+                </div>
+              </fieldset>
+
+              <fieldset className="specialty-modules-group" aria-describedby="specialty-modules-hint">
+                <legend>Módulos clínicos de la cuenta</legend>
+                <p id="specialty-modules-hint" className="muted specialty-modules-hint">
+                  Activa solo los módulos que usa tu consulta. Desactivar un módulo oculta la captura activa y conserva los registros históricos en solo lectura.
+                </p>
+                <div className="specialty-modules-clusters">
+                  {(
+                    [
+                      [
+                        { id: "pediatrics", label: "Pediatría", parent: null, parentLabel: null },
+                        { id: "neonatology", label: "Neonatología", parent: "pediatrics", parentLabel: "Pediatría" },
+                        { id: "adolescent_medicine", label: "Medicina del Adolescente", parent: "pediatrics", parentLabel: "Pediatría" },
+                      ],
+                      [
+                        { id: "dentistry", label: "Odontología", parent: null, parentLabel: null },
+                        { id: "orthodontics", label: "Ortodoncia", parent: "dentistry", parentLabel: "Odontología" },
+                        { id: "endodontics", label: "Endodoncia", parent: "dentistry", parentLabel: "Odontología" },
+                      ],
+                      [
+                        { id: "pediatric_dentistry", label: "Odontopediatría · Activa Pediatría y Odontología", parent: null, parentLabel: null },
+                      ],
+                    ] as { id: SpecialtyModule; label: string; parent: SpecialtyModule | null; parentLabel: string | null }[][]
+                  ).map((cluster, clusterIdx) => (
+                    <div
+                      key={clusterIdx}
+                      className={`specialty-module-cluster${cluster.length === 1 ? " specialty-module-cluster--wide" : ""}`}
+                    >
+                      {cluster.map((item) => {
+                        const parentMissing = item.parent !== null && !modules.includes(item.parent);
+                        const inputId = `specialty-module-${item.id}`;
+                        const depId = `specialty-module-dep-${item.id}`;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`specialty-module-row${item.parent ? " specialty-module-row--child" : ""}`}
+                            data-disabled={parentMissing ? "true" : undefined}
+                          >
+                            <input
+                              id={inputId}
+                              name={`specialtyModule_${item.id}`}
+                              type="checkbox"
+                              checked={modules.includes(item.id)}
+                              disabled={parentMissing}
+                              aria-describedby={parentMissing ? depId : undefined}
+                              onChange={(e) => setModules((prev) => toggleSpecialtyModule(prev, item.id, e.target.checked))}
+                            />
+                            <label htmlFor={inputId}>{item.label}</label>
+                            {parentMissing && item.parentLabel && (
+                              <span id={depId} className="specialty-module-dep">
+                                Requiere {item.parentLabel}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+            </fieldset>
+
+            <div className="settings-form-footer">
+              {!canManage ? (
+                <p className="muted">Tu acceso permite solo lectura de estos datos.</p>
+              ) : dirty ? (
+                <p className="muted">Tienes cambios pendientes por guardar en la consulta.</p>
+              ) : null}
+              <button
+                type="submit"
+                className="btn btn--primary"
+                disabled={!canManage || saving !== null || !dirty}
+              >
+                {saving === "details" ? "Guardando…" : "Guardar datos de cuenta"}
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section className="settings-panel" aria-labelledby={`${baseId}-local-title`}>
+          <div className="settings-block-head">
+            <div className="settings-block-head-copy">
+              <h2 id={`${baseId}-local-title`}>Preferencias de este dispositivo</h2>
+              <p>Se guardan localmente en este equipo sin necesidad de conexión.</p>
+            </div>
+            <span className="badge badge--local">Local</span>
+          </div>
+
+          <label className="settings-check-row" htmlFor={`${baseId}-show-inactive`}>
+            <input
+              id={`${baseId}-show-inactive`}
+              name="servicesShowInactive"
+              type="checkbox"
+              checked={showInactive}
+              onChange={(event) => void toggleShowInactive(event.target.checked)}
+            />
+            <span>Mostrar servicios inactivos en el catálogo</span>
+          </label>
+
+          <div className="settings-grid-2">
+            <div className="field">
+              <label htmlFor="account-hour-format">Formato de hora en este dispositivo</label>
+              <select
+                id="account-hour-format"
+                name="hourFormat"
+                value={hourFormat}
+                onChange={(event) => void changeHourFormat(event.target.value as HourFormat)}
+              >
+                <option value="24">24 horas</option>
+                <option value="12">12 horas</option>
+              </select>
+            </div>
+
+            <div className="settings-meta-box">
+              <span className="settings-meta-box-label">Tema</span>
+              <span className="settings-meta-box-value">Claro</span>
+              <small className="muted">
+                Único tema implementado. Otras opciones llegarán con la decisión de diseño correspondiente.
+              </small>
+            </div>
+          </div>
+        </section>
       </div>
 
-      <Modal open={blocker.state === "blocked"} onClose={() => blocker.reset?.()} alert labelledBy="descartar-cuenta">
-        <h2 id="descartar-cuenta" style={{ fontSize: 20 }}>Cambios sin guardar</h2>
+      <Modal
+        open={blocker.state === "blocked"}
+        title="Cambios sin guardar"
+        onClose={() => blocker.reset?.()}
+        alert
+      >
         <p className="muted">Si sales ahora, los cambios de la cuenta no se guardarán.</p>
-        <div className="toolbar">
+        <div className="dialog-actions">
           <button type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
             Seguir editando
           </button>

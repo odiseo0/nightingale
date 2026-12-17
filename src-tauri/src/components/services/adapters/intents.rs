@@ -13,7 +13,7 @@ pub(super) struct Intent {
 }
 
 pub(super) fn load(c: &Connection, s: &OperationContext) -> Result<Vec<Intent>> {
-    let mut q = c.prepare("SELECT operation_id,entity_type,professional_id,service_id,action,expected_version,draft,created_at FROM service_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_offer',professional_id,service_id,action,expected_version,draft,created_at FROM service_offer_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY created_at,operation_id").map_err(storage_error)?;
+    let mut q = c.prepare("SELECT operation_id,entity_type,professional_id,service_id,action,expected_version,draft,created_at FROM service_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_offer',professional_id,service_id,action,expected_version,draft,created_at FROM service_offer_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_price',professional_id,service_id,action,expected_version,draft,created_at FROM service_price_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY created_at,operation_id").map_err(storage_error)?;
     let rows = q
         .query_map(
             params![
@@ -107,6 +107,13 @@ fn projected_version(c: &Connection, s: &OperationContext, intent: &Intent) -> R
                     && v.professional_id == intent.professional
             })
             .map(|v| v.version),
+        "service_price" => read_prices(c, s)?
+            .iter()
+            .find(|v| {
+                Some(v.service_id.as_str()) == intent.service.as_deref()
+                    && v.professional_id == intent.professional
+            })
+            .map(|v| v.version),
         "service_offer" => read_offers(c, s)?
             .iter()
             .find(|v| {
@@ -149,6 +156,8 @@ pub(super) fn resolve(c: &Connection, access: &AccountAccess) -> Result<()> {
             // operation and receipt remain owned by sync, including failed intents.
             let sql = if intent.kind == "service_offer" {
                 "DELETE FROM service_offer_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4"
+            } else if intent.kind == "service_price" {
+                "DELETE FROM service_price_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4"
             } else {
                 "DELETE FROM service_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4"
             };
@@ -187,6 +196,11 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
             .into_iter()
             .map(|v| (v.service_id.clone(), row(Some(v))))
             .collect();
+    let mut prices: BTreeMap<String, CatalogRow<ServicePriceView, ServicePriceDraft>> =
+        read_prices(c, s)?
+            .into_iter()
+            .map(|v| (v.service_id.clone(), row(Some(v))))
+            .collect();
     let mut offers: BTreeMap<(String, String), CatalogRow<ServiceOfferView, ServiceOfferDraft>> =
         read_offers(c, s)?
             .into_iter()
@@ -208,6 +222,15 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
             "service" => {
                 let d: ServiceDraft = draft(intent.draft)?;
                 let entry = services
+                    .entry(d.service_id.clone())
+                    .or_insert_with(|| row(None));
+                entry.provisional = Some(d);
+                entry.is_provisional = true;
+                entry.local_changes.push(state);
+            }
+            "service_price" => {
+                let d: ServicePriceDraft = draft(intent.draft)?;
+                let entry = prices
                     .entry(d.service_id.clone())
                     .or_insert_with(|| row(None));
                 entry.provisional = Some(d);
@@ -242,6 +265,7 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
     }
     Ok(CatalogScreen {
         services: services.into_values().collect(),
+        prices: prices.into_values().collect(),
         offers: offers.into_values().collect(),
         professionals: professionals.into_values().collect(),
         can_manage: access.role == crate::components::identity::domain::AccessRole::Owner

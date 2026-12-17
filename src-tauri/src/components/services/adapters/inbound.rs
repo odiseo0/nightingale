@@ -79,6 +79,15 @@ pub struct ServiceStatusRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetServicePriceRequest {
+    pub service_id: String,
+    pub expected_version: i64,
+    pub amount: String,
+    pub currency: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OfferServiceRequest {
     pub professional_id: String,
     pub service_id: String,
@@ -163,6 +172,21 @@ pub fn services_set_service_status(
             request.service_id.try_into()?,
             request.expected_version,
             Status::try_from(request.status.as_str())?,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn services_set_service_price(
+    connection: State<Mutex<Connection>>,
+    request: SetServicePriceRequest,
+) -> Result<LocalMutationResult> {
+    run(&mut *connection.lock().map_err(|_| locked())?, |cases| {
+        cases.set_service_price(
+            request.service_id.try_into()?,
+            request.expected_version,
+            ServicePriceAmount::parse(&request.amount)?,
+            Currency::try_from(request.currency.as_str())?,
         )
     })
 }

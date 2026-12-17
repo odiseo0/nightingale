@@ -268,8 +268,7 @@ impl ClinicalRecords<'_> {
                 patient_id,
             )?
         {
-            let dep =
-                OperationId::try_from(op_str).map_err(|_| ClinicalError::validation())?;
+            let dep = OperationId::try_from(op_str).map_err(|_| ClinicalError::validation())?;
             if !depends_on.contains(&dep) {
                 depends_on.push(dep);
             }
@@ -386,7 +385,13 @@ impl ClinicalRecords<'_> {
         let Some(id) = entity_id else {
             return Ok(None);
         };
-        let view = read_entity_kind(self.connection, &self.access.context, table, entity_type, id)?;
+        let view = read_entity_kind(
+            self.connection,
+            &self.access.context,
+            table,
+            entity_type,
+            id,
+        )?;
         view.provisional
             .map(|p| OperationId::try_from(p.operation_id).map_err(|_| ClinicalError::validation()))
             .transpose()

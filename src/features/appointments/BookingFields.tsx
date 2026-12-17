@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { CircleNotch, Info, Plus, Warning } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
+import TimePicker from "../../components/primitives/TimePicker";
 import type { ProfileState, ServiceOfferView } from "../../shared/api/appointments";
 import {
   listPatients,
@@ -9,12 +10,14 @@ import {
   type ProfileState as PatientProfileState,
   type RelationshipView,
 } from "../../shared/api/patients";
+import { formatDisplayTime24or12 } from "../../shared/ui/format";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
 import {
   computeEndClock,
   patientIdentityLine,
   suggestedStartClocks,
 } from "./booking-helpers";
+import { getDisplayHourFormat } from "./presentation";
 import type { AvailabilityState } from "./AvailabilityPicker";
 
 export interface ResponsibleState {
@@ -48,7 +51,7 @@ interface Props {
   onRetryContacts: () => void;
   availability: AvailabilityState;
   onRetryAvailability: () => void;
-  onRegisterPatient: () => void;
+  onRegisterPatient: (currentQuery?: string) => void;
   patientQueryRef?: RefObject<HTMLInputElement | null>;
   serviceSelectRef?: RefObject<HTMLSelectElement | null>;
   dateInputRef?: RefObject<HTMLButtonElement | null>;
@@ -167,6 +170,14 @@ export default function BookingFields({
   const shownMatches = matches.slice(0, 5);
   const durationMinutes = offer?.effectiveDurationMinutes ?? 0;
   const endClock = computeEndClock(startClock, durationMinutes);
+  const hourFormat = getDisplayHourFormat();
+  const formatClockLabel = (clock: string) => {
+    if (!clock) return "—";
+    if (clock === "24:00") return "24:00";
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock);
+    if (!match) return clock;
+    return formatDisplayTime24or12(Number(match[1]), Number(match[2]), hourFormat);
+  };
 
   const suggestedTimes =
     availability.status === "ready" && durationMinutes > 0
@@ -227,20 +238,28 @@ export default function BookingFields({
             </div>
           ) : (
             <div className="od-stack">
-              <label className="field-label" htmlFor="booking-patient-query">
-                <span>Buscar paciente</span>
-                <input
-                  id="booking-patient-query"
-                  ref={activeQueryRef}
-                  type="search"
-                  className="input-text"
-                  autoComplete="off"
-                  placeholder="Nombre, teléfono o documento"
-                  value={query}
-                  aria-invalid={patientError || undefined}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-              </label>
+              <div className="booking-patient-header">
+                <label htmlFor="booking-patient-query">Buscar paciente</label>
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button booking-register"
+                  onClick={() => onRegisterPatient(query)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Registrar paciente
+                </button>
+              </div>
+              <input
+                id="booking-patient-query"
+                ref={activeQueryRef}
+                type="search"
+                className="input-text"
+                autoComplete="off"
+                placeholder="Nombre, teléfono o documento"
+                value={query}
+                aria-invalid={patientError || undefined}
+                onChange={(event) => setQuery(event.target.value)}
+              />
 
               {query.trim() && (
                 <p
@@ -305,15 +324,6 @@ export default function BookingFields({
                   })}
                 </ul>
               )}
-
-              <button
-                type="button"
-                className="btn btn--subtle small-button booking-register"
-                onClick={onRegisterPatient}
-              >
-                <Plus size={16} aria-hidden="true" />
-                Registrar paciente
-              </button>
             </div>
           )}
 
@@ -369,6 +379,7 @@ export default function BookingFields({
               className="input-text booking-reason"
               rows={2}
               maxLength={240}
+              placeholder="Ej. Control general, evaluación inicial…"
               value={bookingReason}
               onChange={(event) => onBookingReasonChange(event.target.value)}
             />
@@ -473,7 +484,7 @@ export default function BookingFields({
                     aria-pressed={clock === startClock}
                     onClick={() => onStartClockChange(clock)}
                   >
-                    {clock}
+                    {formatClockLabel(clock)}
                   </button>
                 ))}
               </div>
@@ -497,26 +508,24 @@ export default function BookingFields({
         </div>
 
         <div className="field-pair">
-          <label className="field-label" htmlFor="booking-start">
-            <span>Desde</span>
-            <input
+          <div className="field-label">
+            <label htmlFor="booking-start">Desde</label>
+            <TimePicker
               id="booking-start"
-              type="time"
-              className="input-text tabular"
               required
               value={startClock}
               aria-invalid={startError || undefined}
-              onChange={(event) => onStartClockChange(event.target.value)}
+              onChange={onStartClockChange}
             />
-          </label>
+          </div>
           <label className="field-label" htmlFor="booking-end">
             <span>Hasta</span>
             <input
               id="booking-end"
-              type={endClock === "24:00" ? "text" : "time"}
-              className="input-text tabular"
+              type="text"
+              className="input-text tabular booking-time-readonly"
               readOnly
-              value={endClock}
+              value={formatClockLabel(endClock)}
             />
           </label>
         </div>
@@ -526,7 +535,7 @@ export default function BookingFields({
           startClock &&
           !slotFitsAvailability && (
             <p className="small booking-time-message" role="status">
-              No hay {durationMinutes} min libres desde las {startClock}. Elige otra hora.
+              No hay {durationMinutes} min libres desde las {formatClockLabel(startClock)}. Elige otra hora.
             </p>
           )}
       </fieldset>

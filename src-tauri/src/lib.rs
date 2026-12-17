@@ -59,6 +59,7 @@ pub fn run() {
             components::services::adapters::inbound::services_create_service,
             components::services::adapters::inbound::services_update_service,
             components::services::adapters::inbound::services_set_service_status,
+            components::services::adapters::inbound::services_set_service_price,
             components::services::adapters::inbound::services_offer_service,
             components::services::adapters::inbound::services_update_service_offer,
             components::services::adapters::inbound::services_set_service_offer_status,

@@ -3,9 +3,14 @@ export { getPreferences as getCatalogPreferences } from "./account";
 export { syncNow as syncCatalog } from "./identity";
 
 export type CatalogStatus = "active" | "inactive";
+export type ServiceCurrency = "USD" | "VES";
 export interface ServiceView {
   serviceId: string; professionalId: string; name: string;
   defaultDurationMinutes: number; status: CatalogStatus; version: number;
+}
+export interface ServicePriceView {
+  serviceId: string; professionalId: string; amount: string;
+  currency: ServiceCurrency; version: number;
 }
 export interface ServiceOfferView {
   professionalId: string; serviceId: string; name: string;
@@ -17,6 +22,7 @@ export interface ProfessionalView {
   professionalId: string; userId: string; publicName: string; status: CatalogStatus; version: number;
 }
 export type ServiceDraft = Omit<ServiceView, "version">;
+export type ServicePriceDraft = Omit<ServicePriceView, "version">;
 export type ServiceOfferDraft = Pick<ServiceOfferView, "professionalId" | "serviceId" | "durationMinutesOverride" | "status">;
 export type ProfessionalDraft = Pick<ProfessionalView, "professionalId" | "publicName">;
 export interface LocalChange {
@@ -29,12 +35,13 @@ export interface CatalogRow<T, D> {
 }
 export interface CatalogScreen {
   services: CatalogRow<ServiceView, ServiceDraft>[];
+  prices: CatalogRow<ServicePriceView, ServicePriceDraft>[];
   offers: CatalogRow<ServiceOfferView, ServiceOfferDraft>[];
   professionals: CatalogRow<ProfessionalView, ProfessionalDraft>[];
   canManage: boolean;
 }
 export interface LocalMutationResult {
-  operationId: string; entityType: "service" | "service_offer" | "professional";
+  operationId: string; entityType: "service" | "service_price" | "service_offer" | "professional";
   entityKey: string | { professionalId: string; serviceId: string }; syncStatus: "pending";
 }
 export type ServicePatch = Partial<Pick<ServiceView, "name" | "defaultDurationMinutes">>;
@@ -46,6 +53,8 @@ export const updateService = (request: { serviceId: string; expectedVersion: num
   invoke<LocalMutationResult>("services_update_service", { request });
 export const setServiceStatus = (request: { serviceId: string; expectedVersion: number; status: CatalogStatus }) =>
   invoke<LocalMutationResult>("services_set_service_status", { request });
+export const setServicePrice = (request: { serviceId: string; expectedVersion: number; amount: string; currency: ServiceCurrency }) =>
+  invoke<LocalMutationResult>("services_set_service_price", { request });
 export const offerService = (request: { professionalId: string; serviceId: string; durationMinutesOverride?: number | null }) =>
   invoke<LocalMutationResult>("services_offer_service", { request });
 export const updateServiceOffer = (request: { professionalId: string; serviceId: string; expectedVersion: number; durationMinutesOverride: number | null }) =>

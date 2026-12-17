@@ -23,6 +23,7 @@ fn main() {
             "services_create_service",
             "services_update_service",
             "services_set_service_status",
+            "services_set_service_price",
             "services_offer_service",
             "services_update_service_offer",
             "services_set_service_offer_status",

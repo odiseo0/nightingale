@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import {
   computeEndClock,
@@ -257,4 +258,36 @@ test("DESIGN.md / MWG guards: App.css has no pure white and AppointmentDetail ke
   const detail = readFileSync("src/features/appointments/AppointmentDetail.tsx", "utf8");
   assert.equal(detail.includes("badge--local"), false);
   assert.equal(detail.includes("needsReviewOf(row)"), true);
+});
+
+test("UI/UX upgrades: custom TimePicker, non-resizable booking textarea, fixed-footer paginated templates modal, and inline patient registration", () => {
+  const walkTsx = (dir) => {
+    const out = [];
+    for (const entry of readdirSync(dir)) {
+      const full = path.join(dir, entry);
+      if (statSync(full).isDirectory()) out.push(...walkTsx(full));
+      else if (full.endsWith(".tsx") || full.endsWith(".ts")) out.push(full);
+    }
+    return out;
+  };
+  for (const file of walkTsx("src")) {
+    const src = readFileSync(file, "utf8");
+    assert.doesNotMatch(src, /type="time"/, `Native time input remains in ${file}`);
+  }
+
+  const timePicker = readFileSync("src/components/primitives/TimePicker.tsx", "utf8");
+  assert.match(timePicker, /popover="auto"/);
+  assert.match(timePicker, /formatDisplayTime24or12/);
+
+  const css = readFileSync("src/App.css", "utf8");
+  assert.doesNotMatch(css, /resize:\s*vertical/);
+  assert.match(css, /\.booking-reason\s*\{[^}]*resize:\s*none;/);
+
+  const templatesModal = readFileSync("src/features/inventory/InventoryTemplatesModal.tsx", "utf8");
+  assert.match(templatesModal, /footer=\{/);
+  assert.match(templatesModal, /PAGE_SIZE/);
+
+  const bookingForm = readFileSync("src/features/appointments/BookingForm.tsx", "utf8");
+  assert.match(bookingForm, /InlinePatientRegisterForm/);
+  assert.doesNotMatch(bookingForm, /\/pacientes\/nueva/);
 });

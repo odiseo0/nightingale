@@ -1,4 +1,6 @@
-use super::super::domain::{DurationMinutes, OfferKey, ProfessionalId, ServiceId};
+use super::super::domain::{
+    Currency, DurationMinutes, OfferKey, ProfessionalId, ServiceId, ServicePriceAmount,
+};
 use crate::{
     components::sync::{
         adapters::remote_models::{AccountResponseStatus, ProjectionId, RemoteState},
@@ -36,6 +38,7 @@ impl RemoteProjector for ServicesProjector {
     fn reset(&self, tx: &Transaction, s: &OperationContext) -> Result<()> {
         for table in [
             "service_catalog_view",
+            "service_price_view",
             "service_offer_view",
             "professional_view",
         ] {
@@ -60,6 +63,12 @@ impl RemoteProjector for ServicesProjector {
                     DurationMinutes::new(v.default_duration_minutes)?;
                     tx.execute("INSERT INTO service_catalog_view (account_id,user_id,device_id,service_id,professional_id,name,default_duration_minutes,status,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(account_id,user_id,device_id,service_id) DO UPDATE SET professional_id=excluded.professional_id,name=excluded.name,default_duration_minutes=excluded.default_duration_minutes,status=excluded.status,version=excluded.version WHERE excluded.version>service_catalog_view.version",
                         params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id(&v.id),id(&v.professional_id),v.name,v.default_duration_minutes,status(&v.status),v.version]).map_err(storage_error)?;
+                }
+                RemoteState::ServicePrice(v) => {
+                    let amount = ServicePriceAmount::parse(&v.amount)?;
+                    let currency = Currency::try_from(v.currency.as_str())?;
+                    tx.execute("INSERT INTO service_price_view (account_id,user_id,device_id,service_id,professional_id,amount,currency,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(account_id,user_id,device_id,service_id) DO UPDATE SET professional_id=excluded.professional_id,amount=excluded.amount,currency=excluded.currency,version=excluded.version WHERE excluded.version>service_price_view.version",
+                        params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id(&v.service_id),id(&v.professional_id),amount.as_str(),currency.as_str(),v.version]).map_err(storage_error)?;
                 }
                 RemoteState::ServiceOffer(v) => {
                     if id(&v.account_id) != s.account_id.as_str() {
@@ -103,6 +112,10 @@ impl RemoteProjector for ServicesProjector {
                 EntityType::Service => {
                     let service = ServiceId::try_from(key(entity_key)?)?;
                     tx.execute("DELETE FROM service_catalog_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND service_id=?4",params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),service.as_str()]).map_err(storage_error)?;
+                }
+                EntityType::ServicePrice => {
+                    let service = ServiceId::try_from(key(entity_key)?)?;
+                    tx.execute("DELETE FROM service_price_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND service_id=?4",params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),service.as_str()]).map_err(storage_error)?;
                 }
                 EntityType::Professional => {
                     let professional = ProfessionalId::try_from(key(entity_key)?)?;

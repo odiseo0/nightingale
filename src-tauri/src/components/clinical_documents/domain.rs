@@ -1174,11 +1174,8 @@ impl CreateParentGuidanceDraftInput {
         let patient_id = validate_uuid_v7(&self.patient_id, "El paciente")?;
         let appointment_id = validate_optional_uuid_v7(&self.appointment_id, "La cita")?;
         let encounter_id = validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?;
-        let safety_netting_notes = nonblank_optional(
-            &self.safety_netting_notes,
-            2000,
-            "Los signos de alarma",
-        )?;
+        let safety_netting_notes =
+            nonblank_optional(&self.safety_netting_notes, 2000, "Los signos de alarma")?;
         let anticipatory_guidance_notes = nonblank_optional(
             &self.anticipatory_guidance_notes,
             2000,
@@ -1225,11 +1222,7 @@ impl UpdateParentGuidanceDraftInput {
         };
         let anticipatory_guidance_notes = match &self.anticipatory_guidance_notes {
             None => None,
-            Some(inner) => Some(nonblank_optional(
-                inner,
-                2000,
-                "Las guías anticipatorias",
-            )?),
+            Some(inner) => Some(nonblank_optional(inner, 2000, "Las guías anticipatorias")?),
         };
         let general_instructions = match &self.general_instructions {
             None => None,

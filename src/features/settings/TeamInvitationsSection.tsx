@@ -88,14 +88,18 @@ export default function TeamInvitationsSection({
   }
 
   return (
-    <section className="chart-section-panel card" aria-label="Invitaciones de asistentes">
-      <h2>Invitaciones de asistentes</h2>
-      <p className="muted">
-        Nightingale API identifica al usuario invitado mediante su UUID de identidad. Todas las acciones de invitación requieren conexión.
-      </p>
+    <section className="settings-panel" aria-label="Invitaciones de asistentes">
+      <div className="settings-block-head">
+        <div className="settings-block-head-copy">
+          <h2>Invitaciones de asistentes</h2>
+          <p>
+            Nightingale API identifica al usuario invitado mediante su UUID de identidad. Todas las acciones de invitación requieren conexión.
+          </p>
+        </div>
+      </div>
 
-      <form className="clinical-editor-form" onSubmit={(e) => void handleFormSubmit(e)}>
-        <div className="clinical-editor-grid">
+      <form className="settings-form" onSubmit={(e) => void handleFormSubmit(e)}>
+        <div className="settings-grid-2">
           <div className="field">
             <label htmlFor="team-invitee-user-id">UUID del usuario a invitar</label>
             <input
@@ -110,7 +114,8 @@ export default function TeamInvitationsSection({
             />
           </div>
         </div>
-        <div className="dialog-actions">
+        <div className="settings-form-footer">
+          <p className="muted">El invitado aceptará la invitación desde su propio acceso.</p>
           <button type="submit" className="btn btn--primary" disabled={sending}>
             {sending ? "Enviando..." : "Enviar invitación"}
           </button>
@@ -137,9 +142,22 @@ export default function TeamInvitationsSection({
               {invitations.map((inv) => (
                 <tr key={inv.id}>
                   <th scope="row">{inv.inviteeUserId}</th>
-                  <td>{invitationStatusLabels[inv.status]}</td>
-                  <td>{inv.expiresAt.slice(0, 10)}</td>
-                  <td>{inv.version}</td>
+                  <td>
+                    <span
+                      className="badge"
+                      data-tone={
+                        inv.status === "accepted"
+                          ? "green"
+                          : inv.status === "pending"
+                            ? "amber"
+                            : "neutral"
+                      }
+                    >
+                      {invitationStatusLabels[inv.status]}
+                    </span>
+                  </td>
+                  <td className="num">{inv.expiresAt.slice(0, 10)}</td>
+                  <td className="num">{inv.version}</td>
                   <td>
                     {inv.status === "pending" && (
                       <button

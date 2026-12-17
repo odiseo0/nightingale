@@ -975,26 +975,24 @@ impl app::ScheduleAvailabilityQuery for SqliteSchedulingRepository<'_> {
             Ok(Some(stored)) => {
                 let window = stored.window;
                 let window = window.get("window").unwrap_or(&window);
-                let parse_bound = |primary: Option<&str>, fallback: Option<&str>| -> Option<jiff::Timestamp> {
-                    if let Some(raw) = primary {
-                        if let Ok(ts) = raw.parse::<jiff::Timestamp>() {
-                            return Some(ts);
+                let parse_bound =
+                    |primary: Option<&str>, fallback: Option<&str>| -> Option<jiff::Timestamp> {
+                        if let Some(raw) = primary {
+                            if let Ok(ts) = raw.parse::<jiff::Timestamp>() {
+                                return Some(ts);
+                            }
                         }
-                    }
-                    if let Some(raw) = fallback {
-                        if let Ok(ts) = raw.parse::<jiff::Timestamp>() {
-                            return Some(ts);
+                        if let Some(raw) = fallback {
+                            if let Ok(ts) = raw.parse::<jiff::Timestamp>() {
+                                return Some(ts);
+                            }
                         }
-                    }
-                    let raw = primary?;
-                    let date = raw.parse::<jiff::civil::Date>().ok()?;
-                    let tz = jiff::tz::TimeZone::get(&account.time_zone)
-                        .unwrap_or(jiff::tz::TimeZone::UTC);
-                    date.at(0, 0, 0, 0)
-                        .to_zoned(tz)
-                        .ok()
-                        .map(|z| z.timestamp())
-                };
+                        let raw = primary?;
+                        let date = raw.parse::<jiff::civil::Date>().ok()?;
+                        let tz = jiff::tz::TimeZone::get(&account.time_zone)
+                            .unwrap_or(jiff::tz::TimeZone::UTC);
+                        date.at(0, 0, 0, 0).to_zoned(tz).ok().map(|z| z.timestamp())
+                    };
                 let from = parse_bound(
                     window
                         .get("appointmentsFrom")

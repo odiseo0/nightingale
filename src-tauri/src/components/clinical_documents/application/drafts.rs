@@ -429,7 +429,8 @@ pub fn update_prescription_draft(
         ));
     }
 
-    let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    let (expected_version, mut depends_on) =
+        resolve_update_base(connection, access, &current, base)?;
     attach_link_dependencies(
         connection,
         access,
@@ -505,7 +506,8 @@ pub fn update_diagnostic_order_draft(
         ));
     }
 
-    let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    let (expected_version, mut depends_on) =
+        resolve_update_base(connection, access, &current, base)?;
     attach_link_dependencies(
         connection,
         access,
@@ -656,7 +658,8 @@ pub fn update_informed_consent_draft(
         ));
     }
 
-    let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    let (expected_version, mut depends_on) =
+        resolve_update_base(connection, access, &current, base)?;
     attach_link_dependencies(
         connection,
         access,
@@ -813,7 +816,8 @@ pub fn update_parent_guidance_draft(
         ));
     }
 
-    let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    let (expected_version, mut depends_on) =
+        resolve_update_base(connection, access, &current, base)?;
     attach_link_dependencies(
         connection,
         access,
@@ -839,8 +843,7 @@ pub fn update_parent_guidance_draft(
     if let Some(instructions) = &validated.general_instructions {
         next_state.general_instructions = instructions.clone();
     }
-    if next_state.safety_netting_notes.is_none()
-        && next_state.anticipatory_guidance_notes.is_none()
+    if next_state.safety_netting_notes.is_none() && next_state.anticipatory_guidance_notes.is_none()
     {
         return Err(ClinicalDocumentError::validation(
             "La guía para padres requiere signos de alarma o guías anticipatorias",

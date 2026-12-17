@@ -208,9 +208,15 @@ fn validate_screening(screening: &PediatricScreening) -> Result<()> {
                 ScreeningRiskBand::Medium if parsed <= 4.0 || parsed > 14.0 => {
                     return Err(ClinicalError::validation());
                 }
-                ScreeningRiskBand::High if parsed <= 14.0 => return Err(ClinicalError::validation()),
-                ScreeningRiskBand::Pass if parsed >= 10.0 => return Err(ClinicalError::validation()),
-                ScreeningRiskBand::Refer if parsed < 10.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::High if parsed <= 14.0 => {
+                    return Err(ClinicalError::validation());
+                }
+                ScreeningRiskBand::Pass if parsed >= 10.0 => {
+                    return Err(ClinicalError::validation());
+                }
+                ScreeningRiskBand::Refer if parsed < 10.0 => {
+                    return Err(ClinicalError::validation());
+                }
                 _ => {}
             },
             ScreeningInstrumentCode::Epds => match screening.risk_band {
@@ -218,9 +224,15 @@ fn validate_screening(screening: &PediatricScreening) -> Result<()> {
                 ScreeningRiskBand::Medium if parsed <= 9.0 || parsed > 12.0 => {
                     return Err(ClinicalError::validation());
                 }
-                ScreeningRiskBand::High if parsed <= 12.0 => return Err(ClinicalError::validation()),
-                ScreeningRiskBand::Pass if parsed >= 10.0 => return Err(ClinicalError::validation()),
-                ScreeningRiskBand::Refer if parsed < 10.0 => return Err(ClinicalError::validation()),
+                ScreeningRiskBand::High if parsed <= 12.0 => {
+                    return Err(ClinicalError::validation());
+                }
+                ScreeningRiskBand::Pass if parsed >= 10.0 => {
+                    return Err(ClinicalError::validation());
+                }
+                ScreeningRiskBand::Refer if parsed < 10.0 => {
+                    return Err(ClinicalError::validation());
+                }
                 _ => {}
             },
             ScreeningInstrumentCode::Asq3 => {}
@@ -686,7 +698,8 @@ mod tests {
             context: scope.clone(),
             role: AccessRole::Owner,
             status: AccessStatus::Active,
-            allowed_actions: crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
+            allowed_actions:
+                crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
             clinical_permissions: Some(perms),
             clinical_document_permissions: None,
             inventory_permissions: None,

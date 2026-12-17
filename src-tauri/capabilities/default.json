@@ -26,6 +26,7 @@
     "allow-services-create-service",
     "allow-services-update-service",
     "allow-services-set-service-status",
+    "allow-services-set-service-price",
     "allow-services-offer-service",
     "allow-services-update-service-offer",
     "allow-services-set-service-offer-status",

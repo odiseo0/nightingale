@@ -299,7 +299,10 @@ pub fn compute_local_growth(
     records.authorize(Section::Measurements, ClinicalLevel::Read)?;
     let ds = dataset()?;
     let (birth_date_str, _) = records.patient_reference(patient_id)?;
-    let profile = if records.authorize(Section::Profile, ClinicalLevel::Read).is_ok() {
+    let profile = if records
+        .authorize(Section::Profile, ClinicalLevel::Read)
+        .is_ok()
+    {
         let profile_view = read_entity(
             records.connection,
             &records.access.context,
@@ -736,8 +739,7 @@ pub fn evaluate_growth_signals(
                     signals.push(GrowthSignalDto {
                         code: "neonatal_weight_recovery_delayed".into(),
                         severity: "info".into(),
-                        message: "Peso aún por debajo del peso al nacer desde el día 14."
-                            .into(),
+                        message: "Peso aún por debajo del peso al nacer desde el día 14.".into(),
                         measured_at: Some(pt.measured_at.clone()),
                     });
                 }
@@ -748,7 +750,10 @@ pub fn evaluate_growth_signals(
     let valid_pct_points: Vec<&GrowthPointDto> =
         points.iter().filter(|pt| pt.percentile.is_some()).collect();
     if let Some((first_pt, rest)) = valid_pct_points.split_first()
-        && let Some(first_p) = first_pt.percentile.as_deref().and_then(|s| s.parse::<f64>().ok())
+        && let Some(first_p) = first_pt
+            .percentile
+            .as_deref()
+            .and_then(|s| s.parse::<f64>().ok())
     {
         let mut peak_pt = *first_pt;
         let mut peak_lane = percentile_lane_index(first_p) as isize;
@@ -1252,7 +1257,10 @@ pub fn compute_local_pediatric_vitals(
     let birth_date = birth_date_str
         .as_deref()
         .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
-    let profile = if records.authorize(Section::Profile, ClinicalLevel::Read).is_ok() {
+    let profile = if records
+        .authorize(Section::Profile, ClinicalLevel::Read)
+        .is_ok()
+    {
         let profile_view = read_entity(
             records.connection,
             &records.access.context,
@@ -1445,7 +1453,8 @@ mod tests {
             context: scope.clone(),
             role: AccessRole::Owner,
             status: AccessStatus::Active,
-            allowed_actions: crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
+            allowed_actions:
+                crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
             clinical_permissions: Some(serde_json::from_value(full_perms_val).unwrap()),
             clinical_document_permissions: None,
             inventory_permissions: None,

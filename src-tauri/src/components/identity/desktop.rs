@@ -360,7 +360,11 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
         Err(super::application::ActivationFailure::Credential(
             crate::components::devices::activation::CredentialFailure::Remote(ref err),
         )) if err.status == Some(401) && session.refresh.is_some() => {
-            let auth = IdentityAPI(&http).auth_config().await.map_err(failed)?.value;
+            let auth = IdentityAPI(&http)
+                .auth_config()
+                .await
+                .map_err(failed)?
+                .value;
             let provider = OidcProvider::discover(&auth, &http).await.map_err(failed)?;
             session = provider.refresh(&session, &http).await.map_err(failed)?;
             session

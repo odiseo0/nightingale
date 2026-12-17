@@ -1,0 +1,622 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, CircleNotch, Plus, Trash } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
+import type { ProfileState as BookingProfileState } from "../../shared/api/appointments";
+import {
+  createContactPerson,
+  createPatientContactRelationship,
+  getPatient,
+  listContacts,
+  registerPatient,
+  visibleOf,
+  type ContactState,
+  type EntityRow,
+} from "../../shared/api/patients";
+import { isStrictCivilDate } from "../../shared/ui/format";
+import { documentTypeLabel, relationshipKindLabel, uuidV7 } from "../patients/presentation";
+import { civilMidnightUtc, civilToday, mutationErrorMessage } from "./presentation";
+
+interface IdentifierDraft {
+  id: string;
+  issuingCountry: string;
+  documentType: string;
+  documentNumber: string;
+}
+
+interface Props {
+  zone: string;
+  initialQuery?: string;
+  confirmDiscard?: boolean;
+  onCancelDiscard?: () => void;
+  onConfirmDiscard?: () => void;
+  onCancel: () => void;
+  onRegistered: (patient: BookingProfileState, responsibleContactId?: string | null) => void;
+}
+
+function initialPrefillFromQuery(raw?: string): { fullName: string; documentNumber: string } {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return { fullName: "", documentNumber: "" };
+  const looksLikeDocument = /^[VEJPvejp]-?\d{4,}$/.test(trimmed) || /^\d{5,}$/.test(trimmed);
+  if (looksLikeDocument) {
+    return { fullName: "", documentNumber: trimmed };
+  }
+  return { fullName: trimmed, documentNumber: "" };
+}
+
+/** Registro rápido de paciente dentro del modal de cita (sin cambiar de página). */
+export default function InlinePatientRegisterForm({
+  zone,
+  initialQuery,
+  confirmDiscard = false,
+  onCancelDiscard,
+  onConfirmDiscard,
+  onCancel,
+  onRegistered,
+}: Props) {
+  const prefill = initialPrefillFromQuery(initialQuery);
+  const fieldId = useId();
+  const [basis, setBasis] = useState<"own_document" | "minor_without_document">("own_document");
+  const [fullName, setFullName] = useState(prefill.fullName);
+  const [birthDate, setBirthDate] = useState("");
+  const [phoneCode, setPhoneCode] = useState("+58");
+  const [phone, setPhone] = useState("");
+  const [identifiers, setIdentifiers] = useState<IdentifierDraft[]>([
+    {
+      id: uuidV7(),
+      issuingCountry: "VE",
+      documentType: "national_id",
+      documentNumber: prefill.documentNumber,
+    },
+  ]);
+
+  /* Responsable para menor sin documento */
+  const [contactMode, setContactMode] = useState<"new" | "existing">("new");
+  const [contactQuery, setContactQuery] = useState("");
+  const [contactResults, setContactResults] = useState<EntityRow<ContactState>[]>([]);
+  const [contactResultsState, setContactResultsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+  const [contactName, setContactName] = useState("");
+  const [contactPhoneCode, setContactPhoneCode] = useState("+58");
+  const [contactPhone, setContactPhone] = useState("");
+  const [relationshipKind, setRelationshipKind] = useState("mother");
+  const [validFrom, setValidFrom] = useState(() => civilToday(zone));
+  const [validUntil, setValidUntil] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [createdPatientId, setCreatedPatientId] = useState<string | null>(null);
+  const [createdContactId, setCreatedContactId] = useState<string | null>(null);
+  const [relationshipCreated, setRelationshipCreated] = useState(false);
+
+  const savingRef = useRef(false);
+  const contactGeneration = useRef(0);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    window.requestAnimationFrame(() => {
+      nameInputRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (contactMode !== "existing") return;
+    const request = ++contactGeneration.current;
+    if (!contactQuery.trim()) {
+      setContactResults([]);
+      setContactResultsState("idle");
+      return;
+    }
+    setContactResultsState("loading");
+    const timer = window.setTimeout(() => {
+      listContacts({ q: contactQuery.trim(), status: "active", shows: 8 })
+        .then((page) => {
+          if (request !== contactGeneration.current) return;
+          setContactResults(page.items);
+          setContactResultsState("ready");
+        })
+        .catch(() => {
+          if (request !== contactGeneration.current) return;
+          setContactResults([]);
+          setContactResultsState("error");
+        });
+    }, 250);
+    return () => {
+      contactGeneration.current += 1;
+      window.clearTimeout(timer);
+    };
+  }, [contactMode, contactQuery]);
+
+  function updateIdentifier(index: number, patch: Partial<IdentifierDraft>) {
+    setIdentifiers((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  }
+
+  function validate(): string | null {
+    if (!fullName.trim()) return "Indica el nombre del paciente.";
+    if (basis === "own_document") {
+      if (!phone.trim()) return "Indica el teléfono del paciente (código y número).";
+      const docs = identifiers.filter((i) => i.documentNumber.trim());
+      if (!docs.length) return "Indica al menos un documento declarado.";
+    }
+    if (basis === "minor_without_document") {
+      if (!birthDate) return "Indica la fecha de nacimiento del menor.";
+      if (contactMode === "new" && !contactName.trim()) return "Indica el nombre del responsable.";
+      if (contactMode === "existing" && !selectedContactId) return "Selecciona un contacto existente.";
+      if (contactMode === "new" && !contactPhone.trim()) return "Indica el teléfono del responsable.";
+      if (!isStrictCivilDate(validFrom)) {
+        return "Indica una fecha válida de inicio de vigencia para el vínculo responsable.";
+      }
+      if (validUntil.trim()) {
+        if (!isStrictCivilDate(validUntil)) {
+          return "Indica una fecha válida de fin de vigencia para el vínculo responsable.";
+        }
+        if (validUntil < validFrom) {
+          return "La fecha de fin de vigencia no puede ser anterior al inicio.";
+        }
+      }
+    }
+    return null;
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingRef.current) return;
+    const problem = validate();
+    if (problem) {
+      setFormError(problem);
+      window.requestAnimationFrame(() => errorRef.current?.focus());
+      return;
+    }
+
+    savingRef.current = true;
+    setSaving(true);
+    setFormError(null);
+    let savedPatientId = createdPatientId;
+    let resolvedResponsibleId: string | null = null;
+
+    try {
+      let patientId = createdPatientId;
+      if (!patientId) {
+        setProgress("Guardando la ficha del paciente…");
+        const result = await registerPatient({
+          fullName: fullName.trim(),
+          ...(birthDate ? { birthDate } : {}),
+          ...(basis === "own_document"
+            ? {
+                phoneCode: phoneCode.trim(),
+                phone: phone.trim(),
+                identificationBasis: "own_document",
+                identifiers: identifiers
+                  .filter((i) => i.documentNumber.trim())
+                  .map((i) => ({
+                    id: i.id,
+                    issuingCountry: i.issuingCountry.trim() || "VE",
+                    documentType: i.documentType,
+                    documentNumber: i.documentNumber.trim(),
+                  })),
+              }
+            : { identificationBasis: "minor_without_document" }),
+        });
+        patientId = typeof result.entityKey === "string" ? result.entityKey : null;
+        if (!patientId) throw new Error("sin clave de paciente");
+        savedPatientId = patientId;
+        setCreatedPatientId(patientId);
+      }
+
+      if (basis === "minor_without_document" && !relationshipCreated) {
+        let contactPersonId: string;
+        if (contactMode === "existing") {
+          if (!selectedContactId) throw new Error("sin contacto seleccionado");
+          contactPersonId = selectedContactId;
+        } else if (createdContactId) {
+          contactPersonId = createdContactId;
+        } else {
+          setProgress("Guardando el contacto responsable…");
+          const contact = await createContactPerson({
+            fullName: contactName.trim(),
+            phoneCode: contactPhoneCode.trim(),
+            phone: contactPhone.trim(),
+          });
+          const key = contact.entityKey;
+          let extracted: string | null = null;
+          if (typeof key === "string") extracted = key;
+          else if (key && typeof key === "object" && "contactPersonId" in key) {
+            extracted = String((key as { contactPersonId: unknown }).contactPersonId);
+          }
+          if (!extracted) throw new Error("sin clave de contacto");
+          setCreatedContactId(extracted);
+          contactPersonId = extracted;
+        }
+
+        setProgress("Guardando el vínculo responsable…");
+        const [fromY, fromM, fromD] = validFrom.split("-").map(Number);
+        const [untilY, untilM, untilD] = validUntil.split("-").map(Number);
+        await createPatientContactRelationship({
+          patientId,
+          contactPersonId,
+          relationshipKind,
+          isResponsibleContact: true,
+          validFrom: new Date(civilMidnightUtc(zone, fromY, fromM, fromD)).toISOString(),
+          ...(validUntil
+            ? { validUntil: new Date(civilMidnightUtc(zone, untilY, untilM, untilD)).toISOString() }
+            : {}),
+        });
+        setRelationshipCreated(true);
+        resolvedResponsibleId = contactPersonId;
+      }
+
+      let profile: BookingProfileState | null = null;
+      try {
+        const row = await getPatient(patientId);
+        const state = visibleOf(row);
+        if (state) {
+          profile = {
+            patientId: state.patientId,
+            fullName: state.fullName,
+            birthDate: state.birthDate,
+            phoneCode: state.phoneCode,
+            phone: state.phone,
+            identificationBasis: state.identificationBasis,
+            completionStatus: state.completionStatus,
+            status: state.status,
+          };
+        }
+      } catch {
+        /* respaldo abajo si aún no responde getPatient */
+      }
+
+      onRegistered(
+        profile ?? {
+          patientId,
+          fullName: fullName.trim(),
+          birthDate: birthDate || null,
+          phoneCode: basis === "own_document" ? phoneCode.trim() : null,
+          phone: basis === "own_document" ? phone.trim() : null,
+          identificationBasis: basis,
+          completionStatus: "complete",
+          status: "active",
+        },
+        resolvedResponsibleId,
+      );
+    } catch (saveError: unknown) {
+      const message = mutationErrorMessage(saveError);
+      setFormError(
+        savedPatientId
+          ? `${message} La ficha ya quedó guardada; vuelve a intentar solo los pasos pendientes.`
+          : message,
+      );
+      window.requestAnimationFrame(() => errorRef.current?.focus());
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+      setProgress(null);
+    }
+  }
+
+  return (
+    <form className="booking-form" noValidate onSubmit={(event) => void handleSubmit(event)}>
+      <div className="booking-inline-register-head">
+        <button type="button" className="btn btn--subtle small-button" disabled={saving} onClick={onCancel}>
+          <ArrowLeft size={16} aria-hidden="true" />
+          Volver a la cita
+        </button>
+        <span className="small muted">La ficha se guarda en este equipo y se selecciona al volver.</span>
+      </div>
+
+      <fieldset className="booking-fields">
+        <legend>Perfil del paciente</legend>
+
+        <div className="field-pair">
+          <label className="field-label" htmlFor={`${fieldId}-basis`}>
+            <span>Base de identificación</span>
+            <select
+              id={`${fieldId}-basis`}
+              className="select"
+              value={basis}
+              disabled={Boolean(createdPatientId)}
+              onChange={(event) => setBasis(event.target.value as typeof basis)}
+            >
+              <option value="own_document">Persona con documento propio</option>
+              <option value="minor_without_document">Menor sin documento</option>
+            </select>
+          </label>
+
+          <div className="field-label">
+            <label htmlFor={`${fieldId}-birth`}>
+              Fecha de nacimiento{basis === "minor_without_document" ? " (obligatoria)" : ""}
+            </label>
+            <DatePicker
+              id={`${fieldId}-birth`}
+              timeZone={zone}
+              value={birthDate}
+              max={civilToday(zone)}
+              onChange={setBirthDate}
+            />
+          </div>
+        </div>
+
+        <label className="field-label" htmlFor={`${fieldId}-fullname`}>
+          <span>Nombre completo</span>
+          <input
+            id={`${fieldId}-fullname`}
+            ref={nameInputRef}
+            type="text"
+            className="input-text"
+            value={fullName}
+            onChange={(event) => setFullName(event.target.value)}
+            autoComplete="name"
+            placeholder="Ej. María Fernanda Pérez"
+          />
+        </label>
+      </fieldset>
+
+      {basis === "own_document" && (
+        <fieldset className="booking-fields">
+          <legend>Teléfono y documento</legend>
+          <div className="toolbar">
+            <label className="field-label" htmlFor={`${fieldId}-phone-code`}>
+              <span>Código</span>
+              <input
+                id={`${fieldId}-phone-code`}
+                type="text"
+                className="input-text tabular"
+                style={{ width: 84 }}
+                value={phoneCode}
+                onChange={(event) => setPhoneCode(event.target.value)}
+              />
+            </label>
+            <label className="field-label" htmlFor={`${fieldId}-phone`} style={{ flex: 1, minWidth: 180 }}>
+              <span>Teléfono</span>
+              <input
+                id={`${fieldId}-phone`}
+                type="tel"
+                className="input-text tabular"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                autoComplete="tel-national"
+                placeholder="4125550199"
+              />
+            </label>
+          </div>
+
+          {identifiers.map((identifier, index) => (
+            <div className="toolbar" key={identifier.id} style={{ alignItems: "flex-end" }}>
+              <label className="field-label">
+                <span>Tipo</span>
+                <select
+                  className="select"
+                  value={identifier.documentType}
+                  onChange={(event) => updateIdentifier(index, { documentType: event.target.value })}
+                >
+                  {Object.entries(documentTypeLabel).map(([value, label]) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field-label" style={{ flex: 1, minWidth: 160 }}>
+                <span>Número de documento</span>
+                <input
+                  type="text"
+                  className="input-text tabular"
+                  value={identifier.documentNumber}
+                  onChange={(event) => updateIdentifier(index, { documentNumber: event.target.value })}
+                  placeholder="V-12345678"
+                />
+              </label>
+              {identifiers.length > 1 && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Quitar documento"
+                  onClick={() => setIdentifiers((current) => current.filter((_, i) => i !== index))}
+                >
+                  <Trash size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ))}
+
+          <div>
+            <button
+              type="button"
+              className="btn btn--subtle small-button"
+              onClick={() =>
+                setIdentifiers((current) => [
+                  ...current,
+                  { id: uuidV7(), issuingCountry: "VE", documentType: "national_id", documentNumber: "" },
+                ])
+              }
+            >
+              <Plus size={16} aria-hidden="true" />
+              Añadir otro documento
+            </button>
+          </div>
+        </fieldset>
+      )}
+
+      {basis === "minor_without_document" && (
+        <fieldset className="booking-fields">
+          <legend>Responsable</legend>
+          <div className="toolbar" role="radiogroup" aria-label="Origen del responsable">
+            <label className="badge" style={{ cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="inline-contact-mode"
+                checked={contactMode === "new"}
+                onChange={() => {
+                  setContactMode("new");
+                  setSelectedContactId(null);
+                }}
+              />
+              Nuevo contacto
+            </label>
+            <label className="badge" style={{ cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="inline-contact-mode"
+                checked={contactMode === "existing"}
+                onChange={() => setContactMode("existing")}
+              />
+              Contacto existente
+            </label>
+          </div>
+
+          {contactMode === "new" ? (
+            <>
+              <label className="field-label">
+                <span>Nombre del responsable</span>
+                <input
+                  type="text"
+                  className="input-text"
+                  value={contactName}
+                  onChange={(event) => setContactName(event.target.value)}
+                />
+              </label>
+              <div className="toolbar">
+                <label className="field-label">
+                  <span>Código</span>
+                  <input
+                    type="text"
+                    className="input-text tabular"
+                    style={{ width: 84 }}
+                    value={contactPhoneCode}
+                    onChange={(event) => setContactPhoneCode(event.target.value)}
+                  />
+                </label>
+                <label className="field-label" style={{ flex: 1, minWidth: 180 }}>
+                  <span>Teléfono del responsable</span>
+                  <input
+                    type="tel"
+                    className="input-text tabular"
+                    value={contactPhone}
+                    onChange={(event) => setContactPhone(event.target.value)}
+                  />
+                </label>
+              </div>
+            </>
+          ) : (
+            <div className="od-stack">
+              <label className="field-label">
+                <span>Buscar contacto</span>
+                <input
+                  type="search"
+                  className="input-text"
+                  placeholder="Nombre del contacto"
+                  value={contactQuery}
+                  onChange={(event) => setContactQuery(event.target.value)}
+                />
+              </label>
+              {contactResultsState === "loading" && <p className="small muted" role="status">Buscando contactos…</p>}
+              {contactResultsState === "error" && (
+                <p className="notice" role="alert">No se pudieron buscar contactos en este equipo.</p>
+              )}
+              {contactResultsState === "ready" && contactResults.length === 0 && (
+                <p className="small muted">Sin coincidencias en datos locales.</p>
+              )}
+              {contactResultsState === "ready" && contactResults.length > 0 && (
+                <ul className="booking-match-list" role="list">
+                  {contactResults.map((row) => {
+                    const contact = visibleOf(row);
+                    if (!contact) return null;
+                    const label = `${contact.fullName}${contact.phone ? ` · ${contact.phoneCode ?? ""} ${contact.phone}` : ""}`;
+                    return (
+                      <li key={contact.contactPersonId} style={{ padding: "8px 10px" }}>
+                        <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+                          <input
+                            type="radio"
+                            name="inline-existing-contact"
+                            checked={selectedContactId === contact.contactPersonId}
+                            onChange={() => setSelectedContactId(contact.contactPersonId)}
+                          />
+                          <span>{label}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div className="field-pair">
+            <label className="field-label">
+              <span>Relación</span>
+              <select
+                className="select"
+                value={relationshipKind}
+                onChange={(event) => setRelationshipKind(event.target.value)}
+              >
+                {Object.entries(relationshipKindLabel).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+            <div className="field-label">
+              <label htmlFor={`${fieldId}-valid-from`}>Válido desde</label>
+              <DatePicker
+                id={`${fieldId}-valid-from`}
+                timeZone={zone}
+                required
+                value={validFrom}
+                onChange={setValidFrom}
+              />
+            </div>
+          </div>
+
+          <div className="field-label">
+            <label htmlFor={`${fieldId}-valid-until`}>Válido hasta (opcional)</label>
+            <DatePicker
+              id={`${fieldId}-valid-until`}
+              timeZone={zone}
+              value={validUntil}
+              onChange={setValidUntil}
+            />
+          </div>
+        </fieldset>
+      )}
+
+      {progress && (
+        <p className="small muted" role="status">
+          <CircleNotch size={16} aria-hidden="true" /> {progress}
+        </p>
+      )}
+
+      {formError && (
+        <p ref={errorRef} className="form-error" role="alert" tabIndex={-1}>
+          {formError}
+        </p>
+      )}
+
+      {confirmDiscard ? (
+        <div className="booking-discard-bar" role="alertdialog" aria-label="¿Descartar esta cita?">
+          <span>¿Descartar los datos ingresados?</span>
+          <div className="toolbar">
+            <button type="button" className="btn btn--primary" onClick={onCancelDiscard}>
+              Seguir editando
+            </button>
+            <button type="button" className="btn" onClick={onConfirmDiscard}>
+              Descartar
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="form-actions">
+          <button type="button" className="btn" disabled={saving} onClick={onCancel}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? (
+              <>
+                <CircleNotch size={16} aria-hidden="true" />
+                Guardando…
+              </>
+            ) : (
+              "Registrar y seleccionar"
+            )}
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}

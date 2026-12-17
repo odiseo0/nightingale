@@ -428,9 +428,7 @@ pub fn validate_phone_pair(
                     "el código telefónico debe tener el formato +58",
                 ));
             }
-            if number.len() < 7
-                || number.len() > 14
-                || !number.chars().all(|c| c.is_ascii_digit())
+            if number.len() < 7 || number.len() > 14 || !number.chars().all(|c| c.is_ascii_digit())
             {
                 return Err(InventoryError::validation(
                     "el teléfono debe contener entre 7 y 14 dígitos",

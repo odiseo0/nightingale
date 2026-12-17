@@ -444,9 +444,7 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
         application::drafts::{
             DraftEditBase, create_parent_guidance_draft, update_parent_guidance_draft,
         },
-        domain::{
-            CreateParentGuidanceDraftInput, DocumentType, UpdateParentGuidanceDraftInput,
-        },
+        domain::{CreateParentGuidanceDraftInput, DocumentType, UpdateParentGuidanceDraftInput},
     };
     use crate::components::clinical_records::{
         NewEncounter,
@@ -471,8 +469,12 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
     assert!(user_version >= 27);
 
     let mut access = access_with(full_clinical_perms(), "granted", "granted");
-    access.allowed_actions.push("CreateParentGuidanceDraft".into());
-    access.allowed_actions.push("UpdateParentGuidanceDraft".into());
+    access
+        .allowed_actions
+        .push("CreateParentGuidanceDraft".into());
+    access
+        .allowed_actions
+        .push("UpdateParentGuidanceDraft".into());
     let scope_ctx = scope();
 
     let dev_id = "019a1234-0000-7000-8000-000000000701";
@@ -636,7 +638,9 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
         ));
 
         // Creating a declared medication linked to a provisional encounter sets depends_on.
-        let MutationOutcome::Saved { operation_id: enc_op } = records
+        let MutationOutcome::Saved {
+            operation_id: enc_op,
+        } = records
             .create_encounter(
                 NewEncounter {
                     patient_id: PATIENT.into(),
@@ -718,7 +722,10 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
         },
     )
     .unwrap();
-    assert_eq!(created.view.visible.document_type, DocumentType::ParentGuidance);
+    assert_eq!(
+        created.view.visible.document_type,
+        DocumentType::ParentGuidance
+    );
 
     let updated = update_parent_guidance_draft(
         &mut conn,
@@ -726,7 +733,9 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
         &UuidV7Generator,
         &SystemClock,
         &created.document_id,
-        &DraftEditBase::LocalOperation(OperationId::try_from(created.operation_id.clone()).unwrap()),
+        &DraftEditBase::LocalOperation(
+            OperationId::try_from(created.operation_id.clone()).unwrap(),
+        ),
         &UpdateParentGuidanceDraftInput {
             appointment_id: None,
             encounter_id: None,
@@ -773,8 +782,7 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
 #[test]
 fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depends_on() {
     use crate::components::clinical_documents::{
-        application::drafts::create_parent_guidance_draft,
-        domain::CreateParentGuidanceDraftInput,
+        application::drafts::create_parent_guidance_draft, domain::CreateParentGuidanceDraftInput,
     };
     use crate::components::clinical_records::{
         NewEncounter,
@@ -860,12 +868,8 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
         connection: &mut conn,
         access: &no_profile,
     };
-    let growth_no_prof = compute_local_growth(
-        &no_profile_records,
-        PATIENT,
-        GrowthIndicator::WeightForAge,
-    )
-    .unwrap();
+    let growth_no_prof =
+        compute_local_growth(&no_profile_records, PATIENT, GrowthIndicator::WeightForAge).unwrap();
     assert!(!growth_no_prof.uses_corrected_age);
     assert!(growth_no_prof.points.iter().all(|p| p.z_score.is_none()));
 
@@ -933,15 +937,8 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
             &SystemClock,
         )
         .unwrap();
-    let vitals_tz = compute_local_pediatric_vitals(
-        &rw_records,
-        PATIENT,
-    )
-    .unwrap();
-    assert_eq!(
-        vitals_tz.heart_rate.as_ref().unwrap().value,
-        "144"
-    );
+    let vitals_tz = compute_local_pediatric_vitals(&rw_records, PATIENT).unwrap();
+    assert_eq!(vitals_tz.heart_rate.as_ref().unwrap().value, "144");
 
     // 2. RotaTeq matched by vaccine name (3-dose schedule) and partial dose 1 avoids aged_out at >=105d.
     let db_imm = Database::new();
@@ -994,7 +991,10 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
     assert_ne!(rota.status, "aged_out");
 
     // 3. PHQ-9A and EPDS reject ScreeningRiskBand::NotApplicable.
-    for code in [ScreeningInstrumentCode::Phq9a, ScreeningInstrumentCode::Epds] {
+    for code in [
+        ScreeningInstrumentCode::Phq9a,
+        ScreeningInstrumentCode::Epds,
+    ] {
         assert_eq!(
             imm_records
                 .record_pediatric_screening(
@@ -1132,7 +1132,9 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
         connection: &mut conn_chain,
         access: &rw_access,
     };
-    let MutationOutcome::Saved { operation_id: enc_op } = chain_records
+    let MutationOutcome::Saved {
+        operation_id: enc_op,
+    } = chain_records
         .create_encounter(
             NewEncounter {
                 patient_id: prov_patient.into(),
@@ -1157,7 +1159,10 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
         panic!("expected Saved encounter");
     };
     let enc_id = chain_records
-        .list(crate::components::clinical_records::application::Section::Encounters, prov_patient)
+        .list(
+            crate::components::clinical_records::application::Section::Encounters,
+            prov_patient,
+        )
         .unwrap()
         .into_iter()
         .next()
@@ -1194,7 +1199,9 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
         .unwrap();
 
     let mut parent_access = rw_access.clone();
-    parent_access.allowed_actions.push("CreateParentGuidanceDraft".into());
+    parent_access
+        .allowed_actions
+        .push("CreateParentGuidanceDraft".into());
     create_parent_guidance_draft(
         &mut conn_chain,
         &parent_access,

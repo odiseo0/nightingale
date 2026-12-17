@@ -309,7 +309,10 @@ impl ClinicalRecords<'_> {
         self.ensure_no_duplicate_finding(&finding.patient_id, &finding, None)?;
 
         let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::Encounters, finding.encounter_id.as_deref())?
+            .provisional_dependency_for_section(
+                Section::Encounters,
+                finding.encounter_id.as_deref(),
+            )?
             .into_iter()
             .collect();
 

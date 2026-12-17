@@ -245,7 +245,10 @@ impl ClinicalRecords<'_> {
         };
         validate_preventive_record(&record, chrono::DateTime::<chrono::Utc>::from(clock.now()))?;
         let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::Encounters, record.encounter_id.as_deref())?
+            .provisional_dependency_for_section(
+                Section::Encounters,
+                record.encounter_id.as_deref(),
+            )?
             .into_iter()
             .collect();
         let payload = json!({

@@ -322,10 +322,8 @@ pub fn evaluate_dental_anesthetic_ceiling(
     let mut agents = Vec::new();
     if let Some(w_x10000) = weight_x10000 {
         for spec in AAPD_CATALOG {
-            let raw_mg_per_cartridge_x1e6 =
-                i128::from(spec.mg_per_ml_x100) * cartridge_vol_x10000;
-            let raw_weight_based_max_x1e6 =
-                w_x10000 * i128::from(spec.max_mg_per_kg_x100);
+            let raw_mg_per_cartridge_x1e6 = i128::from(spec.mg_per_ml_x100) * cartridge_vol_x10000;
+            let raw_weight_based_max_x1e6 = w_x10000 * i128::from(spec.max_mg_per_kg_x100);
             let raw_effective_max_x1e6 =
                 raw_weight_based_max_x1e6.min(i128::from(spec.absolute_max_mg_x100) * 10_000);
 

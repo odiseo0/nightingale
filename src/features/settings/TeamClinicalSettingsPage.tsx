@@ -214,7 +214,7 @@ export default function TeamClinicalSettingsPage() {
   }
 
   return (
-    <div className="od-stack">
+    <div className="settings-stack">
       <div className="page-header">
         <div>
           <h1 className="page-heading">Equipo y permisos clínicos</h1>
@@ -251,8 +251,13 @@ export default function TeamClinicalSettingsPage() {
       )}
 
       {role === "owner" && (
-        <section className="chart-section-panel card" aria-label="Miembros de la cuenta">
-          <h2>Miembros de la cuenta</h2>
+        <section className="settings-panel" aria-label="Miembros de la cuenta">
+          <div className="settings-block-head">
+            <div className="settings-block-head-copy">
+              <h2>Miembros de la cuenta</h2>
+              <p>Selecciona un asistente para consultar y editar sus permisos por sección.</p>
+            </div>
+          </div>
           {teamLoading ? (
             <p className="muted">Cargando miembros...</p>
           ) : members.length === 0 ? (
@@ -274,8 +279,12 @@ export default function TeamClinicalSettingsPage() {
                     <tr key={member.userId}>
                       <th scope="row">{member.displayName}</th>
                       <td>{member.role === "owner" ? "Propietario" : "Asistente"}</td>
-                      <td>{member.status === "active" ? "Activo" : "Inactivo"}</td>
-                      <td>{member.version}</td>
+                      <td>
+                        <span className="badge" data-tone={member.status === "active" ? "green" : "neutral"}>
+                          {member.status === "active" ? "Activo" : "Inactivo"}
+                        </span>
+                      </td>
+                      <td className="num">{member.version}</td>
                       <td>
                         {member.role === "assistant" ? (
                           <div className="group">
@@ -307,9 +316,14 @@ export default function TeamClinicalSettingsPage() {
         </section>
       )}
 
-      <form className="chart-section-panel card clinical-editor-form" onSubmit={submit}>
-        <h2>Permisos clínicos por sección</h2>
-        <div className="clinical-editor-grid">
+      <form className="settings-panel settings-form" onSubmit={submit}>
+        <div className="settings-block-head">
+          <div className="settings-block-head-copy">
+            <h2>Permisos clínicos por sección</h2>
+            <p>Controla el nivel de lectura y escritura de cada módulo clínico para el miembro seleccionado.</p>
+          </div>
+        </div>
+        <div className="settings-grid-2">
           <div className="field">
             <label htmlFor="team-member-user-id">UUID del miembro</label>
             <input
@@ -324,7 +338,7 @@ export default function TeamClinicalSettingsPage() {
               disabled={role!=="owner"}
             />
           </div>
-          <div className="field">
+          <div className="field settings-field-compact">
             <label htmlFor="team-membership-version">Versión de membresía</label>
             <input
               id="team-membership-version"
@@ -353,6 +367,7 @@ export default function TeamClinicalSettingsPage() {
                   <th scope="row">{sectionLabels[key]}</th>
                   <td>
                     <select
+                      className="select"
                       aria-label={sectionLabels[key]}
                       value={permissions[key]}
                       disabled={role!=="owner"}
@@ -374,7 +389,8 @@ export default function TeamClinicalSettingsPage() {
           </table>
         </div>
 
-        <div className="dialog-actions">
+        <div className="settings-form-footer">
+          <p className="muted">El cambio de permisos exige conexión y actualiza la época de sincronización.</p>
           <button
             className="btn btn--primary"
             disabled={role!=="owner" || busy}
@@ -386,17 +402,21 @@ export default function TeamClinicalSettingsPage() {
       </form>
 
       <form
-        className="chart-section-panel card clinical-editor-form"
+        className="settings-panel settings-form"
         onSubmit={submitDocPermissions}
       >
-        <h2>Documentos clínicos (récipes y órdenes)</h2>
-        <p className="small muted">
-          Permisos online independientes de la historia clínica. Los asistentes solo pueden leer
-          documentos o preparar borradores; emitir, sustituir, anular y otorgar accesos al paciente
-          son exclusivos del profesional titular.
-        </p>
+        <div className="settings-block-head">
+          <div className="settings-block-head-copy">
+            <h2>Documentos clínicos (récipes y órdenes)</h2>
+            <p>
+              Permisos online independientes de la historia clínica. Los asistentes solo pueden leer
+              documentos o preparar borradores; emitir, sustituir, anular y otorgar accesos al paciente
+              son exclusivos del profesional titular.
+            </p>
+          </div>
+        </div>
 
-        <div className="clinical-editor-grid">
+        <div className="settings-grid-2">
           <div className="field">
             <label htmlFor="team-doc-read">Lectura de documentos clínicos</label>
             <select
@@ -434,7 +454,8 @@ export default function TeamClinicalSettingsPage() {
           </div>
         </div>
 
-        <div className="dialog-actions">
+        <div className="settings-form-footer">
+          <p className="muted">Se aplica al miembro seleccionado arriba.</p>
           <button
             className="btn btn--primary"
             disabled={role !== "owner" || docBusy || !userId.trim()}

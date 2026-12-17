@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
 import { CircleNotch } from "@phosphor-icons/react";
 import {
   createAppointment,
@@ -37,6 +36,7 @@ import {
   type BookingDraft,
 } from "./booking-helpers";
 import BookingFields, { type ResponsibleState } from "./BookingFields";
+import InlinePatientRegisterForm from "./InlinePatientRegisterForm";
 import type { AvailabilityState } from "./AvailabilityPicker";
 
 type Phase = "loading" | "no-session" | "empty" | "ready";
@@ -54,6 +54,7 @@ interface Props {
   onRequestClose: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   onNavigatingToRegister?: () => void;
+  onTitleChange?: (title: string) => void;
   onSaved: (appointmentId: string | null, civil: string) => void;
 }
 
@@ -70,10 +71,9 @@ export default function BookingForm({
   onConfirmDiscard,
   onRequestClose,
   onDirtyChange,
-  onNavigatingToRegister,
+  onTitleChange,
   onSaved,
 }: Props) {
-  const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>("loading");
   const [context, setContext] = useState<BookingContext | null>(null);
   const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
@@ -96,6 +96,8 @@ export default function BookingForm({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<"patient" | "service" | "date" | "start" | null>(null);
+  const [registeringPatient, setRegisteringPatient] = useState(false);
+  const [pendingPatientQuery, setPendingPatientQuery] = useState("");
 
   const generation = useRef(0);
   const contactsGeneration = useRef(0);
@@ -281,7 +283,7 @@ export default function BookingForm({
   const loadAvailability = useCallback(async () => {
     if (!offer || !civil || !/^\d{4}-\d{2}-\d{2}$/.test(civil)) return;
     const request = ++generation.current;
-    setAvailability({ status: "loading" });
+    setAvailability((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     try {
       const evaluation: AvailabilityEvaluation = await getLocalAvailability({
         professionalId: offer.professionalId,
@@ -321,20 +323,12 @@ export default function BookingForm({
     );
   }, [availability, offer, startClock, zone, civil]);
 
-  function goRegisterPatient() {
-    sessionStorage.setItem(
-      BOOKING_DRAFT_KEY,
-      JSON.stringify({
-        offerKey: offer ? `${offer.professionalId}:${offer.serviceId}` : null,
-        civil,
-        startClock,
-        responsibleId,
-        bookingReason,
-        fromAgenda: mode === "dialog",
-      } satisfies BookingDraft),
-    );
-    onNavigatingToRegister?.();
-    navigate("/pacientes/nueva?desde=cita");
+  function openInlineRegisterPatient(currentQuery?: string) {
+    setPendingPatientQuery(currentQuery?.trim() ?? "");
+    setFormError(null);
+    setErrorField(null);
+    setRegisteringPatient(true);
+    onTitleChange?.("Registrar paciente");
   }
 
   function showValidationError(
@@ -471,6 +465,35 @@ export default function BookingForm({
     );
   }
 
+  if (registeringPatient) {
+    return (
+      <InlinePatientRegisterForm
+        zone={zone}
+        initialQuery={pendingPatientQuery}
+        confirmDiscard={confirmDiscard}
+        onCancelDiscard={onCancelDiscard}
+        onConfirmDiscard={onConfirmDiscard}
+        onCancel={() => {
+          setRegisteringPatient(false);
+          onTitleChange?.("Nueva cita");
+        }}
+        onRegistered={(registered, createdResponsibleId) => {
+          setExtraPatient(registered);
+          setPatientId(registered.patientId);
+          if (createdResponsibleId) {
+            setResponsibleId(createdResponsibleId);
+          }
+          setPatientRegisteredNotice("Paciente registrado y seleccionado.");
+          setFormError(null);
+          setErrorField(null);
+          setRegisteringPatient(false);
+          onTitleChange?.("Nueva cita");
+          markDirty();
+        }}
+      />
+    );
+  }
+
   const responsibleState: ResponsibleState = {
     required: responsibleRequired,
     status: contactsStatus,
@@ -534,7 +557,7 @@ export default function BookingForm({
         onRetryContacts={() => void loadContacts()}
         availability={availability}
         onRetryAvailability={() => void loadAvailability()}
-        onRegisterPatient={goRegisterPatient}
+        onRegisterPatient={openInlineRegisterPatient}
         patientQueryRef={patientQueryRef}
         serviceSelectRef={serviceSelectRef}
         dateInputRef={dateInputRef}

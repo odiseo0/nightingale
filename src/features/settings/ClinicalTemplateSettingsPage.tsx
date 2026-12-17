@@ -248,7 +248,7 @@ export default function ClinicalTemplateSettingsPage() {
   );
 
   return (
-    <>
+    <div className="settings-stack">
       <div className="page-header">
         <div>
           <h1 className="page-heading">Plantillas clínicas</h1>
@@ -290,7 +290,7 @@ export default function ClinicalTemplateSettingsPage() {
         </div>
       </div>
 
-      <section className="chart-section-panel card" aria-label="Catálogo de plantillas clínicas">
+      <section className="settings-panel" aria-label="Catálogo de plantillas clínicas">
       {error && (
         <p className="notice" role="alert">
           {error}
@@ -647,6 +647,6 @@ export default function ClinicalTemplateSettingsPage() {
         </div>
       </Modal>
       </section>
-    </>
+    </div>
   );
 }

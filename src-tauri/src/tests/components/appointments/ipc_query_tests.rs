@@ -636,7 +636,9 @@ fn booking_reason_owner_save_and_permission_scoped_reads() {
 #[test]
 fn list_sorts_mixed_subsecond_instants_chronologically_and_guards_pagination_overflow() {
     use crate::components::appointments::adapters::projector::AppointmentProjector;
-    use crate::components::sync::remote::{ChangeGroup, ChangeKind, EntityType, SyncChange, apply_groups};
+    use crate::components::sync::remote::{
+        ChangeGroup, ChangeKind, EntityType, SyncChange, apply_groups,
+    };
 
     let mut connection = database();
     let access = access();
@@ -695,8 +697,24 @@ fn list_sorts_mixed_subsecond_instants_chronologically_and_guards_pagination_ove
     )
     .unwrap();
     assert_eq!(page.total, 2);
-    assert_eq!(page.items[0].accepted.as_ref().unwrap().state.appointment_id, earlier_id);
-    assert_eq!(page.items[1].accepted.as_ref().unwrap().state.appointment_id, later_id);
+    assert_eq!(
+        page.items[0]
+            .accepted
+            .as_ref()
+            .unwrap()
+            .state
+            .appointment_id,
+        earlier_id
+    );
+    assert_eq!(
+        page.items[1]
+            .accepted
+            .as_ref()
+            .unwrap()
+            .state
+            .appointment_id,
+        later_id
+    );
 
     let err = list_appointments(
         &mut connection,

@@ -5,12 +5,12 @@ use super::super::{
         ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
         ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
         CreateInformedConsentDraftInput, CreateParentGuidanceDraftInput,
-        CreatePrescriptionDraftInput, DocumentDraftSaved,
-        DocumentGrant, DocumentGrantAction, DocumentGrantIssued, DocumentListFilter,
-        DownloadedDocumentArtifact, EmitClinicalDocumentInput, OnlineDocumentMutationResult,
-        OpenedDocumentArtifact, Result, SupersedeClinicalDocumentInput,
-        UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput,
-        UpdateParentGuidanceDraftInput, UpdatePrescriptionDraftInput, VoidClinicalDocumentInput,
+        CreatePrescriptionDraftInput, DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
+        DocumentGrantIssued, DocumentListFilter, DownloadedDocumentArtifact,
+        EmitClinicalDocumentInput, OnlineDocumentMutationResult, OpenedDocumentArtifact, Result,
+        SupersedeClinicalDocumentInput, UpdateDiagnosticOrderDraftInput,
+        UpdateInformedConsentDraftInput, UpdateParentGuidanceDraftInput,
+        UpdatePrescriptionDraftInput, VoidClinicalDocumentInput,
     },
 };
 use super::desktop::{self, LifecycleAction};

@@ -233,7 +233,10 @@ fn validate_decimal_range(
     Ok(())
 }
 
-fn validate_session_note(note: &DentalSessionNote, now: chrono::DateTime<chrono::Utc>) -> Result<()> {
+fn validate_session_note(
+    note: &DentalSessionNote,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
     validate_instant(&note.session_at)?;
     let session_dt = chrono::DateTime::parse_from_rfc3339(&note.session_at)
         .map_err(|_| ClinicalError::validation())?
@@ -449,13 +452,13 @@ impl ClinicalRecords<'_> {
         };
         validate_session_note(&note, chrono::DateTime::<chrono::Utc>::from(clock.now()))?;
         let mut depends_on = Vec::new();
-        if let Some(dep) =
-            self.provisional_dependency_for_section(Section::Encounters, note.encounter_id.as_deref())?
+        if let Some(dep) = self
+            .provisional_dependency_for_section(Section::Encounters, note.encounter_id.as_deref())?
         {
             depends_on.push(dep);
         }
-        if let Some(dep) =
-            self.provisional_dependency_for_section(Section::CarePlans, note.care_plan_id.as_deref())?
+        if let Some(dep) = self
+            .provisional_dependency_for_section(Section::CarePlans, note.care_plan_id.as_deref())?
             && !depends_on.contains(&dep)
         {
             depends_on.push(dep);
@@ -743,13 +746,14 @@ impl ClinicalRecords<'_> {
         };
         validate_lab_order(&order)?;
         let mut depends_on = Vec::new();
-        if let Some(dep) =
-            self.provisional_dependency_for_section(Section::Encounters, order.encounter_id.as_deref())?
-        {
+        if let Some(dep) = self.provisional_dependency_for_section(
+            Section::Encounters,
+            order.encounter_id.as_deref(),
+        )? {
             depends_on.push(dep);
         }
-        if let Some(dep) =
-            self.provisional_dependency_for_section(Section::CarePlans, order.care_plan_id.as_deref())?
+        if let Some(dep) = self
+            .provisional_dependency_for_section(Section::CarePlans, order.care_plan_id.as_deref())?
             && !depends_on.contains(&dep)
         {
             depends_on.push(dep);

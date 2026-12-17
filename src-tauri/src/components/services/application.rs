@@ -1,7 +1,7 @@
 //! Native catalog use cases and accepted-data ports.
 use super::domain::{
-    DurationMinutes, OfferKey, ProfessionalId, ServiceId, ServiceOfferPatch, ServicePatch, Status,
-    validate_name,
+    Currency, DurationMinutes, OfferKey, ProfessionalId, ServiceId, ServiceOfferPatch,
+    ServicePatch, ServicePriceAmount, Status, validate_name,
 };
 use crate::{
     components::identity::domain::{AccessRole, AccessStatus, AccountAccess},
@@ -55,6 +55,16 @@ pub struct ServiceView {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ServicePriceView {
+    pub service_id: String,
+    pub professional_id: String,
+    pub amount: String,
+    pub currency: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceOfferView {
     pub professional_id: String,
     pub service_id: String,
@@ -86,6 +96,15 @@ pub struct ServiceDraft {
     pub name: String,
     pub default_duration_minutes: i64,
     pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServicePriceDraft {
+    pub service_id: String,
+    pub professional_id: String,
+    pub amount: String,
+    pub currency: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,6 +146,7 @@ pub struct CatalogRow<T, D> {
 #[serde(rename_all = "camelCase")]
 pub struct CatalogScreen {
     pub services: Vec<CatalogRow<ServiceView, ServiceDraft>>,
+    pub prices: Vec<CatalogRow<ServicePriceView, ServicePriceDraft>>,
     pub offers: Vec<CatalogRow<ServiceOfferView, ServiceOfferDraft>>,
     pub professionals: Vec<CatalogRow<ProfessionalView, ProfessionalDraft>>,
     pub can_manage: bool,
@@ -219,6 +239,12 @@ pub enum CatalogMutation {
         version: i64,
         status: Status,
     },
+    SetServicePrice {
+        service: ServiceId,
+        version: i64,
+        amount: ServicePriceAmount,
+        currency: Currency,
+    },
     OfferService {
         key: OfferKey,
         adjustment: Option<DurationMinutes>,
@@ -245,6 +271,7 @@ impl CatalogMutation {
             Self::CreateService { .. } => "CreateService",
             Self::UpdateService { .. } => "UpdateService",
             Self::SetServiceStatus { .. } => "SetServiceStatus",
+            Self::SetServicePrice { .. } => "SetServicePrice",
             Self::OfferService { .. } => "OfferService",
             Self::UpdateServiceOffer { .. } => "UpdateServiceOffer",
             Self::SetServiceOfferStatus { .. } => "SetServiceOfferStatus",
@@ -257,6 +284,7 @@ impl CatalogMutation {
             Self::CreateService { .. } | Self::OfferService { .. } => 0,
             Self::UpdateService { version, .. }
             | Self::SetServiceStatus { version, .. }
+            | Self::SetServicePrice { version, .. }
             | Self::UpdateServiceOffer { version, .. }
             | Self::SetServiceOfferStatus { version, .. }
             | Self::UpdateProfessionalProfile { version, .. } => *version,
@@ -264,12 +292,22 @@ impl CatalogMutation {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if !matches!(self, Self::CreateService { .. } | Self::OfferService { .. })
-            && self.version() < 1
+        if !matches!(
+            self,
+            Self::CreateService { .. } | Self::OfferService { .. } | Self::SetServicePrice { .. }
+        ) && self.version() < 1
         {
             return Err(ServicesError::new(
                 "VALIDATION_ERROR",
                 "se requiere una versión aceptada positiva",
+            ));
+        }
+        if let Self::SetServicePrice { version, .. } = self
+            && *version < 0
+        {
+            return Err(ServicesError::new(
+                "VALIDATION_ERROR",
+                "la versión del precio no puede ser negativa",
             ));
         }
 
@@ -378,6 +416,21 @@ impl<R: CatalogRepository, I: IdGenerator, C: Clock> CatalogUseCases<'_, R, I, C
             service,
             version,
             status,
+        })
+    }
+
+    pub fn set_service_price(
+        &mut self,
+        service: ServiceId,
+        version: i64,
+        amount: ServicePriceAmount,
+        currency: Currency,
+    ) -> Result<LocalMutationResult> {
+        self.write(CatalogMutation::SetServicePrice {
+            service,
+            version,
+            amount,
+            currency,
         })
     }
 

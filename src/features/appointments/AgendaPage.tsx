@@ -104,6 +104,7 @@ export default function AgendaPage() {
   } | null>(null);
   const [bookingDirty, setBookingDirty] = useState(false);
   const [bookingDiscardConfirm, setBookingDiscardConfirm] = useState(false);
+  const [bookingModalTitle, setBookingModalTitle] = useState("Nueva cita");
   const [rescheduleRow, setRescheduleRow] = useState<EntityRow<AppointmentState> | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -342,6 +343,7 @@ export default function AgendaPage() {
   function openNewBooking(date: string, startClock?: string | null, endClock?: string | null) {
     setBookingDirty(false);
     setBookingDiscardConfirm(false);
+    setBookingModalTitle("Nueva cita");
     setBookingDialog({ date, startClock: startClock ?? null, endClock: endClock ?? null });
   }
 
@@ -351,6 +353,7 @@ export default function AgendaPage() {
     } else {
       setBookingDialog(null);
       setBookingDiscardConfirm(false);
+      setBookingModalTitle("Nueva cita");
     }
   }
 
@@ -696,8 +699,8 @@ export default function AgendaPage() {
       <Modal
         open={bookingDialog !== null}
         onClose={requestCloseBooking}
-        title="Nueva cita"
-        maxWidth={576}
+        title={bookingModalTitle}
+        maxWidth={600}
       >
         {bookingDialog && (
           <BookingForm
@@ -710,13 +713,16 @@ export default function AgendaPage() {
             onConfirmDiscard={() => {
               setBookingDiscardConfirm(false);
               setBookingDirty(false);
+              setBookingModalTitle("Nueva cita");
               setBookingDialog(null);
             }}
             onDirtyChange={setBookingDirty}
+            onTitleChange={setBookingModalTitle}
             onRequestClose={requestCloseBooking}
             onSaved={(newId, savedCivil) => {
               setBookingDirty(false);
               setBookingDiscardConfirm(false);
+              setBookingModalTitle("Nueva cita");
               setBookingDialog(null);
               if (newId) setSelectedId(newId);
               setStatusFilter("active");

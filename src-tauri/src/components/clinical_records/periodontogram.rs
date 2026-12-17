@@ -167,14 +167,8 @@ pub(crate) fn parse_hundredths(value: &str) -> Result<i128> {
     }
     let int_val: i128 = int_str.parse().map_err(|_| ClinicalError::validation())?;
     let mut frac_chars = frac_str.chars();
-    let d1 = frac_chars
-        .next()
-        .and_then(|c| c.to_digit(10))
-        .unwrap_or(0) as i128;
-    let d2 = frac_chars
-        .next()
-        .and_then(|c| c.to_digit(10))
-        .unwrap_or(0) as i128;
+    let d1 = frac_chars.next().and_then(|c| c.to_digit(10)).unwrap_or(0) as i128;
+    let d2 = frac_chars.next().and_then(|c| c.to_digit(10)).unwrap_or(0) as i128;
     let frac_val = d1 * 10 + d2;
     let total = int_val
         .checked_mul(100)

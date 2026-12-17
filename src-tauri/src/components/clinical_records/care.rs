@@ -484,13 +484,13 @@ impl ClinicalRecords<'_> {
         )?;
 
         let mut depends_on = Vec::new();
-        if let Some(dep) =
-            self.provisional_dependency_for_section(Section::Encounters, plan.encounter_id.as_deref())?
+        if let Some(dep) = self
+            .provisional_dependency_for_section(Section::Encounters, plan.encounter_id.as_deref())?
         {
             depends_on.push(dep);
         }
-        if let Some(dep) =
-            self.provisional_dependency_for_section(Section::Conditions, plan.condition_id.as_deref())?
+        if let Some(dep) = self
+            .provisional_dependency_for_section(Section::Conditions, plan.condition_id.as_deref())?
             && !depends_on.contains(&dep)
         {
             depends_on.push(dep);

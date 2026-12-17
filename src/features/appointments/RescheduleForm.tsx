@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CircleNotch } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
+import TimePicker from "../../components/primitives/TimePicker";
+import { formatDisplayTime24or12 } from "../../shared/ui/format";
 import {
   createAppointment,
   discardAppointmentConflict,
@@ -21,6 +23,7 @@ import {
   formatDateFull,
   formatTime,
   formatTimeEnd,
+  getDisplayHourFormat,
   mutationErrorMessage,
 } from "./presentation";
 import {
@@ -75,7 +78,7 @@ export default function RescheduleForm({
   const loadAvailability = useCallback(async () => {
     if (!state || !civil || !/^\d{4}-\d{2}-\d{2}$/.test(civil) || durationMinutes <= 0) return;
     const request = ++generation.current;
-    setAvailability({ status: "loading" });
+    setAvailability((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     try {
       const evaluation: AvailabilityEvaluation = await getLocalAvailability({
         professionalId: state.professionalId,
@@ -122,6 +125,14 @@ export default function RescheduleForm({
   if (!state) return null;
 
   const endClock = computeEndClock(startClock, durationMinutes);
+  const hourFormat = getDisplayHourFormat();
+  const formatClockLabel = (clock: string) => {
+    if (!clock) return "—";
+    if (clock === "24:00") return "24:00";
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock);
+    if (!match) return clock;
+    return formatDisplayTime24or12(Number(match[1]), Number(match[2]), hourFormat);
+  };
   const sameAsCurrent = civil === currentCivil && startClock === currentStartClock;
 
   async function handleSubmit(event: FormEvent) {
@@ -262,7 +273,7 @@ export default function RescheduleForm({
                       setStartClock(clock);
                     }}
                   >
-                    {clock}
+                    {formatClockLabel(clock)}
                   </button>
                 ))}
               </div>
@@ -282,28 +293,26 @@ export default function RescheduleForm({
         </div>
 
         <div className="field-pair">
-          <label className="field-label" htmlFor="reschedule-start">
-            <span>Desde</span>
-            <input
+          <div className="field-label">
+            <label htmlFor="reschedule-start">Desde</label>
+            <TimePicker
               id="reschedule-start"
-              type="time"
-              className="input-text tabular"
               required
               value={startClock}
-              onChange={(event) => {
+              onChange={(next) => {
                 setFormError(null);
-                setStartClock(event.target.value);
+                setStartClock(next);
               }}
             />
-          </label>
+          </div>
           <label className="field-label" htmlFor="reschedule-end">
             <span>Hasta</span>
             <input
               id="reschedule-end"
-              type={endClock === "24:00" ? "text" : "time"}
-              className="input-text tabular"
+              type="text"
+              className="input-text tabular booking-time-readonly"
               readOnly
-              value={endClock}
+              value={formatClockLabel(endClock)}
             />
           </label>
         </div>
@@ -313,7 +322,7 @@ export default function RescheduleForm({
           startClock &&
           !resolvedSlot && (
             <p className="small booking-time-message" role="status">
-              No hay {durationMinutes} min libres desde las {startClock}. Elige otra hora.
+              No hay {durationMinutes} min libres desde las {formatClockLabel(startClock)}. Elige otra hora.
             </p>
           )}
       </fieldset>

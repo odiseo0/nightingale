@@ -169,18 +169,25 @@ export default function CommunicationsSettingsPage() {
       {loading ? (
         <p className="muted">Cargando preferencias de comunicación...</p>
       ) : (
-        <div className="od-stack">
-          <section className="chart-section-panel card" aria-label="Recordatorios de cita">
-            <h2>Recordatorios de cita</h2>
-            <p className="muted">
-              La vista previa usa únicamente datos administrativos de la consulta y la cita. Abrir la vista previa nunca envía un mensaje.
-            </p>
-            <form className="clinical-editor-form" onSubmit={(e) => void handleSave(e)}>
-              <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
-                <legend className="muted">
+        <div className="settings-stack">
+          <section className="settings-panel" aria-label="Recordatorios de cita">
+            <div className="settings-block-head">
+              <div className="settings-block-head-copy">
+                <h2>Recordatorios de cita</h2>
+                <p>
+                  La vista previa usa únicamente datos administrativos de la consulta y la cita. Abrir la vista previa nunca envía un mensaje.
+                </p>
+              </div>
+              <span className="badge" data-tone={canManage ? "blue" : "neutral"}>
+                {canManage ? "Editable" : "Solo lectura"}
+              </span>
+            </div>
+            <form className="settings-form" onSubmit={(e) => void handleSave(e)}>
+              <fieldset className="settings-fieldset">
+                <legend className="settings-fieldset-legend">
                   Configuración compartida (solo propietario y con conexión)
                 </legend>
-                <div className="diagnostic-radio-option">
+                <label className="settings-check-row" htmlFor="comm-reminders-enabled">
                   <input
                     id="comm-reminders-enabled"
                     name="remindersEnabled"
@@ -193,11 +200,9 @@ export default function CommunicationsSettingsPage() {
                       if (!next) setIncludeLink(false);
                     }}
                   />
-                  <label htmlFor="comm-reminders-enabled">
-                    Enviar recordatorios administrativos de cita
-                  </label>
-                </div>
-                <div className="diagnostic-radio-option">
+                  <span>Enviar recordatorios administrativos de cita</span>
+                </label>
+                <label className="settings-check-row" htmlFor="comm-include-link">
                   <input
                     id="comm-include-link"
                     name="reminderIncludeAppointmentLink"
@@ -206,12 +211,19 @@ export default function CommunicationsSettingsPage() {
                     disabled={!canManage || !remindersEnabled || saving}
                     onChange={(e) => setIncludeLink(e.target.checked)}
                   />
-                  <label htmlFor="comm-include-link">
-                    Incluir enlace personal a la cita
-                  </label>
-                </div>
+                  <span>Incluir enlace personal a la cita</span>
+                </label>
               </fieldset>
-              <div className="dialog-actions">
+              <div className="settings-form-footer">
+                {!canManage ? (
+                  <p className="muted">
+                    Solo el propietario de la cuenta puede modificar estas preferencias compartidas.
+                  </p>
+                ) : (
+                  <p className="muted">
+                    Los cambios se aplican a los recordatorios administrativos programados.
+                  </p>
+                )}
                 <button
                   type="submit"
                   className="btn btn--primary"
@@ -221,19 +233,19 @@ export default function CommunicationsSettingsPage() {
                 </button>
               </div>
             </form>
-            {!canManage && (
-              <p className="muted">
-                Solo el propietario de la cuenta puede modificar estas preferencias compartidas.
-              </p>
-            )}
           </section>
 
-          <section className="chart-section-panel card" aria-label="Acciones del paciente">
-            <h2>Política vigente de citas</h2>
+          <section className="settings-panel" aria-label="Acciones del paciente">
+            <div className="settings-block-head">
+              <div className="settings-block-head-copy">
+                <h2>Política vigente de citas</h2>
+                <p>Reglas aplicadas en los enlaces administrativos enviados al paciente.</p>
+              </div>
+            </div>
             <dl className="clinical-entry-fields">
               <div>
                 <dt>Margen de ausencia configurado</dt>
-                <dd>
+                <dd className="num">
                   {account
                     ? `${account.policy.noShowGraceMinutes} minutos`
                     : "Sin cuenta activa"}

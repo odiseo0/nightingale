@@ -862,9 +862,11 @@ pub fn record_restock_in(
     }
     if let (Some(c), Some(e)) = (clean_code, clean_exp) {
         parse_iso_date(e)?;
-        if item.batches.iter().any(|b| {
-            b.batch_code == c && b.expires_at == e && b.status == BatchStatus::Quarantined
-        }) {
+        if item
+            .batches
+            .iter()
+            .any(|b| b.batch_code == c && b.expires_at == e && b.status == BatchStatus::Quarantined)
+        {
             return Err(InventoryError::new(
                 "BATCH_UNAVAILABLE",
                 "ese lote está en cuarentena y no puede reingresarse",
@@ -1239,8 +1241,16 @@ pub fn receive_restock_order(
                 "el artículo está inactivo",
             ));
         }
-        let clean_code = line.batch_code.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let clean_exp = line.expires_at.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let clean_code = line
+            .batch_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let clean_exp = line
+            .expires_at
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         if clean_code.is_some() != clean_exp.is_some() {
             return Err(InventoryError::validation(
                 "lote y fecha de vencimiento van en pareja",

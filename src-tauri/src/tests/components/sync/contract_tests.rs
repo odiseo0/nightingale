@@ -2411,8 +2411,7 @@ fn inventory_paths_actions_and_schemas_match_fixed_bundle() {
         );
     }
     assert_eq!(
-        root["paths"]["/v1/accounts/{account_id}/members/{user_id}/inventory-permissions"]["get"]
-            ["operationId"],
+        root["paths"]["/v1/accounts/{account_id}/members/{user_id}/inventory-permissions"]["get"]["operationId"],
         "getMemberInventoryPermissions"
     );
 

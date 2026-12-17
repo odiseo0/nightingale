@@ -150,7 +150,10 @@ impl<S: SecretStore> DeviceCredentials<'_, S> {
         {
             Ok(response) => response.value,
             Err(error) => {
-                if error.status.is_some_and(|s| (400..500).contains(&s) || s == 503) {
+                if error
+                    .status
+                    .is_some_and(|s| (400..500).contains(&s) || s == 503)
+                {
                     if let Ok(key) = self.key(None, CredentialKind::APIDeviceState) {
                         let _ = self.secrets.delete(&key);
                     }

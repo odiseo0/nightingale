@@ -321,6 +321,20 @@ pub struct ServiceResponse {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ServicePriceResponse {
+    pub amount: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub created_at: Option<String>,
+    pub currency: String,
+    pub professional_id: ProjectionId,
+    pub service_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub updated_at: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceOfferResponse {
     pub account_id: ProjectionId,
     #[serde(deserialize_with = "required_nullable")]
@@ -751,6 +765,7 @@ pub enum RemoteState {
     ContactPerson(ContactResponse),
     PatientContact(RelationshipResponse),
     Service(ServiceResponse),
+    ServicePrice(ServicePriceResponse),
     ServiceOffer(ServiceOfferResponse),
     ScheduleRule(ScheduleRuleResponse),
     ScheduleException(ScheduleExceptionResponse),
@@ -807,6 +822,7 @@ impl RemoteState {
             Self::ContactPerson(state) => state.version,
             Self::PatientContact(state) => state.version,
             Self::Service(state) => state.version,
+            Self::ServicePrice(state) => state.version,
             Self::ServiceOffer(state) => state.version,
             Self::ScheduleRule(state) => state.version,
             Self::ScheduleException(state) => state.version,
@@ -865,6 +881,7 @@ impl RemoteState {
                 serde_json::json!({"patientId": state.patient_id, "contactPersonId": state.contact_person_id})
             }
             Self::Service(state) => serde_json::json!(state.id),
+            Self::ServicePrice(state) => serde_json::json!(state.service_id),
             Self::ServiceOffer(state) => {
                 serde_json::json!({"professionalId": state.professional_id, "serviceId": state.service_id})
             }

@@ -390,7 +390,13 @@ fn canonical_interval_projects_dst_fallback_and_mixed_subsecond_offsets() {
         "responsibleContactId": null,
         "createdAt": null, "updatedAt": null, "version": 1
     });
-    apply_groups(&mut c, &s, &[group(vec![dst_fallback])], &AppointmentProjector).unwrap();
+    apply_groups(
+        &mut c,
+        &s,
+        &[group(vec![dst_fallback])],
+        &AppointmentProjector,
+    )
+    .unwrap();
 
     let mut mixed_subsec = appointment(&s, 2, "confirmed");
     mixed_subsec.state = serde_json::json!({
@@ -406,7 +412,13 @@ fn canonical_interval_projects_dst_fallback_and_mixed_subsecond_offsets() {
         "responsibleContactId": null,
         "createdAt": null, "updatedAt": null, "version": 2
     });
-    apply_groups(&mut c, &s, &[group(vec![mixed_subsec])], &AppointmentProjector).unwrap();
+    apply_groups(
+        &mut c,
+        &s,
+        &[group(vec![mixed_subsec])],
+        &AppointmentProjector,
+    )
+    .unwrap();
 
     let view = accepted_view(&c, &s);
     assert_eq!(view[0].0, 2);

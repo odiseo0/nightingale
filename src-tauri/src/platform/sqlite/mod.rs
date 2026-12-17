@@ -147,7 +147,9 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 27,
         name: "0027_clinical_documents_parent_guidance_actions",
-        sql: include_str!("../../../migrations/0027_clinical_documents_parent_guidance_actions.sql"),
+        sql: include_str!(
+            "../../../migrations/0027_clinical_documents_parent_guidance_actions.sql"
+        ),
     },
     Migration {
         version: 28,
@@ -163,6 +165,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 30,
         name: "0030_inventory_batch_quarantine_reason",
         sql: include_str!("../../../migrations/0030_inventory_batch_quarantine_reason.sql"),
+    },
+    Migration {
+        version: 31,
+        name: "0031_service_prices",
+        sql: include_str!("../../../migrations/0031_service_prices.sql"),
     },
 ];
 

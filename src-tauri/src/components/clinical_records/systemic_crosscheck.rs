@@ -5,8 +5,8 @@
 
 use super::application::{ClinicalRecords, Section};
 use super::domain::{
-    Allergy, AllergyClinicalStatus, AllergyVerificationStatus, Antecedent, ClinicalDate,
-    Condition, ConditionClinicalStatus, ConditionVerificationStatus, RecordStatus, Result,
+    Allergy, AllergyClinicalStatus, AllergyVerificationStatus, Antecedent, ClinicalDate, Condition,
+    ConditionClinicalStatus, ConditionVerificationStatus, RecordStatus, Result,
 };
 use super::medication::DeclaredMedication;
 use crate::components::identity::domain::ClinicalLevel;
@@ -319,9 +319,8 @@ pub fn evaluate_pure_systemic_crosscheck(
         });
     }
 
-    let mut bisphosphonate_texts = Vec::with_capacity(
-        medication_texts.len() + historical_medication_texts.len(),
-    );
+    let mut bisphosphonate_texts =
+        Vec::with_capacity(medication_texts.len() + historical_medication_texts.len());
     bisphosphonate_texts.extend_from_slice(medication_texts);
     bisphosphonate_texts.extend_from_slice(historical_medication_texts);
     let matched = matching_terms(&bisphosphonate_texts, BISPHOSPHONATE_TERMS);

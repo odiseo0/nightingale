@@ -53,6 +53,28 @@ pub(super) fn read_services(c: &Connection, s: &OperationContext) -> Result<Vec<
     .collect::<rusqlite::Result<Vec<_>>>()
     .map_err(storage_error)
 }
+pub(super) fn read_prices(c: &Connection, s: &OperationContext) -> Result<Vec<ServicePriceView>> {
+    let mut q = c.prepare("SELECT service_id,professional_id,amount,currency,version FROM service_price_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY service_id").map_err(storage_error)?;
+    q.query_map(
+        params![
+            s.account_id.as_str(),
+            s.user_id.as_str(),
+            s.device_id.as_str()
+        ],
+        |r| {
+            Ok(ServicePriceView {
+                service_id: r.get(0)?,
+                professional_id: r.get(1)?,
+                amount: r.get(2)?,
+                currency: r.get(3)?,
+                version: r.get(4)?,
+            })
+        },
+    )
+    .map_err(storage_error)?
+    .collect::<rusqlite::Result<Vec<_>>>()
+    .map_err(storage_error)
+}
 pub(super) fn read_offers(c: &Connection, s: &OperationContext) -> Result<Vec<ServiceOfferView>> {
     let mut q = c.prepare("SELECT professional_id,service_id,name,default_duration_minutes,duration_minutes_override,effective_duration_minutes,service_status,status,version,service_version FROM service_offer_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY professional_id,service_id").map_err(storage_error)?;
     q.query_map(
@@ -274,6 +296,67 @@ fn prepare(
             )
         }
 
+        CatalogMutation::SetServicePrice {
+            service,
+            amount,
+            currency,
+            ..
+        } => {
+            let base = read_services(c, s)?
+                .into_iter()
+                .find(|v| v.service_id == service.as_str());
+            let professional_id = match base {
+                Some(base) => base.professional_id,
+                None => {
+                    let pending = intents::load(c, s)?
+                        .into_iter()
+                        .rev()
+                        .find(|v| {
+                            v.kind == "service"
+                                && v.service.as_deref() == Some(service.as_str())
+                                && v.action == "CreateService"
+                        })
+                        .ok_or_else(missing)?;
+                    let state = intents::state(c, access, &pending)?;
+
+                    if matches!(
+                        state.sync_status.as_str(),
+                        "conflict" | "rejected" | "review_required"
+                    ) {
+                        return Err(ServicesError::new(
+                            "DEPENDENCY_FAILED",
+                            "revise primero el servicio pendiente",
+                        ));
+                    }
+
+                    dependencies.push(OperationId::try_from(pending.operation_id.clone())?);
+                    pending.professional
+                }
+            };
+
+            let existing_price = read_prices(c, s)?
+                .into_iter()
+                .find(|v| v.service_id == service.as_str());
+            match existing_price {
+                Some(existing) => version(existing.version, m.version())?,
+                None => version(0, m.version())?,
+            }
+
+            let d = ServicePriceDraft {
+                service_id: service.as_str().into(),
+                professional_id: professional_id.clone(),
+                amount: amount.as_str().into(),
+                currency: currency.as_str().into(),
+            };
+            (
+                "service_price",
+                professional_id,
+                Some(d.service_id.clone()),
+                json!({"amount": amount.as_str(), "currency": currency.as_str()}),
+                json_value(&d)?,
+            )
+        }
+
         CatalogMutation::OfferService { key, adjustment } => {
             if read_offers(c, s)?.iter().any(|v| {
                 v.professional_id == key.professional_id.as_str()
@@ -416,7 +499,7 @@ fn prepare(
 
     let key = if kind == "service_offer" {
         json!({"professionalId":professional,"serviceId":service})
-    } else if kind == "service" {
+    } else if kind == "service" || kind == "service_price" {
         json!(service)
     } else {
         json!(professional)
@@ -517,6 +600,8 @@ impl CatalogRepository for SqliteCatalogRepository<'_> {
 
         if prepared.kind == "service_offer" {
             tx.execute("INSERT INTO service_offer_local (account_id,user_id,device_id,operation_id,professional_id,service_id,action,expected_version,payload,draft,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)",params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id.to_string(),prepared.professional,prepared.service,m.action(),m.version(),prepared.payload.to_string(),prepared.draft.to_string(),now]).map_err(storage_error)?;
+        } else if prepared.kind == "service_price" {
+            tx.execute("INSERT INTO service_price_local (account_id,user_id,device_id,operation_id,professional_id,service_id,action,expected_version,payload,draft,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11)",params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id.to_string(),prepared.professional,prepared.service,m.action(),m.version(),prepared.payload.to_string(),prepared.draft.to_string(),now]).map_err(storage_error)?;
         } else {
             tx.execute("INSERT INTO service_local (account_id,user_id,device_id,operation_id,entity_type,professional_id,service_id,action,expected_version,payload,draft,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12)",params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id.to_string(),prepared.kind,prepared.professional,prepared.service,m.action(),m.version(),prepared.payload.to_string(),prepared.draft.to_string(),now]).map_err(storage_error)?;
         }

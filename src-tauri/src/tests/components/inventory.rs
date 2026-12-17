@@ -841,7 +841,10 @@ fn enum_serde_api_codes_and_hierarchical_access_stay_aligned() {
 
     for (raw, expected) in [
         ("INSUFFICIENT_STOCK", APICode::InsufficientStock),
-        ("BATCH_REQUIRED_FOR_EXPIRABLE", APICode::BatchRequiredForExpirable),
+        (
+            "BATCH_REQUIRED_FOR_EXPIRABLE",
+            APICode::BatchRequiredForExpirable,
+        ),
         ("ENTITY_INACTIVE", APICode::EntityInactive),
         ("BATCH_UNAVAILABLE", APICode::BatchUnavailable),
     ] {
@@ -1081,12 +1084,17 @@ fn account_timezone_date_roll_and_offline_chaining_quarantine_and_kardex() {
     let after_cc = application::get_item(&repo, &owner, &clock, &exp_item.entity_key).unwrap();
     assert_eq!(after_cc.current_qty, 4);
     assert_eq!(
-        after_cc.batches.iter().map(|b| b.qty_remaining).sum::<i64>(),
+        after_cc
+            .batches
+            .iter()
+            .map(|b| b.qty_remaining)
+            .sum::<i64>(),
         4
     );
 
     // 3. Provisional Kardex includes ReceiveInventoryRestockOrder & SubmitInventoryCycleCount with RFC3339 & balances
-    let moves = application::list_item_movements(&repo, &owner, &clock, &exp_item.entity_key).unwrap();
+    let moves =
+        application::list_item_movements(&repo, &owner, &clock, &exp_item.entity_key).unwrap();
     assert_eq!(moves.len(), 2);
     assert_eq!(moves[0].movement_kind, MovementKind::CycleCountAdjustment);
     assert_eq!(moves[0].qty_before, 6);

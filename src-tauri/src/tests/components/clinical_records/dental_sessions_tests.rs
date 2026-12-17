@@ -235,30 +235,28 @@ fn dental_session_notes_and_lab_orders_persist_offline_and_stay_isolated() {
         connection: &mut conn,
         access: &acc,
     };
-    let projected_session: DentalSessionNote =
-        serde_json::from_value(
-            records
-                .dental_session_note_view(remote_session)
-                .unwrap()
-                .visible()
-                .cloned()
-                .unwrap(),
-        )
-        .unwrap();
+    let projected_session: DentalSessionNote = serde_json::from_value(
+        records
+            .dental_session_note_view(remote_session)
+            .unwrap()
+            .visible()
+            .cloned()
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         projected_session.created_at.as_deref(),
         Some("2026-12-14T10:15:00Z")
     );
-    let projected_order: DentalLabOrder =
-        serde_json::from_value(
-            records
-                .dental_lab_order_view(remote_order)
-                .unwrap()
-                .visible()
-                .cloned()
-                .unwrap(),
-        )
-        .unwrap();
+    let projected_order: DentalLabOrder = serde_json::from_value(
+        records
+            .dental_lab_order_view(remote_order)
+            .unwrap()
+            .visible()
+            .cloned()
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         projected_order.created_at.as_deref(),
         Some("2026-12-14T10:15:00Z")
@@ -425,5 +423,8 @@ fn all_clinical_ipc_commands_in_lib_are_registered_in_build_and_capabilities() {
             "capabilities/default.json missing {allow_perm}"
         );
     }
-    assert!(checked > 20, "expected clinical_* commands in lib.rs, found {checked}");
+    assert!(
+        checked > 20,
+        "expected clinical_* commands in lib.rs, found {checked}"
+    );
 }

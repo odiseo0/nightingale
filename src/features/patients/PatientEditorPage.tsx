@@ -517,16 +517,6 @@ export default function PatientEditorPage() {
               {identifiers.map((identifier, index) => (
                 <div className="toolbar" key={identifier.id} style={{ alignItems: "flex-end" }}>
                   <label className="field-label">
-                    País emisor
-                    <input
-                      type="text"
-                      className="input-text"
-                      style={{ width: 72 }}
-                      value={identifier.issuingCountry}
-                      onChange={(event) => updateIdentifier(index, { issuingCountry: event.target.value })}
-                    />
-                  </label>
-                  <label className="field-label">
                     Tipo
                     <select
                       className="select"

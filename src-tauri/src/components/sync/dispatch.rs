@@ -230,12 +230,8 @@ impl OutboxDispatcher<'_> {
                     Err(error) => {
                         let now = millis(clock).map_err(DispatchFailure::Local)?;
                         let _ = self.local(|connection| {
-                            SqliteOperationStore.release_unknown(
-                                connection,
-                                &lease,
-                                now,
-                                error.code,
-                            )
+                            SqliteOperationStore
+                                .release_unknown(connection, &lease, now, error.code)
                         });
                         log_failure(&lease, &error, started.elapsed());
                         return Err(DispatchFailure::Remote(error));

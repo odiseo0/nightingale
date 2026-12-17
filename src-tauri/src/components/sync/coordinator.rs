@@ -390,10 +390,7 @@ impl SyncEngine<'_> {
         })?;
 
         for id in candidates {
-            match dispatcher
-                .recover(credential, scope, &id, clock, ids)
-                .await
-            {
+            match dispatcher.recover(credential, scope, &id, clock, ids).await {
                 Ok(_) => {}
                 Err(error @ (DispatchFailure::AccessDenied | DispatchFailure::AccessChanged)) => {
                     return Err(error);

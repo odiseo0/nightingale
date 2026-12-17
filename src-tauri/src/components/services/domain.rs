@@ -87,6 +87,81 @@ impl TryFrom<&str> for Status {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Currency {
+    Usd,
+    Ves,
+}
+
+impl Currency {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Usd => "USD",
+            Self::Ves => "VES",
+        }
+    }
+}
+
+impl TryFrom<&str> for Currency {
+    type Error = NightingaleError;
+
+    fn try_from(value: &str) -> Result<Self> {
+        match value.trim() {
+            "USD" => Ok(Self::Usd),
+            "VES" => Ok(Self::Ves),
+            _ => Err(NightingaleError::validation("la moneda debe ser USD o VES")),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServicePriceAmount(String);
+
+impl ServicePriceAmount {
+    pub fn parse(raw: &str) -> Result<Self> {
+        let trimmed = raw.trim().replace(',', ".");
+        if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.starts_with('+') {
+            return Err(NightingaleError::validation(
+                "el precio debe ser un número mayor o igual a cero",
+            ));
+        }
+        let (whole_raw, frac_raw) = match trimmed.split_once('.') {
+            Some((whole, frac)) => {
+                if frac.is_empty() || frac.len() > 2 || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(NightingaleError::validation(
+                        "el precio admite como máximo dos decimales",
+                    ));
+                }
+                (whole, frac)
+            }
+            None => (trimmed.as_str(), ""),
+        };
+        if whole_raw.is_empty()
+            || whole_raw.len() > 10
+            || !whole_raw.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(NightingaleError::validation("el precio no es válido"));
+        }
+        let whole_trimmed = whole_raw.trim_start_matches('0');
+        let whole = if whole_trimmed.is_empty() {
+            "0"
+        } else {
+            whole_trimmed
+        };
+        let frac = match frac_raw.len() {
+            0 => "00".to_owned(),
+            1 => format!("{frac_raw}0"),
+            2 => frac_raw.to_owned(),
+            _ => unreachable!(),
+        };
+        Ok(Self(format!("{whole}.{frac}")))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 pub fn validate_name(value: &str) -> Result<()> {
     if value.trim().is_empty() {
         return Err(NightingaleError::validation(
@@ -193,6 +268,23 @@ mod tests {
         ] {
             assert!(OfferKey::new(invalid.into(), id.into()).is_err());
             assert!(OfferKey::new(id.into(), invalid.into()).is_err());
+        }
+    }
+
+    #[test]
+    fn service_price_amount_and_currency_validate_bounds() {
+        assert_eq!(Currency::try_from("USD").unwrap(), Currency::Usd);
+        assert_eq!(Currency::try_from("VES").unwrap(), Currency::Ves);
+        assert!(Currency::try_from("EUR").is_err());
+
+        assert_eq!(ServicePriceAmount::parse("40").unwrap().as_str(), "40.00");
+        assert_eq!(
+            ServicePriceAmount::parse("0040,5").unwrap().as_str(),
+            "40.50"
+        );
+        assert_eq!(ServicePriceAmount::parse("0").unwrap().as_str(), "0.00");
+        for bad in ["", "-1", "12.345", "12.", "abc", "12345678901"] {
+            assert!(ServicePriceAmount::parse(bad).is_err());
         }
     }
 }

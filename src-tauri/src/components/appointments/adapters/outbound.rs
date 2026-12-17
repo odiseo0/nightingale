@@ -74,7 +74,7 @@ impl SqliteScheduleOccupancyQuery<'_> {
                     Err(_) => {
                         return Some(Err(NightingaleError::internal(
                             "ocupación local con instante inválido",
-                        )))
+                        )));
                     }
                 };
                 let ends_at = match Timestamp::from_str(ends) {
@@ -82,11 +82,16 @@ impl SqliteScheduleOccupancyQuery<'_> {
                     Err(_) => {
                         return Some(Err(NightingaleError::internal(
                             "ocupación local con instante inválido",
-                        )))
+                        )));
                     }
                 };
                 if starts_at < until && ends_at > from {
-                    Some(OccupancyInterval::new(id.clone(), starts_at, ends_at, status))
+                    Some(OccupancyInterval::new(
+                        id.clone(),
+                        starts_at,
+                        ends_at,
+                        status,
+                    ))
                 } else {
                     None
                 }

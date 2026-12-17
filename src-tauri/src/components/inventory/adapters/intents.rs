@@ -355,7 +355,9 @@ fn build_provisional_item(intent: &IntentRow, account_id: &str) -> InventoryItem
     let instrument_status = p
         .get("instrumentStatus")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .or_else(|| (item_kind == ItemKind::ReusableInstrument).then_some(InstrumentStatus::Operational));
+        .or_else(|| {
+            (item_kind == ItemKind::ReusableInstrument).then_some(InstrumentStatus::Operational)
+        });
     InventoryItemView {
         id: intent.entity_id.clone(),
         account_id: account_id.to_owned(),
@@ -722,8 +724,7 @@ fn deduct_waste_local_batches(
                 return false;
             }
             if mode == "waste_expired" {
-                NaiveDate::parse_from_str(&b.expires_at, "%Y-%m-%d")
-                    .is_ok_and(|d| d < today_local)
+                NaiveDate::parse_from_str(&b.expires_at, "%Y-%m-%d").is_ok_and(|d| d < today_local)
             } else {
                 true
             }
@@ -861,7 +862,12 @@ pub(super) fn fold_orders(
         let change = intent.to_change();
         if let Some(pos) = rows.iter().position(|r| r.id == intent.entity_id) {
             if intent.is_unresolved() {
-                apply_order_patch(&mut rows[pos], &intent.action, &intent.payload, &intent.operation_id);
+                apply_order_patch(
+                    &mut rows[pos],
+                    &intent.action,
+                    &intent.payload,
+                    &intent.operation_id,
+                );
                 rows[pos].version += 1;
                 rows[pos].is_provisional = true;
             }
@@ -1022,7 +1028,11 @@ pub(super) fn fold_provisional_movements(
                 }
             }
             "RecordInventoryUsage" if intent.entity_id == item_id => {
-                let qty = intent.payload.get("qty").and_then(Value::as_i64).unwrap_or(0);
+                let qty = intent
+                    .payload
+                    .get("qty")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
                 let qty_before = running_qty;
                 let qty_after = (running_qty - qty).max(0);
                 running_qty = qty_after;
@@ -1049,7 +1059,11 @@ pub(super) fn fold_provisional_movements(
                 );
             }
             "RecordInventoryRestockIn" if intent.entity_id == item_id => {
-                let qty = intent.payload.get("qty").and_then(Value::as_i64).unwrap_or(0);
+                let qty = intent
+                    .payload
+                    .get("qty")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
                 let qty_before = running_qty;
                 let qty_after = running_qty + qty;
                 running_qty = qty_after;
@@ -1084,7 +1098,11 @@ pub(super) fn fold_provisional_movements(
                     .get("kind")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or(MovementKind::WasteDamaged);
-                let qty = intent.payload.get("qty").and_then(Value::as_i64).unwrap_or(0);
+                let qty = intent
+                    .payload
+                    .get("qty")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
                 let qty_before = running_qty;
                 let qty_after = (running_qty - qty).max(0);
                 running_qty = qty_after;

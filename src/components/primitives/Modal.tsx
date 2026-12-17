@@ -15,6 +15,8 @@ interface Props {
   /** Política de cierre nativo (`any`, `closerequest`, `none`). */
   closedBy?: "any" | "closerequest" | "none";
   maxWidth?: number;
+  /** Pie fijo opcional en el borde inferior del modal mientras el cuerpo hace scroll. */
+  footer?: ReactNode;
   /** Restaura el foco al elemento disparador al cerrar el diálogo. */
   restoreFocus?: boolean;
   /** Elemento opcional que recibe el foco inicial al abrirse el diálogo. */
@@ -39,12 +41,18 @@ export default function Modal({
   labelledBy,
   alert = false,
   closedBy,
-  maxWidth = 440,
+  maxWidth,
+  footer,
   restoreFocus = true,
   initialFocusRef,
   children,
 }: Props) {
   const effectiveClosedBy = closedBy ?? (alert ? "closerequest" : "any");
+  const baseWidth = maxWidth ?? (alert ? 480 : 560);
+  const resolvedMaxWidth =
+    !alert && maxWidth !== undefined && maxWidth >= 440
+      ? Math.min(880, maxWidth + 64)
+      : baseWidth;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -109,15 +117,17 @@ export default function Modal({
     wasOpenRef.current = open;
   }, [open, nativeCloseTick, restoreFocus, initialFocusRef]);
 
+  const hasShell = footer !== undefined;
+
   return (
     <dialog
       ref={dialogRef}
-      className="modal"
+      className={hasShell ? "modal modal--shell" : "modal"}
       role={alert ? "alertdialog" : undefined}
       aria-label={effectiveLabelledBy ? undefined : label}
       aria-labelledby={effectiveLabelledBy}
       {...({ closedby: effectiveClosedBy } as Record<string, string>)}
-      style={{ "--modal-max-width": `${maxWidth}px` } as CSSProperties}
+      style={{ "--modal-max-width": `${resolvedMaxWidth}px` } as CSSProperties}
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -167,7 +177,14 @@ export default function Modal({
           </button>
         </div>
       )}
-      {children}
+      {hasShell ? (
+        <>
+          <div className="modal-body">{children}</div>
+          <div className="modal-footer">{footer}</div>
+        </>
+      ) : (
+        children
+      )}
     </dialog>
   );
 }

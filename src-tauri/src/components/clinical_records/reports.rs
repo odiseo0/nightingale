@@ -353,7 +353,10 @@ impl ClinicalRecords<'_> {
         };
 
         let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::Encounters, report.encounter_id.as_deref())?
+            .provisional_dependency_for_section(
+                Section::Encounters,
+                report.encounter_id.as_deref(),
+            )?
             .into_iter()
             .collect();
 
@@ -567,7 +570,10 @@ impl ClinicalRecords<'_> {
         };
 
         let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::DiagnosticReports, Some(&result.report_id))?
+            .provisional_dependency_for_section(
+                Section::DiagnosticReports,
+                Some(&result.report_id),
+            )?
             .into_iter()
             .collect();
 

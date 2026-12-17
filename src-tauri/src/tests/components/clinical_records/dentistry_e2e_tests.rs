@@ -909,8 +909,7 @@ fn projected_records_with_audit_timestamps_work_across_crosscheck_synergy_and_ed
         .list_dental_findings(PATIENT_ADULT, None, None, None, None, None)
         .unwrap();
     assert_eq!(findings.len(), 1);
-    let _: DentalFinding =
-        serde_json::from_value(findings[0].visible().unwrap().clone()).unwrap();
+    let _: DentalFinding = serde_json::from_value(findings[0].visible().unwrap().clone()).unwrap();
 
     let treatments = records
         .list_dental_treatments(PATIENT_ADULT, finding_id)
@@ -937,8 +936,7 @@ fn projected_records_with_audit_timestamps_work_across_crosscheck_synergy_and_ed
         .list_dental_lab_orders(PATIENT_ADULT, None, None, None)
         .unwrap();
     assert_eq!(labs.len(), 1);
-    let _: DentalLabOrder =
-        serde_json::from_value(labs[0].visible().unwrap().clone()).unwrap();
+    let _: DentalLabOrder = serde_json::from_value(labs[0].visible().unwrap().clone()).unwrap();
 
     let plans = records.list(Section::CarePlans, PATIENT_ADULT).unwrap();
     assert_eq!(plans.len(), 1);

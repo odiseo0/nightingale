@@ -5,10 +5,9 @@ import {
 } from "../../shared/api/account";
 
 const detailFields = [
-  ["displayName", "Nombre de la cuenta"], ["timeZone", "Zona IANA"],
+  ["displayName", "Nombre de la cuenta"],
   ["locationName", "Nombre del lugar"], ["locationAddress", "Dirección"],
-  ["locationCity", "Ciudad"], ["locationState", "Estado o provincia"],
-  ["locationCountry", "País (ISO alfa-2)"],
+  ["locationCity", "Ciudad"], ["locationState", "Estado"],
 ] as const;
 
 function outcome(result: AccountMutationResult): string {
@@ -109,8 +108,7 @@ export default function SettingsPanel() {
     {account && <>
       <dl className="grid gap-2 sm:grid-cols-2">
         <div><dt>Cuenta</dt><dd>{account.displayName}</dd></div>
-        <div><dt>Zona horaria</dt><dd>{account.timeZone}</dd></div>
-        <div><dt>Lugar</dt><dd>{account.locationName}, {account.locationAddress}, {account.locationCity}, {account.locationState}, {account.locationCountry}</dd></div>
+        <div><dt>Lugar</dt><dd>{account.locationName}, {account.locationAddress}, {account.locationCity}, {account.locationState}</dd></div>
         <div><dt>Tolerancia por ausencia</dt><dd>{account.policy.noShowGraceMinutes} minutos</dd></div>
         <div><dt>Estado</dt><dd>{account.status === "active" ? "Activa" : "Inactiva"}</dd></div>
         <div><dt>Versión aceptada</dt><dd>{account.version}</dd></div>

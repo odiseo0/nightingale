@@ -247,9 +247,17 @@ export default function DevicesSettingsPage() {
       {loading ? (
         <p className="muted">Cargando estado del dispositivo...</p>
       ) : (
-        <div className="od-stack">
-          <section className="chart-section-panel card" aria-label="Este equipo">
-            <h2>Este equipo</h2>
+        <div className="settings-stack">
+          <section className="settings-panel" aria-label="Este equipo">
+            <div className="settings-block-head">
+              <div className="settings-block-head-copy">
+                <h2>Este equipo</h2>
+                <p>Estado de la sesión local, permisos activos y cola de sincronización.</p>
+              </div>
+              <span className="badge" data-tone={status?.signedIn ? "green" : "neutral"}>
+                {status?.signedIn ? "Sesión activa" : "Sin sesión"}
+              </span>
+            </div>
             <dl className="clinical-entry-fields">
               <div>
                 <dt>Sesión</dt>
@@ -265,7 +273,7 @@ export default function DevicesSettingsPage() {
               </div>
               <div>
                 <dt>Última sincronización</dt>
-                <dd>
+                <dd className="num">
                   {status?.lastSyncAt
                     ? new Date(status.lastSyncAt).toLocaleString("es")
                     : "Sin registro"}
@@ -273,7 +281,7 @@ export default function DevicesSettingsPage() {
               </div>
               <div>
                 <dt>Operaciones pendientes / por comprobar</dt>
-                <dd>
+                <dd className="num">
                   {pending?.total ?? outbox?.pending ?? 0} pendientes · {unknownCount} con resultado por comprobar
                 </dd>
               </div>
@@ -281,8 +289,13 @@ export default function DevicesSettingsPage() {
           </section>
 
           {screen?.viewerRole === "owner" && (
-            <section className="chart-section-panel card" aria-label="Dispositivos de la cuenta">
-              <h2>Dispositivos de la cuenta</h2>
+            <section className="settings-panel" aria-label="Dispositivos de la cuenta">
+              <div className="settings-block-head">
+                <div className="settings-block-head-copy">
+                  <h2>Dispositivos de la cuenta</h2>
+                  <p>Equipos autorizados que han sincronizado con esta consulta.</p>
+                </div>
+              </div>
               {devicesPage === null ? (
                 <p className="muted">
                   No se pudo consultar la lista remota de dispositivos en este momento.
@@ -315,9 +328,13 @@ export default function DevicesSettingsPage() {
                               {device.displayName}
                               {isCurrent && " (Este equipo)"}
                             </th>
-                            <td>{device.status === "active" ? "Activo" : "Revocado"}</td>
-                            <td>{device.clientVersion}</td>
                             <td>
+                              <span className="badge" data-tone={device.status === "active" ? "green" : "red"}>
+                                {device.status === "active" ? "Activo" : "Revocado"}
+                              </span>
+                            </td>
+                            <td className="num">{device.clientVersion}</td>
+                            <td className="num">
                               {device.lastSeenAt
                                 ? new Date(device.lastSeenAt).toLocaleString("es")
                                 : "Sin registro"}

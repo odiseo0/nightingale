@@ -243,7 +243,7 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                         .to_ascii_lowercase()
                         .contains(&format!("authorization: bearer {OIDC_TOKEN}"))
                 );
-                assert_eq!(body(request)["localSchemaVersion"], 30);
+                assert_eq!(body(request)["localSchemaVersion"], 31);
 
                 return (201, issue());
             }
@@ -1036,7 +1036,9 @@ fn device_credentials_clear_issuing_on_400_and_503_and_require_recovery_on_500()
             };
 
             let first = creds.ensure(&http, &oidc, &registration).await;
-            assert!(matches!(first, Err(CredentialFailure::Remote(ref e)) if e.status == Some(status)));
+            assert!(
+                matches!(first, Err(CredentialFailure::Remote(ref e)) if e.status == Some(status))
+            );
             assert!(creds.load().unwrap().is_none());
 
             let second = creds.ensure(&http, &oidc, &registration).await.unwrap();
@@ -1062,7 +1064,10 @@ fn device_credentials_clear_issuing_on_400_and_503_and_require_recovery_on_500()
         };
         let err = creds.ensure(&http, &oidc, &registration).await;
         assert!(matches!(err, Err(CredentialFailure::Remote(ref e)) if e.status == Some(500)));
-        assert!(matches!(creds.load(), Err(CredentialFailure::RecoveryRequired)));
+        assert!(matches!(
+            creds.load(),
+            Err(CredentialFailure::RecoveryRequired)
+        ));
         assert!(matches!(
             creds.ensure(&http, &oidc, &registration).await,
             Err(CredentialFailure::RecoveryRequired)

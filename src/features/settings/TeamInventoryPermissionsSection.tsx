@@ -110,16 +110,20 @@ export default function TeamInventoryPermissionsSection({
 
   return (
     <form
-      className="chart-section-panel card fields"
+      className="settings-panel settings-form"
       onSubmit={(e) => void handleSubmit(e)}
     >
-      <h2>Inventario del consultorio</h2>
-      <p className="small muted">
-        Permisos online independientes de la historia clínica y la facturación. Conceder gestión
-        habilita también uso y lectura; retirar lectura revoca los tres niveles.
-      </p>
+      <div className="settings-block-head">
+        <div className="settings-block-head-copy">
+          <h2>Inventario del consultorio</h2>
+          <p>
+            Permisos online independientes de la historia clínica y la facturación. Conceder gestión
+            habilita también uso y lectura; retirar lectura revoca los tres niveles.
+          </p>
+        </div>
+      </div>
 
-      <div className="inv-three-col">
+      <div className="settings-grid-3">
         <div className="field">
           <label htmlFor="team-inv-read">Lectura de inventario</label>
           <select
@@ -160,7 +164,8 @@ export default function TeamInventoryPermissionsSection({
         </div>
       </div>
 
-      <div className="dialog-actions">
+      <div className="settings-form-footer">
+        <p className="muted">Se aplica al miembro seleccionado arriba.</p>
         <button
           className="btn btn--primary"
           disabled={role !== "owner" || busy || loading || !userId.trim()}

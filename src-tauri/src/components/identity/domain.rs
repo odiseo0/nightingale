@@ -157,31 +157,33 @@ impl AccountAccess {
         if self.role == AccessRole::Owner {
             return InventoryAccess::Granted;
         }
-        self.inventory_permissions.map_or(InventoryAccess::None, |permissions| {
-            if permissions.inventory_read == InventoryAccess::Granted
-                || permissions.inventory_use == InventoryAccess::Granted
-                || permissions.inventory_manage == InventoryAccess::Granted
-            {
-                InventoryAccess::Granted
-            } else {
-                InventoryAccess::None
-            }
-        })
+        self.inventory_permissions
+            .map_or(InventoryAccess::None, |permissions| {
+                if permissions.inventory_read == InventoryAccess::Granted
+                    || permissions.inventory_use == InventoryAccess::Granted
+                    || permissions.inventory_manage == InventoryAccess::Granted
+                {
+                    InventoryAccess::Granted
+                } else {
+                    InventoryAccess::None
+                }
+            })
     }
 
     pub fn inventory_use(&self) -> InventoryAccess {
         if self.role == AccessRole::Owner {
             return InventoryAccess::Granted;
         }
-        self.inventory_permissions.map_or(InventoryAccess::None, |permissions| {
-            if permissions.inventory_use == InventoryAccess::Granted
-                || permissions.inventory_manage == InventoryAccess::Granted
-            {
-                InventoryAccess::Granted
-            } else {
-                InventoryAccess::None
-            }
-        })
+        self.inventory_permissions
+            .map_or(InventoryAccess::None, |permissions| {
+                if permissions.inventory_use == InventoryAccess::Granted
+                    || permissions.inventory_manage == InventoryAccess::Granted
+                {
+                    InventoryAccess::Granted
+                } else {
+                    InventoryAccess::None
+                }
+            })
     }
 
     pub fn inventory_manage(&self) -> InventoryAccess {
@@ -189,7 +191,9 @@ impl AccountAccess {
             return InventoryAccess::Granted;
         }
         self.inventory_permissions
-            .map_or(InventoryAccess::None, |permissions| permissions.inventory_manage)
+            .map_or(InventoryAccess::None, |permissions| {
+                permissions.inventory_manage
+            })
     }
 
     pub fn can_read_inventory(&self) -> bool {

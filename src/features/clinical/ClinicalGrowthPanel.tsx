@@ -239,23 +239,15 @@ export default function ClinicalGrowthPanel({
                   : `${meta.title}: puntos devueltos por Nightingale API`
               }
             >
-              <div className="pediatric-plot">
-                <svg viewBox="0 0 720 240" aria-hidden="true">
+              <div className="measurement-plot" aria-hidden="true">
+                <div className="measurement-axis-y">
+                  <span>{geometry.maxVal.toFixed(1)}</span>
+                  <span>{geometry.minVal.toFixed(1)}</span>
+                </div>
+                <svg viewBox="44 0 660 220" focusable="false">
                   <line className="growth-grid" x1={52} x2={696} y1={16} y2={16} />
                   <line className="growth-grid" x1={52} x2={696} y1={112} y2={112} />
                   <line className="growth-grid" x1={52} x2={696} y1={208} y2={208} />
-                  <text className="growth-axis" x={44} y={20} textAnchor="end">
-                    {geometry.maxVal.toFixed(1)}
-                  </text>
-                  <text className="growth-axis" x={44} y={208} textAnchor="end">
-                    {geometry.minVal.toFixed(1)}
-                  </text>
-                  <text className="growth-axis" x={52} y={228} textAnchor="start">
-                    {geometry.minAge} {xUnitLabel}
-                  </text>
-                  <text className="growth-axis" x={696} y={228} textAnchor="end">
-                    {geometry.maxAge} {xUnitLabel}
-                  </text>
                   {geometry.plotted.length > 1 && (
                     <polyline className="growth-trend" points={geometry.polyline} />
                   )}
@@ -269,6 +261,14 @@ export default function ClinicalGrowthPanel({
                     />
                   ))}
                 </svg>
+                <div className="measurement-axis-x">
+                  <span>
+                    {geometry.minAge} {xUnitLabel}
+                  </span>
+                  <span>
+                    {geometry.maxAge} {xUnitLabel}
+                  </span>
+                </div>
               </div>
               <figcaption>
                 <span>

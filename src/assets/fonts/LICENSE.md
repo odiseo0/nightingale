@@ -1,20 +1,6 @@
 # Fuentes locales de Nightingale
 
-## Aileron
-
-- Diseñada por Sora Sagano (dot colon), https://www.dotcolon.net/font/aileron/
-- Archivos: `aileron-latin-400-normal.woff2`, `aileron-latin-600-normal.woff2`.
-- Licencia: uso libre, incluido uso comercial, según los términos publicados por
-  dot colon ("License Public Domain / Free for Commercial Use"). No se incluye
-  una licencia escrita en el paquete original de la fuente.
-- Nota: la familia Aileron no distribuye un peso Medium. El peso 500 se sirve
-  con el archivo SemiBold real (rango 500–600 en `@font-face`), sin síntesis de
-  pesos.
-- Estado: archivos conservados sin uso desde P-20261109-22/T05; pendiente su
-  retirada definitiva junto con la limpieza de recursos heredados.
-
 Montserrat sirve títulos y Mulish lectura/controles desde P-20261109-22/T05.
-La dependencia `@fontsource/anek-latin` se retiró en T08 al quedar sin uso.
 
 Ambas familias activas se sirven desde archivos locales empaquetados en la
 aplicación; no hay solicitudes a CDN en tiempo de ejecución.

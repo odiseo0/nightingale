@@ -88,6 +88,72 @@ test("design system rules: 4px font scale >= 12px, no #fff, no emojis, no forbid
   }
 });
 
+test("consistency guards: tokenized CSS, canonical icons, shared Select, and no legacy fonts/Tailwind off-scale", () => {
+  const cssPath = path.join(ROOT, "src/App.css");
+  const css = readFileSync(cssPath, "utf8");
+  assert.doesNotMatch(css, /font-size:\s*\d+px/, "Raw px font-size in src/App.css; use var(--type-*)");
+
+  const rootStart = css.indexOf(":root {");
+  assert.ok(rootStart !== -1, ":root block must exist in src/App.css");
+  let depth = 0;
+  let rootEnd = -1;
+  for (let i = rootStart; i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    else if (css[i] === "}") {
+      depth--;
+      if (depth === 0) {
+        rootEnd = i + 1;
+        break;
+      }
+    }
+  }
+  assert.ok(rootEnd > rootStart, "Closing brace for :root must exist in src/App.css");
+  const outsideRootCss = css.slice(rootEnd).replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(
+    outsideRootCss,
+    /#[0-9a-fA-F]{3,8}\b/,
+    "Hardcoded hex color outside :root in src/App.css; use a CSS variable token",
+  );
+
+  const fontFiles = readdirSync(path.join(ROOT, "src/assets/fonts"));
+  for (const name of fontFiles) {
+    assert.doesNotMatch(name, /^aileron/i, `Legacy Aileron font file must be removed: ${name}`);
+  }
+
+  const tsxFiles = walk(path.join(ROOT, "src"), [".tsx"]);
+  const allowedIconSizes = new Set([14, 16, 18, 24]);
+  const selectPrimitivePath = path.resolve(ROOT, "src/components/primitives/Select.tsx");
+
+  for (const file of tsxFiles) {
+    const text = readFileSync(file, "utf8");
+    const rel = path.relative(ROOT, file);
+
+    assert.doesNotMatch(text, /\bfontSize\s*:/, `Inline fontSize in ${rel}; use CSS typography classes`);
+    assert.doesNotMatch(
+      text,
+      /\b(?:font-mono|font-bold|text-xs|text-sm|text-lg|text-xl|text-2xl|text-gray-|bg-gray-|border-gray-)\b/,
+      `Off-scale or forbidden Tailwind utility in ${rel}`,
+    );
+    assert.doesNotMatch(
+      text,
+      /\bweight=\s*(?:["'](?:thin|light|regular|bold|fill|duotone)["']|\{\s*["'](?:thin|light|regular|bold|fill|duotone)["']\s*\})/,
+      `Non-regular Phosphor icon weight in ${rel}`,
+    );
+
+    for (const m of text.matchAll(/\bsize=\{(\d+)\}/g)) {
+      const size = Number(m[1]);
+      assert.ok(
+        allowedIconSizes.has(size),
+        `Non-canonical icon size={${size}} in ${rel}; use one of 14, 16, 18, 24`,
+      );
+    }
+
+    if (path.resolve(file) !== selectPrimitivePath) {
+      assert.doesNotMatch(text, /<select\b/, `Raw <select> in ${rel}; use Select primitive`);
+    }
+  }
+});
+
 test("Rust domain modules have no framework/storage/HTTP dependencies and Cargo.toml has no Postgres crates", () => {
   const cargoToml = readFileSync(path.join(ROOT, "src-tauri/Cargo.toml"), "utf8");
   assert.doesNotMatch(

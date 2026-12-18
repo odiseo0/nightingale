@@ -8,6 +8,7 @@ import {
 } from "../../shared/api/inventory";
 import { validateRestockInForm } from "./inventory-helpers";
 import { COST_CURRENCY_OPTIONS, inventoryErrorMessage } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
@@ -186,7 +187,7 @@ export default function InventoryQuickRestockModal({
 
           <div className="field">
             <label htmlFor="inv-restock-curr">Moneda</label>
-            <select
+            <Select
               id="inv-restock-curr"
               value={costCurrency}
               aria-invalid={Boolean(errors.costCurrency)}
@@ -199,7 +200,7 @@ export default function InventoryQuickRestockModal({
                   {curr}
                 </option>
               ))}
-            </select>
+            </Select>
             {errors.costCurrency && (
               <small id="inv-restock-curr-err" className="field-error">
                 {errors.costCurrency}

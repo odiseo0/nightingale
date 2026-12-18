@@ -104,8 +104,10 @@ export default function DailyTimeline({
                     {showProfessional && <span>· {state.professionalName}</span>}
                   </span>
                 </span>
-                <span className="badge" data-tone={tone}>
-                  {badgeText}
+                <span className="event-badges">
+                  <span className="badge" data-tone={tone}>
+                    {badgeText}
+                  </span>
                 </span>
               </button>
             </li>

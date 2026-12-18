@@ -23,6 +23,7 @@ import {
   type MeasurementKind,
   type MeasurementWindow,
 } from "./visit-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   patientId: string;
@@ -303,7 +304,7 @@ export default function ClinicalMeasurementsSection({
           <div className="measurement-controls">
             <label className="field">
               <span>Medición</span>
-              <select
+              <Select
                 value={kind}
                 onChange={(e) => {
                   setKind(e.target.value as MeasurementKind);
@@ -317,12 +318,12 @@ export default function ClinicalMeasurementsSection({
                     </option>
                   ),
                 )}
-              </select>
+              </Select>
             </label>
 
             <label className="field">
               <span>Período</span>
-              <select
+              <Select
                 value={windowFilter}
                 onChange={(e) => {
                   setWindowFilter(e.target.value as MeasurementWindow);
@@ -336,7 +337,7 @@ export default function ClinicalMeasurementsSection({
                     </option>
                   ),
                 )}
-              </select>
+              </Select>
             </label>
 
             <button

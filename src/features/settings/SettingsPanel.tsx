@@ -3,6 +3,7 @@ import {
   getAccountView, setPreference, updateAccountDetails, updateAccountPolicy, setAccountStatus,
   type AccountDetailsPatch, type AccountMutationResult, type AccountScreen, type Theme,
 } from "../../shared/api/account";
+import Select from "../../components/primitives/Select";
 
 const detailFields = [
   ["displayName", "Nombre de la cuenta"],
@@ -101,8 +102,8 @@ export default function SettingsPanel() {
   }
 
   const account = screen?.account;
-  return <section aria-labelledby="settings-heading" className="space-y-4 border-t border-gray-200 pt-6">
-    <h2 id="settings-heading" className="text-xl font-semibold">Cuenta y preferencias</h2>
+  return <section aria-labelledby="settings-heading" className="space-y-4">
+    <h2 id="settings-heading" className="section-heading">Cuenta y preferencias</h2>
     {!screen && <p>Inicia sesión y elige una cuenta con acceso activo para consultar sus datos.</p>}
     {screen && !account && <p>Aún no hay una vista de cuenta descargada. Sincroniza para obtenerla.</p>}
     {account && <>
@@ -135,7 +136,7 @@ export default function SettingsPanel() {
     {screen && <form key={`preferences-${account?.accountId ?? "selected"}-${screen.preferences.theme}-${screen.preferences.servicesShowInactive}`} onSubmit={savePreferences}>
       <fieldset disabled={busy} className="space-y-3">
         <legend>Preferencias de este dispositivo</legend>
-        <label className="grid gap-1">Tema<select name="theme" defaultValue={screen.preferences.theme} className="rounded border p-2"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
+        <label className="grid gap-1">Tema<Select name="theme" defaultValue={screen.preferences.theme} className="select"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></Select></label>
         <label className="flex gap-2"><input type="checkbox" name="servicesShowInactive" defaultChecked={screen.preferences.servicesShowInactive} />Mostrar servicios inactivos</label>
         <button type="submit">Guardar preferencias locales</button>
       </fieldset>

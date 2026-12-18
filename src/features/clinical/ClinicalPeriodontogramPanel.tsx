@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowsLeftRight, Plus } from "@phosphor-icons/react";
+import { ArrowsLeftRight, Check, Plus } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
@@ -26,6 +26,7 @@ import {
   summarizePeriodontalTeethLocal,
 } from "./specialty-helpers";
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from "./visit-helpers";
+import Select from "../../components/primitives/Select";
 
 function parseGrade(raw: string): number | null {
   if (raw.trim() === "") return null;
@@ -622,7 +623,7 @@ export default function ClinicalPeriodontogramPanel({
                     <th scope="row" className="tabular-nums">
                       {tooth.toothFdi}
                     </th>
-                    <td>
+                    <td data-label="Estado y movilidad">
                       <div className="perio-tooth-flags">
                         <label className="perio-check">
                           <input
@@ -701,6 +702,7 @@ export default function ClinicalPeriodontogramPanel({
                         return (
                           <td
                             key={siteCode}
+                            data-site={siteCode}
                             className={isPocket ? "perio-cell perio-cell-pocket" : "perio-cell"}
                           >
                             <div className="perio-cell-body">
@@ -801,7 +803,8 @@ export default function ClinicalPeriodontogramPanel({
                                     })
                                   }
                                 >
-                                  BOP
+                                  {site.bleedingOnProbing && <Check size={14} aria-hidden="true" />}
+                                  <span>BOP</span>
                                 </button>
                                 <button
                                   type="button"
@@ -815,7 +818,8 @@ export default function ClinicalPeriodontogramPanel({
                                     })
                                   }
                                 >
-                                  Sup
+                                  {site.suppuration && <Check size={14} aria-hidden="true" />}
+                                  <span>Sup</span>
                                 </button>
                                 <button
                                   type="button"
@@ -829,7 +833,8 @@ export default function ClinicalPeriodontogramPanel({
                                     })
                                   }
                                 >
-                                  Pla
+                                  {site.plaque && <Check size={14} aria-hidden="true" />}
+                                  <span>Pla</span>
                                 </button>
                               </div>
                             </div>
@@ -1000,7 +1005,7 @@ export default function ClinicalPeriodontogramPanel({
                       <th scope="row" className="tabular-nums">
                         {tooth.toothFdi}
                       </th>
-                      <td className="tabular-nums">
+                      <td className="tabular-nums" data-label="Estado y movilidad">
                         {tooth.isMissing
                           ? "Ausente"
                           : [
@@ -1018,7 +1023,7 @@ export default function ClinicalPeriodontogramPanel({
                       ) : (
                         PERIODONTAL_SITE_ORDER.map((code) => {
                           const s = tooth.sites.find((x) => x.siteCode === code);
-                          if (!s) return <td key={code}>—</td>;
+                          if (!s) return <td key={code} data-site={code}>—</td>;
                           const signs: Array<{ label: string; tone: string }> = [
                             ...(s.bleedingOnProbing ? [{ label: "BOP", tone: "red" }] : []),
                             ...(s.suppuration ? [{ label: "Sup", tone: "amber" }] : []),
@@ -1027,6 +1032,7 @@ export default function ClinicalPeriodontogramPanel({
                           return (
                             <td
                               key={code}
+                              data-site={code}
                               className={
                                 s.isActivePocket
                                   ? "perio-cell perio-cell-pocket tabular-nums"
@@ -1088,7 +1094,7 @@ export default function ClinicalPeriodontogramPanel({
               <div className="clinical-editor-grid">
                 <div className="field">
                   <label htmlFor={`${panelId}-baseline`}>Sesión base</label>
-                  <select
+                  <Select
                     id={`${panelId}-baseline`}
                     value={baselineId}
                     onChange={(e) => setBaselineId(e.target.value)}
@@ -1098,11 +1104,11 @@ export default function ClinicalPeriodontogramPanel({
                         {formatClinicalKnownDate(state.chartedAt, zone)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="field">
                   <label htmlFor={`${panelId}-current`}>Sesión actual</label>
-                  <select
+                  <Select
                     id={`${panelId}-current`}
                     value={currentCompareId}
                     onChange={(e) => setCurrentCompareId(e.target.value)}
@@ -1112,7 +1118,7 @@ export default function ClinicalPeriodontogramPanel({
                         {formatClinicalKnownDate(state.chartedAt, zone)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               </div>
               {compareError && (

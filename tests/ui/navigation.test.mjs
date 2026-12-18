@@ -203,6 +203,20 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const palette = readFileSync("src/features/search/CommandPalette.tsx", "utf8");
   const modal = readFileSync("src/components/primitives/Modal.tsx", "utf8");
   const layout = readFileSync("src/app/AppLayout.tsx", "utf8");
+  const cycleCount = readFileSync("src/features/inventory/InventoryCycleCountPage.tsx", "utf8");
+  const timeline = readFileSync("src/features/appointments/DailyTimeline.tsx", "utf8");
+  const lifecycle = readFileSync("src/features/appointments/LifecycleActions.tsx", "utf8");
+  const patientsPage = readFileSync("src/features/patients/PatientsPage.tsx", "utf8");
+  const patientEditor = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
+  const inlineRegister = readFileSync("src/features/appointments/InlinePatientRegisterForm.tsx", "utf8");
+  const bookingFields = readFileSync("src/features/appointments/BookingFields.tsx", "utf8");
+  const rescheduleForm = readFileSync("src/features/appointments/RescheduleForm.tsx", "utf8");
+  const reschedulePage = readFileSync("src/features/appointments/ReschedulePage.tsx", "utf8");
+  const appointmentPage = readFileSync("src/features/appointments/AppointmentPage.tsx", "utf8");
+  const appointmentEditorPage = readFileSync("src/features/appointments/AppointmentEditorPage.tsx", "utf8");
+  const perioPanel = readFileSync("src/features/clinical/ClinicalPeriodontogramPanel.tsx", "utf8");
+  const growthPanel = readFileSync("src/features/clinical/ClinicalGrowthPanel.tsx", "utf8");
+  const syncReview = readFileSync("src/features/sync/SyncReviewPage.tsx", "utf8");
   const css = readFileSync("src/App.css", "utf8");
 
   assert.match(palette, /listPatients/);
@@ -222,17 +236,58 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
 
   assert.match(layout, /document\.querySelector\("dialog\[open\]"\)/);
   assert.match(layout, /id="contenido"[^>]*tabIndex=\{-1\}/);
+  assert.match(layout, /mobile-topbar-context/);
+  assert.match(layout, /phone-more-links/);
+  assert.match(layout, /aria-modal="true"/);
+  assert.match(layout, /matchMedia\("\(max-width: 44rem\)"\)/);
+  assert.match(layout, /inert=\{phoneMenu !== null\}/);
+  assert.match(layout, /pendingPaletteRef/);
   assert.match(layout, /\/diagnostico/);
   assert.match(layout, /\/desarrollo/);
   assert.match(layout, /\/acceso/);
   assert.match(layout, /\/cambios/);
 
+  assert.match(timeline, /className="event-badges"/);
+  assert.match(lifecycle, /addEventListener\("keydown",\s*onKeyDown,\s*true\)/);
+  assert.doesNotMatch(patientsPage, /role="menuitemradio"[\s\S]*?aria-pressed=/);
+  assert.match(syncReview, /<dl className="fact-grid"/);
+
+  assert.match(cycleCount, /data-label="Sistema"/);
+  assert.match(cycleCount, /data-label="Conteo físico"/);
+  assert.match(cycleCount, /data-label="Diferencia"/);
+
+  assert.match(patientEditor, /phone-row/);
+  assert.match(patientEditor, /doc-row/);
+  assert.match(patientEditor, /profile-back-desktop/);
+  assert.match(inlineRegister, /phone-row/);
+  assert.match(inlineRegister, /doc-row/);
+  assert.match(bookingFields, /field-pair--clocks/);
+  assert.match(rescheduleForm, /field-pair--clocks/);
+  assert.doesNotMatch(reschedulePage, /profile-back-desktop/);
+  assert.match(appointmentPage, /profile-back-desktop/);
+  assert.match(appointmentEditorPage, /profile-back-desktop/);
+  assert.match(perioPanel, /\bCheck\b/);
+  assert.match(perioPanel, /data-site=/);
+  assert.match(growthPanel, /measurement-axis-y/);
+  assert.match(growthPanel, /viewBox="44 0 660 220"/);
+
+  assert.match(css, /--radius-sheet:\s*22px;/);
+  assert.match(css, /\.badge\[data-tone\]:has\(> svg\)::before\s*\{\s*display:\s*none;/);
+  assert.match(css, /\.directory-tools \.directory-menu/);
+  assert.match(css, /\.avatar--tone-1/);
+  assert.match(css, /\.ped-aapd-table tbody td \.badge/);
+  assert.match(css, /@media \(pointer: coarse\), \(max-width: 44rem\)[\s\S]*?\.ng-date-day\s*\{[\s\S]*?min-inline-size:\s*0/);
   assert.match(css, /@media \(max-width: 62rem\)/);
   assert.match(css, /@media \(max-width: 44rem\)/);
   assert.match(css, /@media \(hover: hover\)/);
   assert.match(css, /prefers-reduced-motion: no-preference/);
   assert.match(css, /\.phone-links:not\(\[hidden\]\)/);
+  assert.match(css, /scroll-padding-bottom/);
+  assert.match(css, /\.settings-mobile-strip/);
+  assert.match(css, /\.ng-toast-stack\s*\{[^}]*--mobile-tabbar-height/s);
   assert.match(css, /\.modal\s*\{[^}]*margin:\s*auto/);
+  assert.match(css, /\.modal:not\(\.modal--shell\) > \.dialog-head/);
+  assert.match(css, /\.modal:not\(\.modal--shell\) > form > \.form-actions/);
   assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overflow:\s*hidden/);
   assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overscroll-behavior:\s*contain/);
   assert.doesNotMatch(css, /font-size:\s*(11|13|14|15)px/);

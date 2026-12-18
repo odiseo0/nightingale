@@ -156,7 +156,7 @@ export default function MonthPage({
   if (rows === null) {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando el mes…</p>
       </div>
     );

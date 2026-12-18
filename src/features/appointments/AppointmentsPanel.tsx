@@ -5,9 +5,9 @@ export default function AppointmentsPanel() {
   return (
     <section
       aria-labelledby="appointments-heading"
-      className="space-y-4 border-t border-gray-200 pt-6"
+      className="space-y-4"
     >
-      <h2 id="appointments-heading" className="text-xl font-semibold">
+      <h2 id="appointments-heading" className="section-heading">
         Citas
       </h2>
       <p>

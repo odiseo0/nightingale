@@ -30,6 +30,7 @@ import {
   validateTemplateDraft,
   type TemplateFieldDraft,
 } from "../clinical/specialty-helpers";
+import Select from "../../components/primitives/Select";
 
 function emptyField(): TemplateFieldDraft {
   return {
@@ -534,7 +535,7 @@ export default function ClinicalTemplateSettingsPage() {
                   </div>
                   <div className="field">
                     <label htmlFor={`${formId}-f-${index}-kind`}>Tipo</label>
-                    <select
+                    <Select
                       id={`${formId}-f-${index}-kind`}
                       value={field.fieldKind}
                       onChange={(e) =>
@@ -557,7 +558,7 @@ export default function ClinicalTemplateSettingsPage() {
                           </option>
                         ),
                       )}
-                    </select>
+                    </Select>
                   </div>
                 </div>
 

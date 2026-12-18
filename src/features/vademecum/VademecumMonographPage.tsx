@@ -17,6 +17,7 @@ import {
   POPULATION_STATUS_META,
   REVIEW_STATUS_META,
   TRIMESTER_META,
+  badgeDataTone,
   formatVademecumDate,
   labelMetaOrFallback,
   productDetailUrl,
@@ -209,12 +210,16 @@ export default function VademecumMonographPage() {
   ];
 
   const populationCards = [
-    { key: "breastfeeding", data: monograph.specialPopulations.breastfeeding },
-    { key: "pediatrics", data: monograph.specialPopulations.pediatrics },
-    { key: "olderAdults", data: monograph.specialPopulations.olderAdults },
-    { key: "renalImpairment", data: monograph.specialPopulations.renalImpairment },
-    { key: "hepaticImpairment", data: monograph.specialPopulations.hepaticImpairment },
+    { key: "breastfeeding", title: "Lactancia", data: monograph.specialPopulations.breastfeeding },
+    { key: "pediatrics", title: "Pediatría", data: monograph.specialPopulations.pediatrics },
+    { key: "olderAdults", title: "Adultos mayores", data: monograph.specialPopulations.olderAdults },
+    { key: "renalImpairment", title: "Insuficiencia renal", data: monograph.specialPopulations.renalImpairment },
+    { key: "hepaticImpairment", title: "Insuficiencia hepática", data: monograph.specialPopulations.hepaticImpairment },
   ];
+
+  const atcCode = monograph.atc.code.trim();
+  const atcDescription = monograph.atc.description.trim();
+  const groupAtcCode = monograph.therapeuticGroup.atcCode.trim();
 
   return (
     <div className="vad-page">
@@ -229,14 +234,14 @@ export default function VademecumMonographPage() {
 
       <header className="vad-monograph-hero">
         <div className="vad-monograph-hero__badges">
-          <span className="vad-badge vad-badge--atc tabular-nums">{monograph.atc.code}</span>
-          <span className={`vad-badge vad-badge--${reviewMeta.tone}`}>{reviewMeta.label}</span>
-          <span className="vad-badge vad-badge--neutral tabular-nums">
+          {atcCode && <span className="badge tabular-nums" data-tone="blue">{atcCode}</span>}
+          <span className="badge" data-tone={badgeDataTone(reviewMeta.tone)}>{reviewMeta.label}</span>
+          <span className="badge tabular-nums" data-tone="neutral">
             Esquema {monograph.schemaVersion}
           </span>
         </div>
-        <h1 className="vad-page-title">{monograph.name}</h1>
-        <p className="vad-page-subtitle">{monograph.atc.description}</p>
+        <h1 className="page-heading">{monograph.name}</h1>
+        {atcDescription && <p className="muted">{atcDescription}</p>}
         {monograph.sismedAliases.length > 0 && (
           <div className="vad-chip-row" aria-label="Alias SISMED">
             {monograph.sismedAliases.map((alias) => (
@@ -295,7 +300,7 @@ export default function VademecumMonographPage() {
                   const meta = labelMetaOrFallback(INDICATION_TYPE_META, ind.type);
                   return (
                     <li key={`${ind.name}-${idx}`} className="vad-indication-item">
-                      <span className={`vad-badge vad-badge--${meta.tone}`}>{meta.label}</span>
+                      <span className="badge" data-tone={badgeDataTone(meta.tone)}>{meta.label}</span>
                       <span>{ind.name}</span>
                     </li>
                   );
@@ -319,7 +324,7 @@ export default function VademecumMonographPage() {
                     >
                       <div className="vad-subcard__head">
                         <Warning size={16} aria-hidden="true" />
-                        <span className={`vad-badge vad-badge--${meta.tone}`}>{meta.label}</span>
+                        <span className="badge" data-tone={badgeDataTone(meta.tone)}>{meta.label}</span>
                         <h3>{alert.name}</h3>
                       </div>
                       <p className="vad-prose">{alert.description}</p>
@@ -336,13 +341,16 @@ export default function VademecumMonographPage() {
               {(() => {
                 const preg = monograph.specialPopulations.pregnancy;
                 const statusMeta = labelMetaOrFallback(POPULATION_STATUS_META, preg.status);
+                const pregNote = preg.label.trim();
+                const showNote = pregNote && pregNote.toLowerCase() !== statusMeta.label.toLowerCase();
                 return (
                   <article className="vad-subcard">
                     <div className="vad-subcard__head">
-                      <h3>{preg.label || "Embarazo"}</h3>
-                      <span className={`vad-badge vad-badge--${statusMeta.tone}`}>
+                      <h3>Embarazo</h3>
+                      <span className="badge" data-tone={badgeDataTone(statusMeta.tone)}>
                         {statusMeta.label}
                       </span>
+                      {showNote && <span className="vad-chip">{pregNote}</span>}
                     </div>
                     {preg.trimesters.length > 0 && (
                       <div className="vad-chip-row">
@@ -353,22 +361,33 @@ export default function VademecumMonographPage() {
                         ))}
                       </div>
                     )}
-                    <p className="vad-prose">{preg.detail}</p>
+                    {preg.detail.trim() ? (
+                      <p className="vad-prose">{preg.detail}</p>
+                    ) : (
+                      <p className="vad-muted">Sin información registrada para esta población.</p>
+                    )}
                   </article>
                 );
               })()}
 
-              {populationCards.map(({ key, data: pop }) => {
+              {populationCards.map(({ key, title, data: pop }) => {
                 const statusMeta = labelMetaOrFallback(POPULATION_STATUS_META, pop.status);
+                const popNote = pop.label.trim();
+                const showNote = popNote && popNote.toLowerCase() !== statusMeta.label.toLowerCase();
                 return (
                   <article key={key} className="vad-subcard">
                     <div className="vad-subcard__head">
-                      <h3>{pop.label}</h3>
-                      <span className={`vad-badge vad-badge--${statusMeta.tone}`}>
+                      <h3>{title}</h3>
+                      <span className="badge" data-tone={badgeDataTone(statusMeta.tone)}>
                         {statusMeta.label}
                       </span>
+                      {showNote && <span className="vad-chip">{popNote}</span>}
                     </div>
-                    <p className="vad-prose">{pop.detail}</p>
+                    {pop.detail.trim() ? (
+                      <p className="vad-prose">{pop.detail}</p>
+                    ) : (
+                      <p className="vad-muted">Sin información registrada para esta población.</p>
+                    )}
                   </article>
                 );
               })}
@@ -513,7 +532,7 @@ export default function VademecumMonographPage() {
                           <td>{spec.pharmaceuticalForm}</td>
                           <td className="tabular-nums">{spec.concentration}</td>
                           <td>
-                            <span className="vad-badge vad-badge--neutral">{spec.country}</span>
+                            <span className="badge" data-tone="neutral">{spec.country}</span>
                           </td>
                         </tr>
                       ))}
@@ -574,10 +593,16 @@ export default function VademecumMonographPage() {
             <h2>Grupo terapéutico (ATC) y asociaciones</h2>
             <div className="vad-subcard">
               <div className="vad-subcard__head">
-                <span className="vad-badge vad-badge--atc tabular-nums">
-                  {monograph.therapeuticGroup.atcCode}
-                </span>
-                <span>{monograph.atc.description}</span>
+                {groupAtcCode ? (
+                  <span className="badge tabular-nums" data-tone="blue">
+                    {groupAtcCode}
+                  </span>
+                ) : null}
+                {atcDescription ? (
+                  <span>{atcDescription}</span>
+                ) : !groupAtcCode ? (
+                  <span className="vad-muted">Sin clasificación ATC registrada.</span>
+                ) : null}
               </div>
               {monograph.therapeuticGroup.associations.length > 0 ? (
                 <div className="vad-chip-row">
@@ -644,7 +669,7 @@ export default function VademecumMonographPage() {
                           </td>
                           <td className="tabular-nums">{formatVademecumDate(p.validUntil)}</td>
                           <td>
-                            <span className={`vad-badge vad-badge--${linkMeta.tone}`}>
+                            <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>
                               {linkMeta.label}
                             </span>
                           </td>
@@ -661,7 +686,7 @@ export default function VademecumMonographPage() {
             <h2>Fuentes, procedencia y revisión</h2>
             <div className="vad-subcard">
               <div className="vad-subcard__head">
-                <span className={`vad-badge vad-badge--${reviewMeta.tone}`}>{reviewMeta.label}</span>
+                <span className="badge" data-tone={badgeDataTone(reviewMeta.tone)}>{reviewMeta.label}</span>
                 <span className="vad-muted tabular-nums">
                   Fecha de revisión: {formatVademecumDate(monograph.review.date)}
                 </span>

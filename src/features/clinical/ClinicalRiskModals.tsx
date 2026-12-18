@@ -30,6 +30,7 @@ import {
   isValidClinicalDate,
   SOURCE_TYPE_LABELS,
 } from "./record-helpers";
+import Select from "../../components/primitives/Select";
 
 interface EditorModalProps {
   open: boolean;
@@ -260,7 +261,7 @@ export function ClinicalRiskEditorModal({
           <>
             <label className="field">
               <span>Tipo</span>
-              <select
+              <Select
                 value={allergyType}
                 onChange={(e) => setAllergyType(e.target.value as AllergyType)}
               >
@@ -271,7 +272,7 @@ export function ClinicalRiskEditorModal({
                     </option>
                   ),
                 )}
-              </select>
+              </Select>
             </label>
 
             <label className="field">
@@ -291,7 +292,7 @@ export function ClinicalRiskEditorModal({
         <div className="field-pair">
           <label className="field">
             <span>Estado clínico</span>
-            <select
+            <Select
               value={clinicalStatus}
               onChange={(e) => setClinicalStatus(e.target.value)}
             >
@@ -300,12 +301,12 @@ export function ClinicalRiskEditorModal({
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
           <label className="field">
             <span>Verificación</span>
-            <select
+            <Select
               value={verificationStatus}
               onChange={(e) => setVerificationStatus(e.target.value)}
             >
@@ -314,13 +315,13 @@ export function ClinicalRiskEditorModal({
                   {label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         </div>
 
         <label className="field">
           <span>Fuente de la información</span>
-          <select
+          <Select
             value={sourceType}
             onChange={(e) => setSourceType(e.target.value as SourceType)}
           >
@@ -331,7 +332,7 @@ export function ClinicalRiskEditorModal({
                 </option>
               ),
             )}
-          </select>
+          </Select>
         </label>
 
         <div className="field-pair">

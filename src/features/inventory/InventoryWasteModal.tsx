@@ -8,6 +8,7 @@ import {
 import { formatDisplayDate } from "../../shared/ui/format";
 import { isCanonicalUuidV7, sortBatchesFefo } from "./inventory-helpers";
 import { inventoryErrorMessage } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
@@ -82,20 +83,20 @@ export default function InventoryWasteModal({ open, item, onClose, onSaved }: Pr
 
         <div className="field">
           <label htmlFor="inv-waste-kind">Tipo de merma</label>
-          <select
+          <Select
             id="inv-waste-kind"
             value={kind}
             onChange={(e) => setKind(e.target.value as "waste_expired" | "waste_damaged")}
           >
             <option value="waste_expired">Vencido</option>
             <option value="waste_damaged">Dañado o contaminado</option>
-          </select>
+          </Select>
         </div>
 
         {item?.itemKind === "expirable_consumable" && usableBatches.length > 0 && (
           <div className="field">
             <label htmlFor="inv-waste-batch">Lote afectado</label>
-            <select
+            <Select
               id="inv-waste-batch"
               value={batchId}
               onChange={(e) => setBatchId(e.target.value)}
@@ -105,7 +106,7 @@ export default function InventoryWasteModal({ open, item, onClose, onSaved }: Pr
                   {b.batchCode} · vence {formatDisplayDate(b.expiresAt) || b.expiresAt} ({b.qtyRemaining} disp.)
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
 

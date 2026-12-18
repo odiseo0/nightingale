@@ -30,7 +30,7 @@ export default function BookingSummary({
 
   return (
     <section className="detail-panel" aria-labelledby="resumen-titulo" style={{ width: "100%" }}>
-      <h2 id="resumen-titulo" style={{ fontSize: 20 }}>Resumen</h2>
+      <h2 id="resumen-titulo" className="section-heading">Resumen</h2>
       <dl className="fact-grid">
         <div>
           <dt>Paciente</dt>
@@ -93,7 +93,7 @@ export default function BookingSummary({
       {!canSave && !saving && (
         <p className="muted">Falta: {missing.join(", ")}.</p>
       )}
-      <p className="muted" style={{ fontSize: 12 }}>
+      <p className="small muted">
         Guardar registra la cita en este equipo; no confirma una reserva aceptada
         ni envía ningún mensaje.
       </p>

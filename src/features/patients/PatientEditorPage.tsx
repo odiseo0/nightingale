@@ -15,6 +15,7 @@ import {
 } from "../appointments/presentation";
 import { documentTypeLabel, relationshipKindLabel, uuidV7 } from "./presentation";
 import { isStrictCivilDate } from "../../shared/ui/format";
+import Select from "../../components/primitives/Select";
 
 const MESSAGE_KEY = "pacientes:mensaje";
 
@@ -404,7 +405,7 @@ export default function PatientEditorPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Preparando el registro…</p>
       </div>
     );
@@ -437,16 +438,16 @@ export default function PatientEditorPage() {
               Volver a la ficha
             </button>
           )}
-          <button type="button" className="btn" onClick={() => navigate("/pacientes")}>
+          <button type="button" className="btn profile-back-desktop" onClick={() => navigate("/pacientes")}>
             Volver al directorio
           </button>
         </div>
       </div>
 
       <form className="editor-layout" onSubmit={(event) => void save(event)}>
-        <div style={{ display: "grid", gap: 20, minWidth: 0, flex: 1 }}>
-          <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 16 }}>
-            <legend className="muted" style={{ marginBottom: 8 }}>Perfil</legend>
+        <div className="editor-fields">
+          <fieldset className="editor-fieldset">
+            <legend className="muted">Perfil</legend>
             <label className="field-label">
               Nombre completo
               <input
@@ -459,7 +460,7 @@ export default function PatientEditorPage() {
             </label>
             <label className="field-label">
               Base de identificación
-              <select
+              <Select
                 className="select"
                 value={basis}
                 disabled={editMode}
@@ -467,7 +468,7 @@ export default function PatientEditorPage() {
               >
                 <option value="own_document">Persona con documento propio</option>
                 <option value="minor_without_document">Menor sin documento</option>
-              </select>
+              </Select>
             </label>
             <div className="field-label">
               <label htmlFor={`${dateFieldId}-birth`}>
@@ -484,24 +485,23 @@ export default function PatientEditorPage() {
           </fieldset>
 
           {basis === "own_document" && (
-            <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 16 }}>
-              <legend className="muted" style={{ marginBottom: 8 }}>Teléfono propio</legend>
-              <div className="toolbar">
+            <fieldset className="editor-fieldset">
+              <legend className="muted">Teléfono propio</legend>
+              <div className="phone-row">
                 <label className="field-label">
                   Código
                   <input
                     type="text"
-                    className="input-text"
-                    style={{ width: 80 }}
+                    className="input-text tabular"
                     value={phoneCode}
                     onChange={(event) => setPhoneCode(event.target.value)}
                   />
                 </label>
-                <label className="field-label" style={{ flex: 1, minWidth: 180 }}>
+                <label className="field-label">
                   Número
                   <input
                     type="tel"
-                    className="input-text"
+                    className="input-text tabular"
                     value={phone}
                     onChange={(event) => setPhone(event.target.value)}
                     autoComplete="tel-national"
@@ -512,13 +512,13 @@ export default function PatientEditorPage() {
           )}
 
           {basis === "own_document" && (
-            <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 12 }}>
-              <legend className="muted" style={{ marginBottom: 8 }}>Documentos declarados</legend>
+            <fieldset className="editor-fieldset">
+              <legend className="muted">Documentos declarados</legend>
               {identifiers.map((identifier, index) => (
-                <div className="toolbar" key={identifier.id} style={{ alignItems: "flex-end" }}>
+                <div className="doc-row" key={identifier.id}>
                   <label className="field-label">
                     Tipo
-                    <select
+                    <Select
                       className="select"
                       value={identifier.documentType}
                       onChange={(event) => updateIdentifier(index, { documentType: event.target.value })}
@@ -526,13 +526,13 @@ export default function PatientEditorPage() {
                       {Object.entries(documentTypeLabel).map(([value, label]) => (
                         <option key={value} value={value}>{label}</option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
-                  <label className="field-label" style={{ flex: 1, minWidth: 160 }}>
+                  <label className="field-label">
                     Número de documento
                     <input
                       type="text"
-                      className="input-text"
+                      className="input-text tabular"
                       value={identifier.documentNumber}
                       onChange={(event) => updateIdentifier(index, { documentNumber: event.target.value })}
                     />
@@ -566,8 +566,8 @@ export default function PatientEditorPage() {
           )}
 
           {basis === "minor_without_document" && (
-            <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 16 }}>
-              <legend className="muted" style={{ marginBottom: 8 }}>Responsable</legend>
+            <fieldset className="editor-fieldset">
+              <legend className="muted">Responsable</legend>
               <div className="toolbar" role="radiogroup" aria-label="Origen del responsable">
                 <label className="badge" style={{ cursor: "pointer" }}>
                   <input
@@ -600,22 +600,21 @@ export default function PatientEditorPage() {
                       onChange={(event) => setContactName(event.target.value)}
                     />
                   </label>
-                  <div className="toolbar">
+                  <div className="phone-row">
                     <label className="field-label">
                       Código
                       <input
                         type="text"
-                        className="input-text"
-                        style={{ width: 80 }}
+                        className="input-text tabular"
                         value={contactPhoneCode}
                         onChange={(event) => setContactPhoneCode(event.target.value)}
                       />
                     </label>
-                    <label className="field-label" style={{ flex: 1, minWidth: 180 }}>
+                    <label className="field-label">
                       Teléfono del responsable
                       <input
                         type="tel"
-                        className="input-text"
+                        className="input-text tabular"
                         value={contactPhone}
                         onChange={(event) => setContactPhone(event.target.value)}
                       />
@@ -623,7 +622,7 @@ export default function PatientEditorPage() {
                   </div>
                 </>
               ) : (
-                <div style={{ display: "grid", gap: 8 }}>
+                <div className="od-stack">
                   <label className="field-label">
                     Buscar contacto
                     <input
@@ -642,14 +641,14 @@ export default function PatientEditorPage() {
                     <p className="muted">Sin coincidencias en datos locales.</p>
                   )}
                   {contactResultsState === "ready" && contactResults.length > 0 && (
-                    <ul style={{ margin: 0, paddingLeft: 20 }}>
+                    <ul className="choice-list">
                       {contactResults.map((row) => {
                         const contact = visibleOf(row);
                         if (!contact) return null;
                         const label = `${contact.fullName}${contact.phone ? ` · ${contact.phoneCode ?? ""} ${contact.phone}` : ""}`;
                         return (
-                          <li key={contact.contactPersonId} style={{ marginBottom: 4 }}>
-                            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <li key={contact.contactPersonId}>
+                            <label className="choice-list-item">
                               <input
                                 type="radio"
                                 name="existing-contact"
@@ -666,10 +665,10 @@ export default function PatientEditorPage() {
                 </div>
               )}
 
-              <div className="toolbar">
+              <div className="validity-row">
                 <label className="field-label">
                   Relación
-                  <select
+                  <Select
                     className="select"
                     value={relationshipKind}
                     onChange={(event) => setRelationshipKind(event.target.value)}
@@ -677,7 +676,7 @@ export default function PatientEditorPage() {
                     {Object.entries(relationshipKindLabel).map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <div className="field-label">
                   <label htmlFor={`${dateFieldId}-valid-from`}>Válido desde</label>
@@ -711,7 +710,7 @@ export default function PatientEditorPage() {
         </div>
 
         <div className="editor-summary">
-          <section className="detail-panel" aria-labelledby="resumen-registro" style={{ width: "100%" }}>
+          <section className="detail-panel" aria-labelledby="resumen-registro">
             <h2 id="resumen-registro">Resumen</h2>
             <dl className="fact-grid">
               <div>
@@ -738,7 +737,7 @@ export default function PatientEditorPage() {
               </div>
               <div>
                 <dt>Documentos</dt>
-                <dd>{identifiers.filter((i) => i.documentNumber.trim()).length}</dd>
+                <dd className="num">{identifiers.filter((i) => i.documentNumber.trim()).length}</dd>
               </div>
             </dl>
             {progress && <p className="muted" role="status">{progress}</p>}
@@ -801,7 +800,7 @@ export default function PatientEditorPage() {
       <Modal open={blocker.state === "blocked"} onClose={() => blocker.reset?.()} alert labelledBy="descartar-registro">
         <h2 id="descartar-registro">Cambios sin guardar</h2>
         <p className="muted">Si sales ahora, el registro no se guardará y los cambios se perderán.</p>
-        <div className="toolbar">
+        <div className="form-actions">
           <button type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
             Seguir editando
           </button>

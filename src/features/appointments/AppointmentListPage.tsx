@@ -10,6 +10,7 @@ import {
   civilToday, dayRange, errorMessage, formatDateFull, formatTime, formatTimeEnd,
   patientNameOf, statusLabel,
 } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 const PAGE_SIZE = 15;
 
@@ -124,18 +125,18 @@ export default function AppointmentListPage({ zone, context, professionals, serv
         </label>
         <label className="field-label">
           Periodo
-          <select
+          <Select
             className="select"
             value={draft.window}
             onChange={(event) => setDraft({ ...draft, window: event.target.value as "next" | "past" })}
           >
             <option value="next">Próximas citas</option>
             <option value="past">Historial (último año)</option>
-          </select>
+          </Select>
         </label>
         <label className="field-label">
           Estado
-          <select
+          <Select
             className="select"
             value={draft.status}
             onChange={(event) => setDraft({ ...draft, status: event.target.value })}
@@ -144,12 +145,12 @@ export default function AppointmentListPage({ zone, context, professionals, serv
             {Object.entries(statusLabel).map(([key, label]) => (
               <option key={key} value={key}>{label}</option>
             ))}
-          </select>
+          </Select>
         </label>
         {showProfessional && (
           <label className="field-label">
             Profesional
-            <select
+            <Select
               className="select"
               value={draft.professionalId}
               onChange={(event) => setDraft({ ...draft, professionalId: event.target.value })}
@@ -158,12 +159,12 @@ export default function AppointmentListPage({ zone, context, professionals, serv
               {professionals.map((p) => (
                 <option key={p.professionalId} value={p.professionalId}>{p.publicName}</option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         <label className="field-label">
           Servicio
-          <select
+          <Select
             className="select"
             value={draft.serviceId}
             onChange={(event) => setDraft({ ...draft, serviceId: event.target.value })}
@@ -172,7 +173,7 @@ export default function AppointmentListPage({ zone, context, professionals, serv
             {[...serviceNames].map(([id, name]) => (
               <option key={id} value={id}>{name}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <button type="submit" className="btn btn--primary">Buscar</button>
         {filterActive && (

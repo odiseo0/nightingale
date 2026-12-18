@@ -375,7 +375,7 @@ export default function WeekPage({
   if (rows === null) {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando la semana…</p>
       </div>
     );

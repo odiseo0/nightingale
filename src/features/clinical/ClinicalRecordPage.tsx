@@ -73,6 +73,7 @@ import {
   type ChartGlyph,
   type ChartSectionId,
 } from "./record-helpers";
+import Select from "../../components/primitives/Select";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -649,7 +650,7 @@ export default function ClinicalRecordPage() {
 
       {loadState === "loading" && (
         <div className="state-block" role="status">
-          <CircleNotch size={22} aria-hidden="true" />
+          <CircleNotch size={24} aria-hidden="true" />
           <p>Cargando registro clínico…</p>
         </div>
       )}
@@ -720,7 +721,7 @@ export default function ClinicalRecordPage() {
 
             <label className="field chart-section-select">
               <span>Sección del registro</span>
-              <select
+              <Select
                 id="clinical-section-select"
                 value={sectionDenied ? "" : activeSection}
                 onChange={(e) => {
@@ -749,7 +750,7 @@ export default function ClinicalRecordPage() {
                     ))
                   ),
                 )}
-              </select>
+              </Select>
             </label>
           </nav>
 

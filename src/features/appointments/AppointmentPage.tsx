@@ -50,7 +50,7 @@ export default function AppointmentPage() {
         <h1 className="page-heading">Detalle de la cita</h1>
         <button
           type="button"
-          className="btn btn--subtle"
+          className="btn btn--subtle profile-back-desktop"
           onClick={() => navigate("/agenda")}
         >
           <ArrowLeft size={16} aria-hidden="true" />

@@ -87,7 +87,7 @@ export default function SyncReviewPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Preparando Por revisar…</p>
       </div>
     );
@@ -138,7 +138,7 @@ export default function SyncReviewPage() {
             const proposed = row?.provisional?.state ?? null;
             return (
               <li key={review.operationId} className="card" style={{ padding: "12px 16px" }}>
-                <p style={{ fontWeight: 600 }}>
+                <p className="text-strong">
                   {review.status === "conflict"
                     ? "Un cambio compartido pide tu decisión"
                     : review.status === "rejected"
@@ -164,7 +164,7 @@ export default function SyncReviewPage() {
                   </p>
                 )}
                 {row && accepted && proposed && (
-                  <div className="fact-grid" style={{ marginTop: 8 }}>
+                  <dl className="fact-grid" style={{ marginTop: 8 }}>
                     <div>
                       <dt>Estado compartido (aceptado)</dt>
                       <dd className="num">
@@ -179,7 +179,7 @@ export default function SyncReviewPage() {
                         {formatTime(zone, proposed!.startsAt)}–{formatTimeEnd(zone, proposed!.endsAt)}
                       </dd>
                     </div>
-                  </div>
+                  </dl>
                 )}
                 <div className="toolbar" style={{ marginTop: 8 }}>
                   {route ? (

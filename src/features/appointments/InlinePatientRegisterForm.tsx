@@ -15,6 +15,7 @@ import {
 import { isStrictCivilDate } from "../../shared/ui/format";
 import { documentTypeLabel, relationshipKindLabel, uuidV7 } from "../patients/presentation";
 import { civilMidnightUtc, civilToday, mutationErrorMessage } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 interface IdentifierDraft {
   id: string;
@@ -352,7 +353,7 @@ export default function InlinePatientRegisterForm({
         <div className="field-pair">
           <label className="field-label" htmlFor={`${fieldId}-basis`}>
             <span>Base de identificación</span>
-            <select
+            <Select
               id={`${fieldId}-basis`}
               className="select"
               value={basis}
@@ -361,7 +362,7 @@ export default function InlinePatientRegisterForm({
             >
               <option value="own_document">Persona con documento propio</option>
               <option value="minor_without_document">Menor sin documento</option>
-            </select>
+            </Select>
           </label>
 
           <div className="field-label">
@@ -382,19 +383,18 @@ export default function InlinePatientRegisterForm({
       {basis === "own_document" && (
         <fieldset className="booking-fields">
           <legend>Teléfono y documento</legend>
-          <div className="toolbar">
+          <div className="phone-row">
             <label className="field-label" htmlFor={`${fieldId}-phone-code`}>
               <span>Código</span>
               <input
                 id={`${fieldId}-phone-code`}
                 type="text"
                 className="input-text tabular"
-                style={{ width: 84 }}
                 value={phoneCode}
                 onChange={(event) => setPhoneCode(event.target.value)}
               />
             </label>
-            <label className="field-label" htmlFor={`${fieldId}-phone`} style={{ flex: 1, minWidth: 180 }}>
+            <label className="field-label" htmlFor={`${fieldId}-phone`}>
               <span>Teléfono</span>
               <input
                 id={`${fieldId}-phone`}
@@ -409,10 +409,10 @@ export default function InlinePatientRegisterForm({
           </div>
 
           {identifiers.map((identifier, index) => (
-            <div className="toolbar" key={identifier.id} style={{ alignItems: "flex-end" }}>
+            <div className="doc-row" key={identifier.id}>
               <label className="field-label">
                 <span>Tipo</span>
-                <select
+                <Select
                   className="select"
                   value={identifier.documentType}
                   onChange={(event) => updateIdentifier(index, { documentType: event.target.value })}
@@ -420,9 +420,9 @@ export default function InlinePatientRegisterForm({
                   {Object.entries(documentTypeLabel).map(([value, label]) => (
                     <option key={value} value={value}>{label}</option>
                   ))}
-                </select>
+                </Select>
               </label>
-              <label className="field-label" style={{ flex: 1, minWidth: 160 }}>
+              <label className="field-label">
                 <span>Número de documento</span>
                 <input
                   type="text"
@@ -501,18 +501,17 @@ export default function InlinePatientRegisterForm({
                   onChange={(event) => setContactName(event.target.value)}
                 />
               </label>
-              <div className="toolbar">
+              <div className="phone-row">
                 <label className="field-label">
                   <span>Código</span>
                   <input
                     type="text"
                     className="input-text tabular"
-                    style={{ width: 84 }}
                     value={contactPhoneCode}
                     onChange={(event) => setContactPhoneCode(event.target.value)}
                   />
                 </label>
-                <label className="field-label" style={{ flex: 1, minWidth: 180 }}>
+                <label className="field-label">
                   <span>Teléfono del responsable</span>
                   <input
                     type="tel"
@@ -570,7 +569,7 @@ export default function InlinePatientRegisterForm({
           <div className="field-pair">
             <label className="field-label">
               <span>Relación</span>
-              <select
+              <Select
                 className="select"
                 value={relationshipKind}
                 onChange={(event) => setRelationshipKind(event.target.value)}
@@ -578,7 +577,7 @@ export default function InlinePatientRegisterForm({
                 {Object.entries(relationshipKindLabel).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <div className="field-label">
               <label htmlFor={`${fieldId}-valid-from`}>Válido desde</label>

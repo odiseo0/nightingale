@@ -28,6 +28,7 @@ import {
   ITEM_KIND_OPTIONS,
   inventoryErrorMessage,
 } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
@@ -165,7 +166,7 @@ export default function InventoryItemModal({
 
           <div className="field">
             <label htmlFor="inv-item-kind">Naturaleza</label>
-            <select
+            <Select
               id="inv-item-kind"
               value={values.itemKind}
               disabled={mode === "edit"}
@@ -182,7 +183,7 @@ export default function InventoryItemModal({
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -196,7 +197,7 @@ export default function InventoryItemModal({
         <div className="inv-two-col">
           <div className="field">
             <label htmlFor="inv-item-category">Categoría</label>
-            <select
+            <Select
               id="inv-item-category"
               value={values.category}
               onChange={(e) => setField("category", e.target.value as ItemCategory)}
@@ -206,12 +207,12 @@ export default function InventoryItemModal({
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div className="field">
             <label htmlFor="inv-item-unit">Unidad de conteo</label>
-            <select
+            <Select
               id="inv-item-unit"
               value={values.countingUnit}
               onChange={(e) => setField("countingUnit", e.target.value as CountingUnit)}
@@ -221,7 +222,7 @@ export default function InventoryItemModal({
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -249,7 +250,7 @@ export default function InventoryItemModal({
         <div className="inv-two-col">
           <div className="field">
             <label htmlFor="inv-item-location">Ubicación</label>
-            <select
+            <Select
               id="inv-item-location"
               value={values.locationId}
               onChange={(e) => setField("locationId", e.target.value)}
@@ -260,12 +261,12 @@ export default function InventoryItemModal({
                   {loc.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div className="field">
             <label htmlFor="inv-item-supplier">Proveedor habitual</label>
-            <select
+            <Select
               id="inv-item-supplier"
               value={values.preferredSupplierId}
               onChange={(e) => setField("preferredSupplierId", e.target.value)}
@@ -276,7 +277,7 @@ export default function InventoryItemModal({
                   {sup.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -346,7 +347,7 @@ export default function InventoryItemModal({
           <div className="inv-two-col">
             <div className="field">
               <label htmlFor="inv-inst-status">Estado operativo</label>
-              <select
+              <Select
                 id="inv-inst-status"
                 value={values.instrumentStatus}
                 disabled={mode === "edit"}
@@ -357,7 +358,7 @@ export default function InventoryItemModal({
                     {opt.label}
                   </option>
                 ))}
-              </select>
+              </Select>
               {mode === "edit" && (
                 <small className="small muted">
                   Cambia el estado operativo desde la acción en el detalle del artículo.
@@ -414,7 +415,7 @@ export default function InventoryItemModal({
 
           <div className="field">
             <label htmlFor="inv-item-currency">Moneda referencial</label>
-            <select
+            <Select
               id="inv-item-currency"
               value={values.costCurrency}
               aria-invalid={Boolean(errors.costCurrency)}
@@ -427,7 +428,7 @@ export default function InventoryItemModal({
                   {curr}
                 </option>
               ))}
-            </select>
+            </Select>
             {errors.costCurrency && (
               <small id="inv-item-curr-err" className="field-error">
                 {errors.costCurrency}

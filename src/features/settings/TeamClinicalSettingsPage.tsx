@@ -23,6 +23,7 @@ import {
 } from "../clinical/presentation";
 import TeamInvitationsSection from "./TeamInvitationsSection";
 import TeamInventoryPermissionsSection from "./TeamInventoryPermissionsSection";
+import Select from "../../components/primitives/Select";
 
 const initial: ClinicalPermissions = {
   clinicalProfile: "read_write",
@@ -366,7 +367,7 @@ export default function TeamClinicalSettingsPage() {
                 <tr key={key}>
                   <th scope="row">{sectionLabels[key]}</th>
                   <td>
-                    <select
+                    <Select
                       className="select"
                       aria-label={sectionLabels[key]}
                       value={permissions[key]}
@@ -381,7 +382,7 @@ export default function TeamClinicalSettingsPage() {
                       <option value="none">Sin acceso</option>
                       <option value="read">Lectura</option>
                       <option value="read_write">Lectura y escritura</option>
-                    </select>
+                    </Select>
                   </td>
                 </tr>
               ))}
@@ -419,7 +420,7 @@ export default function TeamClinicalSettingsPage() {
         <div className="settings-grid-2">
           <div className="field">
             <label htmlFor="team-doc-read">Lectura de documentos clínicos</label>
-            <select
+            <Select
               id="team-doc-read"
               value={docPermissions.clinicalDocumentsRead}
               disabled={role !== "owner"}
@@ -432,12 +433,12 @@ export default function TeamClinicalSettingsPage() {
             >
               <option value="none">Sin acceso</option>
               <option value="granted">Permitido</option>
-            </select>
+            </Select>
           </div>
 
           <div className="field">
             <label htmlFor="team-doc-draft">Borradores de documentos clínicos</label>
-            <select
+            <Select
               id="team-doc-draft"
               value={docPermissions.clinicalDocumentsDraft}
               disabled={role !== "owner"}
@@ -450,7 +451,7 @@ export default function TeamClinicalSettingsPage() {
             >
               <option value="none">Sin acceso</option>
               <option value="granted">Permitido</option>
-            </select>
+            </Select>
           </div>
         </div>
 

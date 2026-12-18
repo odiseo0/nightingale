@@ -45,7 +45,7 @@ export default function DevelopmentPage() {
         <Link className="btn" to="/agenda">Volver a la agenda</Link>
       </p>
       <section aria-labelledby="diagnostics-heading" className="space-y-4">
-        <h2 id="diagnostics-heading" className="text-xl font-semibold">
+        <h2 id="diagnostics-heading" className="section-heading">
           Diagnóstico local
         </h2>
         <p>Comprueba la comunicación entre esta interfaz y el proceso Rust.</p>
@@ -72,28 +72,28 @@ export default function DevelopmentPage() {
         {diagnostic.status === "ready" && (
           <dl className="grid gap-4 sm:grid-cols-3">
             <div>
-              <dt className="text-sm text-gray-600">Versión de la app</dt>
-              <dd className="font-mono">{diagnostic.data.appVersion}</dd>
+              <dt className="small muted">Versión de la app</dt>
+              <dd className="tabular">{diagnostic.data.appVersion}</dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-600">Sistema operativo</dt>
-              <dd className="font-mono">{diagnostic.data.platform}</dd>
+              <dt className="small muted">Sistema operativo</dt>
+              <dd className="tabular">{diagnostic.data.platform}</dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-600">Arquitectura</dt>
-              <dd className="font-mono">{diagnostic.data.architecture}</dd>
+              <dt className="small muted">Arquitectura</dt>
+              <dd className="tabular">{diagnostic.data.architecture}</dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-600">Versión del esquema local</dt>
-              <dd className="font-mono">{diagnostic.storage.schemaVersion}</dd>
+              <dt className="small muted">Versión del esquema local</dt>
+              <dd className="tabular">{diagnostic.storage.schemaVersion}</dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-600">Identificador de aplicación</dt>
-              <dd className="font-mono">{diagnostic.storage.applicationId}</dd>
+              <dt className="small muted">Identificador de aplicación</dt>
+              <dd className="tabular">{diagnostic.storage.applicationId}</dd>
             </div>
             <div>
-              <dt className="text-sm text-gray-600">Operaciones pendientes de sincronizar</dt>
-              <dd className="font-mono">{diagnostic.pending.total}</dd>
+              <dt className="small muted">Operaciones pendientes de sincronizar</dt>
+              <dd className="tabular">{diagnostic.pending.total}</dd>
             </div>
           </dl>
         )}
@@ -104,8 +104,8 @@ export default function DevelopmentPage() {
       <ServicesPanel />
       <SchedulingPanel />
       <AppointmentsPanel />
-      <section aria-labelledby="scope-heading" className="space-y-2 border-t border-gray-200 pt-6">
-        <h2 id="scope-heading" className="text-xl font-semibold">
+      <section aria-labelledby="scope-heading" className="space-y-2">
+        <h2 id="scope-heading" className="section-heading">
           Funciones pendientes
         </h2>
         <p>La gestión de pacientes tendrá su propio plan adicional.</p>

@@ -32,6 +32,7 @@ import {
   pediatricAgeSafetyNotices,
 } from "./pediatric-dosing-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
@@ -629,7 +630,7 @@ export default function ClinicalPrescriptionEditorModal({
                     </div>
                     <div className="field">
                       <label htmlFor={`${formId}-sched-${idx}`}>Tipo de pauta</label>
-                      <select
+                      <Select
                         id={`${formId}-sched-${idx}`}
                         value={row.scheduleKind}
                         onChange={(e) => {
@@ -646,7 +647,7 @@ export default function ClinicalPrescriptionEditorModal({
                       >
                         <option value="fixed">Fijo (horario regular)</option>
                         <option value="conditional">Condicional (si presenta síntoma)</option>
-                      </select>
+                      </Select>
                     </div>
                     {row.scheduleKind === "conditional" && (
                       <div className="field">
@@ -933,7 +934,7 @@ export default function ClinicalPrescriptionEditorModal({
           <div className="cd-item-row-grid">
             <div className="field">
               <label htmlFor={`${formId}-appointment`}>Cita vinculada (opcional)</label>
-              <select
+              <Select
                 id={`${formId}-appointment`}
                 name="appointmentId"
                 value={appointmentId}
@@ -952,12 +953,12 @@ export default function ClinicalPrescriptionEditorModal({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </div>
 
             <div className="field">
               <label htmlFor={`${formId}-encounter`}>Atención vinculada (opcional)</label>
-              <select
+              <Select
                 id={`${formId}-encounter`}
                 name="encounterId"
                 value={encounterId}
@@ -977,7 +978,7 @@ export default function ClinicalPrescriptionEditorModal({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </div>
           </div>
         </fieldset>

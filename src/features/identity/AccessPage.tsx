@@ -108,7 +108,7 @@ export default function AccessPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Comprobando el acceso local…</p>
       </div>
     );
@@ -177,8 +177,8 @@ export default function AccessPage() {
       )}
 
       {/* Acceso */}
-      <section className="card" style={{ padding: 16 }} aria-labelledby="acceso-titulo">
-        <h2 id="acceso-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Acceso</h2>
+      <section className="card card--padded" aria-labelledby="acceso-titulo">
+        <h2 id="acceso-titulo" className="section-heading" style={{ marginBottom: 12 }}>Acceso</h2>
         {!core?.signedIn ? (
           <div className="toolbar">
             <button
@@ -256,8 +256,8 @@ export default function AccessPage() {
 
       {/* Preparación */}
       {ready && (
-        <section className="card" style={{ padding: 16 }} aria-labelledby="preparacion-titulo">
-          <h2 id="preparacion-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Preparación de la consulta</h2>
+        <section className="card card--padded" aria-labelledby="preparacion-titulo">
+          <h2 id="preparacion-titulo" className="section-heading" style={{ marginBottom: 12 }}>Preparación de la consulta</h2>
           <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 8 }}>
             <PreparationStep
               ok={Boolean(accountLabel)}
@@ -280,7 +280,7 @@ export default function AccessPage() {
               detail={ruleCount === null ? "Sin datos de horario descargados." : `${ruleCount} regla(s) de horario activas.`}
             />
           </ul>
-          <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
+          <p className="small muted" style={{ marginTop: 12 }}>
             La gestión detallada de cuenta, servicios y horarios vive en Configuración (planes
             siguientes); mientras tanto puedes revisarla en{" "}
             <Link to="/desarrollo">Desarrollo</Link>. No hace falta completar nada más para abrir la agenda.
@@ -298,8 +298,8 @@ function PreparationStep({ ok, title, detail }: { ok: boolean; title: string; de
         ? <CheckCircle size={18} aria-hidden="true" style={{ color: "var(--color-status-success)", flexShrink: 0, marginTop: 2 }} />
         : <Warning size={18} aria-hidden="true" style={{ color: "var(--color-text-tertiary)", flexShrink: 0, marginTop: 2 }} />}
       <div>
-        <p style={{ fontWeight: 600 }}>{title}</p>
-        <p className="muted" style={{ fontSize: 12 }}>{detail}</p>
+        <p className="text-strong">{title}</p>
+        <p className="small muted">{detail}</p>
       </div>
     </li>
   );

@@ -72,7 +72,7 @@ export default function ReschedulePage() {
   if (loadState === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Preparando la reprogramación…</p>
       </div>
     );

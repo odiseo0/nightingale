@@ -12,6 +12,7 @@ import {
 } from "../../shared/api/clinical-documents";
 import type { IdentifierState } from "../../shared/api/patients";
 import { DOCUMENT_TYPE_LABELS, documentTitleOf, formatDocumentError } from "./document-helpers";
+import Select from "../../components/primitives/Select";
 
 interface EmitProps {
   open: boolean;
@@ -173,7 +174,7 @@ export function EmitDocumentModal({
               <label htmlFor={`${baseId}-ident-select`}>
                 Identificador del paciente en el documento
               </label>
-              <select
+              <Select
                 id={`${baseId}-ident-select`}
                 value={selectedIdentifierId}
                 disabled={needsSyncFirst || busy}
@@ -184,7 +185,7 @@ export function EmitDocumentModal({
                     {opt.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
 
@@ -369,7 +370,7 @@ export function SupersedeDocumentModal({
             <>
               <div className="field">
                 <label htmlFor={`${baseId}-replacement`}>Documento emitido sustituto</label>
-                <select
+                <Select
                   id={`${baseId}-replacement`}
                   value={replacementId}
                   required
@@ -381,7 +382,7 @@ export function SupersedeDocumentModal({
                       {documentTitleOf(item.visible)} (v{item.visible.version})
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
               <div className="field">

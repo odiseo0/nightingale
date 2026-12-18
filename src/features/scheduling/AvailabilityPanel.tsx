@@ -92,13 +92,13 @@ export default function AvailabilityPanel() {
           Zona {state.evaluation.timeZone}; duración de referencia {state.evaluation.referenceDurationMinutes} min, solicitada {state.evaluation.requestedDurationMinutes} min.
           Resultado siempre provisional: puede haber cambios no recibidos y ocupación fuera de la ventana.
         </p>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 small">
           <input type="checkbox" checked={localZone} onChange={(e) => setLocalZone(e.target.checked)} /> Mostrar en la zona de la cuenta
         </label>
         {state.evaluation.intervals.length === 0 ? (
           <p>Sin intervalos que contengan la duración solicitada{coverageLabel[state.evaluation.coverage].startsWith("Cobertura") ? " (con cobertura insuficiente, esto no prueba ausencia de huecos)" : ""}.</p>
         ) : (
-          <ul className="space-y-1 text-sm">
+          <ul className="dev-list">
             {state.evaluation.intervals.map((interval) => (
               <li key={interval.startsAt}>
                 {localZone
@@ -112,7 +112,7 @@ export default function AvailabilityPanel() {
       </div>
     )}
 
-    <form onSubmit={checkRemote} className="grid gap-3 border-t border-gray-200 pt-4 sm:grid-cols-3">
+    <form onSubmit={checkRemote} className="grid gap-3 sm:grid-cols-3">
       <label className="grid gap-1">Profesional (UUID)<input name="professional" required /></label>
       <label className="grid gap-1">Servicio (UUID)<input name="service" required /></label>
       <label className="grid gap-1">Duración (minutos, opcional)<input name="duration" type="number" min="1" max="1440" /></label>

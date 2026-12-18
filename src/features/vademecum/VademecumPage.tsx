@@ -18,6 +18,7 @@ import { VademecumCatalogBanner, VademecumErrorCard } from "./VademecumCatalogBa
 import {
   INGREDIENT_LINK_STATUS_META,
   REVIEW_STATUS_META,
+  badgeDataTone,
   formatVademecumDate,
   labelMetaOrFallback,
   monographDetailUrl,
@@ -144,10 +145,10 @@ export default function VademecumPage() {
 
   return (
     <div className="vad-page">
-      <header className="vad-page-header">
+      <header className="page-header">
         <div>
-          <h1 className="vad-page-title">Vademecum venezolano</h1>
-          <p className="vad-page-subtitle">
+          <h1 className="page-heading">Vademecum venezolano</h1>
+          <p className="muted">
             Catálogo de referencia farmacológica y registro sanitario. Consulta en línea de solo lectura.
           </p>
         </div>
@@ -156,14 +157,14 @@ export default function VademecumPage() {
       {activeCatalog && <VademecumCatalogBanner catalog={activeCatalog} />}
 
       <div className="vad-controls-bar">
-        <div className="vad-tabs" role="tablist" aria-label="Secciones del Vademecum">
+        <div className="record-tabs" role="tablist" aria-label="Secciones del Vademecum">
           <button
             ref={(el) => {
               tabRefs.current[0] = el;
             }}
             type="button"
             role="tab"
-            className="vad-tab"
+            className="record-tab"
             aria-selected={activeTab === "monografias"}
             tabIndex={activeTab === "monografias" ? 0 : -1}
             onClick={() => updateParams({ tab: "monografias", page: 1 })}
@@ -178,7 +179,7 @@ export default function VademecumPage() {
             }}
             type="button"
             role="tab"
-            className="vad-tab"
+            className="record-tab"
             aria-selected={activeTab === "productos"}
             tabIndex={activeTab === "productos" ? 0 : -1}
             onClick={() => updateParams({ tab: "productos", page: 1 })}
@@ -250,8 +251,8 @@ export default function VademecumPage() {
                 return (
                   <article key={item.id} className="vad-monograph-card">
                     <div className="vad-monograph-card__head">
-                      <span className="vad-badge vad-badge--atc tabular-nums">{item.atc.code}</span>
-                      <span className={`vad-badge vad-badge--${reviewMeta.tone}`}>
+                      <span className="badge tabular-nums" data-tone="blue">{item.atc.code}</span>
+                      <span className="badge" data-tone={badgeDataTone(reviewMeta.tone)}>
                         {reviewMeta.label}
                       </span>
                     </div>
@@ -354,7 +355,7 @@ export default function VademecumPage() {
                           {formatVademecumDate(product.validUntil)}
                         </td>
                         <td>
-                          <span className={`vad-badge vad-badge--${linkMeta.tone}`}>
+                          <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>
                             {linkMeta.label}
                           </span>
                           {product.monographIds.length > 0 && (

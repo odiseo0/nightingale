@@ -128,9 +128,9 @@ export default function ClinicalDentalSystemicBanner({
                       data-tone={alert.severity === "warning" ? "amber" : "blue"}
                     >
                       {alert.severity === "warning" ? (
-                        <WarningCircle size={13} aria-hidden="true" />
+                        <WarningCircle size={14} aria-hidden="true" />
                       ) : (
-                        <Info size={13} aria-hidden="true" />
+                        <Info size={14} aria-hidden="true" />
                       )}
                       {alert.severity === "warning" ? "Precaución" : "Informativo"}
                     </span>

@@ -66,7 +66,7 @@ export default function AppointmentActions({
 
   if (!actions.length) {
     return (
-      <p className="text-sm">
+      <p className="small">
         {statusLabel[state.status] ?? state.status} es un estado terminal: no admite más acciones.
       </p>
     );
@@ -74,7 +74,7 @@ export default function AppointmentActions({
 
   return (
     <div className="space-y-2">
-      <p className="text-sm">
+      <p className="small">
         Estado: <strong>{statusLabel[state.status] ?? state.status}</strong>
         {row.provisional && <em> (provisional)</em>}
         {state.confirmedAt && <> · confirmada por el servidor el <code>{state.confirmedAt}</code></>}
@@ -163,7 +163,7 @@ function RescheduleForm({
     >
       <input name="startsAt" type="datetime-local" required />
       <input name="endsAt" type="datetime-local" required />
-      <span className="text-xs text-gray-600">duración {durationMinutes} min</span>
+      <span className="small muted">duración {durationMinutes} min</span>
       <button type="submit" disabled={busy}>Guardar</button>
     </form>
   );

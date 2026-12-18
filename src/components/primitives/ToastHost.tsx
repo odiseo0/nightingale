@@ -12,14 +12,18 @@ type NotifyDocument = Document & {
   ariaNotify?: (text: string) => void;
 };
 
+function hasBlockingLayer(): boolean {
+  return Boolean(document.querySelector("dialog[open], .phone-links:not([hidden])"));
+}
+
 function ToastToneIcon({ tone }: { tone: ToastTone }) {
   if (tone === "error") {
-    return <WarningCircle size={16} weight="fill" aria-hidden="true" />;
+    return <WarningCircle size={16} aria-hidden="true" />;
   }
   if (tone === "info") {
-    return <Info size={16} weight="fill" aria-hidden="true" />;
+    return <Info size={16} aria-hidden="true" />;
   }
-  return <CheckCircle size={16} weight="fill" aria-hidden="true" />;
+  return <CheckCircle size={16} aria-hidden="true" />;
 }
 
 /** Anfitrión único de notificaciones toast en el Top Layer (`popover="manual"`). */
@@ -62,7 +66,7 @@ export default function ToastHost() {
         }
         return;
       }
-      if (document.querySelector("dialog[open]")) {
+      if (hasBlockingLayer()) {
         try {
           if (el.matches(":popover-open")) el.hidePopover();
         } catch {
@@ -81,16 +85,23 @@ export default function ToastHost() {
 
     if (toasts.length > 0) {
       const openDialog = document.querySelector("dialog[open]");
-      if (openDialog) {
-        const onDialogClose = () => syncVisibility();
-        openDialog.addEventListener("close", onDialogClose, { once: true });
-        return () => openDialog.removeEventListener("close", onDialogClose);
-      }
+      const onDialogClose = () => syncVisibility();
+      openDialog?.addEventListener("close", onDialogClose, { once: true });
+      const observer = new MutationObserver(() => syncVisibility());
+      observer.observe(document.body, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ["open", "hidden"],
+      });
+      return () => {
+        openDialog?.removeEventListener("close", onDialogClose);
+        observer.disconnect();
+      };
     }
   }, [toasts.length]);
 
   useEffect(() => {
-    if (toasts.length === 0 || document.querySelector("dialog[open]")) return;
+    if (toasts.length === 0 || hasBlockingLayer()) return;
     const doc = document as NotifyDocument;
     for (const item of toasts) {
       if (announcedIdsRef.current.has(item.id)) continue;
@@ -113,7 +124,7 @@ export default function ToastHost() {
     if (toasts.length === 0) return;
     const stepMs = 250;
     const timer = window.setInterval(() => {
-      if (pausedRef.current || document.querySelector("dialog[open]")) return;
+      if (pausedRef.current || hasBlockingLayer()) return;
       for (const item of toasts) {
         const nextElapsed = (elapsedRef.current.get(item.id) ?? 0) + stepMs;
         elapsedRef.current.set(item.id, nextElapsed);

@@ -34,6 +34,7 @@ import {
   LAB_ORDER_STATUS_LABELS,
   parseFdiListInput,
 } from "./specialty-helpers";
+import Select from "../../components/primitives/Select";
 
 const ANESTHETIC_PRESETS = ["Lidocaína 2%", "Articaína 4%", "Mepivacaína 3%"] as const;
 const CARPULE_PRESETS = ["0.5", "1", "1.5", "2"] as const;
@@ -363,7 +364,7 @@ export function ClinicalDentalSessionsPanel({
               </div>
               <div className="field">
                 <label htmlFor={`${formId}-isolation`}>Aislamiento</label>
-                <select
+                <Select
                   id={`${formId}-isolation`}
                   value={isolationKind}
                   onChange={(e) => setIsolationKind(e.target.value as IsolationKind | "")}
@@ -374,7 +375,7 @@ export function ClinicalDentalSessionsPanel({
                       {ISOLATION_KIND_LABELS[iso]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
           </fieldset>
@@ -513,7 +514,7 @@ export function ClinicalDentalSessionsPanel({
               <div className="dental-session-row-2">
                 <div className="field">
                   <label htmlFor={`${formId}-ext`}>Complejidad</label>
-                  <select
+                  <Select
                     id={`${formId}-ext`}
                     value={extractionComplexity}
                     onChange={(e) =>
@@ -528,7 +529,7 @@ export function ClinicalDentalSessionsPanel({
                         </option>
                       ),
                     )}
-                  </select>
+                  </Select>
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-sut`}>Sutura</label>
@@ -562,7 +563,7 @@ export function ClinicalDentalSessionsPanel({
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-cem`}>Cementado</label>
-                  <select
+                  <Select
                     id={`${formId}-cem`}
                     value={cementType}
                     onChange={(e) => setCementType(e.target.value as CementType | "")}
@@ -573,7 +574,7 @@ export function ClinicalDentalSessionsPanel({
                         {CEMENT_TYPE_LABELS[c]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               </div>
             )}
@@ -1045,7 +1046,7 @@ export function ClinicalDentalLabPanel({
             {visibleAppointments.length > 0 && (
               <div className="field">
                 <label htmlFor={`${formId}-appt`}>Cita vinculada (opcional)</label>
-                <select
+                <Select
                   id={`${formId}-appt`}
                   value={appointmentId}
                   onChange={(e) => setAppointmentId(e.target.value)}
@@ -1060,7 +1061,7 @@ export function ClinicalDentalLabPanel({
                       </option>
                     );
                   })}
-                </select>
+                </Select>
               </div>
             )}
           </div>
@@ -1099,7 +1100,7 @@ export function ClinicalDentalLabPanel({
                     <>
                       <label className="field">
                         <span className="small muted">Etapa clínica</span>
-                        <select
+                        <Select
                           aria-label={`Etapa clínica para ${o.workType}`}
                           value={o.clinicalStage}
                           onChange={(e) =>
@@ -1115,12 +1116,12 @@ export function ClinicalDentalLabPanel({
                               </option>
                             ),
                           )}
-                        </select>
+                        </Select>
                       </label>
                       {visibleAppointments.length > 0 && (
                         <label className="field">
                           <span className="small muted">Cita vinculada</span>
-                          <select
+                          <Select
                             aria-label={`Cita vinculada para ${o.workType}`}
                             value={o.appointmentId ?? ""}
                             onChange={(e) =>
@@ -1139,7 +1140,7 @@ export function ClinicalDentalLabPanel({
                                 </option>
                               );
                             })}
-                          </select>
+                          </Select>
                         </label>
                       )}
                       <button

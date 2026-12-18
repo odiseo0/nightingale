@@ -23,7 +23,7 @@ function ErrorFallbackCard({
 }) {
   return (
     <div className="state-block" role="alert">
-      <WarningCircle size={28} aria-hidden="true" />
+      <WarningCircle size={24} aria-hidden="true" />
       <h2>{title}</h2>
       <p className="muted">{detail}</p>
       <div className="toolbar">

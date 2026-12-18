@@ -34,8 +34,8 @@ export default function CorePanel() {
     else if (view.outcome === "recovery_required") label = "Se requiere recuperar la vista local";
   }
 
-  return <section aria-labelledby="core-heading" className="space-y-4 border-t border-gray-200 pt-6">
-    <h2 id="core-heading" className="text-xl font-semibold">Acceso y sincronización</h2>
+  return <section aria-labelledby="core-heading" className="space-y-4">
+    <h2 id="core-heading" className="section-heading">Acceso y sincronización</h2>
     <p role="status">{busy === "login" ? "Completa el acceso en el navegador externo." : label}</p>
     {view && !view.configured && <p>La API de desarrollo aún no está configurada. El diagnóstico local sigue disponible.</p>}
     <div className="flex flex-wrap gap-3">

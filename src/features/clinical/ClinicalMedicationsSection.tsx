@@ -21,6 +21,7 @@ import {
 } from "./ClinicalMedicationModals";
 import { clinicalErrorMessage } from "./presentation";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   patientId: string;
@@ -511,7 +512,7 @@ export default function ClinicalMedicationsSection({
           </p>
           <label className="field">
             <span>Atención</span>
-            <select
+            <Select
               value={chosenEncounterId}
               onChange={(e) => setChosenEncounterId(e.target.value)}
               required
@@ -523,7 +524,7 @@ export default function ClinicalMedicationsSection({
                 </option>
               ))}
               <option value="new">Registrar una nueva atención</option>
-            </select>
+            </Select>
           </label>
           {validEncounters.length > 0 && (
             <p className="small muted">

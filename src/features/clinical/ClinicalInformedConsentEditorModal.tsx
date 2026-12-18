@@ -15,6 +15,7 @@ import {
 import { formatDocumentError } from "./document-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
 import { parseTeethFdiInput } from "./report-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
@@ -365,7 +366,7 @@ export default function ClinicalInformedConsentEditorModal({
           {visibleAppointments.length > 0 && (
             <div className="field">
               <label htmlFor={`${formId}-appointment`}>Cita vinculada (opcional)</label>
-              <select
+              <Select
                 id={`${formId}-appointment`}
                 name="appointmentId"
                 value={appointmentId}
@@ -381,14 +382,14 @@ export default function ClinicalInformedConsentEditorModal({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </div>
           )}
 
           {visibleEncounters.length > 0 && (
             <div className="field">
               <label htmlFor={`${formId}-encounter`}>Consulta vinculada (opcional)</label>
-              <select
+              <Select
                 id={`${formId}-encounter`}
                 name="encounterId"
                 value={encounterId}
@@ -404,7 +405,7 @@ export default function ClinicalInformedConsentEditorModal({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </div>
           )}
         </div>

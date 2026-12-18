@@ -1,5 +1,5 @@
-import { useEffect, useId, useState, type ComponentType } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState, type ComponentType } from "react";
+import { NavLink, Outlet } from "react-router-dom";
 import {
   Bell,
   Briefcase,
@@ -53,9 +53,6 @@ const CLINICAL_GROUP: SettingsSectionGroup = {
 /** S12 · Configuración con las siete secciones del producto en barra lateral agrupada. */
 export default function SettingsLayout() {
   const [canTemplates, setCanTemplates] = useState(false);
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const selectId = useId();
 
   useEffect(() => {
     getClinicalAccess()
@@ -69,9 +66,6 @@ export default function SettingsLayout() {
 
   const groups = canTemplates ? [...BASE_GROUPS, CLINICAL_GROUP] : BASE_GROUPS;
   const allItems = groups.flatMap((group) => group.items);
-  const activeRoute =
-    allItems.find((item) => pathname.startsWith(item.to))?.to ??
-    "/configuracion/cuenta";
 
   return (
     <div className="settings-layout">
@@ -90,23 +84,13 @@ export default function SettingsLayout() {
           ))}
         </div>
 
-        <div className="field settings-mobile-select">
-          <label htmlFor={selectId}>Sección de configuración</label>
-          <select
-            id={selectId}
-            value={activeRoute}
-            onChange={(event) => navigate(event.target.value)}
-          >
-            {groups.map((group) => (
-              <optgroup key={group.label} label={group.label}>
-                {group.items.map((item) => (
-                  <option key={item.to} value={item.to}>
-                    {item.label}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+        <div className="settings-mobile-strip">
+          {allItems.map(({ to, label, Icon }) => (
+            <NavLink key={to} to={to} className="settings-mobile-pill">
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
         </div>
       </nav>
 

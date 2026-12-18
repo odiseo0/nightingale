@@ -56,6 +56,7 @@ import {
   formatQtyWithUnit,
   inventoryErrorMessage,
 } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 export default function InventoryItemDetailPage() {
   const { itemId = "" } = useParams();
@@ -238,7 +239,7 @@ export default function InventoryItemDetailPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando ficha de artículo...</p>
       </div>
     );
@@ -525,7 +526,7 @@ export default function InventoryItemDetailPage() {
             <div className="inv-two-col">
               <div className="field">
                 <label htmlFor="detail-inst-status">Estado operativo</label>
-                <select
+                <Select
                   id="detail-inst-status"
                   value={instStatus}
                   disabled={!access.canManage || busy || !isCanonicalUuidV7(item.id)}
@@ -536,7 +537,7 @@ export default function InventoryItemDetailPage() {
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className="field">
                 <label htmlFor="detail-inst-date">Próximo mantenimiento</label>

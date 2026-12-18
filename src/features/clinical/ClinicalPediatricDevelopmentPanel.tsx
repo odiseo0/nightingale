@@ -37,6 +37,7 @@ import {
   validatePediatricScreeningDraft,
   wellChildAgeStage,
 } from "./pediatric-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   patientId: string;
@@ -393,7 +394,7 @@ export default function ClinicalPediatricDevelopmentPanel({
 
                 <div className="field">
                   <label htmlFor="ped-dev-gross">Motor grueso</label>
-                  <select
+                  <Select
                     id="ped-dev-gross"
                     value={grossMotor}
                     onChange={(e) =>
@@ -407,12 +408,12 @@ export default function ClinicalPediatricDevelopmentPanel({
                         </option>
                       ),
                     )}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="field">
                   <label htmlFor="ped-dev-fine">Motor fino</label>
-                  <select
+                  <Select
                     id="ped-dev-fine"
                     value={fineMotor}
                     onChange={(e) =>
@@ -426,12 +427,12 @@ export default function ClinicalPediatricDevelopmentPanel({
                         </option>
                       ),
                     )}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="field">
                   <label htmlFor="ped-dev-lang">Lenguaje y audición</label>
-                  <select
+                  <Select
                     id="ped-dev-lang"
                     value={languageHearing}
                     onChange={(e) =>
@@ -445,12 +446,12 @@ export default function ClinicalPediatricDevelopmentPanel({
                         </option>
                       ),
                     )}
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="field">
                   <label htmlFor="ped-dev-social">Social / adaptativo</label>
-                  <select
+                  <Select
                     id="ped-dev-social"
                     value={socialAdaptive}
                     onChange={(e) =>
@@ -464,7 +465,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                         </option>
                       ),
                     )}
-                  </select>
+                  </Select>
                 </div>
               </div>
 
@@ -543,7 +544,7 @@ export default function ClinicalPediatricDevelopmentPanel({
               <div className="pediatric-form-grid">
                 <div className="field">
                   <label htmlFor="ped-scr-instrument">Instrumento</label>
-                  <select
+                  <Select
                     id="ped-scr-instrument"
                     value={instrumentCode}
                     onChange={(e) => {
@@ -558,7 +559,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                         {inst.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <small className="muted">
                     {selectedInstrument.recommendedAge} ·{" "}
                     {selectedInstrument.note}
@@ -589,7 +590,7 @@ export default function ClinicalPediatricDevelopmentPanel({
 
                 <div className="field">
                   <label htmlFor="ped-scr-risk">Resultado / banda</label>
-                  <select
+                  <Select
                     id="ped-scr-risk"
                     value={riskBand}
                     onChange={(e) =>
@@ -605,7 +606,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                         {SCREENING_RISK_BAND_LABELS[k]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               </div>
 

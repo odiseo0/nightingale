@@ -20,6 +20,7 @@ import {
   validateMeasurementDraft,
   type MeasurementKind,
 } from "./visit-helpers";
+import Select from "../../components/primitives/Select";
 
 interface EditorProps {
   open: boolean;
@@ -198,7 +199,7 @@ export function ClinicalMeasurementEditorModal({
         ) : (
           <label className="field">
             <span>Tipo de medición</span>
-            <select
+            <Select
               value={kind}
               onChange={(e) => {
                 setKind(e.target.value as MeasurementKind);
@@ -215,7 +216,7 @@ export function ClinicalMeasurementEditorModal({
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </label>
         )}
 
@@ -276,7 +277,7 @@ export function ClinicalMeasurementEditorModal({
             <span>
               Atención vinculada <small>(opcional)</small>
             </span>
-            <select
+            <Select
               value={encounterId}
               onChange={(e) => setEncounterId(e.target.value)}
             >
@@ -287,7 +288,7 @@ export function ClinicalMeasurementEditorModal({
                   {state.reason || "Atención clínica"}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
 

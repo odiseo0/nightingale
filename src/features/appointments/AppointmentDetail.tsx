@@ -362,7 +362,7 @@ export default function AppointmentDetail({
       <dl className="appointment-detail-time">
         <dt className="sr-only">Horario y servicio</dt>
         <dd>
-          <CalendarBlank size={20} className="appointment-time-icon" aria-hidden="true" />
+          <CalendarBlank size={18} className="appointment-time-icon" aria-hidden="true" />
           <div className="appointment-time-text">
             <time dateTime={state.startsAt}>
               {titleCase(formatDateFull(zone, state.startsAt))}

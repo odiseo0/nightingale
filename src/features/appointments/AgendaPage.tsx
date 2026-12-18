@@ -395,7 +395,7 @@ export default function AgendaPage() {
   if (session === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Preparando la agenda…</p>
       </div>
     );
@@ -454,7 +454,7 @@ export default function AgendaPage() {
         {canBook && (
           <button
             type="button"
-            className="btn btn--primary"
+            className="btn btn--primary agenda-header-cta"
             onClick={() => openNewBooking(civil)}
           >
             <Plus size={16} aria-hidden="true" />
@@ -584,7 +584,7 @@ export default function AgendaPage() {
         <section className="schedule" aria-labelledby="page-title">
           {initialLoading && rows === null && !error && (
             <div className="state-block" role="status">
-              <CircleNotch size={22} aria-hidden="true" />
+              <CircleNotch size={24} aria-hidden="true" />
               <p>Cargando citas…</p>
             </div>
           )}

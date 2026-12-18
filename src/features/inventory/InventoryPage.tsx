@@ -57,6 +57,7 @@ import {
   formatQtyWithUnit,
   inventoryErrorMessage,
 } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 const DEFAULT_FILTERS: InventoryFilters = {
   query: "",
@@ -177,7 +178,7 @@ export default function InventoryPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando inventario del consultorio...</p>
       </div>
     );
@@ -215,7 +216,7 @@ export default function InventoryPage() {
             Control diario de insumos, vencimientos FEFO e instrumental reutilizable.
           </p>
         </div>
-        <div className="group">
+        <div className="group inv-header-actions">
           {canUse && (
             <Link className="btn" to="/inventario/conteo">
               <ListChecks size={16} aria-hidden="true" />
@@ -358,7 +359,7 @@ export default function InventoryPage() {
 
           <label className="field-label">
             <span>Categoría</span>
-            <select
+            <Select
               className="select"
               value={filters.category}
               onChange={(e) =>
@@ -371,12 +372,12 @@ export default function InventoryPage() {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
           <label className="field-label">
             <span>Ubicación</span>
-            <select
+            <Select
               className="select"
               value={filters.locationId}
               onChange={(e) => setFilters((prev) => ({ ...prev, locationId: e.target.value }))}
@@ -387,12 +388,12 @@ export default function InventoryPage() {
                   {loc.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
           <label className="field-label">
             <span>Naturaleza</span>
-            <select
+            <Select
               className="select"
               value={filters.itemKind}
               onChange={(e) =>
@@ -405,7 +406,7 @@ export default function InventoryPage() {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         </div>
 
@@ -436,7 +437,7 @@ export default function InventoryPage() {
 
       {items.length === 0 ? (
         <div className="state-block">
-          <Package size={28} aria-hidden="true" />
+          <Package size={24} aria-hidden="true" />
           <h2>Tu inventario aún está vacío</h2>
           <p className="muted">
             Carga una plantilla sugerida para tu especialidad en un clic o crea tu primer insumo
@@ -502,14 +503,16 @@ export default function InventoryPage() {
                         {item.packSizeNote ? ` · ${item.packSizeNote}` : ""}
                       </div>
                     </th>
-                    <td>{locName}</td>
-                    <td className="num">
-                      <div>{formatQtyWithUnit(item.currentQty, item.countingUnit)}</div>
-                      <div className="small muted">
-                        mín. {item.minStock} / ideal {item.parLevel}
+                    <td data-label="Ubicación">{locName}</td>
+                    <td className="num" data-label="Existencia">
+                      <div className="inv-qty-stack">
+                        <div>{formatQtyWithUnit(item.currentQty, item.countingUnit)}</div>
+                        <div className="small muted">
+                          mín. {item.minStock} / ideal {item.parLevel}
+                        </div>
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Estado">
                       <div className="group">
                         {item.itemKind === "reusable_instrument" ? (
                           <InstrumentStatusBadge status={item.instrumentStatus ?? "operational"} />
@@ -524,7 +527,7 @@ export default function InventoryPage() {
                         )}
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Ajuste rápido">
                       {item.itemKind === "reusable_instrument" ? (
                         <Link className="btn small-button" to={`/inventario/articulo/${item.id}`}>
                           Ver detalle

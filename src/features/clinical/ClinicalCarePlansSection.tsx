@@ -247,7 +247,7 @@ export default function ClinicalCarePlansSection({
                       )}
                       {isProvisionalOverdueLocal(plan) && (
                         <span className="badge" data-tone="amber">
-                          <Clock size={12} aria-hidden="true" /> Provisional vencido
+                          <Clock size={14} aria-hidden="true" /> Provisional vencido
                         </span>
                       )}
                     </span>

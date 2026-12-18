@@ -15,6 +15,20 @@ import type {
 
 export type BadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
 
+export type GlobalBadgeTone = "neutral" | "blue" | "green" | "amber" | "red";
+
+const BADGE_DATA_TONE_MAP: Record<BadgeTone, GlobalBadgeTone> = {
+  neutral: "neutral",
+  info: "blue",
+  success: "green",
+  warning: "amber",
+  danger: "red",
+};
+
+export function badgeDataTone(tone: BadgeTone): GlobalBadgeTone {
+  return BADGE_DATA_TONE_MAP[tone];
+}
+
 export interface LabelMeta {
   label: string;
   tone: BadgeTone;

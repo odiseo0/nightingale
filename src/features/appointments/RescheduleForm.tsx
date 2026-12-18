@@ -314,7 +314,7 @@ export default function RescheduleForm({
           )}
         </div>
 
-        <div className="field-pair">
+        <div className="field-pair field-pair--clocks">
           <div className="field-label">
             <label htmlFor="reschedule-start">Desde</label>
             <TimePicker

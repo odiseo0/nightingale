@@ -5,6 +5,7 @@ import {
   type AppointmentState, type BookingContext, type EditBase, type EntityRow,
   type LocalMutationResult, visibleOf,
 } from "../../shared/api/appointments";
+import Select from "../../components/primitives/Select";
 
 export const statusLabel: Record<string, string> = {
   scheduled: "Programada",
@@ -141,13 +142,13 @@ export default function BookingPanel() {
 
   return (
     <section aria-labelledby="booking-heading" className="space-y-4">
-      <h3 id="booking-heading" className="text-lg font-semibold">Reserva</h3>
+      <h3 id="booking-heading" className="section-heading">Reserva</h3>
       {!context && <p>Contexto de reserva no disponible todavía (sin sesión o sin datos).</p>}
       {context && (
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
           <fieldset disabled={busy} className="contents">
             <label className="grid gap-1">Paciente
-              <select name="patientId" required defaultValue="">
+              <Select name="patientId" required defaultValue="">
                 <option value="" disabled>Elige un paciente…</option>
                 {context.patients.map((row) => {
                   const state = visibleOf(row);
@@ -158,10 +159,10 @@ export default function BookingPanel() {
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </label>
             <label className="grid gap-1">Profesional
-              <select name="professionalId" required defaultValue="">
+              <Select name="professionalId" required defaultValue="">
                 <option value="" disabled>Elige un profesional…</option>
                 {context.professionals.map((row) => {
                   const accepted = row.accepted;
@@ -174,10 +175,10 @@ export default function BookingPanel() {
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </label>
             <label className="grid gap-1">Servicio
-              <select name="serviceId" required defaultValue="">
+              <Select name="serviceId" required defaultValue="">
                 <option value="" disabled>Elige un servicio…</option>
                 {context.offers.map((row) => {
                   const accepted = row.accepted;
@@ -191,7 +192,7 @@ export default function BookingPanel() {
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </label>
             <label className="grid gap-1">Inicio
               <input name="startsAt" type="datetime-local" required
@@ -210,17 +211,17 @@ export default function BookingPanel() {
       )}
       <p role="status">{message}</p>
       {slots && (
-        <p className="text-sm">
+        <p className="small">
           Intervalos disponibles (local, provisional):{" "}
           {slots.length ? slots.map((slot) => `${slot.startsAt} – ${slot.endsAt}`).join(" · ") : "sin huecos conocidos para ese rango"}
         </p>
       )}
-      <p className="text-sm text-gray-600">
+      <p className="small muted">
         Un intervalo que solo coincide con huecos conocidos aún no reserva: la API vuelve a
         validar permisos, referencias y solapamientos antes de aceptar. El responsable se exige
         solo cuando la ficha del paciente lo necesita; Rust valida la regla.
       </p>
-      <p className="text-sm text-gray-600">
+      <p className="small muted">
         Pacientes utilizables cargados: {context?.patients.length ?? 0}.
         <span className="ml-2" />
         <AppointmentsQuickList />

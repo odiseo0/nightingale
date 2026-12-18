@@ -335,7 +335,7 @@ export default function PatientsPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando el directorio…</p>
       </div>
     );
@@ -411,7 +411,6 @@ export default function PatientsPage() {
                       type="button"
                       role="menuitemradio"
                       aria-checked={applied.filter === key}
-                      aria-pressed={applied.filter === key}
                       className="btn btn--subtle directory-menu-option"
                       onClick={() => {
                         setFilterOpen(false);
@@ -540,7 +539,7 @@ export default function PatientsPage() {
                           </span>
                           <span className="table-name">{name}</span>
                         </Link>
-                        <div className="directory-compact-contact small muted">
+                        <div className="directory-compact-contact small muted tabular">
                           {contact || "Sin contacto"}
                           {byResponsible ? " · Por responsable" : ""}
                         </div>

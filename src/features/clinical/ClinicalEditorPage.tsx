@@ -51,6 +51,7 @@ import {
   type CorrectionDiffItem,
   type MeasurementKind,
 } from "./visit-helpers";
+import Select from "../../components/primitives/Select";
 
 interface DraftMeasurement {
   kind: MeasurementKind;
@@ -689,7 +690,7 @@ export default function ClinicalEditorPage() {
 
       {loading ? (
         <div className="state-block" role="status">
-          <CircleNotch size={22} aria-hidden="true" />
+          <CircleNotch size={24} aria-hidden="true" />
           <p>Cargando editor clínico…</p>
         </div>
       ) : (
@@ -746,7 +747,7 @@ export default function ClinicalEditorPage() {
                       <>
                         <label className="field">
                           <span>Profesional que atiende</span>
-                          <select
+                          <Select
                             name="attendingProfessionalId"
                             value={value("attendingProfessionalId")}
                             onChange={(e) => set("attendingProfessionalId", e.target.value)}
@@ -760,7 +761,7 @@ export default function ClinicalEditorPage() {
                                 {prof.publicName}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </label>
 
                         {eligibleVisits.length > 0 && (
@@ -768,7 +769,7 @@ export default function ClinicalEditorPage() {
                             <span>
                               Cita vinculada <small>(opcional)</small>
                             </span>
-                            <select
+                            <Select
                               name="appointmentId"
                               value={value("appointmentId")}
                               onChange={(e) => set("appointmentId", e.target.value)}
@@ -779,7 +780,7 @@ export default function ClinicalEditorPage() {
                                   {formatClinicalKnownDate(visit.startsAt, zone)} · {visit.serviceName}
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                           </label>
                         )}
                       </>
@@ -837,7 +838,7 @@ export default function ClinicalEditorPage() {
 
                     <label className="field">
                       <span>Fuente del motivo</span>
-                      <select
+                      <Select
                         name="reasonSourceType"
                         value={value("reasonSourceType", "professional")}
                         onChange={(e) => set("reasonSourceType", e.target.value)}
@@ -849,7 +850,7 @@ export default function ClinicalEditorPage() {
                             </option>
                           ),
                         )}
-                      </select>
+                      </Select>
                     </label>
 
                     {isEditing && (
@@ -1018,7 +1019,7 @@ export default function ClinicalEditorPage() {
                       <span>
                         Atención vinculada <small>(opcional)</small>
                       </span>
-                      <select
+                      <Select
                         name="encounterId"
                         value={value("encounterId")}
                         onChange={(e) => set("encounterId", e.target.value)}
@@ -1036,7 +1037,7 @@ export default function ClinicalEditorPage() {
                               {enc.reason || "Atención clínica"}
                             </option>
                           ))}
-                      </select>
+                      </Select>
                     </label>
                   )}
 
@@ -1305,7 +1306,7 @@ export default function ClinicalEditorPage() {
         <form className="fields" onSubmit={addDraftMeasurement}>
           <label className="field">
             <span>Tipo de medición</span>
-            <select
+            <Select
               value={measureKind}
               onChange={(e) => {
                 setMeasureKind(e.target.value as MeasurementKind);
@@ -1319,7 +1320,7 @@ export default function ClinicalEditorPage() {
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </label>
 
           {MEASUREMENT_DEFINITIONS[measureKind].paired ? (
@@ -1662,7 +1663,7 @@ function LegacySelect({
   return (
     <label className="field">
       <span>{label}</span>
-      <select
+      <Select
         name={name}
         value={value(name, options[0])}
         onChange={(e) => set(name, e.target.value)}
@@ -1672,7 +1673,7 @@ function LegacySelect({
             {opt || "No registrado"}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }

@@ -293,7 +293,7 @@ export default function PatientRecordPage() {
     <>
       {profileState === "loading" && (
         <div className="state-block" role="status">
-          <CircleNotch size={22} aria-hidden="true" />
+          <CircleNotch size={24} aria-hidden="true" />
           <p>Cargando la ficha…</p>
         </div>
       )}
@@ -340,7 +340,7 @@ export default function PatientRecordPage() {
             </div>
 
             <div className="toolbar" role="group" aria-label="Acciones de la ficha">
-              <Link className="btn" to="/pacientes">
+              <Link className="btn profile-back-desktop" to="/pacientes">
                 <ArrowLeft size={16} aria-hidden="true" />
                 Directorio
               </Link>

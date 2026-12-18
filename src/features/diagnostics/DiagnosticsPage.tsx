@@ -42,7 +42,7 @@ export default function DiagnosticsPage() {
   if (state === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Consultando el proceso local…</p>
       </div>
     );
@@ -77,8 +77,8 @@ export default function DiagnosticsPage() {
         </p>
       </div>
 
-      <section className="card" style={{ padding: 16 }} aria-labelledby="app-titulo">
-        <h2 id="app-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Aplicación</h2>
+      <section className="card card--padded" aria-labelledby="app-titulo">
+        <h2 id="app-titulo" className="section-heading" style={{ marginBottom: 12 }}>Aplicación</h2>
         <dl className="fact-grid">
           <div><dt>Versión de la app</dt><dd className="num">{diagnostics?.appVersion ?? "—"}</dd></div>
           <div><dt>Sistema operativo</dt><dd className="num">{diagnostics?.platform ?? "—"}</dd></div>
@@ -88,8 +88,8 @@ export default function DiagnosticsPage() {
         </dl>
       </section>
 
-      <section className="card" style={{ padding: 16 }} aria-labelledby="sesion-titulo">
-        <h2 id="sesion-titulo" style={{ fontSize: 20, marginBottom: 12 }}>Sesión y sincronización local</h2>
+      <section className="card card--padded" aria-labelledby="sesion-titulo">
+        <h2 id="sesion-titulo" className="section-heading" style={{ marginBottom: 12 }}>Sesión y sincronización local</h2>
         <dl className="fact-grid">
           <div>
             <dt>Sesión</dt>

@@ -222,7 +222,7 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
                 </span>
                 <span style={{ flex: "1 1 auto", minWidth: 0 }}>
                   <strong>{result.fullName}</strong>
-                  <span className="muted" style={{ fontSize: "var(--type-small)", lineHeight: 1.67, display: "block" }}>
+                  <span className="small muted block-text">
                     {result.contactText}
                   </span>
                 </span>

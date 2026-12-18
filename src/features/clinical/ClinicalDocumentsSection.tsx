@@ -86,7 +86,7 @@ function StatusBadge({ status }: { status: DocumentStatus }) {
           : NotePencil;
   return (
     <span className="badge cd-status-badge" data-tone={meta.tone}>
-      <Icon size={13} aria-hidden="true" />
+      <Icon size={14} aria-hidden="true" />
       <span>{meta.label}</span>
     </span>
   );
@@ -576,7 +576,7 @@ export default function ClinicalDocumentsSection({
                       </button>
                     ) : (
                       <span className="badge" data-tone="neutral">
-                        <ShieldCheck size={13} aria-hidden="true" />
+                        <ShieldCheck size={14} aria-hidden="true" />
                         Privado (sin Portal)
                       </span>
                     )}

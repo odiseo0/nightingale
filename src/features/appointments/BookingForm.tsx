@@ -500,7 +500,7 @@ export default function BookingForm({
   if (phase === "loading" || !civil) {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Preparando la reserva…</p>
       </div>
     );

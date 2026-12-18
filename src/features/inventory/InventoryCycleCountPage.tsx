@@ -26,6 +26,7 @@ import {
   summarizeCycleCount,
 } from "./cycle-count-helpers";
 import { COUNTING_UNIT_LABELS, inventoryErrorMessage } from "./presentation";
+import Select from "../../components/primitives/Select";
 
 export default function InventoryCycleCountPage() {
   const [access, setAccess] = useState<InventoryAccessView | null>(null);
@@ -128,7 +129,7 @@ export default function InventoryCycleCountPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Preparando conteo rápido...</p>
       </div>
     );
@@ -189,7 +190,7 @@ export default function InventoryCycleCountPage() {
         <div className="inv-two-col">
           <label className="field-label">
             <span>Ubicación a contar</span>
-            <select
+            <Select
               className="select"
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
@@ -203,7 +204,7 @@ export default function InventoryCycleCountPage() {
                   </option>
                 ))}
               <option value="none">Sin ubicación</option>
-            </select>
+            </Select>
           </label>
 
           <label className="field-label">
@@ -275,10 +276,10 @@ export default function InventoryCycleCountPage() {
                         <div className="small muted">{row.item.packSizeNote}</div>
                       )}
                     </th>
-                    <td className="num">
+                    <td className="num" data-label="Sistema">
                       {row.item.currentQty} {unitLabel}
                     </td>
-                    <td>
+                    <td data-label="Conteo físico">
                       <input
                         ref={(el) => {
                           inputRefs.current[idx] = el;
@@ -288,7 +289,11 @@ export default function InventoryCycleCountPage() {
                         step={1}
                         inputMode="numeric"
                         className="input-text inv-cycle-input num"
-                        autoFocus={idx === 0}
+                        autoFocus={
+                          idx === 0 &&
+                          typeof window !== "undefined" &&
+                          !window.matchMedia("(max-width: 44rem), (pointer: coarse)").matches
+                        }
                         aria-label={`Conteo físico de ${row.item.name}`}
                         aria-invalid={row.isInvalid}
                         placeholder={String(row.item.currentQty)}
@@ -302,7 +307,7 @@ export default function InventoryCycleCountPage() {
                         }
                       />
                     </td>
-                    <td className="num">
+                    <td className="num" data-label="Diferencia">
                       {row.isInvalid ? (
                         <span className="badge" data-tone="red">
                           <WarningCircle size={14} aria-hidden="true" />

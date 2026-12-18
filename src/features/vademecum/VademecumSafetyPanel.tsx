@@ -9,9 +9,11 @@ import {
   ADVERSE_EFFECT_TYPE_META,
   ADVERSE_FREQUENCY_META,
   INTERACTION_TYPE_META,
+  badgeDataTone,
   labelMetaOrFallback,
   textMetaOrFallback,
 } from "./vademecum-helpers";
+import Select from "../../components/primitives/Select";
 
 type SafetyTab = "contraindications" | "precautions" | "interactions" | "adverseEffects";
 
@@ -69,7 +71,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
 
   return (
     <div className="vad-safety-panel">
-      <div className="vad-tabs" role="tablist" aria-label="Categorías de seguridad">
+      <div className="record-tabs" role="tablist" aria-label="Categorías de seguridad">
         {SAFETY_TABS.map((tab, index) => (
           <button
             key={tab.id}
@@ -78,7 +80,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
             }}
             type="button"
             role="tab"
-            className="vad-tab"
+            className="record-tab"
             aria-selected={activeTab === tab.id}
             tabIndex={activeTab === tab.id ? 0 : -1}
             onClick={() => setActiveTab(tab.id)}
@@ -99,7 +101,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
               {safety.contraindications.map((item, idx) => (
                 <article key={`${item.title}-${idx}`} className="vad-subcard">
                   <div className="vad-subcard__head">
-                    <span className="vad-badge vad-badge--danger">{item.category}</span>
+                    <span className="badge" data-tone="red">{item.category}</span>
                     <h3>{item.title}</h3>
                   </div>
                   <p className="vad-prose">{item.description}</p>
@@ -129,7 +131,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
           <div className="vad-filter-row" role="group" aria-label="Filtrar interacciones por tipo">
             <label className="vad-filter-field">
               <span>Tipo:</span>
-              <select
+              <Select
                 value={interactionFilter}
                 onChange={(e) => setInteractionFilter(e.target.value as InteractionType | "all")}
               >
@@ -139,7 +141,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
                     {INTERACTION_TYPE_META[key].label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
 
@@ -152,7 +154,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
                 return (
                   <article key={`${item.agent}-${idx}`} className="vad-subcard">
                     <div className="vad-subcard__head">
-                      <span className={`vad-badge vad-badge--${meta.tone}`}>{meta.label}</span>
+                      <span className="badge" data-tone={badgeDataTone(meta.tone)}>{meta.label}</span>
                       <h3>{item.agent}</h3>
                     </div>
                     <p className="vad-prose">{item.description}</p>
@@ -169,7 +171,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
           <div className="vad-filter-row" role="group" aria-label="Filtrar efectos adversos">
             <label className="vad-filter-field">
               <span>Frecuencia:</span>
-              <select
+              <Select
                 value={frequencyFilter}
                 onChange={(e) => setFrequencyFilter(e.target.value as AdverseFrequency | "all")}
               >
@@ -179,12 +181,12 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
                     {ADVERSE_FREQUENCY_META[key].label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
 
             <label className="vad-filter-field">
               <span>Alcance:</span>
-              <select
+              <Select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as AdverseEffectType | "all")}
               >
@@ -194,7 +196,7 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
                     {ADVERSE_EFFECT_TYPE_META[key]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
 
             <label className="vad-checkbox-field">
@@ -217,14 +219,14 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
                   <article key={`${item.name}-${idx}`} className="vad-subcard">
                     <div className="vad-subcard__head">
                       <h3>{item.name}</h3>
-                      <span className={`vad-badge vad-badge--${freqMeta.tone}`}>
+                      <span className="badge" data-tone={badgeDataTone(freqMeta.tone)}>
                         {freqMeta.label}
                       </span>
-                      <span className="vad-badge vad-badge--neutral">
+                      <span className="badge" data-tone="neutral">
                         {textMetaOrFallback(ADVERSE_EFFECT_TYPE_META, item.type)}
                       </span>
                       {item.critical === true && (
-                        <span className="vad-badge vad-badge--danger">Crítico</span>
+                        <span className="badge" data-tone="red">Crítico</span>
                       )}
                     </div>
                     <p className="vad-muted">Sistema: {item.system}</p>

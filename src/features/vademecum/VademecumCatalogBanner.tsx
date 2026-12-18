@@ -11,7 +11,7 @@ export function VademecumCatalogBanner({ catalog, compact = false }: CatalogBann
   return (
     <aside className="vad-notice-banner" aria-label="Aviso médico y contexto del catálogo">
       <div className="vad-notice-banner__head">
-        <span className="vad-badge vad-badge--info">
+        <span className="badge" data-tone="blue">
           <GlobeHemisphereWest size={14} aria-hidden="true" />
           <span>Consulta en línea · Solo lectura</span>
         </span>
@@ -47,7 +47,7 @@ export function VademecumErrorCard({ error, onRetry }: ErrorCardProps) {
   return (
     <section className="vad-error-card" role="alert">
       <div className="vad-error-card__head">
-        <WarningCircle size={20} aria-hidden="true" />
+        <WarningCircle size={18} aria-hidden="true" />
         <h2>{info.title}</h2>
       </div>
       <p className="vad-prose">{info.detail}</p>

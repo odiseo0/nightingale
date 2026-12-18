@@ -13,6 +13,7 @@ import {
   validateReceiveOrderDrafts,
   type ReceiveLineDraft,
 } from "./restock-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
@@ -143,7 +144,7 @@ export default function InventoryReceiveOrderModal({
 
                   <div className="field">
                     <label htmlFor={`rec-curr-${line.itemId}`}>Moneda</label>
-                    <select
+                    <Select
                       id={`rec-curr-${line.itemId}`}
                       value={line.costCurrency}
                       aria-invalid={Boolean(currErr)}
@@ -157,7 +158,7 @@ export default function InventoryReceiveOrderModal({
                           {curr}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     {currErr && <small className="field-error">{currErr}</small>}
                   </div>
                 </div>

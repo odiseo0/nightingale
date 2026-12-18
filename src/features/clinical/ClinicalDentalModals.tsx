@@ -36,6 +36,7 @@ import {
   hasDuplicateActiveDentalFinding,
   isPreexistingFinding,
 } from "./specialty-helpers";
+import Select from "../../components/primitives/Select";
 
 interface FindingModalProps {
   open: boolean;
@@ -199,7 +200,7 @@ export function DentalFindingEditorModal({
           <label htmlFor={`${formId}-layer`}>
             Capa del odontograma <span aria-hidden="true">*</span>
           </label>
-          <select
+          <Select
             id={`${formId}-layer`}
             value={layer}
             onChange={(e) => setLayer(e.target.value as OdontogramLayer)}
@@ -211,7 +212,7 @@ export function DentalFindingEditorModal({
                   {ODONTOGRAM_LAYER_LABELS[option]}
                 </option>
               ))}
-          </select>
+          </Select>
           {!isEditing && layer === "preexisting" && (
             <p className="muted">
               Las preexistencias quedan inmutables tras su registro; solo admiten anulación con motivo.
@@ -224,7 +225,7 @@ export function DentalFindingEditorModal({
             <label htmlFor={`${formId}-kind`}>
               Hallazgo <span aria-hidden="true">*</span>
             </label>
-            <select
+            <Select
               id={`${formId}-kind`}
               value={findingKind}
               onChange={(e) => setFindingKind(e.target.value as DentalFindingKind)}
@@ -236,12 +237,12 @@ export function DentalFindingEditorModal({
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </div>
 
           <div className="field">
             <label htmlFor={`${formId}-surface`}>Superficie (opcional)</label>
-            <select
+            <Select
               id={`${formId}-surface`}
               value={surface}
               onChange={(e) => setSurface(e.target.value as DentalSurface | "")}
@@ -252,7 +253,7 @@ export function DentalFindingEditorModal({
                   {DENTAL_SURFACE_LABELS[surf]}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -269,7 +270,7 @@ export function DentalFindingEditorModal({
         {!isEditing && canReadEncounters && validEncounters.length > 0 && (
           <div className="field">
             <label htmlFor={`${formId}-encounter`}>Consulta asociada (opcional)</label>
-            <select
+            <Select
               id={`${formId}-encounter`}
               value={encounterId}
               onChange={(e) => setEncounterId(e.target.value)}
@@ -281,7 +282,7 @@ export function DentalFindingEditorModal({
                   {enc.reason || "Consulta"}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
 
@@ -526,7 +527,7 @@ export function DentalTreatmentEditorModal({
         {!forcePerform && (
           <div className="field">
             <label htmlFor={`${formId}-kind`}>Actuación</label>
-            <select
+            <Select
               id={`${formId}-kind`}
               value={treatmentKind}
               onChange={(e) => setTreatmentKind(e.target.value as DentalTreatmentKind)}
@@ -538,14 +539,14 @@ export function DentalTreatmentEditorModal({
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </div>
         )}
 
         {isEditing && !forcePerform && (
           <div className="field">
             <label htmlFor={`${formId}-status`}>Estado</label>
-            <select
+            <Select
               id={`${formId}-status`}
               value={treatmentStatus}
               onChange={(e) =>
@@ -559,7 +560,7 @@ export function DentalTreatmentEditorModal({
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </div>
         )}
 

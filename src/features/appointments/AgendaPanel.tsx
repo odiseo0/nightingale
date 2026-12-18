@@ -49,28 +49,28 @@ export default function AgendaPanel() {
 
   return (
     <section aria-labelledby="agenda-heading" className="space-y-4">
-      <h3 id="agenda-heading" className="text-lg font-semibold">Agenda de citas</h3>
-      <p className="text-sm text-gray-600">
+      <h3 id="agenda-heading" className="section-heading">Agenda de citas</h3>
+      <p className="small muted">
         Día civil según la zona de la cuenta ({zone}). Hoy y mañana se calculan con esa zona;
         un * marca citas provisionales, que no son aceptación remota.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => setCivil(today)} disabled={civil === today}>Hoy</button>
         <button type="button" onClick={() => setCivil(tomorrow)} disabled={civil === tomorrow}>Mañana</button>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 small">
           Día
           <input type="date" value={civil} onChange={(e) => setCivil(e.target.value)} />
         </label>
-        <span className="text-sm text-gray-600">{total} cita(s) en el día.</span>
+        <span className="small muted">{total} cita(s) en el día.</span>
       </div>
       <p role="status">{message}</p>
 
-      <ul className="space-y-2 text-sm">
+      <ul className="dev-list">
         {rows.map((row) => {
           const state = visibleOf(row);
           if (!state) return null;
           return (
-            <li key={state.appointmentId} className="space-y-1 border-b border-gray-100 pb-2">
+            <li key={state.appointmentId} className="dev-item space-y-1">
               <button type="button" className="text-left" onClick={() => setSelected(state.appointmentId)}>
                 <strong>{state.startsAt.slice(11, 16)}–{state.endsAt.slice(11, 16)}</strong>{" "}
                 {state.serviceName} · {state.professionalName} ·{" "}
@@ -115,35 +115,35 @@ function AppointmentDetail({
     return () => { cancelled = true; };
   }, [appointmentId]);
 
-  if (!row) return <p className="text-sm">Cargando detalle…</p>;
+  if (!row) return <p className="small">Cargando detalle…</p>;
   const state = visibleOf(row);
 
   return (
-    <div className="space-y-3 border-l-2 border-gray-200 pl-3">
+    <div className="dev-detail">
       {state && (
-        <dl className="grid gap-2 sm:grid-cols-2 text-sm">
-          <div><dt className="text-gray-600">Paciente</dt><dd className="font-mono">{state.patientId}</dd></div>
-          <div><dt className="text-gray-600">Servicio</dt><dd>{state.serviceName} ({state.offeredDurationMinutes} min ofrecidos)</dd></div>
-          <div><dt className="text-gray-600">Profesional</dt><dd>{state.professionalName}</dd></div>
-          <div><dt className="text-gray-600">Lugar</dt>
+        <dl className="grid gap-2 sm:grid-cols-2 small">
+          <div><dt className="muted">Paciente</dt><dd className="tabular">{state.patientId}</dd></div>
+          <div><dt className="muted">Servicio</dt><dd>{state.serviceName} ({state.offeredDurationMinutes} min ofrecidos)</dd></div>
+          <div><dt className="muted">Profesional</dt><dd>{state.professionalName}</dd></div>
+          <div><dt className="muted">Lugar</dt>
             <dd>{state.locationName} · {state.locationAddress} · {state.locationCity}, {state.locationState}, {state.locationCountry} · {state.timeZone}</dd></div>
-          <div><dt className="text-gray-600">Intervalo (UTC)</dt><dd className="font-mono">{state.startsAt} – {state.endsAt}</dd></div>
-          <div><dt className="text-gray-600">Responsable</dt>
-            <dd className="font-mono">{state.responsibleContactId ?? "—"}</dd></div>
-          <div><dt className="text-gray-600">Confirmación del servidor</dt>
+          <div><dt className="muted">Intervalo (UTC)</dt><dd className="tabular">{state.startsAt} – {state.endsAt}</dd></div>
+          <div><dt className="muted">Responsable</dt>
+            <dd className="tabular">{state.responsibleContactId ?? "—"}</dd></div>
+          <div><dt className="muted">Confirmación del servidor</dt>
             <dd>{state.confirmedAt ? <code>{state.confirmedAt}</code> : "sin confirmar (nunca se presenta la hora local como confirmación)"}</dd></div>
         </dl>
       )}
       <AppointmentActions row={row} onChanged={onChanged} />
 
       <div className="space-y-1">
-        <h4 className="font-semibold">Historia aceptada (inmutable)</h4>
+        <h4 className="text-strong">Historia aceptada (inmutable)</h4>
         {!history || !history.accepted.length ? (
-          <p className="text-sm text-gray-600">
+          <p className="small muted">
             Sin historia aceptada descargada; no se presenta una historia local como si fuera aceptada.
           </p>
         ) : (
-          <ol className="list-decimal pl-5 text-sm">
+          <ol className="list-decimal pl-5 small">
             {history.accepted.map((entry) => (
               <li key={entry.version}>
                 v{entry.version} · {entry.action} · {statusLabel[entry.status] ?? entry.status} ·{" "}
@@ -154,7 +154,7 @@ function AppointmentDetail({
           </ol>
         )}
         {history && history.operations.length > 0 && (
-          <p className="text-sm text-gray-600">
+          <p className="small muted">
             Operaciones locales pendientes de aceptación: {history.operations.length} (separadas de la historia aceptada).
           </p>
         )}

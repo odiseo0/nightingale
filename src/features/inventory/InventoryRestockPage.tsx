@@ -210,7 +210,7 @@ export default function InventoryRestockPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando lista de reposición...</p>
       </div>
     );
@@ -275,7 +275,7 @@ export default function InventoryRestockPage() {
 
       {groups.length === 0 ? (
         <div className="state-block">
-          <Package size={28} aria-hidden="true" />
+          <Package size={24} aria-hidden="true" />
           <p>Todo el inventario está por encima de su stock mínimo.</p>
         </div>
       ) : (

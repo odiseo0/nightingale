@@ -11,6 +11,7 @@ import { toggleSpecialtyModule } from "../clinical/record-helpers";
 import { setDisplayHourFormat } from "../appointments/presentation";
 import { syncNow } from "../../shared/api/identity";
 import { showToast } from "../../shared/ui/toast";
+import Select from "../../components/primitives/Select";
 
 /** S12 · Cuenta: datos compartidos (canal remoto) y preferencias del
  * dispositivo (canal local), separados. Solo tema claro implementado. */
@@ -214,7 +215,7 @@ export default function AccountSettingsPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando la configuración de la cuenta…</p>
       </div>
     );
@@ -453,7 +454,7 @@ export default function AccountSettingsPage() {
           <div className="settings-grid-2">
             <div className="field">
               <label htmlFor="account-hour-format">Formato de hora en este dispositivo</label>
-              <select
+              <Select
                 id="account-hour-format"
                 name="hourFormat"
                 value={hourFormat}
@@ -461,7 +462,7 @@ export default function AccountSettingsPage() {
               >
                 <option value="24">24 horas</option>
                 <option value="12">12 horas</option>
-              </select>
+              </Select>
             </div>
 
             <div className="settings-meta-box">

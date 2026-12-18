@@ -23,6 +23,7 @@ import {
 } from "../../shared/api/clinical-documents";
 import { formatDocumentError } from "./document-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
@@ -475,7 +476,7 @@ export default function ClinicalDiagnosticOrderEditorModal({
           <div className="cd-item-row-grid">
             <div className="field">
               <label htmlFor={`${formId}-appointment`}>Cita vinculada (opcional)</label>
-              <select
+              <Select
                 id={`${formId}-appointment`}
                 name="appointmentId"
                 value={appointmentId}
@@ -494,12 +495,12 @@ export default function ClinicalDiagnosticOrderEditorModal({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </div>
 
             <div className="field">
               <label htmlFor={`${formId}-encounter`}>Atención vinculada (opcional)</label>
-              <select
+              <Select
                 id={`${formId}-encounter`}
                 name="encounterId"
                 value={encounterId}
@@ -519,7 +520,7 @@ export default function ClinicalDiagnosticOrderEditorModal({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </div>
           </div>
         </fieldset>

@@ -47,6 +47,7 @@ import {
   isValidClinicalDate,
 } from "./record-helpers";
 import { MEASUREMENT_DEFINITIONS } from "./visit-helpers";
+import Select from "../../components/primitives/Select";
 
 export type CareInvalidateTarget =
   | { kind: "plan"; row: EntityView<CarePlanState>; title: string }
@@ -331,7 +332,7 @@ export function CarePlanEditorModal({
                 <span>
                   Fase biológica odontológica <small>(opcional)</small>
                 </span>
-                <select
+                <Select
                   value={treatmentPhase}
                   onChange={(e) => setTreatmentPhase(e.target.value as TreatmentPhase | "")}
                 >
@@ -341,13 +342,13 @@ export function CarePlanEditorModal({
                       {TREATMENT_PHASE_LABELS[phase]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label className="field">
                 <span>
                   Ciclo clínico <small>(opcional)</small>
                 </span>
-                <select
+                <Select
                   value={clinicalLifecycleStatus}
                   onChange={(e) => {
                     const next = e.target.value as ClinicalLifecycleStatus | "";
@@ -363,7 +364,7 @@ export function CarePlanEditorModal({
                       {CLINICAL_LIFECYCLE_LABELS[st]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             </div>
             {clinicalLifecycleStatus === "in_progress_provisional" && (
@@ -384,7 +385,7 @@ export function CarePlanEditorModal({
                 <span>
                   Alternativa clínica (Plan A/B/C) <small>(sin finanzas)</small>
                 </span>
-                <select
+                <Select
                   value={alternativeLabel}
                   onChange={(e) => {
                     const next = e.target.value as AlternativeLabel | "";
@@ -400,7 +401,7 @@ export function CarePlanEditorModal({
                       {ALTERNATIVE_LABEL_LABELS[alt]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <div className="field">
                 <label htmlFor="care-plan-alt-group-id">
@@ -441,14 +442,14 @@ export function CarePlanEditorModal({
             <span>
               Atención vinculada <small>(opcional)</small>
             </span>
-            <select value={encounterId} onChange={(e) => setEncounterId(e.target.value)}>
+            <Select value={encounterId} onChange={(e) => setEncounterId(e.target.value)}>
               <option value="">Sin atención vinculada</option>
               {validEncounters.map((enc) => (
                 <option key={enc.encounterId} value={enc.encounterId}>
                   {formatClinicalKnownDate(enc.occurredAt, zone)} · {enc.reason || "Atención"}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {!isEditing && canReadConditions && validConditions.length > 0 && (
@@ -456,14 +457,14 @@ export function CarePlanEditorModal({
             <span>
               Condición vinculada <small>(opcional)</small>
             </span>
-            <select value={conditionId} onChange={(e) => setConditionId(e.target.value)}>
+            <Select value={conditionId} onChange={(e) => setConditionId(e.target.value)}>
               <option value="">Sin condición vinculada</option>
               {validConditions.map((c) => (
                 <option key={c.conditionId} value={c.conditionId}>
                   {c.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {error && (
@@ -554,7 +555,7 @@ export function CarePlanStatusModal({
         {plan && <p className="small muted">{plan.title}</p>}
         <label className="field">
           <span>Nuevo estado</span>
-          <select
+          <Select
             value={planStatus}
             onChange={(e) => setPlanStatus(e.target.value as CarePlanStatus | "")}
             required
@@ -567,7 +568,7 @@ export function CarePlanStatusModal({
                   {label}
                 </option>
               ))}
-          </select>
+          </Select>
         </label>
         <p className="small muted">
           Cerrar o cancelar el plan fija su estado y conserva las acciones y revisiones para consulta.
@@ -743,7 +744,7 @@ export function CareGoalEditorModal({
         </label>
         <label className="field">
           <span>Tipo de objetivo</span>
-          <select
+          <Select
             value={goalKind}
             onChange={(e) => setGoalKind(e.target.value as CarePlanGoalKind)}
           >
@@ -754,7 +755,7 @@ export function CareGoalEditorModal({
                 </option>
               ),
             )}
-          </select>
+          </Select>
         </label>
         {goalKind === "measurable" && (
           <div className="field-pair">
@@ -762,7 +763,7 @@ export function CareGoalEditorModal({
               <span>
                 Medición asociada <small>(opcional)</small>
               </span>
-              <select
+              <Select
                 value={measurementKind}
                 onChange={(e) => {
                   const next = e.target.value as MeasurementState["kind"] | "";
@@ -780,7 +781,7 @@ export function CareGoalEditorModal({
                     </option>
                   ),
                 )}
-              </select>
+              </Select>
             </label>
             <label className="field">
               <span>
@@ -924,7 +925,7 @@ export function CareGoalEvaluateModal({
         )}
         <label className="field">
           <span>Evaluación</span>
-          <select
+          <Select
             value={status}
             onChange={(e) => setStatus(e.target.value as GoalEvaluationStatus | "")}
             required
@@ -937,7 +938,7 @@ export function CareGoalEvaluateModal({
                 </option>
               ),
             )}
-          </select>
+          </Select>
         </label>
         <label className="field">
           <span>
@@ -1097,14 +1098,14 @@ export function CareActionEditorModal({
             <span>
               Objetivo <small>(opcional)</small>
             </span>
-            <select value={goalId} onChange={(e) => setGoalId(e.target.value)}>
+            <Select value={goalId} onChange={(e) => setGoalId(e.target.value)}>
               <option value="">Sin vincular</option>
               {validGoals.map((g) => (
                 <option key={g.goalId} value={g.goalId}>
                   {g.description}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {error && (

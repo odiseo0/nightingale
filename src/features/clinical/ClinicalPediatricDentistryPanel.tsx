@@ -25,6 +25,7 @@ import {
   parseFdiTeethInput,
   partitionPediatricDentalPreventive,
 } from "./specialty-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   patientId: string;
@@ -591,7 +592,7 @@ export default function ClinicalPediatricDentistryPanel({
               <div className="clinical-editor-grid">
                 <div className="field">
                   <label htmlFor={`${formId}-risk`}>Riesgo de caries</label>
-                  <select
+                  <Select
                     id={`${formId}-risk`}
                     name="cariesRiskLevel"
                     value={cariesRiskLevel}
@@ -602,11 +603,11 @@ export default function ClinicalPediatricDentistryPanel({
                         {CARIES_RISK_LABELS[key]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-stage`}>Etapa de erupción</label>
-                  <select
+                  <Select
                     id={`${formId}-stage`}
                     name="eruptionStage"
                     value={eruptionStage}
@@ -617,11 +618,11 @@ export default function ClinicalPediatricDentistryPanel({
                         {ERUPTION_STAGE_LABELS[key]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-band`}>Banda preventiva por edad</label>
-                  <select
+                  <Select
                     id={`${formId}-band`}
                     name="ageGuidanceBand"
                     value={ageGuidanceBand}
@@ -633,7 +634,7 @@ export default function ClinicalPediatricDentistryPanel({
                         {AGE_GUIDANCE_BAND_LABELS[key]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               </div>
             </fieldset>

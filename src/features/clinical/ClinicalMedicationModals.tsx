@@ -18,6 +18,7 @@ import {
 } from "./care-helpers";
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
+import Select from "../../components/primitives/Select";
 
 interface EditorProps {
   open: boolean;
@@ -196,7 +197,7 @@ export function DeclaredMedicationEditorModal({
 
         <label className="field">
           <span>Fuente de la información</span>
-          <select
+          <Select
             value={sourceType}
             onChange={(e) => setSourceType(e.target.value as MedicationSourceType | "")}
             required
@@ -209,7 +210,7 @@ export function DeclaredMedicationEditorModal({
                 </option>
               ),
             )}
-          </select>
+          </Select>
         </label>
 
         <div className="field-pair">
@@ -283,7 +284,7 @@ export function DeclaredMedicationEditorModal({
                 <span>
                   Atención vinculada <small>(opcional)</small>
                 </span>
-                <select
+                <Select
                   value={encounterId}
                   onChange={(e) => setEncounterId(e.target.value)}
                 >
@@ -294,7 +295,7 @@ export function DeclaredMedicationEditorModal({
                       {enc.reason || "Atención clínica"}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
           </div>

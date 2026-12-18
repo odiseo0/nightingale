@@ -30,6 +30,7 @@ import {
   encounterLinkFromRow,
   IMMUNIZATION_KIND_LABELS,
 } from "./visit-helpers";
+import Select from "../../components/primitives/Select";
 
 interface EditorProps {
   open: boolean;
@@ -368,7 +369,7 @@ export function ClinicalBackgroundEditorModal({
 
             <label className="field">
               <span>Cómo se registró</span>
-              <select
+              <Select
                 value={recordKind}
                 onChange={(e) => setRecordKind(e.target.value as ImmunizationRecordKind)}
               >
@@ -379,13 +380,13 @@ export function ClinicalBackgroundEditorModal({
                     </option>
                   ),
                 )}
-              </select>
+              </Select>
             </label>
 
             {recordKind === "administered_here" && canReadEncounters && !isEditing && (
               <label className="field">
                 <span>Atención vinculada</span>
-                <select
+                <Select
                   value={encounterId}
                   onChange={(e) => setEncounterId(e.target.value)}
                   required
@@ -397,7 +398,7 @@ export function ClinicalBackgroundEditorModal({
                       {state.reason || "Atención clínica"}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
           </>
@@ -405,7 +406,7 @@ export function ClinicalBackgroundEditorModal({
           <>
             <label className="field">
               <span>Tipo de antecedente</span>
-              <select
+              <Select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as AntecedentCategory)}
               >
@@ -416,7 +417,7 @@ export function ClinicalBackgroundEditorModal({
                     </option>
                   ),
                 )}
-              </select>
+              </Select>
             </label>
 
             {category === "family" && (
@@ -448,7 +449,7 @@ export function ClinicalBackgroundEditorModal({
                 <span>
                   Atención vinculada <small>(opcional)</small>
                 </span>
-                <select
+                <Select
                   value={encounterId}
                   onChange={(e) => setEncounterId(e.target.value)}
                 >
@@ -459,7 +460,7 @@ export function ClinicalBackgroundEditorModal({
                       {state.reason || "Atención clínica"}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
           </>
@@ -481,7 +482,7 @@ export function ClinicalBackgroundEditorModal({
 
           <label className="field">
             <span>Fuente</span>
-            <select
+            <Select
               value={sourceType}
               onChange={(e) => setSourceType(e.target.value as SourceType)}
             >
@@ -492,7 +493,7 @@ export function ClinicalBackgroundEditorModal({
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </label>
         </div>
 
@@ -622,7 +623,7 @@ export function ClinicalBackgroundEditorModal({
 
                 <div className="field">
                   <label htmlFor="imm-funding-source">Origen / financiamiento</label>
-                  <select
+                  <Select
                     id="imm-funding-source"
                     value={fundingSource}
                     onChange={(e) =>
@@ -633,7 +634,7 @@ export function ClinicalBackgroundEditorModal({
                     <option value="public">Público / programa nacional</option>
                     <option value="private">Privado</option>
                     <option value="unknown">Desconocido</option>
-                  </select>
+                  </Select>
                 </div>
 
                 <div className="field">

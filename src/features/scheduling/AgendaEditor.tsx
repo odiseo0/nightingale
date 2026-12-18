@@ -5,6 +5,7 @@ import {
   type BlockState, type EntityRow, type ExceptionState, type LocalMutationResult,
   type RuleState, type ScheduleStatus, visibleOf,
 } from "../../shared/api/scheduling";
+import Select from "../../components/primitives/Select";
 
 const weekday = (iso: number) => ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"][iso] ?? iso;
 const minute = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -126,11 +127,11 @@ export default function AgendaEditor() {
     <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3">
       <fieldset disabled={busy} className="contents">
         <label className="grid gap-1">Elemento
-          <select value={kind} onChange={(e) => { setKind(e.target.value as EditorKind); setEditing(null); }}>
+          <Select value={kind} onChange={(e) => { setKind(e.target.value as EditorKind); setEditing(null); }}>
             <option value="rule">Regla semanal</option>
             <option value="exception">Excepción por fecha</option>
             <option value="block">Bloqueo</option>
-          </select>
+          </Select>
         </label>
         <label className="grid gap-1">Profesional (UUID)
           <input name="professional" required placeholder="UUID del profesional" disabled={!!editing} />
@@ -145,7 +146,7 @@ export default function AgendaEditor() {
         {kind === "exception" && <>
           <label className="grid gap-1">Fecha<input name="localDate" type="date" required /></label>
           <label className="grid gap-1">Tipo
-            <select name="kind"><option value="closed">Cerrado (día vacío)</option><option value="replacement">Reemplazo de horario</option></select>
+            <Select name="kind"><option value="closed">Cerrado (día vacío)</option><option value="replacement">Reemplazo de horario</option></Select>
           </label>
           <label className="grid gap-1">Inicio (minutos)<input name="start" type="number" min="0" max="1439" /></label>
           <label className="grid gap-1">Fin (minutos)<input name="end" type="number" min="1" max="1440" /></label>
@@ -154,7 +155,7 @@ export default function AgendaEditor() {
           <label className="grid gap-1">Inicio (RFC 3339)<input name="startsAt" type="datetime-local" required /></label>
           <label className="grid gap-1">Fin (RFC 3339)<input name="endsAt" type="datetime-local" required /></label>
           <label className="grid gap-1">Motivo
-            <select name="reasonCode"><option value="vacation">Vacaciones</option><option value="administrative">Administrativo</option><option value="unavailable">No disponible</option></select>
+            <Select name="reasonCode"><option value="vacation">Vacaciones</option><option value="administrative">Administrativo</option><option value="unavailable">No disponible</option></Select>
           </label>
           <label className="flex items-center gap-2">Global (todas las cuentas)<input name="global" type="checkbox" disabled={!!editing} /></label>
         </>}
@@ -163,12 +164,12 @@ export default function AgendaEditor() {
       </fieldset>
     </form>
     <p role="status">{message}</p>
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex items-center gap-2 small">
       <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> Mostrar inactivos
     </label>
 
     <h3>Reglas semanales</h3>
-    <ul className="space-y-2 text-sm">
+    <ul className="dev-list">
       {data.rules.map((row) => {
         const state = visible.rule(row);
         return state && (showInactive || state.status !== "inactive") && (
@@ -189,7 +190,7 @@ export default function AgendaEditor() {
     </ul>
 
     <h3>Excepciones</h3>
-    <ul className="space-y-2 text-sm">
+    <ul className="dev-list">
       {data.exceptions.map((row) => {
         const state = visible.exception(row);
         return state && (showInactive || state.status !== "inactive") && (
@@ -206,7 +207,7 @@ export default function AgendaEditor() {
     </ul>
 
     <h3>Bloqueos</h3>
-    <ul className="space-y-2 text-sm">
+    <ul className="dev-list">
       {data.blocks.map((row) => {
         const state = visible.block(row);
         return state && (showInactive || state.status !== "inactive") && (

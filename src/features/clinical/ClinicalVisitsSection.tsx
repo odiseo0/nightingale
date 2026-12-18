@@ -459,7 +459,7 @@ export default function ClinicalVisitsSection({
                             Atención ·{" "}
                             {linkedEnc.reason || formatClinicalKnownDate(linkedEnc.occurredAt, zone)}
                           </span>
-                          <ArrowRight size={12} aria-hidden="true" />
+                          <ArrowRight size={14} aria-hidden="true" />
                         </button>
                       )}
                     </header>

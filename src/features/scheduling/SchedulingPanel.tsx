@@ -3,8 +3,8 @@ import AvailabilityPanel from "./AvailabilityPanel";
 
 export default function SchedulingPanel() {
   return (
-    <section aria-labelledby="scheduling-heading" className="space-y-4 border-t border-gray-200 pt-6">
-      <h2 id="scheduling-heading" className="text-xl font-semibold">
+    <section aria-labelledby="scheduling-heading" className="space-y-4">
+      <h2 id="scheduling-heading" className="section-heading">
         Agenda y disponibilidad
       </h2>
       <p>
@@ -12,7 +12,7 @@ export default function SchedulingPanel() {
         descargue su vista. Un provisional, conflicto o rechazo no se presenta como aceptado.
       </p>
       <AgendaEditor />
-      <h3 className="text-lg font-semibold">Disponibilidad</h3>
+      <h3 className="section-heading">Disponibilidad</h3>
       <AvailabilityPanel />
     </section>
   );

@@ -19,6 +19,7 @@ import {
 } from "./booking-helpers";
 import { getDisplayHourFormat } from "./presentation";
 import type { AvailabilityState } from "./AvailabilityPicker";
+import Select from "../../components/primitives/Select";
 
 export interface ResponsibleState {
   required: boolean;
@@ -357,7 +358,7 @@ export default function BookingFields({
 
         <label className="field-label" htmlFor="booking-service">
           <span>Servicio</span>
-          <select
+          <Select
             id="booking-service"
             ref={serviceSelectRef}
             className="select"
@@ -380,7 +381,7 @@ export default function BookingFields({
                 {showProfessional ? ` · ${professionalName(o.professionalId)}` : ""}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
 
         {isOwner && (
@@ -427,7 +428,7 @@ export default function BookingFields({
           {responsible.status === "ready" && responsibleLinks.length > 0 && (
             <label className="field-label" htmlFor="booking-responsible">
               <span>Responsable de la cita</span>
-              <select
+              <Select
                 id="booking-responsible"
                 className="select"
                 value={responsibleId ?? ""}
@@ -444,7 +445,7 @@ export default function BookingFields({
                     </option>
                   );
                 })}
-              </select>
+              </Select>
             </label>
           )}
         </fieldset>
@@ -521,7 +522,7 @@ export default function BookingFields({
           )}
         </div>
 
-        <div className="field-pair">
+        <div className="field-pair field-pair--clocks">
           <div className="field-label">
             <label htmlFor="booking-start">Desde</label>
             <TimePicker

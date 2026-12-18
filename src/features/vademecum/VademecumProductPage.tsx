@@ -6,6 +6,7 @@ import { VademecumCatalogBanner, VademecumErrorCard } from "./VademecumCatalogBa
 import {
   INGREDIENT_LINK_STATUS_META,
   INGREDIENT_RESOLUTION_META,
+  badgeDataTone,
   formatVademecumDate,
   labelMetaOrFallback,
   monographDetailUrl,
@@ -111,17 +112,17 @@ export default function VademecumProductPage() {
 
       <header className="vad-monograph-hero">
         <div className="vad-monograph-hero__badges">
-          <span className="vad-badge vad-badge--info">
+          <span className="badge" data-tone="blue">
             <Package size={14} aria-hidden="true" />
             <span>Registro sanitario venezolano</span>
           </span>
-          <span className={`vad-badge vad-badge--${linkMeta.tone}`}>{linkMeta.label}</span>
-          <span className={`vad-badge vad-badge--${resolutionMeta.tone}`}>
+          <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>{linkMeta.label}</span>
+          <span className="badge" data-tone={badgeDataTone(resolutionMeta.tone)}>
             {resolutionMeta.label}
           </span>
         </div>
-        <h1 className="vad-page-title">{product.name}</h1>
-        <p className="vad-page-subtitle">
+        <h1 className="page-heading">{product.name}</h1>
+        <p className="muted">
           Principio activo declarado: <strong>{product.activeIngredientText || "—"}</strong>
         </p>
       </header>

@@ -12,6 +12,7 @@ import { getBookingContext } from "../../shared/api/appointments";
 import { getAccountView } from "../../shared/api/account";
 import { civilToday, formatDateTime, mutationErrorMessage } from "../appointments/presentation";
 import { fromLocalDateTimeInput } from "../clinical/visit-helpers";
+import Select from "../../components/primitives/Select";
 
 const weekdayLabel = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
@@ -196,7 +197,7 @@ export default function ScheduleSettingsPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando los horarios…</p>
       </div>
     );
@@ -221,7 +222,7 @@ export default function ScheduleSettingsPage() {
         {professionals.length > 1 && (
           <div className="field settings-field-compact">
             <label htmlFor={`${dateBaseId}-professional`}>Profesional</label>
-            <select
+            <Select
               id={`${dateBaseId}-professional`}
               value={professionalId}
               onChange={(e) => setProfessionalId(e.target.value)}
@@ -231,7 +232,7 @@ export default function ScheduleSettingsPage() {
                   {p.publicName}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
       </div>
@@ -440,7 +441,7 @@ export default function ScheduleSettingsPage() {
           <div className="settings-grid-3">
             <div className="field">
               <label htmlFor={`${dateBaseId}-rule-weekday`}>Día de la semana</label>
-              <select
+              <Select
                 id={`${dateBaseId}-rule-weekday`}
                 value={ruleDraft.weekday}
                 onChange={(e) => setRuleDraft({ ...ruleDraft, weekday: e.target.value })}
@@ -448,7 +449,7 @@ export default function ScheduleSettingsPage() {
                 {weekdayLabel.map((label, index) => (
                   <option key={label} value={index + 1}>{label}</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="field">
               <label htmlFor={`${dateBaseId}-rule-start`}>Inicio</label>
@@ -520,14 +521,14 @@ export default function ScheduleSettingsPage() {
             </div>
             <div className="field">
               <label htmlFor={`${dateBaseId}-exc-kind`}>Tipo</label>
-              <select
+              <Select
                 id={`${dateBaseId}-exc-kind`}
                 value={exceptionDraft.kind}
                 onChange={(e) => setExceptionDraft({ ...exceptionDraft, kind: e.target.value })}
               >
                 <option value="closed">Cierre (día completo)</option>
                 <option value="replacement">Horario de reemplazo</option>
-              </select>
+              </Select>
             </div>
             {exceptionDraft.kind === "replacement" && (
               <>
@@ -598,7 +599,7 @@ export default function ScheduleSettingsPage() {
           </div>
           <div className="field settings-field-compact">
             <label htmlFor={`${dateBaseId}-block-reason`}>Motivo</label>
-            <select
+            <Select
               id={`${dateBaseId}-block-reason`}
               value={blockDraft.reason}
               onChange={(e) => setBlockDraft({ ...blockDraft, reason: e.target.value })}
@@ -606,7 +607,7 @@ export default function ScheduleSettingsPage() {
               <option value="vacation">Vacaciones</option>
               <option value="administrative">Administrativo</option>
               <option value="unavailable">No disponible</option>
-            </select>
+            </Select>
           </div>
           <label className="settings-check-row" htmlFor={`${dateBaseId}-block-global`}>
             <input

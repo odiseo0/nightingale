@@ -4,6 +4,7 @@ import {
   updateServiceOffer, setServiceOfferStatus, updateProfessionalProfile, getCatalogPreferences, syncCatalog,
   type CatalogScreen, type LocalChange, type ServicePatch,
 } from "../../shared/api/services";
+import Select from "../../components/primitives/Select";
 
 const field = (data: FormData, name: string) => String(data.get(name) ?? "");
 const adjustment = (data: FormData) => field(data, "adjustment") === "" ? null : Number(field(data, "adjustment"));
@@ -15,7 +16,7 @@ const labels: Record<LocalChange["syncStatus"], string> = {
 
 function Changes({ changes }: { changes: LocalChange[] }) {
   if (!changes.length) return null;
-  return <ul aria-label="Cambios locales" className="space-y-1 text-sm">{changes.map(change => <li key={change.operationId} className="break-all">
+  return <ul aria-label="Cambios locales" className="dev-list">{changes.map(change => <li key={change.operationId} className="break-all">
     {labels[change.syncStatus]}{change.code ? ` · ${change.code}` : ""} · <code>{change.operationId}</code>
     {["conflict", "rejected", "review_required"].includes(change.syncStatus) && <> · <a href="#core-heading">Ver revisión de sincronización</a></>}
   </li>)}</ul>;
@@ -61,8 +62,8 @@ export default function ServicesPanel() {
     void act(() => createService({ professionalId: field(data, "professional"), name: field(data, "name"), defaultDurationMinutes: Number(field(data, "duration")) }));
   }
 
-  return <section aria-labelledby="services-heading" className="space-y-4 border-t border-gray-200 pt-6">
-    <h2 id="services-heading" className="text-xl font-semibold">Catálogo de servicios</h2>
+  return <section aria-labelledby="services-heading" className="space-y-4">
+    <h2 id="services-heading" className="section-heading">Catálogo de servicios</h2>
     {!screen && <p>Inicia sesión y elige una cuenta con acceso activo para consultar el catálogo local.</p>}
     {screen && <>
       <p>Los cambios locales quedan provisionales hasta que la API los acepte y se descargue su vista.</p>
@@ -71,7 +72,7 @@ export default function ServicesPanel() {
       {screen.canManage && <form onSubmit={create}>
         <fieldset disabled={busy || !screen.professionals.some(row => row.accepted)} className="grid gap-3 sm:grid-cols-2">
           <legend>Nuevo servicio</legend>
-          <label className="grid gap-1">Profesional<select name="professional" required className="rounded border p-2">{screen.professionals.map(row => row.accepted && <option key={row.accepted.professionalId} value={row.accepted.professionalId}>{row.accepted.publicName}</option>)}</select></label>
+          <label className="grid gap-1">Profesional<Select name="professional" required className="select">{screen.professionals.map(row => row.accepted && <option key={row.accepted.professionalId} value={row.accepted.professionalId}>{row.accepted.publicName}</option>)}</Select></label>
           <label className="grid gap-1">Nombre<input name="name" required /></label>
           <label className="grid gap-1">Duración base (minutos)<input name="duration" type="number" min="1" max="1440" step="1" required defaultValue="30" /></label>
           <button type="submit">Crear servicio local</button>

@@ -9,6 +9,7 @@ import {
 } from "../../shared/api/services";
 import { getPreferences, setPreference } from "../../shared/api/account";
 import { mutationErrorMessage } from "../appointments/presentation";
+import Select from "../../components/primitives/Select";
 
 type Editor =
   | { kind: "none" }
@@ -234,7 +235,7 @@ export default function ServicesPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={22} aria-hidden="true" />
+        <CircleNotch size={24} aria-hidden="true" />
         <p>Cargando el catálogo…</p>
       </div>
     );
@@ -485,7 +486,7 @@ export default function ServicesPage() {
             </div>
             <div className="field">
               <label htmlFor={`${baseId}-service-currency`}>Moneda</label>
-              <select
+              <Select
                 id={`${baseId}-service-currency`}
                 disabled={!canManagePrices || (editor.kind === "edit-service" && editor.pricePending)}
                 value={newCurrency}
@@ -493,7 +494,7 @@ export default function ServicesPage() {
               >
                 <option value="USD">USD ($)</option>
                 <option value="VES">VES (Bs.)</option>
-              </select>
+              </Select>
             </div>
             <div className="field">
               <label htmlFor={`${baseId}-service-price`}>Precio al público</label>

@@ -17,6 +17,7 @@ import {
   sortTemplateFields,
   validateSpecialtyRecordValues,
 } from "./specialty-helpers";
+import Select from "../../components/primitives/Select";
 
 interface EditorProps {
   open: boolean;
@@ -192,7 +193,7 @@ export function SpecialtyRecordEditorModal({
         {!isEditing && acceptedActiveTemplates.length > 1 && (
           <div className="field">
             <label htmlFor={`${formId}-template`}>Plantilla</label>
-            <select
+            <Select
               id={`${formId}-template`}
               value={activeTemplate?.templateId ?? ""}
               onChange={(e) => {
@@ -206,7 +207,7 @@ export function SpecialtyRecordEditorModal({
                   {tpl.name} · Versión {tpl.version}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
 
@@ -223,7 +224,7 @@ export function SpecialtyRecordEditorModal({
         {!isEditing && canReadEncounters && validEncounters.length > 0 && (
           <div className="field">
             <label htmlFor={`${formId}-encounter`}>Consulta asociada (opcional)</label>
-            <select
+            <Select
               id={`${formId}-encounter`}
               value={encounterId}
               onChange={(e) => setEncounterId(e.target.value)}
@@ -235,7 +236,7 @@ export function SpecialtyRecordEditorModal({
                   {enc.reason || "Consulta"}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         )}
 

@@ -4,14 +4,18 @@ import {
   ArrowsClockwise,
   BookOpenText,
   CalendarBlank,
-  CaretDown,
+  CalendarPlus,
+  CaretLeft,
   Gear,
   MagnifyingGlass,
   Package,
   Plus,
   Question,
   SignIn,
+  SquaresFour,
+  UserPlus,
   Users,
+  X,
 } from "@phosphor-icons/react";
 import CommandPalette from "../features/search/CommandPalette";
 import Modal from "../components/primitives/Modal";
@@ -37,12 +41,45 @@ export default function AppLayout() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpNavigating, setHelpNavigating] = useState(false);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
-  const [phoneMenu, setPhoneMenu] = useState<"create" | "profile" | null>(null);
-  const [bookableAccount, setBookableAccount] = useState<string | null>(null);
-  const createMenuRef = useRef<HTMLDivElement>(null);
-  const profileMenuRef = useRef<HTMLDivElement>(null);
+  const [phoneMenu, setPhoneMenu] = useState<"create" | "more" | null>(null);
+  const [bookableState, setBookableState] = useState<{ accountId: string; canBook: boolean } | null>(null);
   const createTriggerRef = useRef<HTMLButtonElement>(null);
-  const profileTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const pendingFocusRef = useRef<HTMLButtonElement | null>(null);
+  const pendingHelpRef = useRef(false);
+  const pendingPaletteRef = useRef(false);
+
+  const closePhoneMenu = (restoreFocus: boolean, target: "create" | "more" | null = phoneMenu) => {
+    pendingFocusRef.current =
+      restoreFocus && target
+        ? target === "create"
+          ? createTriggerRef.current
+          : moreTriggerRef.current
+        : null;
+    setPhoneMenu(null);
+  };
+
+  useEffect(() => {
+    if (phoneMenu !== null) return;
+    if (pendingHelpRef.current) {
+      pendingHelpRef.current = false;
+      moreTriggerRef.current?.focus({ preventScroll: true });
+      setHelpOpen(true);
+      return;
+    }
+    if (pendingPaletteRef.current) {
+      pendingPaletteRef.current = false;
+      paletteTriggerRef.current?.focus({ preventScroll: true });
+      setPaletteOpen(true);
+      return;
+    }
+    const target = pendingFocusRef.current;
+    if (target) {
+      pendingFocusRef.current = null;
+      target.focus({ preventScroll: true });
+    }
+  }, [phoneMenu]);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,12 +108,17 @@ export default function AppLayout() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         if (!paletteOpen && document.querySelector("dialog[open]")) return;
         event.preventDefault();
+        if (phoneMenu !== null) {
+          pendingPaletteRef.current = true;
+          setPhoneMenu(null);
+          return;
+        }
         setPaletteOpen((open) => !open);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [paletteOpen]);
+  }, [paletteOpen, phoneMenu]);
 
   /* Enlace condicional a Por revisar: solo hay contador cuando existe algo
    * que requiera intervención; pendiente/enviando/desconocido no se muestran. */
@@ -111,132 +153,130 @@ export default function AppLayout() {
       const canBook = offers.some(({ accepted }) => accepted?.status === "active"
         && accepted.serviceStatus === "active"
         && activeProfessionals.has(accepted.professionalId));
-      setBookableAccount(canBook ? account.accountId : null);
+      setBookableState({ accountId: account.accountId, canBook });
     }).catch(() => {
-      if (!cancelled) setBookableAccount(null);
+      if (!cancelled) setBookableState({ accountId: account.accountId, canBook: false });
     });
     return () => { cancelled = true; };
   }, [phoneMenu, account]);
 
   useEffect(() => {
     if (!phoneMenu) return;
+    const mql = window.matchMedia("(max-width: 44rem)");
+    if (!mql.matches) {
+      setPhoneMenu(null);
+      return;
+    }
+    const onMediaChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) setPhoneMenu(null);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const getFocusables = () => {
+      const sheet = sheetRef.current;
+      if (!sheet) return [];
+      return Array.from(
+        sheet.querySelectorAll<HTMLElement>(
+          'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        pendingFocusRef.current =
+          phoneMenu === "create" ? createTriggerRef.current : moreTriggerRef.current;
         setPhoneMenu(null);
-        (phoneMenu === "create" ? createTriggerRef : profileTriggerRef).current?.focus();
+        return;
+      }
+      if (event.key === "Tab") {
+        const focusables = getFocusables();
+        if (focusables.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (!sheetRef.current?.contains(active)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
-    const onPointerDown = (event: PointerEvent) => {
-      const container = phoneMenu === "create" ? createMenuRef.current : profileMenuRef.current;
-      if (container && event.target instanceof Node && !container.contains(event.target)) {
-        setPhoneMenu(null);
-      }
-    };
+    const timer = window.setTimeout(() => {
+      const [first] = getFocusables();
+      first?.focus({ preventScroll: true });
+    }, 0);
     window.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onPointerDown);
+    mql.addEventListener("change", onMediaChange);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onPointerDown);
+      mql.removeEventListener("change", onMediaChange);
+      document.body.style.overflow = prevOverflow;
     };
   }, [phoneMenu]);
 
   const identity = identitySummary(accountScreen, signedIn, accessStatus);
+
+  useEffect(() => {
+    if (phoneMenu === "create" && !(identity.canCreate && account)) {
+      setPhoneMenu(null);
+    }
+  }, [phoneMenu, identity.canCreate, account]);
   const workArea = activeWorkArea(location.pathname);
   const breadcrumb = breadcrumbFor(location.pathname);
+  const isMoreActive =
+    workArea === "inventario" ||
+    workArea === "configuracion" ||
+    /^\/(acceso|cambios|diagnostico|desarrollo)(\/|$)/.test(location.pathname);
 
   useEffect(() => {
     document.title = `${breadcrumb.current} · Nightingale`;
   }, [breadcrumb.current]);
 
-  const profileAriaLabel = `Perfil · ${identity.practiceName}${identity.roleLine ? ` · ${identity.roleLine}` : ""}`;
+  const moreAriaLabel = `Más opciones · ${identity.practiceName}${attentionCount > 0 ? ` · ${attentionCount} por revisar` : ""}`;
 
   return (
     <div className="app-shell">
-      <a href="#contenido" className="skip-link">
+      <a
+        href="#contenido"
+        className="skip-link"
+        aria-hidden={phoneMenu !== null || undefined}
+        inert={phoneMenu !== null}
+      >
         Ir al contenido
       </a>
-      <aside className="app-sidebar" aria-label="Consulta">
+      <aside
+        className="app-sidebar"
+        aria-label="Consulta"
+        aria-hidden={phoneMenu !== null || undefined}
+        inert={phoneMenu !== null}
+      >
         <NavLink to="/agenda" className="app-brand" aria-label="Nightingale">
           <span className="app-brand-mark" aria-hidden="true">N</span>
           <span>Nightingale</span>
         </NavLink>
         <p className="app-practice-name">{identity.practiceName}</p>
-        <div className="phone-profile" ref={profileMenuRef}>
-          <button
-            ref={profileTriggerRef}
-            type="button"
-            className="btn btn--subtle phone-profile-button"
-            aria-label={profileAriaLabel}
-            aria-expanded={phoneMenu === "profile"}
-            aria-controls="phone-profile-links"
-            onClick={() => setPhoneMenu(phoneMenu === "profile" ? null : "profile")}
-          >
-            <span className="avatar" data-tone={identity.avatarTone} aria-hidden="true">
-              {identity.initials}
-            </span>
-            <CaretDown size={14} aria-hidden="true" />
-          </button>
-          <div className="phone-links" id="phone-profile-links" hidden={phoneMenu !== "profile"}>
-            <p className="app-account-role">
-              {identity.practiceName}
-              {identity.roleLine ? ` · ${identity.roleLine}` : ""}
-            </p>
-            <NavLink to="/configuracion" className="nav-link" onClick={() => setPhoneMenu(null)}>
-              Configuración
-            </NavLink>
-            {canReadInventory && (
-              <NavLink to="/inventario" className="nav-link" onClick={() => setPhoneMenu(null)}>
-                Inventario
-              </NavLink>
-            )}
-            <NavLink to="/acceso" className="nav-link" onClick={() => setPhoneMenu(null)}>
-              Acceso
-            </NavLink>
-            {attentionCount > 0 && (
-              <NavLink to="/cambios" className="nav-link" onClick={() => setPhoneMenu(null)}>
-                Por revisar
-              </NavLink>
-            )}
-            <button type="button" className="nav-link" onClick={() => { setPhoneMenu(null); setHelpOpen(true); }}>
-              Ayuda
-            </button>
-          </div>
-        </div>
         <nav className="app-nav" aria-label="Principal">
           <Link
             to="/agenda"
-            className="nav-link"
+            className="nav-link nav-link--agenda"
             aria-current={workArea === "agenda" ? "page" : undefined}
           >
             <CalendarBlank size={18} aria-hidden="true" />
             <span>Agenda</span>
           </Link>
-          {identity.canCreate && account && (
-            <div className="phone-create" ref={createMenuRef}>
-              <button
-                ref={createTriggerRef}
-                type="button"
-                className="btn btn--subtle phone-create-button"
-                aria-expanded={phoneMenu === "create"}
-                aria-controls="phone-create-links"
-                onClick={() => {
-                  setBookableAccount(null);
-                  setPhoneMenu(phoneMenu === "create" ? null : "create");
-                }}
-              >
-                <span className="phone-create-symbol" aria-hidden="true">
-                  <Plus size={18} />
-                </span>
-                <span>Crear</span>
-              </button>
-              <div className="phone-links" id="phone-create-links" hidden={phoneMenu !== "create"}>
-                {bookableAccount === account.accountId
-                  ? <NavLink to="/cita/nueva" className="nav-link" onClick={() => setPhoneMenu(null)}>Nueva cita</NavLink>
-                  : <button type="button" className="nav-link" disabled>Nueva cita</button>}
-                <NavLink to="/pacientes/nueva" className="nav-link" onClick={() => setPhoneMenu(null)}>Nuevo paciente</NavLink>
-              </div>
-            </div>
-          )}
           <Link
             to="/pacientes"
             className="nav-link nav-link--patients"
@@ -245,6 +285,25 @@ export default function AppLayout() {
             <Users size={18} aria-hidden="true" />
             <span>Pacientes</span>
           </Link>
+          {identity.canCreate && account && (
+            <div className="phone-create">
+              <button
+                ref={createTriggerRef}
+                type="button"
+                className="btn btn--subtle phone-create-button"
+                aria-expanded={phoneMenu === "create"}
+                aria-controls="phone-create-links"
+                onClick={() => {
+                  setPhoneMenu(phoneMenu === "create" ? null : "create");
+                }}
+              >
+                <span className="phone-create-symbol" aria-hidden="true">
+                  <Plus size={18} />
+                </span>
+                <span>Crear</span>
+              </button>
+            </div>
+          )}
           {canReadInventory && (
             <Link
               to="/inventario"
@@ -257,7 +316,7 @@ export default function AppLayout() {
           )}
           <Link
             to="/vademecum"
-            className="nav-link"
+            className="nav-link nav-link--vademecum"
             aria-current={workArea === "vademecum" ? "page" : undefined}
           >
             <BookOpenText size={18} aria-hidden="true" />
@@ -282,6 +341,28 @@ export default function AppLayout() {
               <span>Por revisar</span>
             </NavLink>
           )}
+          <div className="phone-more">
+            <button
+              ref={moreTriggerRef}
+              type="button"
+              className="nav-link phone-more-button"
+              aria-label={moreAriaLabel}
+              aria-expanded={phoneMenu === "more"}
+              aria-controls="phone-more-links"
+              data-active={isMoreActive ? "true" : undefined}
+              onClick={() => setPhoneMenu(phoneMenu === "more" ? null : "more")}
+            >
+              <span className="phone-more-icon">
+                <SquaresFour size={18} aria-hidden="true" />
+                {attentionCount > 0 && (
+                  <span className="phone-nav-badge tabular" aria-hidden="true">
+                    {attentionCount}
+                  </span>
+                )}
+              </span>
+              <span>Más</span>
+            </button>
+          </div>
         </nav>
         <div className="app-nav app-nav--utilities">
           <div className="app-identity">
@@ -304,8 +385,31 @@ export default function AppLayout() {
         </div>
       </aside>
 
-      <div className="app-main">
+      <div
+        className="app-main"
+        aria-hidden={phoneMenu !== null || undefined}
+        inert={phoneMenu !== null}
+      >
         <header className="app-topbar">
+          <div className="mobile-topbar-context">
+            {breadcrumb.parent ? (
+              <Link
+                to={breadcrumb.parent.to}
+                className="icon-btn mobile-back-btn"
+                aria-label={`Volver a ${breadcrumb.parent.label}`}
+              >
+                <CaretLeft size={18} aria-hidden="true" />
+              </Link>
+            ) : (
+              <span className="app-brand-mark mobile-brand-mark" aria-hidden="true">
+                N
+              </span>
+            )}
+            <div className="mobile-topbar-copy">
+              <span className="mobile-topbar-title">{breadcrumb.current}</span>
+              <span className="mobile-topbar-practice">{identity.practiceName}</span>
+            </div>
+          </div>
           <nav className="breadcrumbs" aria-label="Ubicación">
             <span>Consulta</span>
             <span aria-hidden="true">/</span>
@@ -322,7 +426,14 @@ export default function AppLayout() {
               ref={paletteTriggerRef}
               type="button"
               className="btn btn--subtle topbar-search-btn"
-              onClick={() => setPaletteOpen(true)}
+              onClick={() => {
+                if (phoneMenu !== null) {
+                  pendingPaletteRef.current = true;
+                  setPhoneMenu(null);
+                  return;
+                }
+                setPaletteOpen(true);
+              }}
               aria-label="Buscar paciente"
               aria-haspopup="dialog"
             >
@@ -335,6 +446,199 @@ export default function AppLayout() {
         <main id="contenido" className="app-content" tabIndex={-1}>
           <Outlet />
         </main>
+      </div>
+
+      <div
+        className="phone-sheet-backdrop"
+        hidden={phoneMenu === null}
+        onClick={() => closePhoneMenu(true)}
+        aria-hidden="true"
+      />
+
+      {identity.canCreate && account && (
+        <div
+          ref={phoneMenu === "create" ? sheetRef : undefined}
+          className="phone-links"
+          id="phone-create-links"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Crear nuevo registro"
+          hidden={phoneMenu !== "create"}
+        >
+          <div className="phone-sheet-handle" aria-hidden="true" />
+          <div className="phone-sheet-head">
+            <h2 className="section-heading">Crear</h2>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Cerrar menú Crear"
+              onClick={() => closePhoneMenu(true, "create")}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="phone-sheet-list">
+            {bookableState?.accountId === account.accountId ? (
+              bookableState.canBook ? (
+                <NavLink
+                  to="/cita/nueva"
+                  className="phone-sheet-item"
+                  onClick={() => setPhoneMenu(null)}
+                >
+                  <span className="phone-sheet-icon" aria-hidden="true">
+                    <CalendarPlus size={18} />
+                  </span>
+                  <span className="phone-sheet-copy">
+                    <strong>Nueva cita</strong>
+                    <span className="small muted">Agendar horario para un paciente</span>
+                  </span>
+                </NavLink>
+              ) : (
+                <button type="button" className="phone-sheet-item" disabled>
+                  <span className="phone-sheet-icon" aria-hidden="true">
+                    <CalendarPlus size={18} />
+                  </span>
+                  <span className="phone-sheet-copy">
+                    <strong>Nueva cita</strong>
+                    <span className="small muted">Configura un servicio activo para agendar</span>
+                  </span>
+                </button>
+              )
+            ) : (
+              <button type="button" className="phone-sheet-item" disabled>
+                <span className="phone-sheet-icon" aria-hidden="true">
+                  <CalendarPlus size={18} />
+                </span>
+                <span className="phone-sheet-copy">
+                  <strong>Nueva cita</strong>
+                  <span className="small muted">Comprobando servicios activos...</span>
+                </span>
+              </button>
+            )}
+            <NavLink
+              to="/pacientes/nueva"
+              className="phone-sheet-item"
+              onClick={() => setPhoneMenu(null)}
+            >
+              <span className="phone-sheet-icon" aria-hidden="true">
+                <UserPlus size={18} />
+              </span>
+              <span className="phone-sheet-copy">
+                <strong>Nuevo paciente</strong>
+                <span className="small muted">Registrar ficha administrativa</span>
+              </span>
+            </NavLink>
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={phoneMenu === "more" ? sheetRef : undefined}
+        className="phone-links"
+        id="phone-more-links"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Más opciones"
+        hidden={phoneMenu !== "more"}
+      >
+        <div className="phone-sheet-handle" aria-hidden="true" />
+        <div className="phone-sheet-head">
+          <div className="phone-sheet-identity">
+            <span className="avatar" data-tone={identity.avatarTone} aria-hidden="true">
+              {identity.initials}
+            </span>
+            <div className="phone-sheet-copy">
+              <strong>{identity.practiceName}</strong>
+              {identity.roleLine && <span className="small muted">{identity.roleLine}</span>}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Cerrar menú Más"
+            onClick={() => closePhoneMenu(true, "more")}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="phone-sheet-list">
+          {canReadInventory && (
+            <NavLink
+              to="/inventario"
+              className="phone-sheet-item"
+              onClick={() => setPhoneMenu(null)}
+            >
+              <span className="phone-sheet-icon" aria-hidden="true">
+                <Package size={18} />
+              </span>
+              <span className="phone-sheet-copy">
+                <strong>Inventario</strong>
+                <span className="small muted">Insumos, lotes e instrumental</span>
+              </span>
+            </NavLink>
+          )}
+          {attentionCount > 0 && (
+            <NavLink
+              to="/cambios"
+              className="phone-sheet-item"
+              onClick={() => setPhoneMenu(null)}
+            >
+              <span className="phone-sheet-icon" aria-hidden="true">
+                <ArrowsClockwise size={18} />
+              </span>
+              <span className="phone-sheet-copy">
+                <strong>Por revisar</strong>
+                <span className="small muted">Cambios que piden decisión</span>
+              </span>
+              <span className="badge tabular" data-tone="amber">
+                {attentionCount}
+              </span>
+            </NavLink>
+          )}
+          <div className="phone-sheet-separator" aria-hidden="true" />
+          <NavLink
+            to="/configuracion"
+            className="phone-sheet-item"
+            onClick={() => setPhoneMenu(null)}
+          >
+            <span className="phone-sheet-icon" aria-hidden="true">
+              <Gear size={18} />
+            </span>
+            <span className="phone-sheet-copy">
+              <strong>Configuración</strong>
+              <span className="small muted">Cuenta, servicios, horarios y equipo</span>
+            </span>
+          </NavLink>
+          <NavLink
+            to="/acceso"
+            className="phone-sheet-item"
+            onClick={() => setPhoneMenu(null)}
+          >
+            <span className="phone-sheet-icon" aria-hidden="true">
+              <SignIn size={18} />
+            </span>
+            <span className="phone-sheet-copy">
+              <strong>Acceso y cuenta</strong>
+              <span className="small muted">Sesión y preparación inicial</span>
+            </span>
+          </NavLink>
+          <button
+            type="button"
+            className="phone-sheet-item"
+            onClick={() => {
+              pendingHelpRef.current = true;
+              setPhoneMenu(null);
+            }}
+          >
+            <span className="phone-sheet-icon" aria-hidden="true">
+              <Question size={18} />
+            </span>
+            <span className="phone-sheet-copy">
+              <strong>Ayuda</strong>
+              <span className="small muted">Guía rápida y diagnóstico técnico</span>
+            </span>
+          </button>
+        </div>
       </div>
 
       <CommandPalette

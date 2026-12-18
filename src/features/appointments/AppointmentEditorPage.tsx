@@ -40,7 +40,7 @@ export default function AppointmentEditorPage() {
           <h1 className="page-heading">{pageTitle}</h1>
           <p className="muted">El horario se valida con la disponibilidad local del equipo.</p>
         </div>
-        <button type="button" className="btn" onClick={() => navigate("/agenda")}>
+        <button type="button" className="btn profile-back-desktop" onClick={() => navigate("/agenda")}>
           Volver a la agenda
         </button>
       </div>

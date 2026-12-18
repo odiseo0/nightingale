@@ -8,6 +8,7 @@ import {
 } from "../../shared/api/account";
 import { inventoryErrorMessage } from "../inventory/presentation";
 import { normalizeInventoryPermissions } from "../inventory/inventory-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   role: string;
@@ -126,7 +127,7 @@ export default function TeamInventoryPermissionsSection({
       <div className="settings-grid-3">
         <div className="field">
           <label htmlFor="team-inv-read">Lectura de inventario</label>
-          <select
+          <Select
             id="team-inv-read"
             value={permissions.inventoryRead}
             disabled={role !== "owner"}
@@ -134,12 +135,12 @@ export default function TeamInventoryPermissionsSection({
           >
             <option value="none">Sin acceso</option>
             <option value="granted">Permitido</option>
-          </select>
+          </Select>
         </div>
 
         <div className="field">
           <label htmlFor="team-inv-use">Uso diario y conteo (-1)</label>
-          <select
+          <Select
             id="team-inv-use"
             value={permissions.inventoryUse}
             disabled={role !== "owner"}
@@ -147,12 +148,12 @@ export default function TeamInventoryPermissionsSection({
           >
             <option value="none">Sin acceso</option>
             <option value="granted">Permitido</option>
-          </select>
+          </Select>
         </div>
 
         <div className="field">
           <label htmlFor="team-inv-manage">Gestión completa</label>
-          <select
+          <Select
             id="team-inv-manage"
             value={permissions.inventoryManage}
             disabled={role !== "owner"}
@@ -160,7 +161,7 @@ export default function TeamInventoryPermissionsSection({
           >
             <option value="none">Sin acceso</option>
             <option value="granted">Permitido</option>
-          </select>
+          </Select>
         </div>
       </div>
 

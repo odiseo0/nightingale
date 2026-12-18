@@ -19,6 +19,7 @@ import {
   SEX_AT_BIRTH_LABELS,
   SOURCE_TYPE_LABELS,
 } from "./record-helpers";
+import Select from "../../components/primitives/Select";
 
 interface Props {
   patientId: string;
@@ -362,7 +363,7 @@ export default function ClinicalProfileSection({
         <form className="fields" noValidate onSubmit={(e) => void handleSubmit(e)}>
           <label className="field">
             <span>Sexo</span>
-            <select
+            <Select
               name="sexAtBirth"
               value={sex}
               onChange={(e) => setSex(e.target.value)}
@@ -375,7 +376,7 @@ export default function ClinicalProfileSection({
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </label>
 
           <fieldset className="perinatal-fieldset" aria-describedby="perinatal-hint">
@@ -480,7 +481,7 @@ export default function ClinicalProfileSection({
 
           <label className="field">
             <span>Fuente</span>
-            <select
+            <Select
               name="sourceType"
               value={source}
               onChange={(e) => setSource(e.target.value as SourceType)}
@@ -492,7 +493,7 @@ export default function ClinicalProfileSection({
                   </option>
                 ),
               )}
-            </select>
+            </Select>
           </label>
 
           <p className="small muted">

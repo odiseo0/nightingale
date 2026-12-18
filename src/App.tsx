@@ -1,37 +1,40 @@
-import { useEffect } from "react";
+import { lazy, useEffect } from "react";
 import { createHashRouter, Navigate, RouterProvider } from "react-router-dom";
 import { installUserInvalidAriaSync } from "./shared/ui/syncUserInvalidAria";
 import AppLayout from "./app/AppLayout";
-import DevelopmentPage from "./app/DevelopmentPage";
 import { RouteErrorBoundary } from "./app/ErrorBoundary";
-import AgendaPage from "./features/appointments/AgendaPage";
-import AppointmentPage from "./features/appointments/AppointmentPage";
-import AppointmentEditorPage from "./features/appointments/AppointmentEditorPage";
-import ReschedulePage from "./features/appointments/ReschedulePage";
-import SyncReviewPage from "./features/sync/SyncReviewPage";
-import AccessPage from "./features/identity/AccessPage";
-import DiagnosticsPage from "./features/diagnostics/DiagnosticsPage";
-import SettingsLayout from "./features/settings/SettingsLayout";
-import AccountSettingsPage from "./features/settings/AccountSettingsPage";
-import ServicesPage from "./features/services/ServicesPage";
-import ScheduleSettingsPage from "./features/scheduling/ScheduleSettingsPage";
-import PatientsPage from "./features/patients/PatientsPage";
-import PatientEditorPage from "./features/patients/PatientEditorPage";
-import PatientRecordPage from "./features/patients/PatientRecordPage";
-import ClinicalRecordPage from "./features/clinical/ClinicalRecordPage";
-import ClinicalEditorPage from "./features/clinical/ClinicalEditorPage";
-import TeamClinicalSettingsPage from "./features/settings/TeamClinicalSettingsPage";
-import ClinicalTemplateSettingsPage from "./features/settings/ClinicalTemplateSettingsPage";
-import CommunicationsSettingsPage from "./features/settings/CommunicationsSettingsPage";
-import DevicesSettingsPage from "./features/settings/DevicesSettingsPage";
-import VademecumMonographPage from "./features/vademecum/VademecumMonographPage";
-import VademecumPage from "./features/vademecum/VademecumPage";
-import VademecumProductPage from "./features/vademecum/VademecumProductPage";
-import InventoryPage from "./features/inventory/InventoryPage";
-import InventoryItemDetailPage from "./features/inventory/InventoryItemDetailPage";
-import InventoryCycleCountPage from "./features/inventory/InventoryCycleCountPage";
-import InventoryRestockPage from "./features/inventory/InventoryRestockPage";
 import "./App.css";
+
+const AgendaPage = lazy(() => import("./features/appointments/AgendaPage"));
+const AppointmentPage = lazy(() => import("./features/appointments/AppointmentPage"));
+const AppointmentEditorPage = lazy(() => import("./features/appointments/AppointmentEditorPage"));
+const ReschedulePage = lazy(() => import("./features/appointments/ReschedulePage"));
+const SyncReviewPage = lazy(() => import("./features/sync/SyncReviewPage"));
+const AccessPage = lazy(() => import("./features/identity/AccessPage"));
+const DiagnosticsPage = lazy(() => import("./features/diagnostics/DiagnosticsPage"));
+const SettingsLayout = lazy(() => import("./features/settings/SettingsLayout"));
+const AccountSettingsPage = lazy(() => import("./features/settings/AccountSettingsPage"));
+const ServicesPage = lazy(() => import("./features/services/ServicesPage"));
+const ScheduleSettingsPage = lazy(() => import("./features/scheduling/ScheduleSettingsPage"));
+const PatientsPage = lazy(() => import("./features/patients/PatientsPage"));
+const PatientEditorPage = lazy(() => import("./features/patients/PatientEditorPage"));
+const PatientRecordPage = lazy(() => import("./features/patients/PatientRecordPage"));
+const ClinicalRecordPage = lazy(() => import("./features/clinical/ClinicalRecordPage"));
+const ClinicalEditorPage = lazy(() => import("./features/clinical/ClinicalEditorPage"));
+const TeamClinicalSettingsPage = lazy(() => import("./features/settings/TeamClinicalSettingsPage"));
+const ClinicalTemplateSettingsPage = lazy(() => import("./features/settings/ClinicalTemplateSettingsPage"));
+const CommunicationsSettingsPage = lazy(() => import("./features/settings/CommunicationsSettingsPage"));
+const DevicesSettingsPage = lazy(() => import("./features/settings/DevicesSettingsPage"));
+const VademecumMonographPage = lazy(() => import("./features/vademecum/VademecumMonographPage"));
+const VademecumPage = lazy(() => import("./features/vademecum/VademecumPage"));
+const VademecumProductPage = lazy(() => import("./features/vademecum/VademecumProductPage"));
+const InventoryPage = lazy(() => import("./features/inventory/InventoryPage"));
+const InventoryItemDetailPage = lazy(() => import("./features/inventory/InventoryItemDetailPage"));
+const InventoryCycleCountPage = lazy(() => import("./features/inventory/InventoryCycleCountPage"));
+const InventoryRestockPage = lazy(() => import("./features/inventory/InventoryRestockPage"));
+const DevelopmentPage = import.meta.env.DEV
+  ? lazy(() => import("./app/DevelopmentPage"))
+  : null;
 
 // createHashRouter (data router) habilita la API oficial de bloqueo de
 // navegación useBlocker para la protección de cambios sin guardar del editor.
@@ -80,7 +83,9 @@ const router = createHashRouter([
               { path: "plantillas", element: <ClinicalTemplateSettingsPage /> },
             ],
           },
-          { path: "/desarrollo", element: <DevelopmentPage /> },
+          ...(DevelopmentPage
+            ? [{ path: "/desarrollo", element: <DevelopmentPage /> }]
+            : []),
           { path: "*", element: <Navigate to="/agenda" replace /> },
         ],
       },

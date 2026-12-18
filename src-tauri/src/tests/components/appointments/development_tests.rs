@@ -22,10 +22,9 @@ use crate::components::{
     },
     devices::activation::{DeviceCredential, DeviceCredentials},
     identity::{
-        api::{DeviceRegistration, IdentityAPI},
+        api::{IdentityAPI, NativeLoginOutcome, NativeLoginRequest},
         application::AccountActivation,
         domain::AccessRole,
-        oidc::{LoginCancellation, OidcProvider, SystemBrowser},
     },
     patients::application::{PatientMutation, PatientRepository},
     projector::DesktopProjector,
@@ -33,7 +32,11 @@ use crate::components::{
     services::application::{CatalogMutation, CatalogRepository},
     sync::coordinator::{CycleOutcome, CycleTrigger, SyncCoordinator, SyncEngine},
 };
-use crate::platform::{config::APIConfig, http::APITransport, secrets::testing::MemorySecretStore};
+use crate::platform::{
+    config::APIConfig,
+    http::APITransport,
+    secrets::{Secret, testing::MemorySecretStore},
+};
 use crate::shared_kernel::{SystemClock, UuidV7Generator, id::AccountId};
 
 struct TestDatabase {
@@ -84,27 +87,40 @@ async fn cycle(
 }
 
 #[test]
-#[ignore = "creates synthetic appointment data in development; requires NIGHTINGALE_API_BASE_URL and browser login"]
+#[ignore = "creates synthetic appointment data in development; requires NIGHTINGALE_API_BASE_URL and credentials"]
 fn manual_t25_appointments_with_real_api() {
     tauri::async_runtime::block_on(async {
         let config = APIConfig::from_environment().unwrap();
         let http =
             APITransport::new(APIConfig::parse(config.base_url().as_str()).unwrap()).unwrap();
-        let auth = IdentityAPI(&http).auth_config().await.unwrap().value;
-        let provider = OidcProvider::discover(&auth, &http).await.unwrap();
-        let attempt = provider.begin(&SystemBrowser).unwrap();
-        let session = provider
-            .complete(attempt, LoginCancellation::default(), &http)
+        let identifier = std::env::var("NIGHTINGALE_TEST_IDENTIFIER")
+            .expect("indique NIGHTINGALE_TEST_IDENTIFIER");
+        let password = Secret::new(
+            std::env::var("NIGHTINGALE_TEST_PASSWORD").expect("indique NIGHTINGALE_TEST_PASSWORD"),
+        )
+        .unwrap();
+        let NativeLoginOutcome::Authenticated {
+            oidc_issuer,
+            oidc_subject,
+            credential: issued,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier,
+                password,
+                device_name: "Appointments synthetic probe".into(),
+                client_version: config.client_version().into(),
+                local_schema_version: 10,
+            })
             .await
-            .unwrap();
-        let identity = (session.issuer(), session.subject());
+            .unwrap()
+            .value
+        else {
+            panic!("manual_t25 requiere usuario sin MFA");
+        };
+        let identity = (oidc_issuer.as_str(), oidc_subject.as_str());
         let profile = format!("appointments-{}", uuid::Uuid::now_v7());
         let secrets = MemorySecretStore::default();
-        let registration = DeviceRegistration {
-            device_name: "Appointments synthetic probe".into(),
-            client_version: config.client_version().into(),
-            local_schema_version: 10,
-        };
         drop(
             DeviceCredentials {
                 config: &config,
@@ -112,8 +128,7 @@ fn manual_t25_appointments_with_real_api() {
                 identity,
                 secrets: &secrets,
             }
-            .ensure(&http, session.access_token(), &registration)
-            .await
+            .save_issued(issued)
             .unwrap(),
         );
         let credential = DeviceCredentials {
@@ -147,7 +162,7 @@ fn manual_t25_appointments_with_real_api() {
             secrets: &secrets,
             database: &database.data,
         }
-        .activate(&session, &account, &UuidV7Generator, &SystemClock)
+        .activate(identity, &account, &UuidV7Generator, &SystemClock)
         .await
         .unwrap();
         let scope = access.context.clone();

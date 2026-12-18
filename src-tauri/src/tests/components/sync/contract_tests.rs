@@ -70,11 +70,11 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "2495bdc00f6b1e36306971d0c2018a7bff54772f"
+        "a3c60fb192df0c560ad876cb34aa3d2f04fd03e8"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "e2afc2998f6a31c528c3716d701b52f3beafa9d5ec528cff26accda36c57a0cf"
+        "59e7ef9f0ee28c1abdc44e9eb0420ef8f6b6881badd112b8b3fa80806b8fc143"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
@@ -433,6 +433,10 @@ fn fixed_bundle_hashes_references_and_consumed_routes_match() {
     refs(&root, &root);
 
     for (method, path) in [
+        ("get", "/v1/auth/config"),
+        ("post", "/v1/auth/login"),
+        ("post", "/v1/auth/login/mfa"),
+        ("post", "/v1/auth/device-tokens"),
         ("get", "/v1/accounts/{account_id}/sync/changes"),
         ("get", "/v1/accounts/{account_id}/sync/events"),
         ("post", "/v1/accounts/{account_id}/sync/operations"),
@@ -451,6 +455,19 @@ fn fixed_bundle_hashes_references_and_consumed_routes_match() {
         ),
     ] {
         assert!(root["paths"][path][method].is_object(), "{method} {path}");
+    }
+
+    for schema_name in [
+        "AuthConfigResponse",
+        "NativeLoginRequest",
+        "NativeMfaRequest",
+        "NativeLoginAuthenticated",
+        "NativeLoginMfaRequired",
+    ] {
+        assert!(
+            root["components"]["schemas"][schema_name].is_object(),
+            "missing schema {schema_name}"
+        );
     }
 }
 

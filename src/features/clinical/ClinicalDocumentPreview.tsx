@@ -259,7 +259,7 @@ export default function ClinicalDocumentPreview({
                   onClick={() => void handleOpenPdf()}
                 >
                   {artifactBusy === "open" ? (
-                    <CircleNotch size={14} aria-hidden="true" />
+                    <CircleNotch size={14} className="spin" aria-hidden="true" />
                   ) : (
                     <Printer size={14} aria-hidden="true" />
                   )}
@@ -272,7 +272,7 @@ export default function ClinicalDocumentPreview({
                   onClick={() => void handleDownloadPdf()}
                 >
                   {artifactBusy === "download" ? (
-                    <CircleNotch size={14} aria-hidden="true" />
+                    <CircleNotch size={14} className="spin" aria-hidden="true" />
                   ) : (
                     <DownloadSimple size={14} aria-hidden="true" />
                   )}
@@ -297,7 +297,7 @@ export default function ClinicalDocumentPreview({
                 onClick={() => void handleRetryArtifact()}
               >
                 {artifactBusy === "retry" ? (
-                  <CircleNotch size={14} aria-hidden="true" />
+                  <CircleNotch size={14} className="spin" aria-hidden="true" />
                 ) : (
                   <ArrowsClockwise size={14} aria-hidden="true" />
                 )}
@@ -588,7 +588,7 @@ export default function ClinicalDocumentPreview({
             )}
 
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Exámenes solicitados">
-              <table className="data-table cd-order-table">
+              <table className="data-table cd-order-table data-table--cards">
                 <thead>
                   <tr>
                     <th scope="col">#</th>
@@ -599,9 +599,9 @@ export default function ClinicalDocumentPreview({
                 <tbody>
                   {doc.diagnosticOrderItems.map((item) => (
                     <tr key={item.id}>
-                      <td className="tabular">{item.position}</td>
+                      <td className="tabular" data-label="#">{item.position}</td>
                       <th scope="row">{item.examName}</th>
-                      <td>{item.itemNotes || "—"}</td>
+                      <td data-label="Indicaciones / notas">{item.itemNotes || "—"}</td>
                     </tr>
                   ))}
                 </tbody>

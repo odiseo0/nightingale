@@ -1,0 +1,385 @@
+/* ---- Hilo de notas clínicas ---- */
+
+.clinical-notes-section {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+
+.clinical-notes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.clinical-notes-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.clinical-notes-title-group h2 {
+  font-size: var(--type-mid);
+}
+
+.clinical-notes-empty {
+  padding: 24px;
+}
+
+.clinical-notes-thread {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.clinical-note-item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.clinical-note-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block-start: 10px;
+}
+
+.clinical-note-avatar {
+  inline-size: 28px;
+  block-size: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+.clinical-note-line {
+  inline-size: 2px;
+  flex: 1 1 auto;
+  margin-block: 6px;
+  background: var(--color-border);
+  border-radius: 9999px;
+}
+
+.clinical-note-item:last-child .clinical-note-line {
+  display: none;
+}
+
+.clinical-note-card {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+  margin-block-end: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.clinical-note-item:last-child .clinical-note-card {
+  margin-block-end: 0;
+}
+
+.clinical-note-item[data-selected] .clinical-note-card {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-soft), var(--shadow-card);
+}
+
+.clinical-note-item[data-selected] .clinical-note-avatar {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent-soft);
+}
+
+.clinical-note-item[data-invalidated] .clinical-note-card {
+  background: var(--color-surface-secondary);
+}
+
+.clinical-note-item[data-invalidated] .clinical-note-body .clinical-prose {
+  color: var(--color-text-tertiary);
+  text-decoration: line-through;
+}
+
+.clinical-note-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.clinical-note-meta-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.clinical-note-time {
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.clinical-note-encounter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: 100%;
+  min-block-size: 28px;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-secondary);
+  color: var(--color-on-accent-soft);
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clinical-note-encounter > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clinical-note-encounter:hover {
+  background: var(--color-surface-interaction);
+  border-color: var(--color-accent);
+}
+
+.clinical-note-body {
+  display: grid;
+  gap: 4px;
+}
+
+.clinical-note-body .clinical-prose {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--type-base);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.clinical-note-correction {
+  margin: 0;
+}
+
+.clinical-note-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.clinical-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.clinical-note-danger {
+  color: var(--color-status-red);
+}
+
+.clinical-note-history {
+  border-block-start: 1px solid var(--color-border-subtle);
+  padding-block-start: 6px;
+}
+
+.clinical-note-history summary {
+  font-size: var(--type-small);
+  line-height: 1.67;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+  padding-block: 2px;
+}
+
+.clinical-note-history ol {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+  margin-block: 4px 0;
+}
+
+/* ---- Fase 4: Odontopediatría (AAPD + Preventivos) ---- */
+.ped-dental-prose {
+  max-inline-size: 60ch;
+}
+
+.ped-aapd-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  container-type: inline-size;
+}
+
+.ped-aapd-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--type-small);
+}
+
+.ped-aapd-table caption {
+  text-align: start;
+  padding: 12px 16px 8px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.ped-aapd-table th,
+.ped-aapd-table td {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.ped-aapd-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.ped-aapd-table thead th.ped-aapd-num {
+  text-align: end;
+}
+
+.ped-aapd-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-weight: 600;
+  text-align: start;
+}
+
+.ped-aapd-table tbody tr:last-child th,
+.ped-aapd-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.ped-aapd-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ped-aapd-safe {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+@container (width < 600px) {
+  .ped-aapd-table,
+  .ped-aapd-table thead,
+  .ped-aapd-table tbody,
+  .ped-aapd-table tr,
+  .ped-aapd-table th,
+  .ped-aapd-table td {
+    display: block;
+  }
+
+  .ped-aapd-table thead {
+    display: none;
+  }
+
+  .ped-aapd-table tbody tr {
+    margin: 8px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface-elevated);
+    overflow: hidden;
+  }
+
+  .ped-aapd-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--color-surface-secondary);
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .ped-aapd-table tbody td {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    text-align: end;
+    white-space: normal;
+  }
+
+  .ped-aapd-table tbody td .badge {
+    white-space: normal;
+    text-align: start;
+    line-height: 1.35;
+    border-radius: var(--radius-control);
+  }
+
+  .ped-aapd-table tbody td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    text-align: start;
+  }
+}
+
+.ped-dental-fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: 12px 16px;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.ped-dental-fieldset > legend {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  padding-inline: 4px;
+  color: var(--color-text-primary);
+}
+
+.ped-dental-badge-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+code {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.ped-dental-status-feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

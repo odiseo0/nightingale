@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   ArrowsClockwise,
@@ -6,6 +6,7 @@ import {
   CalendarBlank,
   CalendarPlus,
   CaretLeft,
+  CircleNotch,
   Gear,
   MagnifyingGlass,
   Package,
@@ -245,6 +246,10 @@ export default function AppLayout() {
     document.title = `${breadcrumb.current} · Nightingale`;
   }, [breadcrumb.current]);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [location.pathname]);
+
   const moreAriaLabel = `Más opciones · ${identity.practiceName}${attentionCount > 0 ? ` · ${attentionCount} por revisar` : ""}`;
 
   return (
@@ -444,7 +449,16 @@ export default function AppLayout() {
           </div>
         </header>
         <main id="contenido" className="app-content" tabIndex={-1}>
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="state-block" role="status" aria-live="polite">
+                <CircleNotch size={24} className="spin" aria-hidden="true" />
+                <p className="muted">Cargando vista…</p>
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 
@@ -654,8 +668,10 @@ export default function AppLayout() {
         restoreFocus={!helpNavigating}
       >
         <p className="muted">
-          Estás en <strong>{breadcrumb.current}</strong>. La navegación muestra solo superficies funcionales;
-          el diagnóstico técnico vive fuera del trabajo diario en Desarrollo.
+          Estás en <strong>{breadcrumb.current}</strong>. La navegación muestra solo superficies funcionales;{" "}
+          {import.meta.env.DEV
+            ? "el diagnóstico técnico vive fuera del trabajo diario en Desarrollo."
+            : "el diagnóstico técnico vive fuera del trabajo diario en Diagnóstico técnico."}
         </p>
         <ul className="help-list">
           <li>Agenda: día, semana y mes de citas con detalle y acciones del ciclo.</li>
@@ -675,13 +691,15 @@ export default function AppLayout() {
           >
             Abrir diagnóstico técnico
           </NavLink>
-          <NavLink
-            to="/desarrollo"
-            className="btn"
-            onClick={() => { setHelpNavigating(true); setHelpOpen(false); }}
-          >
-            Herramientas de desarrollo
-          </NavLink>
+          {import.meta.env.DEV && (
+            <NavLink
+              to="/desarrollo"
+              className="btn"
+              onClick={() => { setHelpNavigating(true); setHelpOpen(false); }}
+            >
+              Herramientas de desarrollo
+            </NavLink>
+          )}
           <button
             type="button"
             className="btn btn--primary"

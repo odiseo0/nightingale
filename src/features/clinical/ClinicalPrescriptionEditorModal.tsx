@@ -24,11 +24,10 @@ import {
 } from "../../shared/api/clinical-documents";
 import { civilToday } from "../appointments/presentation";
 import ClinicalDentalSystemicBanner from "./ClinicalDentalSystemicBanner";
+import { ClinicalPediatricDosingCalcFieldset } from "./ClinicalPediatricDosingCalcFieldset";
 import { extractPlannedAnalgesicQuery, formatDocumentError } from "./document-helpers";
 import {
   ageMonthsOn,
-  computePediatricDosing,
-  formatPediatricDosageInstructions,
   pediatricAgeSafetyNotices,
 } from "./pediatric-dosing-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
@@ -707,158 +706,13 @@ export default function ClinicalPrescriptionEditorModal({
                   <summary>
                     Calculadora ponderal editable (4 pasos · referencia sin auto-llenado)
                   </summary>
-                  <fieldset className="cd-dosing-calc">
-                    <legend>Cálculo aritmético ponderal (editable por el profesional)</legend>
-                    <div className="cd-item-row-grid">
-                      <div className="field">
-                        <label htmlFor={`${formId}-w-${idx}`}>Peso (kg)</label>
-                        <input
-                          id={`${formId}-w-${idx}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={row.weightKgBasis}
-                          onChange={(e) => updateRow(idx, { weightKgBasis: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor={`${formId}-mgkg-${idx}`}>Dosis (mg/kg/día)</label>
-                        <input
-                          id={`${formId}-mgkg-${idx}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={row.mgPerKgBasis}
-                          onChange={(e) => updateRow(idx, { mgPerKgBasis: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor={`${formId}-tomas-${idx}`}>Tomas / día</label>
-                        <input
-                          id={`${formId}-tomas-${idx}`}
-                          type="number"
-                          min={1}
-                          max={24}
-                          className="tabular-nums"
-                          value={row.calcDosesPerDay}
-                          onChange={(e) => updateRow(idx, { calcDosesPerDay: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor={`${formId}-cmg-${idx}`}>Concentración (mg)</label>
-                        <input
-                          id={`${formId}-cmg-${idx}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={row.calcConcMg}
-                          onChange={(e) => updateRow(idx, { calcConcMg: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor={`${formId}-cml-${idx}`}>Por cada (ml)</label>
-                        <input
-                          id={`${formId}-cml-${idx}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={row.calcConcMl}
-                          onChange={(e) => updateRow(idx, { calcConcMl: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor={`${formId}-cdur-${idx}`}>Duración (días)</label>
-                        <input
-                          id={`${formId}-cdur-${idx}`}
-                          type="number"
-                          min={1}
-                          max={365}
-                          className="tabular-nums"
-                          value={row.calcDurationDays}
-                          onChange={(e) => updateRow(idx, { calcDurationDays: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor={`${formId}-bvol-${idx}`}>Volumen frasco (ml)</label>
-                        <input
-                          id={`${formId}-bvol-${idx}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={row.calcBottleMl}
-                          onChange={(e) => updateRow(idx, { calcBottleMl: e.target.value })}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor={`${formId}-amax-${idx}`}>Tope adulto (mg/día)</label>
-                        <input
-                          id={`${formId}-amax-${idx}`}
-                          type="text"
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={row.calcAdultMaxMg}
-                          onChange={(e) => updateRow(idx, { calcAdultMaxMg: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                    {(() => {
-                      const calc = computePediatricDosing({
-                        medicationName: row.medicationName,
-                        weightKg: row.weightKgBasis,
-                        mgPerKgPerDay: row.mgPerKgBasis,
-                        dosesPerDay: row.calcDosesPerDay,
-                        concentrationMg: row.calcConcMg,
-                        concentrationMl: row.calcConcMl,
-                        durationDays: row.calcDurationDays,
-                        bottleVolumeMl: row.calcBottleMl,
-                        adultMaxDailyMg: row.calcAdultMaxMg,
-                        patientAgeMonths,
-                      });
-                      if (!calc.ok) {
-                        return <p className="small muted">{calc.error}</p>;
-                      }
-                      const r = calc.result;
-                      return (
-                        <div className="cd-dosing-steps">
-                          <p className="small tabular-nums">
-                            <strong>Paso 1:</strong> {r.dailyMg} mg/día ·{" "}
-                            <strong>Paso 2:</strong> {r.doseMg} mg/toma ·{" "}
-                            <strong>Paso 3:</strong> {r.roundedDoseMl} ml/toma (redondeo{" "}
-                            {r.rawDoseMl < 0.5 ? "0.1" : "0.5"} ml) ·{" "}
-                            <strong>Paso 4:</strong> {r.totalVolumeMl} ml totales
-                            {r.bottlesCount !== null ? ` (${r.bottlesCount} frasco(s))` : ""}
-                          </p>
-                          {r.notices.map((n, ni) => (
-                            <p key={ni} className="notice small" role="status">
-                              <Warning size={14} aria-hidden="true" />
-                              <span>{n}</span>
-                            </p>
-                          ))}
-                          <div>
-                            <button
-                              type="button"
-                              className="btn small-button"
-                              onClick={() =>
-                                updateRow(idx, {
-                                  dosageInstructions: formatPediatricDosageInstructions(
-                                    r.roundedDoseMl,
-                                    Number(row.calcDosesPerDay) || 1,
-                                    Number(row.calcDurationDays) || 1,
-                                  ),
-                                  strength: `${row.calcConcMg.trim()} mg / ${row.calcConcMl.trim()} ml`,
-                                  duration: `${row.calcDurationDays.trim()} días`,
-                                  bottlesCount: r.bottlesCount ? String(r.bottlesCount) : row.bottlesCount,
-                                  quantity: r.bottlesCount ? `${r.bottlesCount} frasco(s)` : row.quantity,
-                                })
-                              }
-                            >
-                              Aplicar al medicamento (editable)
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </fieldset>
+                  <ClinicalPediatricDosingCalcFieldset
+                    formId={formId}
+                    idx={idx}
+                    row={row}
+                    patientAgeMonths={patientAgeMonths}
+                    onUpdate={(patch) => updateRow(idx, patch)}
+                  />
                 </details>
               </div>
             );

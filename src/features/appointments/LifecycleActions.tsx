@@ -230,7 +230,7 @@ export default function LifecycleActions({
           >
             {busyAction === "confirm" ? (
               <>
-                <CircleNotch size={16} aria-hidden="true" />
+                <CircleNotch size={16} className="spin" aria-hidden="true" />
                 Confirmando…
               </>
             ) : (
@@ -252,7 +252,7 @@ export default function LifecycleActions({
           >
             {busyAction === "attend" ? (
               <>
-                <CircleNotch size={16} aria-hidden="true" />
+                <CircleNotch size={16} className="spin" aria-hidden="true" />
                 Guardando…
               </>
             ) : (
@@ -329,7 +329,7 @@ export default function LifecycleActions({
               >
                 {busy ? (
                   <>
-                    <CircleNotch size={16} aria-hidden="true" />
+                    <CircleNotch size={16} className="spin" aria-hidden="true" />
                     Guardando…
                   </>
                 ) : dialog === "cancel" ? (

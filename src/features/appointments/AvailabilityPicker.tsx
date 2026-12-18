@@ -31,7 +31,7 @@ export default function AvailabilityPicker({ zone, availability, slot, onSlotCha
   if (availability.status === "loading") {
     return (
       <p className="muted" role="status">
-        <CircleNotch size={16} aria-hidden="true" /> Calculando disponibilidad…
+        <CircleNotch size={16} className="spin" aria-hidden="true" /> Calculando disponibilidad…
       </p>
     );
   }

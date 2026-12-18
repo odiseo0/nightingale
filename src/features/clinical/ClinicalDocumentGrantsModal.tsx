@@ -82,7 +82,7 @@ export function DocumentHistoryModal({ open, view, zone, onClose }: HistoryModal
 
           {loading && (
             <p className="muted" role="status">
-              <CircleNotch size={14} aria-hidden="true" /> Consultando historial en línea…
+              <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando historial en línea…
             </p>
           )}
 

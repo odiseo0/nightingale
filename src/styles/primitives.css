@@ -1,0 +1,697 @@
+/* ---- Divulgaciones nativas (<details>) y barras de desplazamiento ---- */
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary::-webkit-details-marker {
+  display: none;
+}
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary::before {
+  content: "";
+  inline-size: 6px;
+  block-size: 6px;
+  flex-shrink: 0;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  rotate: -45deg;
+  translate: 0 -1px;
+}
+
+:is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior)[open] > summary::before {
+  rotate: 45deg;
+  translate: 0 -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) > summary::before {
+    transition: rotate 0.2s ease;
+  }
+}
+
+@supports (interpolate-size: allow-keywords) {
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior) {
+    interpolate-size: allow-keywords;
+  }
+
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior)::details-content {
+    overflow: clip;
+    contain: layout;
+  }
+
+  :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior):not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.clinical-version-history, .clinical-note-history, .medication-form-details, .care-disclosure, .clinical-prior)::details-content {
+      transition:
+        block-size 0.2s ease,
+        content-visibility 0.2s ease,
+        display 0.2s ease;
+      transition-behavior: allow-discrete;
+    }
+  }
+}
+
+.app-sidebar,
+.chart-navigation,
+.modal,
+.week-scroll,
+.table-scroll,
+.table-wrap,
+.callback-list {
+  --scrollbar-thumb: var(--color-text-tertiary);
+  --scrollbar-track: var(--color-surface-secondary);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (prefers-contrast: more) {
+  .app-sidebar,
+  .chart-navigation,
+  .modal,
+  .week-scroll,
+  .table-scroll,
+  .table-wrap,
+  .callback-list {
+    --scrollbar-thumb: var(--color-text-primary);
+    --scrollbar-track: var(--color-surface-elevated);
+  }
+}
+
+@media (forced-colors: active) {
+  .app-sidebar,
+  .chart-navigation,
+  .modal,
+  .week-scroll,
+  .table-scroll,
+  .table-wrap,
+  .callback-list {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  .app-sidebar,
+  .chart-navigation,
+  .modal,
+  .week-scroll,
+  .table-scroll,
+  .table-wrap,
+  .callback-list {
+    scrollbar-width: auto;
+  }
+
+  .app-sidebar::-webkit-scrollbar,
+  .chart-navigation::-webkit-scrollbar,
+  .modal::-webkit-scrollbar,
+  .week-scroll::-webkit-scrollbar,
+  .table-scroll::-webkit-scrollbar,
+  .table-wrap::-webkit-scrollbar,
+  .callback-list::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .app-sidebar::-webkit-scrollbar-thumb,
+  .chart-navigation::-webkit-scrollbar-thumb,
+  .modal::-webkit-scrollbar-thumb,
+  .week-scroll::-webkit-scrollbar-thumb,
+  .table-scroll::-webkit-scrollbar-thumb,
+  .table-wrap::-webkit-scrollbar-thumb,
+  .callback-list::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  .app-sidebar::-webkit-scrollbar-track,
+  .chart-navigation::-webkit-scrollbar-track,
+  .modal::-webkit-scrollbar-track,
+  .week-scroll::-webkit-scrollbar-track,
+  .table-scroll::-webkit-scrollbar-track,
+  .table-wrap::-webkit-scrollbar-track,
+  .callback-list::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* ---- Selectores generales (<Select> / base-select) ---- */
+
+.ng-select {
+  min-block-size: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 400;
+  line-height: 1.5;
+  max-inline-size: 100%;
+}
+
+.ng-select.select {
+  min-block-size: 36px;
+  padding: 6px 10px;
+}
+
+.ng-select--full {
+  inline-size: 100%;
+}
+
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  .field select,
+  .od-field select,
+  .ng-select--full {
+    inline-size: 100%;
+  }
+
+  .toolbar .select,
+  .agenda-filter .select {
+    inline-size: auto;
+    min-inline-size: 9.5rem;
+    max-inline-size: 16rem;
+    min-block-size: 36px;
+    padding: 6px 10px;
+  }
+
+  select::picker-icon {
+    content: "";
+    inline-size: 6px;
+    block-size: 6px;
+    flex-shrink: 0;
+    margin-inline-start: auto;
+    border-inline-end: 1.5px solid currentColor;
+    border-block-end: 1.5px solid currentColor;
+    color: var(--color-text-secondary);
+    rotate: 45deg;
+    translate: 0 -2px;
+  }
+
+  select:open::picker-icon {
+    rotate: -135deg;
+    translate: 0 2px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    select::picker-icon {
+      transition: rotate 0.16s ease;
+    }
+  }
+
+  select::picker(select) {
+    background: var(--color-surface-elevated);
+    color: var(--color-text-primary);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-dialog);
+    padding: 4px;
+    margin-block: 4px;
+    min-inline-size: anchor-size(width);
+    max-block-size: min(18rem, 45dvh);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-text-tertiary) var(--color-surface-secondary);
+    opacity: 0;
+    transition-property: opacity, display, overlay;
+    transition-duration: 0.14s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  select:open::picker(select) {
+    opacity: 1;
+  }
+
+  @starting-style {
+    select:open::picker(select) {
+      opacity: 0;
+    }
+  }
+
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-family: var(--font-sans);
+    font-size: var(--type-base);
+    line-height: 1.4;
+    color: var(--color-text-primary);
+    cursor: pointer;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: var(--color-surface-interaction);
+  }
+
+  select option:checked {
+    background: var(--color-surface-selected);
+    color: var(--color-on-accent-soft);
+    font-weight: 600;
+  }
+
+  select option::checkmark {
+    color: var(--color-accent);
+    margin-inline-start: auto;
+    order: 2;
+  }
+}
+
+/* ---- Selector general de fechas (<DatePicker>) ---- */
+
+.ng-date-field {
+  position: relative;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.field .ng-date-validity,
+.od-field .ng-date-validity,
+.ng-date-validity {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inline-size: 100%;
+  block-size: 1px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.toolbar .ng-date-field {
+  inline-size: auto;
+}
+
+.ng-date-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  inline-size: 100%;
+  min-inline-size: 11rem;
+  min-block-size: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 400;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ng-date-trigger:hover:not(:disabled) {
+  border-color: var(--color-text-disabled);
+}
+
+.ng-date-trigger:focus-visible {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.ng-date-trigger:disabled {
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.ng-date-trigger[aria-invalid="true"] {
+  border-color: var(--color-status-red);
+  background-color: var(--color-status-red-bg);
+}
+
+.ng-date-trigger[aria-invalid="true"]:focus-visible {
+  border-color: var(--color-status-red);
+  outline: 2px solid var(--color-status-red);
+  outline-offset: 2px;
+}
+
+.ng-date-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-date-placeholder {
+  color: var(--color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ng-date-icon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.ng-date-popover {
+  margin: auto;
+  padding: 12px;
+  inline-size: min(22rem, calc(100% - 24px));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-dialog);
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 0.14s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.ng-date-popover:popover-open {
+  display: grid;
+  gap: 10px;
+  opacity: 1;
+}
+
+@starting-style {
+  .ng-date-popover:popover-open {
+    opacity: 0;
+  }
+}
+
+@supports (position-area: block-end) {
+  .ng-date-popover {
+    inset: auto;
+    margin: 4px 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.ng-date-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ng-date-nav {
+  flex: none;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+}
+
+.ng-date-selectors {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.field .ng-date-popover .ng-date-select,
+.od-field .ng-date-popover .ng-date-select,
+.ng-date-popover .ng-date-select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 34px;
+  padding: 4px 10px;
+  gap: 6px;
+  font-size: var(--type-small);
+  line-height: 1.4;
+  overflow: hidden;
+}
+
+.ng-date-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+}
+
+.ng-date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.ng-date-day {
+  display: grid;
+  place-items: center;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ng-date-day:hover:not(:disabled) {
+  background: var(--color-surface-interaction);
+}
+
+.ng-date-day.is-outside {
+  color: var(--color-text-tertiary);
+}
+
+.ng-date-day.is-today:not(.is-selected) {
+  border-color: var(--color-accent);
+  color: var(--color-on-accent-soft);
+  font-weight: 600;
+}
+
+.ng-date-day.is-selected {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+.ng-date-day:disabled {
+  color: var(--color-text-disabled);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse), (max-width: 44rem) {
+  .ng-date-nav,
+  .ng-date-day,
+  .vad-search-clear {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  .ng-date-day {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+}
+
+.ng-date-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.ng-date-time-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.ng-date-time-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ng-date-time-controls .ng-date-select {
+  inline-size: auto;
+  min-inline-size: 4.5rem;
+}
+
+.ng-date-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.ng-date-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- Selector de hora propio (TimePicker) ---- */
+
+.ng-time-trigger {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.ng-time-popover {
+  margin: auto;
+  padding: 12px;
+  inline-size: min(17.5rem, calc(100vw - 24px));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-dialog);
+  opacity: 0;
+  transition-property: opacity, display, overlay;
+  transition-duration: 0.14s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.ng-time-popover--12h {
+  inline-size: min(19.5rem, calc(100vw - 24px));
+}
+
+.ng-time-popover:popover-open {
+  display: grid;
+  gap: 10px;
+  opacity: 1;
+}
+
+@starting-style {
+  .ng-time-popover:popover-open {
+    opacity: 0;
+  }
+}
+
+@supports (position-area: block-end) {
+  .ng-time-popover {
+    inset: auto;
+    margin: 4px 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.ng-time-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--color-border);
+  font-size: var(--type-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.ng-time-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ng-time-columns--12h {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(4.5rem, auto);
+}
+
+.ng-time-column {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  align-content: start;
+}
+
+.ng-time-col-label {
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+  text-align: center;
+  padding-block-end: 2px;
+}
+
+.ng-time-list {
+  display: grid;
+  gap: 2px;
+  max-block-size: 13.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-secondary);
+}
+
+.ng-time-list--period {
+  max-block-size: none;
+  overflow-y: visible;
+}
+
+.ng-time-option {
+  display: grid;
+  place-items: center;
+  min-block-size: 34px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.ng-time-option:hover:not(:disabled) {
+  background: var(--color-surface-interaction);
+}
+
+.ng-time-option.is-selected {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+@media (pointer: coarse), (max-width: 44rem) {
+  .ng-time-option {
+    min-block-size: 44px;
+  }
+}

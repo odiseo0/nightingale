@@ -235,7 +235,7 @@ export default function ServicesPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Cargando el catálogo…</p>
       </div>
     );
@@ -353,7 +353,7 @@ export default function ServicesPage() {
           {visibleServices.length === 0 ? (
             <p className="muted">Sin servicios en los datos disponibles.</p>
           ) : (
-            <div className="table-scroll">
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Catálogo de servicios">
               <table className="data-table data-table--cards">
                 <thead>
                   <tr>

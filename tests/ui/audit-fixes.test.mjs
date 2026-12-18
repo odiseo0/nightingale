@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readAppCss } from "./_css.mjs";
 import {
   dayRange,
   formatClock24,
@@ -560,7 +561,7 @@ test("Phase 3A/3B audit regressions: dosing <0.05 ml guard, miel word boundary, 
   );
 
   // 3. DESIGN.md / DESIGN-RULES.md CSS guards
-  const css = readFileSync("src/App.css", "utf8");
+  const css = readAppCss();
   assert.doesNotMatch(css, /--color-accent-primary/);
   assert.doesNotMatch(css, /--type-title-m/);
   assert.doesNotMatch(css, /\bmonospace\b/i);
@@ -581,8 +582,9 @@ test("Phase 3A/3B audit regressions: dosing <0.05 ml guard, miel word boundary, 
 
   for (const modalFile of [
     "src/features/clinical/ClinicalPediatricDevelopmentPanel.tsx",
-    "src/features/clinical/ClinicalDentalSessionsAndLabPanel.tsx",
-    "src/features/clinical/ClinicalPeriodontogramPanel.tsx",
+    "src/features/clinical/ClinicalDentalSessionsPanel.tsx",
+    "src/features/clinical/ClinicalDentalLabPanel.tsx",
+    "src/features/clinical/ClinicalPeriodontogramHistoryView.tsx",
     "src/features/clinical/ClinicalPediatricDentistryPanel.tsx",
     "src/features/clinical/ClinicalDiagnosticReportModals.tsx",
   ]) {

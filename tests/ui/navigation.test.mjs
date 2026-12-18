@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readAppCss } from "./_css.mjs";
 import {
   activeWorkArea,
   avatarToneFor,
@@ -218,6 +219,8 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const growthPanel = readFileSync("src/features/clinical/ClinicalGrowthPanel.tsx", "utf8");
   const syncReview = readFileSync("src/features/sync/SyncReviewPage.tsx", "utf8");
   const accessPage = readFileSync("src/features/identity/AccessPage.tsx", "utf8");
+  const corePanel = readFileSync("src/CorePanel.tsx", "utf8");
+  const identityApi = readFileSync("src/shared/api/identity.ts", "utf8");
   const diagnosticsPage = readFileSync("src/features/diagnostics/DiagnosticsPage.tsx", "utf8");
   const appointmentList = readFileSync("src/features/appointments/AppointmentListPage.tsx", "utf8");
   const clinicalVisitModals = readFileSync("src/features/clinical/ClinicalVisitModals.tsx", "utf8");
@@ -237,7 +240,11 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const itemDetail = readFileSync("src/features/inventory/InventoryItemDetailPage.tsx", "utf8");
   const itemRestock = readFileSync("src/features/inventory/InventoryRestockPage.tsx", "utf8");
   const cycleCountPage = readFileSync("src/features/inventory/InventoryCycleCountPage.tsx", "utf8");
-  const clinicalRecordPage = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  const clinicalRecordPage = [
+    readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8"),
+    readFileSync("src/features/clinical/ClinicalRecordHeader.tsx", "utf8"),
+    readFileSync("src/features/clinical/ClinicalRecordSectionView.tsx", "utf8"),
+  ].join("\n");
   const clinicalProfileHub = readFileSync("src/features/clinical/ClinicalProfileHub.tsx", "utf8");
   const clinicalPairTabs = readFileSync("src/features/clinical/ClinicalPairTabs.tsx", "utf8");
   const diagnosticReportsSection = readFileSync(
@@ -245,7 +252,7 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
     "utf8",
   );
   const toastHost = readFileSync("src/components/primitives/ToastHost.tsx", "utf8");
-  const css = readFileSync("src/App.css", "utf8");
+  const css = readAppCss();
 
   assert.match(palette, /listPatients/);
   assert.match(palette, /title="Buscar paciente"/);
@@ -284,6 +291,25 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(syncReview, /<dl className="fact-grid"/);
   assert.match(syncReview, /className="stack-list"/);
   assert.match(accessPage, /className="stack-list/);
+  assert.match(identityApi, /"identity_login_with_credentials"/);
+  assert.match(identityApi, /"identity_complete_mfa"/);
+  for (const legacyCmd of ["identity_begin_login", "identity_complete_login", "identity_cancel_login"]) {
+    assert.doesNotMatch(identityApi, new RegExp(legacyCmd));
+  }
+  assert.match(accessPage, /<form\b/);
+  assert.match(accessPage, /autoComplete="username"/);
+  assert.match(accessPage, /autoComplete="current-password"/);
+  assert.match(accessPage, /autoComplete="one-time-code"/);
+  assert.match(accessPage, /inputMode="numeric"/);
+  assert.match(accessPage, /setPassword\(""\)/);
+  for (const iconName of ["Eye", "EyeSlash", "ShieldCheck"]) {
+    assert.match(accessPage, new RegExp(`\\b${iconName}\\b`));
+  }
+  for (const source of [accessPage, corePanel]) {
+    assert.doesNotMatch(source, /navegador externo/i);
+    assert.doesNotMatch(source, /\bKeycloak\b/i);
+  }
+  assert.match(css, /\.access-otp-input[\s\S]*?font-variant-numeric:\s*tabular-nums;/);
   assert.match(devicesPage, /data-table--cards/);
   assert.match(scheduleSettings, /data-table--cards/);
   assert.match(servicesPage, /data-table--cards/);

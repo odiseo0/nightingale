@@ -413,7 +413,7 @@ export default function PatientEditorPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Preparando el registro…</p>
       </div>
     );
@@ -788,7 +788,7 @@ export default function PatientEditorPage() {
             )}
             <button type="submit" className="btn btn--primary" disabled={saving}>
               {saving ? (
-                <><CircleNotch size={16} aria-hidden="true" /> Guardando…</>
+                <><CircleNotch size={16} className="spin" aria-hidden="true" /> Guardando…</>
               ) : editMode ? (
                 "Guardar cambios"
               ) : fromAppointment ? (

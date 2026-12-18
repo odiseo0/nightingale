@@ -31,6 +31,10 @@ pub struct AuthConfig {
     pub authorization_flow: AuthorizationFlow,
     #[serde(default)]
     pub pkce_method: PkceMethod,
+    #[serde(default)]
+    pub authentication_mode: Option<String>,
+    #[serde(default)]
+    pub mfa_supported: bool,
 }
 
 #[derive(Serialize)]
@@ -39,6 +43,58 @@ pub struct DeviceRegistration {
     pub device_name: String,
     pub client_version: String,
     pub local_schema_version: i64,
+}
+
+pub struct NativeLoginRequest {
+    pub identifier: String,
+    pub password: Secret,
+    pub device_name: String,
+    pub client_version: String,
+    pub local_schema_version: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeLoginWire<'a> {
+    identifier: &'a str,
+    password: &'a str,
+    device_name: &'a str,
+    client_version: &'a str,
+    local_schema_version: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeMfaRequest {
+    pub challenge_id: String,
+    pub code: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeLoginAuthenticated {
+    pub oidc_issuer: String,
+    pub oidc_subject: String,
+    pub display_name: String,
+    pub credential: DeviceTokenIssued,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum NativeLoginOutcome {
+    #[serde(rename_all = "camelCase")]
+    Authenticated {
+        oidc_issuer: String,
+        oidc_subject: String,
+        display_name: String,
+        credential: DeviceTokenIssued,
+    },
+    #[serde(rename_all = "camelCase")]
+    MfaRequired {
+        challenge_id: String,
+        methods: Vec<String>,
+        expires_at: String,
+    },
 }
 
 #[derive(Default, Deserialize)]
@@ -140,6 +196,50 @@ impl IdentityAPI<'_> {
                 Some(oidc_access),
                 Some(body),
             )
+            .await
+    }
+
+    pub async fn login_with_credentials(
+        &self,
+        request: &NativeLoginRequest,
+    ) -> APIResult<APIResponse<NativeLoginOutcome>> {
+        if request.identifier.trim().is_empty()
+            || request.password.expose().is_empty()
+            || request.device_name.trim().is_empty()
+            || request.client_version.trim().is_empty()
+            || request.local_schema_version < 1
+        {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        let wire = NativeLoginWire {
+            identifier: &request.identifier,
+            password: request.password.expose(),
+            device_name: &request.device_name,
+            client_version: &request.client_version,
+            local_schema_version: request.local_schema_version,
+        };
+        let body =
+            serde_json::to_vec(&wire).map_err(|_| APIFailure::local(APICode::ValidationError))?;
+
+        self.0
+            .request(Method::POST, "v1/auth/login", None, Some(body))
+            .await
+    }
+
+    pub async fn complete_login_mfa(
+        &self,
+        request: &NativeMfaRequest,
+    ) -> APIResult<APIResponse<NativeLoginAuthenticated>> {
+        if request.challenge_id.trim().is_empty() || request.code.trim().is_empty() {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        let body =
+            serde_json::to_vec(request).map_err(|_| APIFailure::local(APICode::ValidationError))?;
+
+        self.0
+            .request(Method::POST, "v1/auth/login/mfa", None, Some(body))
             .await
     }
 

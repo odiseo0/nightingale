@@ -1,0 +1,83 @@
+@media print {
+  .app-sidebar,
+  .app-topbar,
+  .phone-links,
+  .phone-sheet-backdrop,
+  .ng-toast-region,
+  .ng-toast-stack,
+  .vad-toc,
+  .vad-back-row,
+  .vad-hero-metrics,
+  .vad-kbd,
+  .vad-search-toolbar,
+  .vad-controls-bar,
+  .vad-pagination,
+  .vad-load-more-row,
+  .vad-notice-banner__close,
+  .vad-section-head > .btn,
+  .vad-table-action-col,
+  .vad-table-action-cell,
+  .clinical-profile-hub__nav,
+  .clinical-pair-tabs,
+  .chart-section-rail,
+  .chart-section-select,
+  .clinical-patient-bar .profile-actions,
+  .clinical-patient-bar .record-tabs,
+  .dental-tablist,
+  .pediatric-tabs,
+  .no-print {
+    display: none !important;
+  }
+
+  .app-content {
+    max-inline-size: none;
+    padding: 0;
+  }
+
+  .clinical-chart {
+    display: block;
+  }
+
+  .clinical-patient-bar {
+    position: static;
+  }
+
+  .data-table,
+  .measurement-table,
+  .ped-aapd-table {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    border-collapse: collapse;
+  }
+
+  .data-table th,
+  .data-table td,
+  .measurement-table th,
+  .measurement-table td,
+  .ped-aapd-table th,
+  .ped-aapd-table td {
+    overflow-wrap: break-word;
+  }
+
+  .inv-print-header {
+    display: grid;
+    gap: 4px;
+    margin-block-end: 12px;
+  }
+
+  .inv-print-only {
+    display: inline;
+  }
+
+  .detail-panel,
+  .table-scroll,
+  .vad-table-wrapper {
+    box-shadow: none;
+    border-color: var(--color-text-secondary);
+  }
+
+  .table-scroll,
+  .vad-table-wrapper {
+    overflow: visible;
+  }
+}

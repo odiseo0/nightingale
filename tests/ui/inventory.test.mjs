@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { readAppCss } from "./_css.mjs";
 import { activeWorkArea, breadcrumbFor } from "../../src/app/navigation.ts";
 import {
   buildItemUpdatePatch,
@@ -439,7 +440,7 @@ test("conteo rápido, lista de reposición, WhatsApp, rutas SyncReview e impresi
   assert.match(restockPage, /window\.print\(\)/);
   assert.match(restockPage, /Recibir pedido/);
 
-  const css = readFileSync("src/App.css", "utf8");
+  const css = readAppCss();
   assert.match(css, /@media print/);
 });
 

@@ -2,9 +2,8 @@ use crate::components::identity::application::*;
 use crate::components::{
     devices::activation::{CredentialFailure, DeviceCredentials},
     identity::{
-        api::IdentityAPI,
+        api::{DeviceTokenIssued, IdentityAPI, TokenType},
         domain::{AccessStatus, ClinicalLevel, ClinicalSection},
-        oidc::OidcSession,
     },
     sync::domain::OperationStatus,
 };
@@ -12,8 +11,10 @@ use crate::platform::http::APITransport;
 use crate::platform::secrets::{CredentialKey, CredentialKind, Secret, testing::MemorySecretStore};
 use crate::platform::test_api::TestApi;
 use crate::platform::{config::APIConfig, secrets::SecretStore};
-use crate::shared_kernel::{NightingaleError, id::AccountId};
-use crate::shared_kernel::{SystemClock, UuidV7Generator};
+use crate::shared_kernel::{
+    NightingaleError, SystemClock, UuidV7Generator,
+    id::{AccountId, DeviceId, OperationId, UserId},
+};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::sync::Mutex;
@@ -99,22 +100,23 @@ impl AuditStore {
         .unwrap()
     }
 
-    fn session(&self, config: &APIConfig) -> OidcSession {
-        let key = CredentialKey::new(
+    fn seed_device(&self, config: &APIConfig) {
+        let issued = DeviceTokenIssued {
+            access_token: Secret::new(API_TOKEN.into()).unwrap(),
+            token_id: OperationId::try_from(CORRELATION.to_owned()).unwrap(),
+            device_id: DeviceId::try_from(DEVICE.to_owned()).unwrap(),
+            user_id: UserId::try_from(USER.to_owned()).unwrap(),
+            issued_at: "2026-10-29T12:00:00Z".into(),
+            token_type: TokenType::Bearer,
+        };
+        DeviceCredentials {
             config,
-            "test-profile",
-            (ISSUER, SUBJECT),
-            None,
-            None,
-            CredentialKind::OidcAccess,
-        )
+            profile: "test-profile",
+            identity: (ISSUER, SUBJECT),
+            secrets: self,
+        }
+        .save_issued(issued)
         .unwrap();
-        self.write(&key, &Secret::new(OIDC_TOKEN.into()).unwrap())
-            .unwrap();
-
-        OidcSession::load(config, "test-profile", (ISSUER, SUBJECT), self)
-            .unwrap()
-            .unwrap()
     }
 
     fn token_writes(&self, config: &APIConfig) -> usize {
@@ -230,23 +232,13 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
         let post_count = Arc::new(AtomicUsize::new(0));
         let posts = post_count.clone();
         let data = database.clone();
-        let server = TestApi::new(9, move |request| {
+        let server = TestApi::new(8, move |request| {
             assert!(
                 data.try_lock().is_ok(),
                 "una petición mantiene el mutex SQLite"
             );
             let endpoint = path(request);
 
-            if endpoint == "/v1/auth/device-tokens" {
-                assert!(
-                    request
-                        .to_ascii_lowercase()
-                        .contains(&format!("authorization: bearer {OIDC_TOKEN}"))
-                );
-                assert_eq!(body(request)["localSchemaVersion"], 31);
-
-                return (201, issue());
-            }
             assert!(
                 request
                     .to_ascii_lowercase()
@@ -288,9 +280,14 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
         let config = APIConfig::parse(&server.url).unwrap();
         let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
         let store = AuditStore::default();
-        let session = store.session(&config);
+        store.seed_device(&config);
         let access = engine(&config, &http, &store, &database)
-            .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+            .activate(
+                (ISSUER, SUBJECT),
+                &account(),
+                &UuidV7Generator,
+                &SystemClock,
+            )
             .await
             .unwrap();
         assert_eq!(access.status, AccessStatus::Active);
@@ -341,7 +338,12 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
             ClinicalLevel::None
         );
         let access = service
-            .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+            .activate(
+                (ISSUER, SUBJECT),
+                &account(),
+                &UuidV7Generator,
+                &SystemClock,
+            )
             .await
             .unwrap();
         assert_eq!(access.status, AccessStatus::Active);
@@ -353,7 +355,7 @@ fn activation_registers_only_self_reuses_secret_and_survives_reopen() {
                 .iter()
                 .filter(|request| path(request) == "/v1/auth/device-tokens")
                 .count(),
-            1
+            0
         );
         service.logout((ISSUER, SUBJECT)).unwrap();
         assert!(
@@ -390,12 +392,8 @@ fn lost_registration_response_reuses_same_id_and_fingerprint_after_restart() {
         let expected = seed_intention(&database);
         let posts = Arc::new(AtomicUsize::new(0));
         let post_counter = posts.clone();
-        let server = TestApi::new(10, move |request| {
+        let server = TestApi::new(9, move |request| {
             let endpoint = path(request);
-
-            if endpoint == "/v1/auth/device-tokens" {
-                return (201, issue());
-            }
 
             if endpoint == "/v1/me" {
                 return (200, me(SUBJECT));
@@ -428,11 +426,16 @@ fn lost_registration_response_reuses_same_id_and_fingerprint_after_restart() {
         let config = APIConfig::parse(&server.url).unwrap();
         let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
         let store = AuditStore::default();
-        let session = store.session(&config);
+        store.seed_device(&config);
 
         assert!(matches!(
             engine(&config, &http, &store, &database)
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock
+                )
                 .await,
             Err(ActivationFailure::Remote(_))
         ));
@@ -442,7 +445,12 @@ fn lost_registration_response_reuses_same_id_and_fingerprint_after_restart() {
         let database = db.open();
         assert_eq!(
             engine(&config, &http, &store, &database)
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock
+                )
                 .await
                 .unwrap()
                 .status,
@@ -470,8 +478,7 @@ fn revoked_and_inactive_access_stop_registration_and_keep_outbox() {
             let db = Database::new();
             let database = db.open();
             let expected = seed_intention(&database);
-            let server = TestApi::new(4, move |request| match path(request) {
-                "/v1/auth/device-tokens" => (201, issue()),
+            let server = TestApi::new(3, move |request| match path(request) {
                 "/v1/me" => (200, me(SUBJECT)),
                 endpoint if endpoint.starts_with("/v1/accounts?") => (200, accounts(ACCOUNT, 1)),
                 endpoint if endpoint.ends_with("/access") => (200, access(status)),
@@ -480,10 +487,15 @@ fn revoked_and_inactive_access_stop_registration_and_keep_outbox() {
             let config = APIConfig::parse(&server.url).unwrap();
             let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
             let store = AuditStore::default();
-            let session = store.session(&config);
+            store.seed_device(&config);
             let service = engine(&config, &http, &store, &database);
             let current = service
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
                 .await
                 .unwrap();
             assert!(!current.allows_offline("RegisterPatient"));
@@ -496,7 +508,7 @@ fn revoked_and_inactive_access_stop_registration_and_keep_outbox() {
                 current.status
             );
             assert_intention(&database, &expected);
-            assert_eq!(server.finish().len(), 4);
+            assert_eq!(server.finish().len(), 3);
         }
     });
 }
@@ -510,13 +522,9 @@ fn online_denial_invalidates_cached_grants_without_deleting_intentions() {
             let expected = seed_intention(&database);
             let denied = Arc::new(AtomicBool::new(false));
             let deny = denied.clone();
-            let count = if status == 401 { 5 } else { 7 };
+            let count = if status == 401 { 4 } else { 6 };
             let server = TestApi::new(count, move |request| {
                 let endpoint = path(request);
-
-                if endpoint == "/v1/auth/device-tokens" {
-                    return (201, issue());
-                }
 
                 if endpoint == "/v1/me" {
                     return if deny.load(Ordering::Relaxed) && status == 401 {
@@ -544,18 +552,28 @@ fn online_denial_invalidates_cached_grants_without_deleting_intentions() {
             let config = APIConfig::parse(&server.url).unwrap();
             let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
             let store = AuditStore::default();
-            let session = store.session(&config);
+            store.seed_device(&config);
             let service = engine(&config, &http, &store, &database);
             assert!(
                 service
-                    .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                    .activate(
+                        (ISSUER, SUBJECT),
+                        &account(),
+                        &UuidV7Generator,
+                        &SystemClock
+                    )
                     .await
                     .unwrap()
                     .allows_offline("RegisterPatient")
             );
             denied.store(true, Ordering::Relaxed);
             let failure = service
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
                 .await
                 .err()
                 .unwrap();
@@ -576,10 +594,17 @@ fn online_denial_invalidates_cached_grants_without_deleting_intentions() {
 
 #[test]
 fn one_time_issuance_is_not_repeated_after_lost_response_or_secret_write_failure() {
+    use crate::components::identity::api::DeviceRegistration;
+
     tauri::async_runtime::block_on(async {
+        let registration = DeviceRegistration {
+            device_name: "Equipo de prueba".into(),
+            client_version: "0.1.0".into(),
+            local_schema_version: 31,
+        };
+        let oidc = Secret::new(OIDC_TOKEN.into()).unwrap();
+
         for lost in [true, false] {
-            let db = Database::new();
-            let database = db.open();
             let server = TestApi::new(1, move |request| {
                 assert_eq!(path(request), "/v1/auth/device-tokens");
 
@@ -592,31 +617,26 @@ fn one_time_issuance_is_not_repeated_after_lost_response_or_secret_write_failure
             let config = APIConfig::parse(&server.url).unwrap();
             let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
             let store = AuditStore::default();
-            let session = store.session(&config);
 
             if !lost {
                 *store.fail.lock().unwrap() = Some(AuditStore::token_key(&config));
             }
 
-            assert!(
-                engine(&config, &http, &store, &database)
-                    .activate(&session, &account(), &UuidV7Generator, &SystemClock)
-                    .await
-                    .is_err()
-            );
+            let creds = DeviceCredentials {
+                config: &config,
+                profile: "test-profile",
+                identity: (ISSUER, SUBJECT),
+                secrets: &store,
+            };
 
-            drop(database);
+            assert!(creds.ensure(&http, &oidc, &registration).await.is_err());
 
-            let database = db.open();
-            let failure = engine(&config, &http, &store, &database)
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+            let failure = creds
+                .ensure(&http, &oidc, &registration)
                 .await
                 .err()
                 .unwrap();
-            assert!(matches!(
-                failure,
-                ActivationFailure::Credential(CredentialFailure::RecoveryRequired)
-            ));
+            assert!(matches!(failure, CredentialFailure::RecoveryRequired));
             assert_eq!(store.token_writes(&config), usize::from(!lost));
             server.finish();
         }
@@ -628,8 +648,7 @@ fn duplicate_rejection_stays_rejected_and_never_gets_a_new_operation_id() {
     tauri::async_runtime::block_on(async {
         let db = Database::new();
         let database = db.open();
-        let server = TestApi::new(8, move |request| match path(request) {
-            "/v1/auth/device-tokens" => (201, issue()),
+        let server = TestApi::new(7, move |request| match path(request) {
             "/v1/me" => (200, me(SUBJECT)),
             endpoint if endpoint.starts_with("/v1/accounts?") => (200, accounts(ACCOUNT, 1)),
             endpoint if endpoint.ends_with("/access") => (200, access("registration_required")),
@@ -641,11 +660,16 @@ fn duplicate_rejection_stays_rejected_and_never_gets_a_new_operation_id() {
         let config = APIConfig::parse(&server.url).unwrap();
         let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
         let store = AuditStore::default();
-        let session = store.session(&config);
+        store.seed_device(&config);
         let service = engine(&config, &http, &store, &database);
         assert!(matches!(
             service
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock
+                )
                 .await,
             Err(ActivationFailure::RegistrationFailed {
                 status: OperationStatus::Rejected,
@@ -654,7 +678,12 @@ fn duplicate_rejection_stays_rejected_and_never_gets_a_new_operation_id() {
         ));
         assert!(matches!(
             service
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock
+                )
                 .await,
             Err(ActivationFailure::RegistrationReview)
         ));
@@ -681,9 +710,8 @@ fn rejects_identity_and_account_scope_mismatches_before_registration() {
             let db = Database::new();
             let database = db.open();
             let expected = seed_intention(&database);
-            let count = if wrong_identity { 2 } else { 4 };
+            let count = if wrong_identity { 1 } else { 3 };
             let server = TestApi::new(count, move |request| match path(request) {
-                "/v1/auth/device-tokens" => (201, issue()),
                 "/v1/me" => (
                     200,
                     me(if wrong_identity {
@@ -703,11 +731,16 @@ fn rejects_identity_and_account_scope_mismatches_before_registration() {
             let config = APIConfig::parse(&server.url).unwrap();
             let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
             let store = AuditStore::default();
-            let session = store.session(&config);
+            store.seed_device(&config);
             let service = engine(&config, &http, &store, &database);
             assert!(matches!(
                 service
-                    .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                    .activate(
+                        (ISSUER, SUBJECT),
+                        &account(),
+                        &UuidV7Generator,
+                        &SystemClock
+                    )
                     .await,
                 Err(ActivationFailure::IdentityMismatch)
             ));
@@ -729,9 +762,8 @@ fn account_selection_reads_later_pages_and_rejects_missing_membership() {
         for visible in [true, false] {
             let db = Database::new();
             let database = db.open();
-            let server = TestApi::new(if visible { 5 } else { 3 }, move |request| {
+            let server = TestApi::new(if visible { 4 } else { 2 }, move |request| {
                 match path(request) {
-                    "/v1/auth/device-tokens" => (201, issue()),
                     "/v1/me" => (200, me(SUBJECT)),
                     "/v1/accounts?page=1&shows=100" => {
                         if visible {
@@ -748,10 +780,15 @@ fn account_selection_reads_later_pages_and_rejects_missing_membership() {
             let config = APIConfig::parse(&server.url).unwrap();
             let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
             let store = AuditStore::default();
-            let session = store.session(&config);
+            store.seed_device(&config);
             let service = engine(&config, &http, &store, &database);
             let result = service
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
                 .await;
             if visible {
                 assert!(result.unwrap().allows_offline("RegisterPatient"));
@@ -770,8 +807,7 @@ fn logout_during_activation_reports_busy_and_does_not_remove_the_token() {
         let database = db.open();
         let store = Arc::new(AuditStore::default());
         let secrets = store.clone();
-        let server = TestApi::new(4, move |request| match path(request) {
-            "/v1/auth/device-tokens" => (201, issue()),
+        let server = TestApi::new(3, move |request| match path(request) {
             "/v1/me" => {
                 let host = request
                     .lines()
@@ -797,11 +833,16 @@ fn logout_during_activation_reports_busy_and_does_not_remove_the_token() {
         });
         let config = APIConfig::parse(&server.url).unwrap();
         let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
-        let session = store.session(&config);
+        store.seed_device(&config);
         let service = engine(&config, &http, &store, &database);
         assert_eq!(
             service
-                .activate(&session, &account(), &UuidV7Generator, &SystemClock)
+                .activate(
+                    (ISSUER, SUBJECT),
+                    &account(),
+                    &UuidV7Generator,
+                    &SystemClock
+                )
                 .await
                 .unwrap()
                 .status,
@@ -819,11 +860,11 @@ fn logout_during_activation_reports_busy_and_does_not_remove_the_token() {
 }
 
 #[test]
-#[ignore = "requires development API/OIDC, native secret store, browser and an account ID"]
+#[ignore = "requires development API, native secret store, credentials and an account ID"]
 fn manual_c02_activation_and_local_logout() {
     tauri::async_runtime::block_on(async {
         use crate::{
-            components::identity::oidc::{LoginCancellation, OidcProvider, SystemBrowser},
+            components::identity::api::{NativeLoginOutcome, NativeLoginRequest},
             platform::secrets::NativeSecretStore,
         };
         let config = APIConfig::from_environment().unwrap();
@@ -832,19 +873,47 @@ fn manual_c02_activation_and_local_logout() {
                 .expect("falta el ID no secreto de la cuenta de desarrollo"),
         )
         .unwrap();
+        let identifier = std::env::var("NIGHTINGALE_TEST_IDENTIFIER")
+            .expect("falta el identificador de la cuenta de desarrollo");
+        let password = Secret::new(
+            std::env::var("NIGHTINGALE_TEST_PASSWORD")
+                .expect("falta la contraseña de la cuenta de desarrollo"),
+        )
+        .unwrap();
         let http =
             APITransport::new(APIConfig::parse(config.base_url().as_str()).unwrap()).unwrap();
-        let auth = IdentityAPI(&http).auth_config().await.unwrap().value;
-        let provider = OidcProvider::discover(&auth, &http).await.unwrap();
-        let attempt = provider.begin(&SystemBrowser).unwrap();
-        let session = provider
-            .complete(attempt, LoginCancellation::default(), &http)
+        let NativeLoginOutcome::Authenticated {
+            oidc_issuer,
+            oidc_subject,
+            credential,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier,
+                password,
+                device_name: "Nightingale manual C02".into(),
+                client_version: config.client_version().into(),
+                local_schema_version: 31,
+            })
             .await
-            .unwrap();
+            .unwrap()
+            .value
+        else {
+            panic!("manual_c02_activation_and_local_logout requiere usuario sin MFA");
+        };
         let db = Database::new();
         let database = db.open();
         let store = NativeSecretStore;
         let profile = format!("manual-c02-{}", uuid::Uuid::now_v7());
+        let saved = DeviceCredentials {
+            config: &config,
+            profile: &profile,
+            identity: (&oidc_issuer, &oidc_subject),
+            secrets: &store,
+        }
+        .save_issued(credential)
+        .unwrap();
+        drop(saved);
         let service = AccountActivation {
             config: &config,
             profile: &profile,
@@ -853,9 +922,14 @@ fn manual_c02_activation_and_local_logout() {
             database: &database,
         };
         let result = service
-            .activate(&session, &account, &UuidV7Generator, &SystemClock)
+            .activate(
+                (&oidc_issuer, &oidc_subject),
+                &account,
+                &UuidV7Generator,
+                &SystemClock,
+            )
             .await;
-        let cleanup = service.logout((session.issuer(), session.subject()));
+        let cleanup = service.logout((&oidc_issuer, &oidc_subject));
         cleanup.unwrap();
         let access = result.unwrap();
         assert_eq!(access.status, AccessStatus::Active);
@@ -865,7 +939,7 @@ fn manual_c02_activation_and_local_logout() {
         );
         assert!(
             service
-                .cached_access((session.issuer(), session.subject()), &account)
+                .cached_access((&oidc_issuer, &oidc_subject), &account)
                 .unwrap()
                 .is_none()
         );

@@ -108,7 +108,7 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
 
       {loading ? (
         <p className="muted">
-          <CircleNotch size={14} aria-hidden="true" /> Evaluando esquema de vacunación...
+          <CircleNotch size={14} className="spin" aria-hidden="true" /> Evaluando esquema de vacunación...
         </p>
       ) : error ? (
         <p className="notice" role="alert">
@@ -142,7 +142,7 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
             role="region"
             aria-labelledby="pediatric-immunization-table-caption"
           >
-            <table className="measurement-table">
+            <table className="measurement-table data-table--cards">
               <caption
                 id="pediatric-immunization-table-caption"
                 className="sr-only"
@@ -166,17 +166,17 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
                   };
                   return (
                     <tr key={item.antigen}>
-                      <td>{item.label}</td>
-                      <td className="tabular-nums">
+                      <th scope="row">{item.label}</th>
+                      <td className="tabular-nums" data-label="Dosis">
                         {item.validDosesRecorded}/{item.targetDoses}
                       </td>
-                      <td>
+                      <td data-label="Estado">
                         <span className="badge" data-tone={meta.tone}>
                           <SeriesIcon kind={meta.kind} />
                           {meta.label}
                         </span>
                       </td>
-                      <td>{item.note}</td>
+                      <td data-label="Orientación">{item.note}</td>
                     </tr>
                   );
                 })}

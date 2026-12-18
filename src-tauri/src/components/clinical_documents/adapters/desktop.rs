@@ -272,7 +272,7 @@ pub async fn execute_lifecycle(
 ) -> Result<OnlineDocumentMutationResult> {
     let mut result = {
         let session = app.state::<DesktopSession>();
-        let _gate = session.gate.lock().await;
+        let _gate = session.gate.read().await;
         let (http, cred, access) = load_online_context(&app)?;
         let remote = OnlineClinicalDocuments {
             http: &http,
@@ -352,7 +352,7 @@ pub async fn get_history(
     shows: u16,
 ) -> Result<ClinicalDocumentPage<ClinicalDocumentHistoryEntry>> {
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let (http, cred, access) = load_online_context(&app)?;
     let remote = OnlineClinicalDocuments {
         http: &http,
@@ -368,7 +368,7 @@ pub async fn download_artifact(
     copy_kind: CopyKind,
 ) -> Result<DownloadedDocumentArtifact> {
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let (http, cred, access) = load_online_context(&app)?;
     let remote = OnlineClinicalDocuments {
         http: &http,
@@ -406,7 +406,7 @@ pub async fn retry_artifact(
 ) -> Result<ClinicalDocumentArtifact> {
     let artifact = {
         let session = app.state::<DesktopSession>();
-        let _gate = session.gate.lock().await;
+        let _gate = session.gate.read().await;
         let (http, cred, access) = load_online_context(&app)?;
         let remote = OnlineClinicalDocuments {
             http: &http,
@@ -427,7 +427,7 @@ pub async fn create_grant(
     operation_id: Option<OperationId>,
 ) -> Result<DocumentGrantIssued> {
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     {
         let database = app.state::<Mutex<Connection>>();
         let connection = lock_db(&database)?;
@@ -459,7 +459,7 @@ pub async fn list_grants(
     document_id: String,
 ) -> Result<ClinicalDocumentPage<DocumentGrant>> {
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let (http, cred, access) = load_online_context(&app)?;
     let remote = OnlineClinicalDocuments {
         http: &http,
@@ -471,7 +471,7 @@ pub async fn list_grants(
 
 pub async fn revoke_grant(app: AppHandle, grant_id: String) -> Result<DocumentGrant> {
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let (http, cred, access) = load_online_context(&app)?;
     let remote = OnlineClinicalDocuments {
         http: &http,

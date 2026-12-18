@@ -13,10 +13,9 @@
 use crate::components::{
     devices::activation::{DeviceCredential, DeviceCredentials},
     identity::{
-        api::{DeviceRegistration, IdentityAPI},
+        api::{IdentityAPI, NativeLoginOutcome, NativeLoginRequest},
         application::AccountActivation,
         domain::AccessRole,
-        oidc::{LoginCancellation, OidcProvider, SystemBrowser},
         repository::SqliteAccessStore,
     },
     patients::{
@@ -30,7 +29,11 @@ use crate::components::{
     projector::DesktopProjector,
     sync::coordinator::{CycleOutcome, CycleTrigger, SyncCoordinator, SyncEngine},
 };
-use crate::platform::{config::APIConfig, http::APITransport, secrets::testing::MemorySecretStore};
+use crate::platform::{
+    config::APIConfig,
+    http::APITransport,
+    secrets::{Secret, testing::MemorySecretStore},
+};
 use crate::shared_kernel::{SystemClock, UuidV7Generator, id::AccountId};
 
 struct TestDatabase {
@@ -79,31 +82,59 @@ async fn cycle(
 }
 
 #[test]
-#[ignore = "creates a synthetic minor, contact and conflict in development; requires NIGHTINGALE_API_BASE_URL and browser login"]
+#[ignore = "creates a synthetic minor, contact and conflict in development; requires NIGHTINGALE_API_BASE_URL and credentials"]
 fn manual_p17_responsible_contact_flow_with_two_devices() {
     tauri::async_runtime::block_on(async {
         let config = APIConfig::from_environment().unwrap();
         let http =
             APITransport::new(APIConfig::parse(config.base_url().as_str()).unwrap()).unwrap();
-        let auth = IdentityAPI(&http).auth_config().await.unwrap().value;
-        let provider = OidcProvider::discover(&auth, &http).await.unwrap();
-        let attempt = provider.begin(&SystemBrowser).unwrap();
-        let session = provider
-            .complete(attempt, LoginCancellation::default(), &http)
+        let identifier = std::env::var("NIGHTINGALE_TEST_IDENTIFIER")
+            .expect("indique NIGHTINGALE_TEST_IDENTIFIER");
+        let password_raw =
+            std::env::var("NIGHTINGALE_TEST_PASSWORD").expect("indique NIGHTINGALE_TEST_PASSWORD");
+        let NativeLoginOutcome::Authenticated {
+            oidc_issuer,
+            oidc_subject,
+            credential: issued_a,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier: identifier.clone(),
+                password: Secret::new(password_raw.clone()).unwrap(),
+                device_name: "Patients core synthetic probe A".into(),
+                client_version: config.client_version().into(),
+                local_schema_version: 7,
+            })
             .await
-            .unwrap();
-        let identity = (session.issuer(), session.subject());
+            .unwrap()
+            .value
+        else {
+            panic!("manual_p17 requiere usuario sin MFA");
+        };
+        let NativeLoginOutcome::Authenticated {
+            credential: issued_b,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier,
+                password: Secret::new(password_raw).unwrap(),
+                device_name: "Patients core synthetic probe B".into(),
+                client_version: config.client_version().into(),
+                local_schema_version: 7,
+            })
+            .await
+            .unwrap()
+            .value
+        else {
+            panic!("manual_p17 requiere usuario sin MFA");
+        };
+        let identity = (oidc_issuer.as_str(), oidc_subject.as_str());
         let profiles = [
             format!("patients-a-{}", uuid::Uuid::now_v7()),
             format!("patients-b-{}", uuid::Uuid::now_v7()),
         ];
         let secrets_a = MemorySecretStore::default();
         let secrets_b = MemorySecretStore::default();
-        let registration = DeviceRegistration {
-            device_name: "Patients core synthetic probe".into(),
-            client_version: config.client_version().into(),
-            local_schema_version: 7,
-        };
         drop(
             DeviceCredentials {
                 config: &config,
@@ -111,8 +142,17 @@ fn manual_p17_responsible_contact_flow_with_two_devices() {
                 identity,
                 secrets: &secrets_a,
             }
-            .ensure(&http, session.access_token(), &registration)
-            .await
+            .save_issued(issued_a)
+            .unwrap(),
+        );
+        drop(
+            DeviceCredentials {
+                config: &config,
+                profile: &profiles[1],
+                identity,
+                secrets: &secrets_b,
+            }
+            .save_issued(issued_b)
             .unwrap(),
         );
         let cred_a = DeviceCredentials {
@@ -143,7 +183,7 @@ fn manual_p17_responsible_contact_flow_with_two_devices() {
             secrets: &secrets_a,
             database: &database_a.data,
         }
-        .activate(&session, &account, &UuidV7Generator, &SystemClock)
+        .activate(identity, &account, &UuidV7Generator, &SystemClock)
         .await
         .unwrap();
         let access_b = AccountActivation {
@@ -153,7 +193,7 @@ fn manual_p17_responsible_contact_flow_with_two_devices() {
             secrets: &secrets_b,
             database: &database_b.data,
         }
-        .activate(&session, &account, &UuidV7Generator, &SystemClock)
+        .activate(identity, &account, &UuidV7Generator, &SystemClock)
         .await
         .unwrap();
         let cred_b = DeviceCredentials {

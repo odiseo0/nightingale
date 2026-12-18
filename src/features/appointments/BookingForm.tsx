@@ -507,7 +507,7 @@ export default function BookingForm({
   if (phase === "loading" || !civil) {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Preparando la reserva…</p>
       </div>
     );
@@ -685,7 +685,7 @@ export default function BookingForm({
           <button type="submit" className="btn btn--primary" disabled={saving}>
             {saving ? (
               <>
-                <CircleNotch size={16} aria-hidden="true" />
+                <CircleNotch size={16} className="spin" aria-hidden="true" />
                 Guardando…
               </>
             ) : (

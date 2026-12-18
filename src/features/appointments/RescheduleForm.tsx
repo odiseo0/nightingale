@@ -261,7 +261,7 @@ export default function RescheduleForm({
         <div className="booking-availability">
           {availability.status === "loading" && (
             <p className="small muted" role="status">
-              <CircleNotch size={16} aria-hidden="true" /> Consultando horarios disponibles…
+              <CircleNotch size={16} className="spin" aria-hidden="true" /> Consultando horarios disponibles…
             </p>
           )}
 
@@ -368,7 +368,7 @@ export default function RescheduleForm({
         <button type="submit" className="btn btn--primary" disabled={saving}>
           {saving ? (
             <>
-              <CircleNotch size={16} aria-hidden="true" />
+              <CircleNotch size={16} className="spin" aria-hidden="true" />
               Guardando…
             </>
           ) : (

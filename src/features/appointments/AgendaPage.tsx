@@ -395,7 +395,7 @@ export default function AgendaPage() {
   if (session === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Preparando la agenda…</p>
       </div>
     );
@@ -584,7 +584,7 @@ export default function AgendaPage() {
         <section className="schedule" aria-labelledby="page-title">
           {initialLoading && rows === null && !error && (
             <div className="state-block" role="status">
-              <CircleNotch size={24} aria-hidden="true" />
+              <CircleNotch size={24} className="spin" aria-hidden="true" />
               <p>Cargando citas…</p>
             </div>
           )}

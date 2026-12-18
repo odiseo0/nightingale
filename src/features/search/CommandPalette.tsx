@@ -195,7 +195,7 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
           )}
           {canSearch && state === "loading" && (
             <p className="muted" role="status">
-              <CircleNotch size={16} aria-hidden="true" /> Buscando…
+              <CircleNotch size={16} className="spin" aria-hidden="true" /> Buscando…
             </p>
           )}
           {canSearch && state === "error" && (

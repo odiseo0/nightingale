@@ -139,7 +139,7 @@ export function EmitDocumentModal({
                   onClick={() => void handleCheckOperation()}
                 >
                   {checkingOp ? (
-                    <CircleNotch size={14} aria-hidden="true" />
+                    <CircleNotch size={14} className="spin" aria-hidden="true" />
                   ) : (
                     <ArrowsClockwise size={14} aria-hidden="true" />
                   )}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { readAppCss } from "./_css.mjs";
 import test from "node:test";
 import {
   computeEndClock,
@@ -252,7 +253,7 @@ test("appointment-helpers: computeAppointmentActions enforces time, grace, and c
 });
 
 test("DESIGN.md / MWG guards: App.css has no pure white and AppointmentDetail keeps silent sync", () => {
-  const css = readFileSync("src/App.css", "utf8");
+  const css = readAppCss();
   assert.equal(/#fff\b|#ffffff\b/i.test(css), false, "No pure white allowed in App.css");
 
   const detail = readFileSync("src/features/appointments/AppointmentDetail.tsx", "utf8");
@@ -279,7 +280,7 @@ test("UI/UX upgrades: custom TimePicker, non-resizable booking textarea, fixed-f
   assert.match(timePicker, /popover="auto"/);
   assert.match(timePicker, /formatDisplayTime24or12/);
 
-  const css = readFileSync("src/App.css", "utf8");
+  const css = readAppCss();
   assert.doesNotMatch(css, /resize:\s*vertical/);
   assert.match(css, /\.booking-reason\s*\{[^}]*resize:\s*none;/);
 
@@ -329,10 +330,13 @@ test("UI/UX upgrades: custom TimePicker, non-resizable booking textarea, fixed-f
 
   for (const rel of [
     "src/features/clinical/ClinicalDentalModals.tsx",
-    "src/features/clinical/ClinicalDentalSessionsAndLabPanel.tsx",
+    "src/features/clinical/ClinicalDentalLabPanel.tsx",
+    "src/features/clinical/ClinicalPeriodontogramPanel.tsx",
     "src/features/clinical/ClinicalPediatricDentistryPanel.tsx",
     "src/features/clinical/ClinicalBackgroundModals.tsx",
-    "src/features/clinical/ClinicalCarePlanModals.tsx",
+    "src/features/clinical/CarePlanCoreModals.tsx",
+    "src/features/clinical/CareGoalModals.tsx",
+    "src/features/clinical/CareActionAndReviewModals.tsx",
     "src/features/clinical/ClinicalMedicationModals.tsx",
     "src/features/clinical/ClinicalRiskModals.tsx",
     "src/features/clinical/ClinicalSpecialtyModals.tsx",

@@ -293,7 +293,9 @@ impl SyncEngine<'_> {
                 } else if matches!(error.status, Some(429 | 503))
                     || matches!(
                         error.code,
-                        APICode::TemporaryFailure | APICode::ServiceUnavailable
+                        APICode::TemporaryFailure
+                            | APICode::ServiceUnavailable
+                            | APICode::DependencyUnavailable
                     )
                 {
                     CycleOutcome::RetryWaiting

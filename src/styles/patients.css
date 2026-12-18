@@ -1,0 +1,537 @@
+/* ---- C06 · Directorio de pacientes y resumen administrativo ---- */
+
+.quiet-text {
+  color: var(--color-text-tertiary);
+}
+
+.patient-directory {
+  container: patient-directory / inline-size;
+}
+
+.directory-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-block-end: 12px;
+}
+
+.directory-search {
+  display: flex;
+  align-items: center;
+  flex: 0 1 25rem;
+  gap: 8px;
+  min-inline-size: 0;
+  padding-inline-start: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+}
+
+.directory-search > span {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: var(--type-small);
+  font-weight: 600;
+}
+
+.directory-search:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.directory-search input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 38px;
+  padding: 6px 10px 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  outline: none;
+}
+
+.directory-search input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.directory-filter-wrap {
+  position: relative;
+}
+
+.directory-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  z-index: 20;
+  min-inline-size: 12rem;
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-dialog);
+}
+
+.directory-menu-option.btn {
+  justify-content: flex-start;
+  text-align: start;
+  inline-size: 100%;
+  border: 0;
+  min-block-size: 36px;
+}
+
+.directory-menu-option.btn[aria-pressed="true"],
+.directory-menu-option.btn[aria-checked="true"] {
+  color: var(--color-on-accent-soft);
+  background: var(--color-accent-soft);
+}
+
+.directory-more.btn {
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  padding-inline: 8px;
+  justify-content: center;
+}
+
+.directory-table-wrap {
+  min-inline-size: 0;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  overflow: visible;
+}
+
+.directory-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: start;
+}
+
+.directory-table :is(th, td) {
+  padding: 8px 12px;
+  text-align: start;
+  vertical-align: middle;
+  border-block-end: 1px solid var(--color-border);
+}
+
+.directory-table thead th {
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  font-size: var(--type-small);
+  font-weight: 600;
+}
+
+.directory-table thead th:first-child {
+  border-start-start-radius: calc(var(--radius-panel) - 1px);
+}
+
+.directory-table thead th:last-child {
+  border-start-end-radius: calc(var(--radius-panel) - 1px);
+}
+
+.directory-table tbody tr:last-child > :first-child {
+  border-end-start-radius: calc(var(--radius-panel) - 1px);
+}
+
+.directory-table tbody tr:last-child > :last-child {
+  border-end-end-radius: calc(var(--radius-panel) - 1px);
+}
+
+.directory-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.directory-table tbody th {
+  font-weight: 400;
+}
+
+.patient-link {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  max-inline-size: 100%;
+  text-align: start;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  text-decoration: none;
+}
+
+.table-name {
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .directory-table tbody tr:hover {
+    background: var(--color-bg);
+  }
+
+  .patient-link:hover {
+    color: var(--color-on-accent-soft);
+  }
+
+  .patient-link:hover .table-name {
+    text-decoration: underline;
+  }
+}
+
+.directory-table .directory-contact {
+  overflow-wrap: anywhere;
+}
+
+.directory-next {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.directory-next.is-today {
+  color: var(--color-on-accent-soft);
+}
+
+.directory-table .directory-history {
+  white-space: nowrap;
+}
+
+.directory-table .directory-action {
+  text-align: end;
+}
+
+.directory-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block-start: 12px;
+}
+
+.directory-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.directory-pager .btn {
+  min-inline-size: 32px;
+  justify-content: center;
+}
+
+.pager-page.btn[aria-current="page"] {
+  color: var(--color-on-accent-soft);
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.pager-gap {
+  padding-inline: 4px;
+  color: var(--color-text-tertiary);
+}
+
+.directory-compact-contact,
+.directory-compact-appointment {
+  display: none;
+}
+
+@container patient-directory (max-width: 56rem) {
+  .directory-table .directory-history {
+    display: none;
+  }
+}
+
+@container patient-directory (max-width: 44rem) {
+  .directory-table .directory-upcoming {
+    display: none;
+  }
+
+  .directory-compact-appointment {
+    display: block;
+    margin-block-start: 6px;
+    margin-inline-start: 40px;
+  }
+
+  .directory-compact-appointment .directory-next {
+    font-size: var(--type-small);
+  }
+}
+
+@container patient-directory (max-width: 32rem) {
+  .directory-search {
+    flex-basis: 100%;
+  }
+
+  .directory-search input,
+  .directory-more.btn,
+  .directory-pager .btn {
+    min-block-size: 44px;
+  }
+
+  .directory-more.btn,
+  .directory-pager .btn {
+    min-inline-size: 44px;
+  }
+
+  .directory-table :is(th, td) {
+    padding-inline: 8px;
+  }
+
+  .directory-table thead {
+    display: none;
+  }
+
+  .directory-table tbody tr:first-child th:first-child {
+    border-start-start-radius: calc(var(--radius-panel) - 1px);
+  }
+
+  .directory-table tbody tr:first-child td:last-child {
+    border-start-end-radius: calc(var(--radius-panel) - 1px);
+  }
+
+  .directory-table .directory-contact {
+    display: none;
+  }
+
+  .directory-table td.directory-action {
+    vertical-align: top;
+  }
+
+  .directory-compact-contact,
+  .directory-compact-appointment {
+    margin-inline-start: 0;
+  }
+
+  .directory-compact-contact {
+    display: block;
+    margin-block-start: 4px;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ---- Ficha administrativa del paciente (Open Design) ---- */
+
+.patient-profile {
+  display: grid;
+  gap: 16px;
+}
+
+.profile-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.profile-header .toolbar {
+  align-items: center;
+}
+
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.profile-identity .avatar {
+  inline-size: 48px;
+  block-size: 48px;
+  font-size: var(--type-mid);
+}
+
+.profile-identity h1 {
+  margin: 0;
+  font-size: var(--type-page);
+  overflow-wrap: anywhere;
+}
+
+.profile-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 4px;
+}
+
+.record-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-block-end: 1px solid var(--color-border);
+  margin-block-end: 8px;
+}
+
+.record-tab {
+  border: 0;
+  border-block-end: 2px solid transparent;
+  padding: 8px 4px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 600;
+  min-block-size: 40px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.record-tab[aria-pressed="true"] {
+  color: var(--color-on-accent-soft);
+  border-color: var(--color-accent);
+}
+
+.profile-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.profile-section h2 {
+  margin: 0 0 12px;
+  font-size: var(--type-mid);
+}
+
+.profile-next.has-visit {
+  border-color: var(--color-border);
+}
+
+.profile-next-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.profile-next-info {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.profile-next-hours {
+  font-family: var(--font-display);
+  font-size: var(--type-section);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.profile-visit-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-extra {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.profile-extra summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  font-size: var(--type-small);
+  font-weight: 600;
+}
+
+.facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.facts > div {
+  display: grid;
+  gap: 2px;
+}
+
+.facts dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-small);
+  color: var(--color-text-tertiary);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.profile-responsibles {
+  margin-block-start: 16px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--color-border);
+  display: grid;
+  gap: 8px;
+}
+
+.profile-responsibles h3 {
+  margin: 0;
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.profile-responsible p {
+  margin: 0;
+  max-inline-size: 65ch;
+}
+
+.record-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.record-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-block-end: 1px solid var(--color-border);
+}
+
+.record-list > li:last-child {
+  border-block-end: 0;
+}
+
+.record-list .entry {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+@media (min-width: 48rem) {
+  .profile-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+
+  .profile-history {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .directory-menu-option.btn,
+  .record-tab {
+    min-block-size: 44px;
+  }
+}

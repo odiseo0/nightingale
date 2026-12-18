@@ -275,7 +275,7 @@ export default function ClinicalMeasurementsSection({
             <div className="clinical-version-content">
               {historyLoading && (
                 <p className="small muted" role="status">
-                  <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                  <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando historial…
                 </p>
               )}
               {historyError && (
@@ -347,7 +347,7 @@ export default function ClinicalMeasurementsSection({
               onClick={() => void loadRemoteSeries()}
             >
               {remoteLoading ? (
-                <CircleNotch size={14} aria-hidden="true" />
+                <CircleNotch size={14} className="spin" aria-hidden="true" />
               ) : (
                 <CloudArrowDown size={14} aria-hidden="true" />
               )}
@@ -400,13 +400,19 @@ export default function ClinicalMeasurementsSection({
                       </ul>
                     )}
                   </figcaption>
-                  <div className="measurement-plot" aria-hidden="true">
-                    <div className="measurement-axis-y">
+                  <div className="measurement-plot">
+                    <div className="measurement-axis-y" aria-hidden="true">
                       {plot.ticks.map((tick, idx) => (
                         <span key={idx}>{formatTick(tick)}</span>
                       ))}
                     </div>
-                    <svg viewBox="0 0 600 172" preserveAspectRatio="none" focusable="false">
+                    <svg
+                      viewBox="0 0 600 172"
+                      preserveAspectRatio="none"
+                      focusable="false"
+                      role="img"
+                      aria-label={`Gráfico de evolución de ${def.label}`}
+                    >
                       <g className="measurement-grid-lines">
                         {plot.tickYs.map((yVal, idx) => (
                           <path key={idx} d={`M 0 ${yVal} H 600`} />
@@ -437,7 +443,7 @@ export default function ClinicalMeasurementsSection({
                         </g>
                       ))}
                     </svg>
-                    <div className="measurement-axis-x">
+                    <div className="measurement-axis-x" aria-hidden="true">
                       <span>{formatClinicalKnownDate(plot.firstIso, zone)}</span>
                       <span>{formatClinicalKnownDate(plot.lastIso, zone)}</span>
                     </div>
@@ -455,7 +461,7 @@ export default function ClinicalMeasurementsSection({
                 role="region"
                 aria-labelledby="measurement-table-caption"
               >
-                <table className="measurement-table">
+                <table className="measurement-table data-table--cards">
                   <caption id="measurement-table-caption">Historial de mediciones</caption>
                   <thead>
                     <tr>
@@ -498,11 +504,17 @@ export default function ClinicalMeasurementsSection({
                           </th>
                           {isPressure ? (
                             <>
-                              <td className="tabular">{st.systolicValue ?? "—"}</td>
-                              <td className="tabular">{st.diastolicValue ?? "—"}</td>
+                              <td className="tabular" data-label="Sistólica (mmHg)">
+                                {st.systolicValue ?? "—"}
+                              </td>
+                              <td className="tabular" data-label="Diastólica (mmHg)">
+                                {st.diastolicValue ?? "—"}
+                              </td>
                             </>
                           ) : (
-                            <td className="tabular">{st.value ?? "—"}</td>
+                            <td className="tabular" data-label={`${def.label} (${def.displayUnit})`}>
+                              {st.value ?? "—"}
+                            </td>
                           )}
                         </tr>
                       );

@@ -656,7 +656,7 @@ export default function ClinicalPediatricDevelopmentPanel({
 
       {loading ? (
         <p className="muted">
-          <CircleNotch size={14} aria-hidden="true" /> Cargando evaluaciones de
+          <CircleNotch size={14} className="spin" aria-hidden="true" /> Cargando evaluaciones de
           neurodesarrollo y tamizajes...
         </p>
       ) : (
@@ -667,7 +667,7 @@ export default function ClinicalPediatricDevelopmentPanel({
             role="region"
             aria-labelledby="ped-dev-table-caption"
           >
-            <table className="measurement-table">
+            <table className="measurement-table data-table--cards">
               <caption id="ped-dev-table-caption" className="sr-only">
                 Historial de evaluaciones de neurodesarrollo en 4 esferas
               </caption>
@@ -693,13 +693,13 @@ export default function ClinicalPediatricDevelopmentPanel({
                     if (!item) return null;
                     return (
                       <tr key={item.assessmentId}>
-                        <td className="tabular-nums">
+                        <th scope="row" className="tabular-nums">
                           {formatClinicalKnownDate(item.assessedAt, zone)}
-                        </td>
-                        <td className="tabular-nums">
+                        </th>
+                        <td className="tabular-nums" data-label="Edad">
                           {item.ageMonthsAtAssessment} m
                         </td>
-                        <td>
+                        <td data-label="Esferas">
                           <div className="pediatric-sphere-grid">
                             <span>
                               MG: <SphereStatusBadge status={item.grossMotorStatus} />
@@ -721,22 +721,28 @@ export default function ClinicalPediatricDevelopmentPanel({
                             </span>
                           </div>
                         </td>
-                        <td>
-                          {item.redFlagSignal && (
-                            <p className="notice" role="status">
-                              <Warning size={14} aria-hidden="true" />
-                              <span>{item.redFlagSignal}</span>
-                            </p>
-                          )}
-                          {item.regressionNotes && (
-                            <p className="small">{item.regressionNotes}</p>
-                          )}
-                          {item.summaryNotes && (
-                            <p className="small muted">{item.summaryNotes}</p>
+                        <td data-label="Señales y notas">
+                          {item.redFlagSignal || item.regressionNotes || item.summaryNotes ? (
+                            <div className="pediatric-cell-stack">
+                              {item.redFlagSignal && (
+                                <p className="notice" role="status">
+                                  <Warning size={14} aria-hidden="true" />
+                                  <span>{item.redFlagSignal}</span>
+                                </p>
+                              )}
+                              {item.regressionNotes && (
+                                <p className="small">{item.regressionNotes}</p>
+                              )}
+                              {item.summaryNotes && (
+                                <p className="small muted">{item.summaryNotes}</p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
                           )}
                         </td>
                         {writable && (
-                          <td>
+                          <td data-label="Acciones">
                             <button
                               type="button"
                               className="btn small-button"
@@ -768,7 +774,7 @@ export default function ClinicalPediatricDevelopmentPanel({
             role="region"
             aria-labelledby="ped-scr-table-caption"
           >
-            <table className="measurement-table">
+            <table className="measurement-table data-table--cards">
               <caption id="ped-scr-table-caption" className="sr-only">
                 Historial de tamizajes pediátricos puntuados
               </caption>
@@ -804,12 +810,16 @@ export default function ClinicalPediatricDevelopmentPanel({
                         : "neutral";
                     return (
                       <tr key={item.screeningId}>
-                        <td className="tabular-nums">
+                        <th scope="row" className="tabular-nums">
                           {formatClinicalKnownDate(item.screenedAt, zone)}
+                        </th>
+                        <td data-label="Instrumento">
+                          {inst?.label ?? item.instrumentCode}
                         </td>
-                        <td>{inst?.label ?? item.instrumentCode}</td>
-                        <td className="tabular-nums">{item.rawScore ?? "—"}</td>
-                        <td>
+                        <td className="tabular-nums" data-label="Puntaje">
+                          {item.rawScore ?? "—"}
+                        </td>
+                        <td data-label="Banda / resultado">
                           <span className="badge" data-tone={tone}>
                             {tone === "amber" ? (
                               <Warning size={14} aria-hidden="true" />
@@ -819,16 +829,22 @@ export default function ClinicalPediatricDevelopmentPanel({
                             {SCREENING_RISK_BAND_LABELS[item.riskBand]}
                           </span>
                         </td>
-                        <td>
-                          {item.domainSummary && (
-                            <p className="small">{item.domainSummary}</p>
-                          )}
-                          {item.followUpNote && (
-                            <p className="small muted">{item.followUpNote}</p>
+                        <td data-label="Seguimiento">
+                          {item.domainSummary || item.followUpNote ? (
+                            <div className="pediatric-cell-stack">
+                              {item.domainSummary && (
+                                <p className="small">{item.domainSummary}</p>
+                              )}
+                              {item.followUpNote && (
+                                <p className="small muted">{item.followUpNote}</p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
                           )}
                         </td>
                         {writable && (
-                          <td>
+                          <td data-label="Acciones">
                             <button
                               type="button"
                               className="btn small-button"

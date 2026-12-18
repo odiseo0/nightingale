@@ -1,20 +1,45 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, CircleNotch, SignIn, SignOut, X } from "@phosphor-icons/react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle,
+  CircleNotch,
+  Eye,
+  EyeSlash,
+  ShieldCheck,
+  SignIn,
+  SignOut,
+  Warning,
+} from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
 import {
-  activateAccount, beginLogin, cancelLogin, completeLogin, getCoreStatus, listAccounts, logout, syncNow,
-  type AccountChoice, type CoreStatus,
+  activateAccount,
+  completeMfa,
+  extractIdentityErrorCode,
+  extractIdentityErrorMessage,
+  getCoreStatus,
+  listAccounts,
+  loginWithCredentials,
+  logout,
+  syncNow,
+  type AccountChoice,
+  type CoreStatus,
 } from "../../shared/api/identity";
-import {
-  getBookingContext, type BookingContext,
-} from "../../shared/api/appointments";
+import { getBookingContext, type BookingContext } from "../../shared/api/appointments";
 import { listRules } from "../../shared/api/scheduling";
-import { CheckCircle, Warning } from "@phosphor-icons/react";
 
 type Phase = "loading" | "ready" | "error";
 
-/** S01 · Acceso y preparación: flujo de acceso externo real, selección de
+interface MfaPendingState {
+  methods: string[];
+  expiresAt: string;
+}
+
+const DEFAULT_ACTION_ERROR =
+  "No se pudo completar la acción. Comprueba el acceso, la configuración y la conexión.";
+
+/** S01 · Acceso y preparación: inicio de sesión nativo con MFA TOTP, selección de
  * cuenta y preparación derivada de datos descargados. */
 export default function AccessPage() {
   const navigate = useNavigate();
@@ -25,13 +50,28 @@ export default function AccessPage() {
   const [context, setContext] = useState<BookingContext | null>(null);
   const [ruleCount, setRuleCount] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [cancelling, setCancelling] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [mfaPending, setMfaPending] = useState<MfaPendingState | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+
+  const identifierId = useId();
+  const passwordId = useId();
+  const otpId = useId();
+  const otpHintId = useId();
+
+  const identifierInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const otpInputRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const busyRef = useRef(false);
-  const cancelRef = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (busyRef.current) return;
     const request = ++generation.current;
     try {
       const status = await getCoreStatus();
@@ -65,50 +105,152 @@ export default function AccessPage() {
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 5000);
-    return () => { generation.current += 1; window.clearInterval(timer); };
+    return () => {
+      generation.current += 1;
+      window.clearInterval(timer);
+    };
   }, [refresh]);
+
+  useEffect(() => {
+    if (mfaPending) {
+      otpInputRef.current?.focus();
+    }
+  }, [mfaPending]);
 
   async function activateAndSync(accountId: string) {
     await activateAccount(accountId);
     await syncNow().catch(() => null);
   }
 
-  async function act(name: string, work: () => Promise<unknown>, success?: string) {
+  async function finishAuthentication(choices: AccountChoice[]) {
+    setMfaPending(null);
+    setMfaCode("");
+    setPassword("");
+    setShowPassword(false);
+    setAccounts(choices);
+    const activeChoices = choices.filter((item) => item.status === "active");
+    if (activeChoices.length === 1) {
+      await activateAndSync(activeChoices[0].id);
+    }
+  }
+
+  async function runAction(
+    name: string,
+    work: () => Promise<void>,
+    options?: { success?: string; onError?: (err: unknown) => void },
+  ) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(name);
     setMessage(null);
+    setErrorMessage(null);
+    let caught: unknown = null;
+    let failed = false;
     try {
       await work();
-      if (success) setMessage(success);
-      await refresh();
-    } catch {
-      setMessage("No se pudo completar la acción. Comprueba el acceso, la configuración y la conexión desde la aplicación de escritorio.");
+      if (options?.success) setMessage(options.success);
+    } catch (err) {
+      failed = true;
+      caught = err;
+      setErrorMessage(extractIdentityErrorMessage(err, DEFAULT_ACTION_ERROR));
     } finally {
       busyRef.current = false;
       setBusy(null);
     }
+    await refresh();
+    if (failed) {
+      options?.onError?.(caught);
+    }
   }
 
-  async function handleCancelLogin() {
-    if (cancelRef.current) return;
-    cancelRef.current = true;
-    setCancelling(true);
-    try {
-      await cancelLogin();
-      setMessage("Acceso cancelado en espera.");
-    } catch {
-      setMessage("No se pudo cancelar el acceso pendiente.");
-    } finally {
-      cancelRef.current = false;
-      setCancelling(false);
+  function handleLoginSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busyRef.current || !core?.configured) return;
+
+    const cleanIdentifier = identifier.trim();
+    const submittedPassword = password;
+    setPassword("");
+    setShowPassword(false);
+
+    if (!cleanIdentifier || !submittedPassword) {
+      setErrorMessage("Ingresa tu usuario y contraseña.");
+      if (!cleanIdentifier) {
+        identifierInputRef.current?.focus();
+      } else {
+        passwordInputRef.current?.focus();
+      }
+      return;
     }
+
+    void runAction(
+      "login",
+      async () => {
+        const outcome = await loginWithCredentials(cleanIdentifier, submittedPassword);
+        if (outcome.status === "mfa_required") {
+          setMfaCode("");
+          setMfaPending({ methods: outcome.methods, expiresAt: outcome.expiresAt });
+          return;
+        }
+        await finishAuthentication(outcome.accounts);
+      },
+      {
+        onError: (err) => {
+          if (extractIdentityErrorCode(err) === "VALIDATION_ERROR") {
+            window.requestAnimationFrame(() => passwordInputRef.current?.focus());
+          }
+        },
+      },
+    );
+  }
+
+  function handleMfaSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busyRef.current || !core?.configured) return;
+
+    const cleanCode = mfaCode.replace(/\D/g, "");
+    if (cleanCode.length !== 6) {
+      setErrorMessage("Ingresa el código de 6 dígitos de tu aplicación autenticadora.");
+      otpInputRef.current?.focus();
+      return;
+    }
+
+    void runAction(
+      "mfa",
+      async () => {
+        const outcome = await completeMfa(cleanCode);
+        if (outcome.status === "authenticated") {
+          await finishAuthentication(outcome.accounts);
+        }
+      },
+      {
+        onError: (err) => {
+          setMfaCode("");
+          if (extractIdentityErrorCode(err) === "VALIDATION_ERROR") {
+            setMfaPending(null);
+            window.requestAnimationFrame(() => passwordInputRef.current?.focus());
+          } else {
+            window.requestAnimationFrame(() => otpInputRef.current?.focus());
+          }
+        },
+      },
+    );
+  }
+
+  function handleReturnToLogin() {
+    if (busyRef.current) return;
+    setMfaPending(null);
+    setMfaCode("");
+    setPassword("");
+    setShowPassword(false);
+    setErrorMessage(null);
+    setMessage(null);
+    window.requestAnimationFrame(() => identifierInputRef.current?.focus());
   }
 
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Comprobando el acceso local…</p>
       </div>
     );
@@ -133,7 +275,7 @@ export default function AccessPage() {
           <p className="muted">
             {ready
               ? `Acceso activo${accountLabel ? ` · ${accountLabel}` : ""}. Los datos locales y los pendientes se conservan.`
-              : "Activa una cuenta autorizada para trabajar con los datos de esta consulta."}
+              : "Inicia sesión y activa una cuenta autorizada para trabajar con esta consulta."}
           </p>
         </div>
         {ready && (
@@ -144,12 +286,27 @@ export default function AccessPage() {
         )}
       </div>
 
-      {message && <div className="notice" role="status"><p>{message}</p></div>}
+      {message && (
+        <div className="notice" role="status">
+          <p>{message}</p>
+        </div>
+      )}
+      {errorMessage && (
+        <div className="notice notice--danger" role="alert">
+          <Warning size={18} aria-hidden="true" />
+          <p>{errorMessage}</p>
+        </div>
+      )}
 
       {/* Estados de acceso */}
       {core && !core.configured && (
         <div className="notice" role="alert">
-          <p>El servicio remoto no está configurado en este equipo. El diagnóstico sigue disponible en Desarrollo.</p>
+          <p>
+            El servicio remoto no está configurado en este equipo.{" "}
+            {import.meta.env.DEV
+              ? "El diagnóstico sigue disponible en Desarrollo."
+              : "Puedes revisar el estado en Diagnóstico técnico."}
+          </p>
         </div>
       )}
       {core?.signedIn && core.access === "revoked" && (
@@ -180,41 +337,123 @@ export default function AccessPage() {
       <section className="card card--padded" aria-labelledby="acceso-titulo">
         <h2 id="acceso-titulo" className="section-heading section-heading--spaced">Acceso</h2>
         {!core?.signedIn ? (
-          <div className="toolbar">
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={!!busy || !core?.configured}
-              onClick={() => void act("login", async () => {
-                await beginLogin();
-                const choices = await completeLogin();
-                setAccounts(choices);
-                const activeChoices = choices.filter((item) => item.status === "active");
-                if (activeChoices.length === 1) {
-                  await activateAndSync(activeChoices[0].id);
-                }
-              })}
-            >
-              <SignIn size={16} aria-hidden="true" />
-              Iniciar acceso
-            </button>
-            {busy === "login" && (
-              <button
-                type="button"
-                className="btn"
-                disabled={cancelling}
-                onClick={() => void handleCancelLogin()}
-              >
-                <X size={16} aria-hidden="true" />
-                {cancelling ? "Cancelando…" : "Cancelar acceso"}
-              </button>
-            )}
-            <p className="muted" role="status">
-              {busy === "login"
-                ? "Completa el acceso en el navegador externo que se abrió."
-                : "El acceso se completa en tu navegador con la cuenta autorizada."}
-            </p>
-          </div>
+          mfaPending ? (
+            <form className="fields access-form" onSubmit={handleMfaSubmit} noValidate>
+              <div className="access-mfa-header">
+                <ShieldCheck size={18} aria-hidden="true" />
+                <p className="text-strong">Verificación en dos pasos</p>
+              </div>
+              <div className="field">
+                <label htmlFor={otpId}>Código de verificación</label>
+                <p id={otpHintId} className="small muted">
+                  Ingresa el código de 6 dígitos de tu aplicación autenticadora.
+                </p>
+                <input
+                  ref={otpInputRef}
+                  id={otpId}
+                  name="otp"
+                  type="text"
+                  className="access-otp-input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  enterKeyHint="done"
+                  required
+                  disabled={!!busy || !core?.configured}
+                  aria-describedby={otpHintId}
+                  value={mfaCode}
+                  onChange={(event) =>
+                    setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                  }
+                />
+              </div>
+              <div className="toolbar">
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={!!busy || !core?.configured}
+                >
+                  {busy === "mfa"
+                    ? <CircleNotch size={16} className="spin" aria-hidden="true" />
+                    : <ShieldCheck size={16} aria-hidden="true" />}
+                  {busy === "mfa" ? "Verificando…" : "Verificar código"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!!busy}
+                  onClick={handleReturnToLogin}
+                >
+                  <ArrowLeft size={16} aria-hidden="true" />
+                  Volver al inicio de sesión
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form className="fields access-form" onSubmit={handleLoginSubmit} noValidate>
+              <div className="field">
+                <label htmlFor={identifierId}>Usuario o correo electrónico</label>
+                <input
+                  ref={identifierInputRef}
+                  id={identifierId}
+                  name="username"
+                  type="text"
+                  autoComplete="username"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  enterKeyHint="next"
+                  required
+                  disabled={!!busy || !core?.configured}
+                  value={identifier}
+                  onChange={(event) => setIdentifier(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={passwordId}>Contraseña</label>
+                <div className="access-password-field">
+                  <input
+                    ref={passwordInputRef}
+                    id={passwordId}
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    className="access-password-input"
+                    autoComplete="current-password"
+                    enterKeyHint="done"
+                    required
+                    disabled={!!busy || !core?.configured}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="access-password-toggle"
+                    aria-pressed={showPassword}
+                    aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                    disabled={!!busy || !core?.configured}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                  >
+                    {showPassword
+                      ? <EyeSlash size={16} aria-hidden="true" />
+                      : <Eye size={16} aria-hidden="true" />}
+                  </button>
+                </div>
+              </div>
+              <div className="toolbar">
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={!!busy || !core?.configured}
+                >
+                  {busy === "login"
+                    ? <CircleNotch size={16} className="spin" aria-hidden="true" />
+                    : <SignIn size={16} aria-hidden="true" />}
+                  {busy === "login" ? "Iniciando sesión…" : "Iniciar sesión"}
+                </button>
+              </div>
+            </form>
+          )
         ) : (
           <div className="toolbar">
             <p className="muted">
@@ -226,12 +465,28 @@ export default function AccessPage() {
               type="button"
               className="btn"
               disabled={!!busy}
-              onClick={() => void act("logout", async () => { await logout(); setAccounts([]); setContext(null); })}
+              onClick={() =>
+                void runAction("logout", async () => {
+                  await logout();
+                  setAccounts([]);
+                  setContext(null);
+                  setMfaPending(null);
+                  setMfaCode("");
+                  setPassword("");
+                  setShowPassword(false);
+                })
+              }
             >
               <SignOut size={16} aria-hidden="true" />
-              Cerrar sesión local
+              {busy === "logout" ? "Cerrando sesión…" : "Cerrar sesión local"}
             </button>
           </div>
+        )}
+
+        {core?.signedIn && !core.accountId && accounts.length === 0 && (
+          <p className="small muted stack-list--mt">
+            No se encontraron cuentas asociadas a este usuario. Verifica tu membresía con la administración de la consulta.
+          </p>
         )}
 
         {accounts.length > 0 && (
@@ -242,7 +497,13 @@ export default function AccessPage() {
                   type="button"
                   className={core?.accountId ? "btn" : "btn btn--primary"}
                   disabled={!!busy || account.status !== "active"}
-                  onClick={() => void act("activate", () => activateAndSync(account.id), "Cuenta activada. Preparando los datos iniciales.")}
+                  onClick={() =>
+                    void runAction(
+                      "activate",
+                      () => activateAndSync(account.id),
+                      { success: "Cuenta activada. Preparando los datos iniciales." },
+                    )
+                  }
                 >
                   {account.displayName}
                   {account.id === core?.accountId ? " · Actual" : ""}
@@ -281,9 +542,15 @@ export default function AccessPage() {
             />
           </ul>
           <p className="small muted card-footnote">
-            La gestión detallada de cuenta, servicios y horarios vive en Configuración (planes
-            siguientes); mientras tanto puedes revisarla en{" "}
-            <Link to="/desarrollo">Desarrollo</Link>. No hace falta completar nada más para abrir la agenda.
+            La gestión detallada de cuenta, servicios y horarios vive en{" "}
+            <Link to="/configuracion">Configuración</Link>
+            {import.meta.env.DEV ? (
+              <>
+                {" "}
+                (también disponible en <Link to="/desarrollo">Desarrollo</Link>)
+              </>
+            ) : null}
+            . No hace falta completar nada más para abrir la agenda.
           </p>
         </section>
       )}

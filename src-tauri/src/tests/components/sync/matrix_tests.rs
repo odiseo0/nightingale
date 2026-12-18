@@ -9,16 +9,22 @@ use crate::tests::components::sync::download_tests::{Database, cursor, group, sc
 use crate::{
     components::{
         devices::activation::{DeviceCredential, DeviceCredentials},
-        identity::{application::AccountActivation, oidc::OidcSession},
+        identity::{
+            api::{DeviceTokenIssued, TokenType},
+            application::AccountActivation,
+        },
     },
     platform::{
         config::APIConfig,
         http::APITransport,
-        secrets::{CredentialKey, CredentialKind, Secret, SecretStore, testing::MemorySecretStore},
+        secrets::{Secret, testing::MemorySecretStore},
         sqlite::open,
         test_api::TestApi,
     },
-    shared_kernel::{SystemClock, UuidV7Generator, id::OperationContext},
+    shared_kernel::{
+        SystemClock, UuidV7Generator,
+        id::{OperationContext, OperationId},
+    },
 };
 use serde_json::{Value, json};
 use std::{
@@ -240,24 +246,24 @@ async fn activate(
     let secrets = MemorySecretStore::default();
     let profile = if b { "matrix-B" } else { "matrix-A" };
     let identity = ("https://issuer.example/", "subject");
-    let key = CredentialKey::new(
+    let s = scope_for(b);
+    let issued = DeviceTokenIssued {
+        access_token: Secret::new(if b { "device-B" } else { "device-A" }.into()).unwrap(),
+        token_id: OperationId::try_from("019a1234-0000-7000-8000-000000000050".to_owned()).unwrap(),
+        device_id: s.device_id,
+        user_id: s.user_id,
+        issued_at: "2026-10-30T12:00:00Z".into(),
+        token_type: TokenType::Bearer,
+    };
+    let held = DeviceCredentials {
         config,
         profile,
         identity,
-        None,
-        None,
-        CredentialKind::OidcAccess,
-    )
+        secrets: &secrets,
+    }
+    .save_issued(issued)
     .unwrap();
-    secrets
-        .write(
-            &key,
-            &Secret::new(if b { "oidc-B" } else { "oidc-A" }.into()).unwrap(),
-        )
-        .unwrap();
-    let session = OidcSession::load(config, profile, identity, &secrets)
-        .unwrap()
-        .unwrap();
+    drop(held);
     let access = AccountActivation {
         config,
         profile,
@@ -266,7 +272,7 @@ async fn activate(
         database: &db.data,
     }
     .activate(
-        &session,
+        identity,
         &scope().account_id,
         &UuidV7Generator,
         &SystemClock,

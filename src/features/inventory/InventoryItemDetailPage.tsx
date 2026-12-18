@@ -240,7 +240,7 @@ export default function InventoryItemDetailPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Cargando ficha de artículo...</p>
       </div>
     );

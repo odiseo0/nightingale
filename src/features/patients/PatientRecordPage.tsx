@@ -293,7 +293,7 @@ export default function PatientRecordPage() {
     <>
       {profileState === "loading" && (
         <div className="state-block" role="status">
-          <CircleNotch size={24} aria-hidden="true" />
+          <CircleNotch size={24} className="spin" aria-hidden="true" />
           <p>Cargando la ficha…</p>
         </div>
       )}

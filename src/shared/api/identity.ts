@@ -2,6 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ReviewSummary } from "./sync";
 
 export interface AccountChoice { id: string; displayName: string; role: string; status: string }
+export type LoginOutcome =
+  | { status: "authenticated"; displayName: string; accounts: AccountChoice[] }
+  | { status: "mfa_required"; methods: string[]; expiresAt: string };
+
 export interface CoreStatus {
   lastSyncAt: number | null;
   reviews: ReviewSummary[];
@@ -18,10 +22,42 @@ export interface CoreStatus {
   } | null;
 }
 
+function parseIdentityError(error: unknown): { code: string | null; message: string | null } {
+  if (typeof error === "object" && error !== null) {
+    const record = error as { code?: unknown; message?: unknown };
+    return {
+      code: typeof record.code === "string" ? record.code : null,
+      message: typeof record.message === "string" ? record.message : null,
+    };
+  }
+  if (typeof error === "string" && error.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(error) as { code?: unknown; message?: unknown };
+      return {
+        code: typeof parsed.code === "string" ? parsed.code : null,
+        message: typeof parsed.message === "string" ? parsed.message : null,
+      };
+    } catch {
+      return { code: null, message: null };
+    }
+  }
+  return { code: null, message: null };
+}
+
+export function extractIdentityErrorCode(error: unknown): string | null {
+  return parseIdentityError(error).code;
+}
+
+export function extractIdentityErrorMessage(error: unknown, fallback: string): string {
+  const message = parseIdentityError(error).message?.trim();
+  return message && message.length > 0 ? message : fallback;
+}
+
 export const getCoreStatus = () => invoke<CoreStatus>("identity_get_status");
-export const beginLogin = () => invoke<void>("identity_begin_login");
-export const completeLogin = () => invoke<AccountChoice[]>("identity_complete_login");
-export const cancelLogin = () => invoke<void>("identity_cancel_login");
+export const loginWithCredentials = (identifier: string, password: string) =>
+  invoke<LoginOutcome>("identity_login_with_credentials", { identifier, password });
+export const completeMfa = (code: string) =>
+  invoke<LoginOutcome>("identity_complete_mfa", { code });
 export const listAccounts = () => invoke<AccountChoice[]>("identity_list_accounts");
 export const activateAccount = (accountId: string) => invoke<void>("identity_activate_account", { accountId });
 export const logout = () => invoke<void>("identity_logout");

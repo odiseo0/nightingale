@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { listCssFiles, readAppCss } from "./_css.mjs";
 
 const ROOT = process.cwd();
 
@@ -89,17 +90,18 @@ test("design system rules: 4px font scale >= 12px, no #fff, no emojis, no forbid
 });
 
 test("consistency guards: tokenized CSS, canonical icons, shared Select, and no legacy fonts/Tailwind off-scale", () => {
-  const cssPath = path.join(ROOT, "src/App.css");
-  const css = readFileSync(cssPath, "utf8");
-  assert.doesNotMatch(css, /font-size:\s*\d+px/, "Raw px font-size in src/App.css; use var(--type-*)");
+  const cssPath = path.join(ROOT, "src/styles/tokens.css");
+  const css = readAppCss();
+  assert.doesNotMatch(css, /font-size:\s*\d+px/, "Raw px font-size in CSS; use var(--type-*)");
 
-  const rootStart = css.indexOf(":root {");
-  assert.ok(rootStart !== -1, ":root block must exist in src/App.css");
+  const tokensCss = readFileSync(cssPath, "utf8");
+  const rootStart = tokensCss.indexOf(":root {");
+  assert.ok(rootStart !== -1, ":root block must exist in src/styles/tokens.css");
   let depth = 0;
   let rootEnd = -1;
-  for (let i = rootStart; i < css.length; i++) {
-    if (css[i] === "{") depth++;
-    else if (css[i] === "}") {
+  for (let i = rootStart; i < tokensCss.length; i++) {
+    if (tokensCss[i] === "{") depth++;
+    else if (tokensCss[i] === "}") {
       depth--;
       if (depth === 0) {
         rootEnd = i + 1;
@@ -107,13 +109,22 @@ test("consistency guards: tokenized CSS, canonical icons, shared Select, and no 
       }
     }
   }
-  assert.ok(rootEnd > rootStart, "Closing brace for :root must exist in src/App.css");
-  const outsideRootCss = css.slice(rootEnd).replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.ok(rootEnd > rootStart, "Closing brace for :root must exist in src/styles/tokens.css");
+  const outsideRootTokens = tokensCss.slice(rootEnd).replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(
-    outsideRootCss,
+    outsideRootTokens,
     /#[0-9a-fA-F]{3,8}\b/,
-    "Hardcoded hex color outside :root in src/App.css; use a CSS variable token",
+    "Hardcoded hex color outside :root in src/styles/tokens.css; use a CSS variable token",
   );
+  for (const cssFile of listCssFiles()) {
+    if (path.resolve(cssFile) === path.resolve(cssPath)) continue;
+    const content = readFileSync(cssFile, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.doesNotMatch(
+      content,
+      /#[0-9a-fA-F]{3,8}\b/,
+      `Hardcoded hex color in ${path.relative(ROOT, cssFile)}; use a CSS variable token`,
+    );
+  }
 
   const fontFiles = readdirSync(path.join(ROOT, "src/assets/fonts"));
   for (const name of fontFiles) {
@@ -160,6 +171,16 @@ test("Rust domain modules have no framework/storage/HTTP dependencies and Cargo.
     cargoToml,
     /^\s*(?:postgres|tokio-postgres|sqlx|diesel)\s*=/m,
     "Forbidden PostgreSQL crate in src-tauri/Cargo.toml",
+  );
+  assert.doesNotMatch(
+    cargoToml,
+    /^\s*openidconnect\s*=/m,
+    "Legacy openidconnect crate must stay removed from src-tauri/Cargo.toml",
+  );
+  assert.match(
+    cargoToml,
+    /^\s*tauri-plugin-opener\s*=/m,
+    "tauri-plugin-opener must be preserved for clinical document opening",
   );
 
   const compRoot = path.join(ROOT, "src-tauri/src/components");

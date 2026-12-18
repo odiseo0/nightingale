@@ -127,7 +127,7 @@ export default function ConflictReviewModal({
               >
                 {busy ? (
                   <>
-                    <CircleNotch size={16} aria-hidden="true" />
+                    <CircleNotch size={16} className="spin" aria-hidden="true" />
                     {accepted ? "Conservando…" : "Descartando…"}
                   </>
                 ) : accepted ? (

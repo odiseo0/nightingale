@@ -111,7 +111,7 @@ pub async fn scheduling_check_remote_availability(
     // The identity gate keeps logout/account selection from changing scope
     // between the access refresh and the remote availability request.
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let database = app.state::<Mutex<Connection>>();
     let config = APIConfig::from_environment().map_err(|_| {
         SchedulingError::new(

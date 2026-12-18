@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { readAppCss } from "./_css.mjs";
 import {
   buildAgendaReturnState,
   formatPatientPhone,
@@ -92,6 +93,6 @@ test("C06 guards: PatientRecordPage gates Registro clínico tab and App.css stay
   assert.equal(recordSource.includes("getClinicalAccess()"), true);
   assert.equal(recordSource.includes("canReadClinical &&"), true);
 
-  const css = readFileSync("src/App.css", "utf8");
+  const css = readAppCss();
   assert.equal(/#fff\b|#ffffff\b/i.test(css), false);
 });

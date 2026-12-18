@@ -17,9 +17,8 @@
 use crate::components::{
     devices::activation::DeviceCredentials,
     identity::{
-        api::{DeviceRegistration, IdentityAPI},
+        api::{IdentityAPI, NativeLoginOutcome, NativeLoginRequest},
         application::AccountActivation,
-        oidc::{LoginCancellation, OidcProvider, SystemBrowser},
     },
     vademecum::{
         adapters::{desktop, online::OnlineVademecum},
@@ -27,7 +26,11 @@ use crate::components::{
         domain::{MonographId, MonographQuery, PageQuery, ProductQuery},
     },
 };
-use crate::platform::{config::APIConfig, http::APITransport, secrets::testing::MemorySecretStore};
+use crate::platform::{
+    config::APIConfig,
+    http::APITransport,
+    secrets::{Secret, testing::MemorySecretStore},
+};
 use crate::shared_kernel::{SystemClock, UuidV7Generator, id::AccountId};
 
 struct TestDatabase {
@@ -70,33 +73,47 @@ fn assert_catalog(catalog: &crate::components::vademecum::domain::CatalogContext
 }
 
 #[test]
-#[ignore = "reads the real development catalog; requires NIGHTINGALE_API_BASE_URL, an active vademecum release and browser login"]
+#[ignore = "reads the real development catalog; requires NIGHTINGALE_API_BASE_URL, an active vademecum release and credentials"]
 fn manual_vademecum_search_product_monograph_with_real_api() {
     tauri::async_runtime::block_on(async {
         let config = APIConfig::from_environment().unwrap();
         let http =
             APITransport::new(APIConfig::parse(config.base_url().as_str()).unwrap()).unwrap();
-        let auth = IdentityAPI(&http).auth_config().await.unwrap().value;
-        let provider = OidcProvider::discover(&auth, &http).await.unwrap();
-        let attempt = provider.begin(&SystemBrowser).unwrap();
-        let session = provider
-            .complete(attempt, LoginCancellation::default(), &http)
-            .await
-            .unwrap();
-        let identity = (session.issuer(), session.subject());
+        let identifier = std::env::var("NIGHTINGALE_TEST_IDENTIFIER")
+            .expect("indique NIGHTINGALE_TEST_IDENTIFIER");
+        let password = Secret::new(
+            std::env::var("NIGHTINGALE_TEST_PASSWORD").expect("indique NIGHTINGALE_TEST_PASSWORD"),
+        )
+        .unwrap();
         let profile = format!("vademecum-{}", uuid::Uuid::now_v7());
         let secrets = MemorySecretStore::default();
         let database = TestDatabase::new();
-        let registration = DeviceRegistration {
-            device_name: "Vademecum synthetic probe".into(),
-            client_version: config.client_version().into(),
-            local_schema_version: database
-                .data
-                .lock()
-                .unwrap()
-                .pragma_query_value(None, "user_version", |row| row.get(0))
-                .unwrap(),
+        let local_schema_version = database
+            .data
+            .lock()
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        let NativeLoginOutcome::Authenticated {
+            oidc_issuer,
+            oidc_subject,
+            credential: issued,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier,
+                password,
+                device_name: "Vademecum synthetic probe".into(),
+                client_version: config.client_version().into(),
+                local_schema_version,
+            })
+            .await
+            .unwrap()
+            .value
+        else {
+            panic!("manual_vademecum requiere usuario sin MFA");
         };
+        let identity = (oidc_issuer.as_str(), oidc_subject.as_str());
         drop(
             DeviceCredentials {
                 config: &config,
@@ -104,8 +121,7 @@ fn manual_vademecum_search_product_monograph_with_real_api() {
                 identity,
                 secrets: &secrets,
             }
-            .ensure(&http, session.access_token(), &registration)
-            .await
+            .save_issued(issued)
             .unwrap(),
         );
         let credential = DeviceCredentials {
@@ -143,7 +159,7 @@ fn manual_vademecum_search_product_monograph_with_real_api() {
             secrets: &secrets,
             database: &database.data,
         }
-        .activate(&session, &account, &UuidV7Generator, &SystemClock)
+        .activate(identity, &account, &UuidV7Generator, &SystemClock)
         .await
         .unwrap();
         let remote = OnlineVademecum {

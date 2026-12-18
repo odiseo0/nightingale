@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readAppCss } from "./_css.mjs";
 import {
   computePediatricDosing,
   formatPediatricDosageInstructions,
@@ -214,7 +215,7 @@ test("UI audit: settings modules, perinatal profile, and growth table satisfy DE
     "src/features/clinical/ClinicalImmunizationSchedulePanel.tsx",
     "utf8",
   );
-  const appCss = readFileSync("src/App.css", "utf8");
+  const appCss = readAppCss();
 
   assert.match(settings, /<fieldset className="specialty-modules-group"/);
   assert.doesNotMatch(settings, /fontSize:\s*13/);
@@ -364,6 +365,7 @@ test("2D dosing calculator: 4-step math, 0.5 ml rounding, adult ceiling, bottles
   for (const path of [
     "src/features/clinical/pediatric-dosing-helpers.ts",
     "src/features/clinical/ClinicalPrescriptionEditorModal.tsx",
+    "src/features/clinical/ClinicalPediatricDosingCalcFieldset.tsx",
     "src/features/clinical/ClinicalDocumentPreview.tsx",
     "src/features/clinical/ClinicalDocumentsSection.tsx",
   ]) {
@@ -375,7 +377,10 @@ test("2D dosing calculator: 4-step math, 0.5 ml rounding, adult ceiling, bottles
     );
   }
 
-  const rxModal = readFileSync("src/features/clinical/ClinicalPrescriptionEditorModal.tsx", "utf8");
+  const rxModal = [
+    readFileSync("src/features/clinical/ClinicalPrescriptionEditorModal.tsx", "utf8"),
+    readFileSync("src/features/clinical/ClinicalPediatricDosingCalcFieldset.tsx", "utf8"),
+  ].join("\n");
   const docPreview = readFileSync("src/features/clinical/ClinicalDocumentPreview.tsx", "utf8");
   assert.match(rxModal, /<fieldset className="cd-dosing-calc">/);
   assert.match(rxModal, /tabular-nums/);

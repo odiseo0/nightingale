@@ -410,7 +410,7 @@ export default function BookingFields({
           </p>
           {responsible.status === "loading" && (
             <p className="small muted" role="status">
-              <CircleNotch size={16} aria-hidden="true" /> Consultando responsables…
+              <CircleNotch size={16} className="spin" aria-hidden="true" /> Consultando responsables…
             </p>
           )}
           {responsible.status === "error" && (
@@ -470,7 +470,7 @@ export default function BookingFields({
         <div className="booking-availability">
           {availability.status === "loading" && (
             <p className="small muted" role="status">
-              <CircleNotch size={16} aria-hidden="true" /> Consultando horarios disponibles…
+              <CircleNotch size={16} className="spin" aria-hidden="true" /> Consultando horarios disponibles…
             </p>
           )}
 

@@ -87,7 +87,7 @@ export default function BookingSummary({
         onClick={onSave}
       >
         {saving
-          ? <><CircleNotch size={16} aria-hidden="true" /> Guardando…</>
+          ? <><CircleNotch size={16} className="spin" aria-hidden="true" /> Guardando…</>
           : <><Lock size={16} aria-hidden="true" /> Guardar cita</>}
       </button>
       {!canSave && !saving && (

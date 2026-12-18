@@ -173,7 +173,7 @@ export default function ClinicalHistoryPanel({
             onClick={() => void loadRemoteHistory()}
           >
             {remoteLoading ? (
-              <CircleNotch size={14} aria-hidden="true" />
+              <CircleNotch size={14} className="spin" aria-hidden="true" />
             ) : (
               <CloudArrowDown size={14} aria-hidden="true" />
             )}

@@ -1,0 +1,152 @@
+/* Local variable fonts; Vite bundles the CSS url() assets.
+   https://vite.dev/guide/assets.html#importing-asset-as-url */
+@font-face {
+  font-family: "Montserrat";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../assets/fonts/montserrat-latin-variable.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Mulish";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../assets/fonts/mulish-latin-variable.woff2") format("woff2");
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+
+    /* Superficies */
+    --color-bg: #f8fafc;
+    --color-surface-elevated: #fcfdfe;
+    --color-surface-secondary: #f1f5f9;
+    --color-surface-interaction: #e9eff5;
+    --color-surface-interaction-muted: rgba(233, 239, 245, 0.7);
+    --color-surface-selected: #dbeafe;
+
+    /* Texto */
+    --color-text-primary: #111827;
+    --color-text-secondary: #475569;
+    --color-text-tertiary: #5b6778;
+    --color-text-disabled: #94a3b8;
+
+    /* Acento */
+    --color-accent: #2563eb;
+    --color-accent-hover: #1d4ed8;
+    --color-accent-pressed: #1e40af;
+    --color-accent-soft: #dbeafe;
+    --color-accent-tint: #eff6ff;
+    --color-accent-border: #bfdbfe;
+    --color-accent-border-strong: #92afd0;
+    --color-accent-hover-border: #9bb8d9;
+    --color-on-accent: #f8fafc;
+    --color-on-accent-soft: #1d4ed8;
+
+    /* Bordes y foco */
+    --color-border: #dce5ee;
+    --color-border-muted: rgba(220, 229, 238, 0.7);
+    --color-border-subtle: rgba(17, 24, 39, 0.06);
+    --color-focus: #2563eb;
+
+    /* Éxito semántico y tonos de estado */
+    --color-status-success: #166534;
+    --color-status-success-bg: #dcfce7;
+    --color-status-success-tint: #ecfdf3;
+    --color-status-success-border: #bbdec8;
+    --color-status-amber: #854d0e;
+    --color-status-amber-bg: #fef3c7;
+    --color-status-amber-tint: #fffbeb;
+    --color-status-amber-border: #ead79e;
+    --color-status-red: #9f1239;
+    --color-status-red-bg: #ffe4e6;
+    --color-status-red-border: #f1bac7;
+
+    /* Tonos de avatar */
+    --avatar-0-bg: #dbe7f2;
+    --avatar-0-fg: #264863;
+    --avatar-1-bg: #dbeafe;
+    --avatar-1-fg: #1e40af;
+    --avatar-2-bg: #e0f2fe;
+    --avatar-2-fg: #075985;
+    --avatar-3-bg: #e2e8f0;
+    --avatar-3-fg: #334155;
+    --avatar-4-bg: #ccfbf1;
+    --avatar-4-fg: #115e59;
+
+    /* Tipografía */
+    --font-display: "Montserrat", "SF Pro Display", -apple-system, system-ui,
+      "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --font-sans: "Mulish", "SF Pro Display", -apple-system, system-ui,
+      "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --type-small: 0.75rem;
+    --type-base: 1rem;
+    --type-mid: 1.25rem;
+    --type-section: 1.5rem;
+    --type-page: 2rem;
+
+    /* Geometría */
+    --radius-control: 8px;
+    --radius-card: 8px;
+    --radius-panel: 12px;
+    --radius-sheet: 22px;
+    --space-unit: 8px;
+    --workspace-gutter: clamp(1rem, 3vw, 2.5rem);
+    --mobile-topbar-height: 56px;
+    --mobile-tabbar-height: 68px;
+    --color-overlay: rgba(17, 24, 39, 0.4);
+
+    /* Profundidad */
+    --shadow-card: 0 1px 3px rgba(17, 24, 39, 0.04),
+      0 8px 24px rgba(17, 24, 39, 0.03);
+    --shadow-dialog: 0 10px 32px rgba(17, 24, 39, 0.11),
+      0 2px 8px rgba(17, 24, 39, 0.05);
+  }
+
+  html {
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-width: 0;
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-weight: 400;
+    font-size: var(--type-base);
+    line-height: 1.5;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: var(--color-text-primary);
+    margin: 0;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+
+  a {
+    color: var(--color-accent);
+    text-decoration: none;
+  }
+  a:hover { color: var(--color-accent-hover); }
+
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}

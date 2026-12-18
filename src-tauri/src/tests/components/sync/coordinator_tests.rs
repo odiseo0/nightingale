@@ -621,12 +621,11 @@ fn manual_t13_cycle_with_development_api() {
             components::{
                 devices::activation::DeviceCredentials,
                 identity::{
-                    api::IdentityAPI,
+                    api::{IdentityAPI, NativeLoginOutcome, NativeLoginRequest},
                     application::AccountActivation,
-                    oidc::{LoginCancellation, OidcProvider, SystemBrowser},
                 },
             },
-            platform::secrets::NativeSecretStore,
+            platform::secrets::{NativeSecretStore, Secret},
             shared_kernel::id::AccountId,
         };
         let config = APIConfig::from_environment().unwrap();
@@ -635,15 +634,33 @@ fn manual_t13_cycle_with_development_api() {
                 .expect("falta ID no secreto de la cuenta sintética"),
         )
         .unwrap();
+        let identifier = std::env::var("NIGHTINGALE_TEST_IDENTIFIER")
+            .expect("indique NIGHTINGALE_TEST_IDENTIFIER");
+        let password = Secret::new(
+            std::env::var("NIGHTINGALE_TEST_PASSWORD").expect("indique NIGHTINGALE_TEST_PASSWORD"),
+        )
+        .unwrap();
         let http =
             APITransport::new(APIConfig::parse(config.base_url().as_str()).unwrap()).unwrap();
-        let auth = IdentityAPI(&http).auth_config().await.unwrap().value;
-        let provider = OidcProvider::discover(&auth, &http).await.unwrap();
-        let attempt = provider.begin(&SystemBrowser).unwrap();
-        let session = provider
-            .complete(attempt, LoginCancellation::default(), &http)
+        let NativeLoginOutcome::Authenticated {
+            oidc_issuer,
+            oidc_subject,
+            credential: issued,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier,
+                password,
+                device_name: "Nightingale manual T13".into(),
+                client_version: config.client_version().into(),
+                local_schema_version: 31,
+            })
             .await
-            .unwrap();
+            .unwrap()
+            .value
+        else {
+            panic!("manual_t13 requiere usuario sin MFA");
+        };
         let db = Database::new();
         db.data
             .lock()
@@ -652,6 +669,17 @@ fn manual_t13_cycle_with_development_api() {
             .unwrap();
         let store = NativeSecretStore;
         let profile = format!("manual-t13-{}", uuid::Uuid::now_v7());
+        let identity = (oidc_issuer.as_str(), oidc_subject.as_str());
+        drop(
+            DeviceCredentials {
+                config: &config,
+                profile: &profile,
+                identity,
+                secrets: &store,
+            }
+            .save_issued(issued)
+            .unwrap(),
+        );
         let activation = AccountActivation {
             config: &config,
             profile: &profile,
@@ -660,14 +688,14 @@ fn manual_t13_cycle_with_development_api() {
             database: &db.data,
         };
         let activated = activation
-            .activate(&session, &account, &UuidV7Generator, &SystemClock)
+            .activate(identity, &account, &UuidV7Generator, &SystemClock)
             .await;
         let result = match activated {
             Ok(access) => {
                 let credential = DeviceCredentials {
                     config: &config,
                     profile: &profile,
-                    identity: (session.issuer(), session.subject()),
+                    identity,
                     secrets: &store,
                 }
                 .load()
@@ -695,9 +723,7 @@ fn manual_t13_cycle_with_development_api() {
                 "alta de desarrollo no disponible",
             )),
         };
-        activation
-            .logout((session.issuer(), session.subject()))
-            .unwrap();
+        activation.logout(identity).unwrap();
         let report = result.unwrap();
         assert_eq!(report.outcome, CycleOutcome::Complete);
         assert!(report.status.cursor_ready);

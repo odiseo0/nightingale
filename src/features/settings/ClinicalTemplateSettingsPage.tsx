@@ -32,8 +32,20 @@ import {
 } from "../clinical/specialty-helpers";
 import Select from "../../components/primitives/Select";
 
-function emptyField(): TemplateFieldDraft {
+interface KeyedTemplateFieldDraft extends TemplateFieldDraft {
+  _uid: string;
+}
+
+let nextTemplateFieldUid = 0;
+
+function nextFieldUid(): string {
+  nextTemplateFieldUid += 1;
+  return `tpl-field-${nextTemplateFieldUid}`;
+}
+
+function emptyField(): KeyedTemplateFieldDraft {
   return {
+    _uid: nextFieldUid(),
     fieldKey: "",
     label: "",
     fieldKind: "text",
@@ -65,7 +77,7 @@ export default function ClinicalTemplateSettingsPage() {
 
   const [draftName, setDraftName] = useState("");
   const [draftChangeNote, setDraftChangeNote] = useState("");
-  const [draftFields, setDraftFields] = useState<TemplateFieldDraft[]>([emptyField()]);
+  const [draftFields, setDraftFields] = useState<KeyedTemplateFieldDraft[]>(() => [emptyField()]);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busyRef = useRef(false);
@@ -149,6 +161,7 @@ export default function ClinicalTemplateSettingsPage() {
     setDraftChangeNote("");
     setDraftFields(
       sortTemplateFields(state.fields).map((f) => ({
+        _uid: nextFieldUid(),
         fieldKey: f.fieldKey,
         label: f.label,
         fieldKind: f.fieldKind,
@@ -507,22 +520,22 @@ export default function ClinicalTemplateSettingsPage() {
 
           <div className="template-field-list">
             {draftFields.map((field, index) => (
-              <div key={index} className="template-editor-field-row">
+              <div key={field._uid} className="template-editor-field-row">
                 <div className="clinical-editor-grid">
                   <div className="field">
-                    <label htmlFor={`${formId}-f-${index}-label`}>
+                    <label htmlFor={`${formId}-f-${field._uid}-label`}>
                       Etiqueta del campo {index + 1} <span aria-hidden="true">*</span>
                     </label>
                     <input
-                      id={`${formId}-f-${index}-label`}
+                      id={`${formId}-f-${field._uid}-label`}
                       type="text"
                       required
                       value={field.label}
                       onChange={(e) => {
                         const label = e.target.value;
                         setDraftFields((prev) =>
-                          prev.map((item, idx) =>
-                            idx === index
+                          prev.map((item) =>
+                            item._uid === field._uid
                               ? {
                                   ...item,
                                   label,
@@ -535,14 +548,14 @@ export default function ClinicalTemplateSettingsPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor={`${formId}-f-${index}-kind`}>Tipo</label>
+                    <label htmlFor={`${formId}-f-${field._uid}-kind`}>Tipo</label>
                     <Select
-                      id={`${formId}-f-${index}-kind`}
+                      id={`${formId}-f-${field._uid}-kind`}
                       value={field.fieldKind}
                       onChange={(e) =>
                         setDraftFields((prev) =>
-                          prev.map((item, idx) =>
-                            idx === index
+                          prev.map((item) =>
+                            item._uid === field._uid
                               ? {
                                   ...item,
                                   fieldKind: e.target.value as SpecialtyFieldKind,
@@ -570,8 +583,8 @@ export default function ClinicalTemplateSettingsPage() {
                       checked={field.required}
                       onChange={(e) =>
                         setDraftFields((prev) =>
-                          prev.map((item, idx) =>
-                            idx === index ? { ...item, required: e.target.checked } : item,
+                          prev.map((item) =>
+                            item._uid === field._uid ? { ...item, required: e.target.checked } : item,
                           ),
                         )
                       }
@@ -584,7 +597,7 @@ export default function ClinicalTemplateSettingsPage() {
                     className="btn small-button"
                     disabled={draftFields.length <= 1}
                     onClick={() =>
-                      setDraftFields((prev) => prev.filter((_, idx) => idx !== index))
+                      setDraftFields((prev) => prev.filter((item) => item._uid !== field._uid))
                     }
                   >
                     <Trash size={14} aria-hidden="true" />

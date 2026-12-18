@@ -276,6 +276,7 @@ fn parse_clinical_date_end(value: &ClinicalDate) -> Option<NaiveDate> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_pure_systemic_crosscheck(
     patient_id: &str,
     allergy_texts: &[String],

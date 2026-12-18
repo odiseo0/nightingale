@@ -335,7 +335,7 @@ export default function PatientsPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Cargando el directorio…</p>
       </div>
     );

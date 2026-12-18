@@ -6,15 +6,15 @@ Nightingale API posee la fuente editable: `src.application:app`, los esquemas Py
 
 | Campo | Valor |
 |---|---|
-| Corte | 2026-12-16 |
+| Corte | 2026-12-18 |
 | Contrato / revisión | `1` / `api-v1.3` |
-| API HEAD / árbol | `2495bdc00f6b1e36306971d0c2018a7bff54772f` (+ cambios locales verificados en `sourceSha256`) |
-| `sourceHead` | `2495bdc00f6b1e36306971d0c2018a7bff54772f` |
-| `sourceSha256` | `e2afc2998f6a31c528c3716d701b52f3beafa9d5ec528cff26accda36c57a0cf` |
-| Rutas / esquemas / acciones | 203 / 415 / 166 (17 online-only) |
+| API HEAD / árbol | `a3c60fb192df0c560ad876cb34aa3d2f04fd03e8` (+ cambios locales verificados en `sourceSha256`) |
+| `sourceHead` | `a3c60fb192df0c560ad876cb34aa3d2f04fd03e8` |
+| `sourceSha256` | `59e7ef9f0ee28c1abdc44e9eb0420ef8f6b6881badd112b8b3fa80806b8fc143` |
+| Rutas / esquemas / acciones | 207 / 423 / 166 (17 online-only) |
 | Permisos clínicos / documentos / inventario / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos + 3 permisos de inventario / 57 proyecciones |
 
-Este corte procede de la exportación oficial completa generada en `nightingale-api/contracts/api-v1/` tras aceptar `C04` y las correcciones de auditoría/Postgres en vivo de `nightingale-api` (`sourceSha256=e2afc2998f6a31c528c3716d701b52f3beafa9d5ec528cff26accda36c57a0cf`, validada con `scripts/export_contracts.py --check`). Incorpora el módulo de Inventario de Consultorio (`inventory`, `D44`): 11 rutas `GET /v1/accounts/{account_id}/inventory/...` más `GET /v1/accounts/{account_id}/members/{user_id}/inventory-permissions` (`getMemberInventoryPermissions`), 22 acciones batch (`SetMemberInventoryPermissions` online-only + 21 acciones diarias/catálogo/FEFO/conteo rápido/reposición), `inventoryPermissions` (`inventoryRead`/`inventoryUse`/`inventoryManage`), `quarantineReason` en `InventoryBatchResponse` y audiencia cerrada `inventory` con 6 proyecciones (`inventory_location`, `inventory_supplier`, `inventory_item`, `inventory_batch`, `inventory_movement`, `inventory_restock_order`). El corte anterior (`2026-12-15`, `496e06361f6f1403cf73cd0431fd12445135b210143a5c04adebb3307e6f15cd`, 191 / 378 / 142) y los precedentes quedan como referencia histórica.
+Este corte procede de la exportación oficial completa generada en `nightingale-api/contracts/api-v1/` tras aceptar `C04` de `P-20261218-01-authentik-native-login-api` (`sourceSha256=59e7ef9f0ee28c1abdc44e9eb0420ef8f6b6881badd112b8b3fa80806b8fc143`, validada con `scripts/export_contracts.py --check`). Incorpora el reemplazo de Keycloak por **Authentik** y el flujo de login nativo con MFA TOTP (`D45`): nuevas rutas `POST /v1/auth/login` (`loginWithCredentials`, `201` `NativeLoginAuthenticated` / `202` `NativeLoginMfaRequired`), `POST /v1/auth/login/mfa` (`completeLoginMfa`, `201`), `POST /v1/operator/login` (`loginOperator`) y `POST /v1/operator/login/mfa` (`completeOperatorLoginMfa`), ampliación de `AuthConfigResponse` con `authenticationMode` y `mfaSupported`, y esquemas `NativeLoginRequest`, `NativeMfaRequest`, `NativeLoginAuthenticated`, `NativeLoginMfaRequired` y `OperatorLogin*`. El corte anterior (`2026-12-16`, `e2afc2998f6a31c528c3716d701b52f3beafa9d5ec528cff26accda36c57a0cf`, 203 / 415 / 166) y los precedentes quedan como referencia histórica.
 
 ## Propiedad de los archivos
 

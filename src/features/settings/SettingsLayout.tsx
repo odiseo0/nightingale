@@ -1,8 +1,9 @@
-import { useEffect, useState, type ComponentType } from "react";
+import { Suspense, useEffect, useState, type ComponentType } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
   Bell,
   Briefcase,
+  CircleNotch,
   Clock,
   Desktop,
   FileText,
@@ -95,7 +96,16 @@ export default function SettingsLayout() {
       </nav>
 
       <div className="settings-content">
-        <Outlet />
+        <Suspense
+          fallback={
+            <div className="state-block" role="status" aria-live="polite">
+              <CircleNotch size={24} className="spin" aria-hidden="true" />
+              <p className="muted">Cargando sección…</p>
+            </div>
+          }
+        >
+          <Outlet />
+        </Suspense>
       </div>
     </div>
   );

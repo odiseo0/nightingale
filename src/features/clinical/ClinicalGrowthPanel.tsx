@@ -205,7 +205,7 @@ export default function ClinicalGrowthPanel({
 
       {loading ? (
         <p className="muted">
-          <CircleNotch size={14} aria-hidden="true" /> Consultando indicador en línea...
+          <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando indicador en línea...
         </p>
       ) : error ? (
         <div className="od-stack">
@@ -239,12 +239,17 @@ export default function ClinicalGrowthPanel({
                   : `${meta.title}: puntos devueltos por Nightingale API`
               }
             >
-              <div className="measurement-plot" aria-hidden="true">
-                <div className="measurement-axis-y">
+              <div className="measurement-plot">
+                <div className="measurement-axis-y" aria-hidden="true">
                   <span>{geometry.maxVal.toFixed(1)}</span>
                   <span>{geometry.minVal.toFixed(1)}</span>
                 </div>
-                <svg viewBox="44 0 660 220" focusable="false">
+                <svg
+                  viewBox="44 0 660 220"
+                  focusable="false"
+                  role="img"
+                  aria-label={`Gráfico de evolución: ${meta.title}`}
+                >
                   <line className="growth-grid" x1={52} x2={696} y1={16} y2={16} />
                   <line className="growth-grid" x1={52} x2={696} y1={112} y2={112} />
                   <line className="growth-grid" x1={52} x2={696} y1={208} y2={208} />
@@ -261,7 +266,7 @@ export default function ClinicalGrowthPanel({
                     />
                   ))}
                 </svg>
-                <div className="measurement-axis-x">
+                <div className="measurement-axis-x" aria-hidden="true">
                   <span>
                     {geometry.minAge} {xUnitLabel}
                   </span>
@@ -294,7 +299,7 @@ export default function ClinicalGrowthPanel({
               role="region"
               aria-labelledby="pediatric-growth-table-caption"
             >
-              <table className="measurement-table">
+              <table className="measurement-table data-table--cards">
                 <caption id="pediatric-growth-table-caption" className="sr-only">
                   {meta.title}
                 </caption>
@@ -313,25 +318,29 @@ export default function ClinicalGrowthPanel({
                 <tbody>
                   {points.map((pt) => (
                     <tr key={`${pt.sourceMeasurementId}-${pt.sourceVersion}`}>
-                      <td>{formatClinicalKnownDate(pt.measuredAt, zone)}</td>
-                      <td>{formatPointAge(pt)}</td>
-                      {indicator === "weight_for_length" && <td>{pt.xValue} cm</td>}
-                      <td>
-                        {pt.value} {meta.unit}
-                        {pt.lengthHeightAdjustmentCm && (
-                          <span className="small muted">
-                            {" "}
-                            (ajuste {Number(pt.lengthHeightAdjustmentCm) > 0 ? "+" : ""}
-                            {pt.lengthHeightAdjustmentCm} cm)
-                          </span>
-                        )}
+                      <th scope="row">{formatClinicalKnownDate(pt.measuredAt, zone)}</th>
+                      <td data-label="Edad">{formatPointAge(pt)}</td>
+                      {indicator === "weight_for_length" && (
+                        <td data-label="Longitud / talla (cm)">{pt.xValue} cm</td>
+                      )}
+                      <td data-label={`Valor (${meta.unit})`}>
+                        <span>
+                          {pt.value} {meta.unit}
+                          {pt.lengthHeightAdjustmentCm && (
+                            <span className="small muted">
+                              {" "}
+                              (ajuste {Number(pt.lengthHeightAdjustmentCm) > 0 ? "+" : ""}
+                              {pt.lengthHeightAdjustmentCm} cm)
+                            </span>
+                          )}
+                        </span>
                       </td>
-                      <td>
+                      <td data-label="Puntaje Z / Referencia">
                         {pt.zScore !== null
                           ? `Z: ${pt.zScore}${pt.percentile ? ` · P${pt.percentile}` : ""}`
                           : pt.limitExplanation || "Referencia no disponible"}
                       </td>
-                      <td>
+                      <td data-label="Toma origen">
                         <button
                           type="button"
                           className="btn small-button"

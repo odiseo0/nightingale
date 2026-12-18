@@ -2,7 +2,12 @@ use super::{config::APIConfig, secrets::Secret};
 use crate::shared_kernel::id::{OperationId, canonical_uuid_v7};
 use reqwest::{Client, Method, header};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    sync::{Mutex, OnceLock},
+    time::{Duration, SystemTime},
+};
 
 pub type APIResult<T> = std::result::Result<T, APIFailure>;
 
@@ -28,6 +33,7 @@ pub enum APICode {
     PayloadTooLarge,
     TemporaryFailure,
     ServiceUnavailable,
+    DependencyUnavailable,
     InvalidResponse,
     ResponseTooLarge,
     InsufficientStock,
@@ -115,59 +121,15 @@ pub struct APITransport {
     response_limit: usize,
 }
 
-// Keep discovery, JWKS and token requests under the same TLS/body limits.
-// https://docs.rs/openidconnect/4.0.1/openidconnect/trait.AsyncHttpClient.html
-impl<'c> openidconnect::AsyncHttpClient<'c> for APITransport {
-    type Error = crate::shared_kernel::NightingaleError;
-    type Future = std::pin::Pin<
-        Box<
-            dyn std::future::Future<
-                    Output = std::result::Result<openidconnect::HttpResponse, Self::Error>,
-                > + Send
-                + 'c,
-        >,
-    >;
-
-    fn call(&'c self, request: openidconnect::HttpRequest) -> Self::Future {
-        Box::pin(async move {
-            let failure =
-                || crate::shared_kernel::NightingaleError::temporary("fallo de transporte OIDC");
-
-            APIConfig::parse(&request.uri().to_string()).map_err(|_| failure())?;
-
-            if request.body().len() > 1024 * 1024 {
-                return Err(failure());
-            }
-
-            let request = reqwest::Request::try_from(request).map_err(|_| failure())?;
-            let mut response = self.client.execute(request).await.map_err(|_| failure())?;
-            let mut output = openidconnect::http::Response::builder().status(response.status());
-
-            for (name, value) in response.headers() {
-                output = output.header(name, value);
-            }
-
-            let mut body = Vec::new();
-
-            if response
-                .content_length()
-                .is_some_and(|length| length > self.response_limit as u64)
-            {
-                return Err(failure());
-            }
-
-            while let Some(chunk) = response.chunk().await.map_err(|_| failure())? {
-                if chunk.len() > self.response_limit.saturating_sub(body.len()) {
-                    return Err(failure());
-                }
-
-                body.extend_from_slice(&chunk);
-            }
-
-            output.body(body).map_err(|_| failure())
-        })
-    }
+#[derive(PartialEq, Eq, Hash)]
+struct ClientPoolKey {
+    cert_path: Option<OsString>,
+    cert_meta: Option<(u64, Option<SystemTime>)>,
+    development: bool,
+    timeout: Duration,
 }
+
+static CLIENT_POOL: OnceLock<Mutex<HashMap<ClientPoolKey, (Client, Client)>>> = OnceLock::new();
 
 impl APITransport {
     pub fn new(config: APIConfig) -> APIResult<Self> {
@@ -175,10 +137,36 @@ impl APITransport {
     }
 
     pub(crate) fn with_timeout(config: APIConfig, timeout: Duration) -> APIResult<Self> {
-        let certificate = development_certificate(
-            std::env::var_os("NIGHTINGALE_DEV_CA_CERT").as_deref(),
-            cfg!(debug_assertions),
-        )?;
+        let cert_path = std::env::var_os("NIGHTINGALE_DEV_CA_CERT");
+        if cert_path.is_some() && !cfg!(debug_assertions) {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        let cert_meta = cert_path
+            .as_deref()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .map(|meta| (meta.len(), meta.modified().ok()));
+
+        let key = ClientPoolKey {
+            cert_path: cert_path.clone(),
+            cert_meta,
+            development: cfg!(debug_assertions),
+            timeout,
+        };
+
+        let pool = CLIENT_POOL.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = pool.lock()
+            && let Some((client, stream_client)) = guard.get(&key)
+        {
+            return Ok(Self {
+                client: client.clone(),
+                stream_client: stream_client.clone(),
+                config,
+                response_limit: 8 * 1024 * 1024,
+            });
+        }
+
+        let certificate = development_certificate(cert_path.as_deref(), cfg!(debug_assertions))?;
         // Do not forward credentials through redirects or retry token issuance.
         // https://docs.rs/reqwest/0.12.28/reqwest/struct.ClientBuilder.html
         let builder = || {
@@ -200,13 +188,21 @@ impl APITransport {
             .timeout(timeout)
             .build()
             .map_err(|_| APIFailure::local(APICode::TemporaryFailure))?;
+        let stream_client = builder()
+            .read_timeout(Duration::from_secs(45))
+            .build()
+            .map_err(|_| APIFailure::local(APICode::TemporaryFailure))?;
+
+        if let Ok(mut guard) = pool.lock() {
+            if guard.len() > 16 {
+                guard.clear();
+            }
+            guard.insert(key, (client.clone(), stream_client.clone()));
+        }
 
         Ok(Self {
             client,
-            stream_client: builder()
-                .read_timeout(Duration::from_secs(45))
-                .build()
-                .map_err(|_| APIFailure::local(APICode::TemporaryFailure))?,
+            stream_client,
             config,
             response_limit: 8 * 1024 * 1024,
         })
@@ -1215,6 +1211,190 @@ mod tests {
             assert_eq!(error.code, APICode::PayloadTooLarge);
             assert!(!format!("{error:?}").contains("synthetic-secret"));
             server.finish();
+        });
+    }
+
+    #[test]
+    fn native_login_and_mfa_map_201_202_validation_and_503_dependency_unavailable() {
+        use crate::components::identity::api::{
+            NativeLoginOutcome, NativeLoginRequest, NativeMfaRequest,
+        };
+
+        tauri::async_runtime::block_on(async {
+            // 201 Authenticated on POST /v1/auth/login without Authorization header.
+            let server = Server::new(
+                201,
+                json!({
+                    "status": "authenticated",
+                    "oidcIssuer": "https://localhost:19443/application/o/nightingale-test/",
+                    "oidcSubject": "uid-owner-1",
+                    "displayName": "Fixture Owner",
+                    "credential": {
+                        "tokenType": "Bearer",
+                        "accessToken": "ngt_019c6000.secret",
+                        "tokenId": CORRELATION,
+                        "deviceId": CORRELATION,
+                        "userId": CORRELATION,
+                        "issuedAt": "2026-12-18T12:00:00Z"
+                    }
+                })
+                .to_string(),
+                &format!("X-Correlation-ID: {CORRELATION}\r\n"),
+            );
+            let client = transport(&server);
+            let req = NativeLoginRequest {
+                identifier: "fixture-owner".into(),
+                password: Secret::new("Fixture-only-2026!".into()).unwrap(),
+                device_name: "Consultorio".into(),
+                client_version: "0.1.0".into(),
+                local_schema_version: 1,
+            };
+            let ok = IdentityAPI(&client)
+                .login_with_credentials(&req)
+                .await
+                .unwrap();
+            match ok.value {
+                NativeLoginOutcome::Authenticated {
+                    oidc_issuer,
+                    oidc_subject,
+                    display_name,
+                    credential,
+                } => {
+                    assert_eq!(
+                        oidc_issuer,
+                        "https://localhost:19443/application/o/nightingale-test/"
+                    );
+                    assert_eq!(oidc_subject, "uid-owner-1");
+                    assert_eq!(display_name, "Fixture Owner");
+                    assert_eq!(credential.access_token.expose(), "ngt_019c6000.secret");
+                }
+                NativeLoginOutcome::MfaRequired { .. } => {
+                    panic!("expected authenticated outcome")
+                }
+            }
+            let raw_req = server.finish();
+            assert!(raw_req.starts_with("POST /v1/auth/login "));
+            assert!(!raw_req.to_ascii_lowercase().contains("authorization:"));
+
+            // 202 MfaRequired on POST /v1/auth/login.
+            let server = Server::new(
+                202,
+                json!({
+                    "status": "mfa_required",
+                    "challengeId": "chal-123",
+                    "methods": ["totp"],
+                    "expiresAt": "2026-12-18T12:05:00Z"
+                })
+                .to_string(),
+                "",
+            );
+            let client = transport(&server);
+            let pending = IdentityAPI(&client)
+                .login_with_credentials(&req)
+                .await
+                .unwrap();
+            match pending.value {
+                NativeLoginOutcome::MfaRequired {
+                    challenge_id,
+                    methods,
+                    expires_at,
+                } => {
+                    assert_eq!(challenge_id, "chal-123");
+                    assert_eq!(methods, vec!["totp".to_owned()]);
+                    assert_eq!(expires_at, "2026-12-18T12:05:00Z");
+                }
+                NativeLoginOutcome::Authenticated { .. } => {
+                    panic!("expected mfa_required outcome")
+                }
+            }
+            server.finish();
+
+            // 503 DEPENDENCY_UNAVAILABLE maps to APICode::DependencyUnavailable.
+            let server = Server::new(
+                503,
+                json!({
+                    "code": "DEPENDENCY_UNAVAILABLE",
+                    "message": "No se puede completar la petición",
+                    "correlationId": CORRELATION,
+                    "details": []
+                })
+                .to_string(),
+                "",
+            );
+            let client = transport(&server);
+            let unavailable = IdentityAPI(&client)
+                .login_with_credentials(&req)
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(unavailable.status, Some(503));
+            assert_eq!(unavailable.code, APICode::DependencyUnavailable);
+            server.finish();
+
+            // Local validation blocks empty identifier/registration fields before network I/O.
+            let bad_req = NativeLoginRequest {
+                identifier: "   ".into(),
+                password: Secret::new("Fixture-only-2026!".into()).unwrap(),
+                device_name: "Consultorio".into(),
+                client_version: "0.1.0".into(),
+                local_schema_version: 1,
+            };
+            let local_err = IdentityAPI(&client)
+                .login_with_credentials(&bad_req)
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(local_err.code, APICode::ValidationError);
+
+            // POST /v1/auth/login/mfa 201 + local validation.
+            let bad_mfa = NativeMfaRequest {
+                challenge_id: "".into(),
+                code: "123456".into(),
+            };
+            assert_eq!(
+                IdentityAPI(&client)
+                    .complete_login_mfa(&bad_mfa)
+                    .await
+                    .err()
+                    .unwrap()
+                    .code,
+                APICode::ValidationError
+            );
+
+            let server = Server::new(
+                201,
+                json!({
+                    "status": "authenticated",
+                    "oidcIssuer": "https://localhost:19443/application/o/nightingale-test/",
+                    "oidcSubject": "uid-owner-1",
+                    "displayName": "Fixture Owner",
+                    "credential": {
+                        "tokenType": "Bearer",
+                        "accessToken": "ngt_019c6000.mfa_secret",
+                        "tokenId": CORRELATION,
+                        "deviceId": CORRELATION,
+                        "userId": CORRELATION,
+                        "issuedAt": "2026-12-18T12:01:00Z"
+                    }
+                })
+                .to_string(),
+                "",
+            );
+            let client = transport(&server);
+            let mfa_ok = IdentityAPI(&client)
+                .complete_login_mfa(&NativeMfaRequest {
+                    challenge_id: "chal-123".into(),
+                    code: "654321".into(),
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                mfa_ok.value.credential.access_token.expose(),
+                "ngt_019c6000.mfa_secret"
+            );
+            let raw_mfa = server.finish();
+            assert!(raw_mfa.starts_with("POST /v1/auth/login/mfa "));
+            assert!(!raw_mfa.to_ascii_lowercase().contains("authorization:"));
         });
     }
 }

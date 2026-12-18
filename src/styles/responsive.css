@@ -1,0 +1,807 @@
+/* ---- Adaptación móvil por componente (en cascada posterior a las bases de escritorio) ---- */
+
+@media screen and (max-width: 44rem) {
+  .cd-dirty-guard:not([data-visible="true"]) {
+    display: none;
+  }
+
+  /* Modales nativos como Bottom Sheets en móvil */
+  .modal {
+    margin: auto 0 0 0;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: min(92dvh, calc(100dvh - env(safe-area-inset-top, 0px) - 16px));
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    border-inline: 0;
+    border-block-end: 0;
+    padding: 12px 16px max(16px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal::before {
+    content: "";
+    align-self: center;
+    flex: none;
+    inline-size: 36px;
+    block-size: 4px;
+    border-radius: 9999px;
+    background: var(--color-border);
+    margin-block-end: 4px;
+  }
+
+  .modal--shell {
+    padding: 0;
+  }
+
+  .modal--shell::before {
+    margin-block: 10px 0;
+  }
+
+  .modal--shell > .dialog-head {
+    padding: 12px 16px;
+  }
+
+  .modal-body {
+    padding: 16px;
+  }
+
+  .modal-footer {
+    padding: 12px 16px max(16px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal:not(.modal--shell) > .dialog-head {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    margin-inline: -16px;
+    padding: 8px 16px 12px;
+    background: var(--color-surface-elevated);
+  }
+
+  .modal:not(.modal--shell) > form > .form-actions,
+  .modal:not(.modal--shell) > form > .dialog-actions,
+  .modal:not(.modal--shell) > div > .form-actions,
+  .modal:not(.modal--shell) > div > .dialog-actions,
+  .modal:not(.modal--shell) > .form-actions,
+  .modal:not(.modal--shell) > .dialog-actions {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 2;
+    margin-inline: -16px;
+    margin-block-end: calc(-1 * max(16px, env(safe-area-inset-bottom, 0px)));
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
+    background: var(--color-surface-elevated);
+    border-block-start: 1px solid var(--color-border-subtle);
+  }
+
+  /* Pickers centrados en top-layer sin recorte desde 320px */
+  .ng-date-popover,
+  .ng-time-popover {
+    inset: 0;
+    margin: auto;
+    position-area: none;
+    position-try-fallbacks: none;
+    inline-size: min(22rem, calc(100% - 16px));
+    max-block-size: calc(100dvh - 32px);
+    overflow-y: auto;
+  }
+
+  .field .ng-date-popover .ng-date-select,
+  .od-field .ng-date-popover .ng-date-select,
+  .ng-date-popover .ng-date-select {
+    padding: 4px 8px;
+  }
+
+  .ng-date-popover::backdrop,
+  .ng-time-popover::backdrop {
+    background: var(--color-overlay);
+  }
+
+  .ng-date-trigger {
+    min-inline-size: 0;
+  }
+
+  /* Agenda móvil */
+  .agenda-greeting {
+    font-size: var(--type-mid);
+    margin-block-end: 0;
+  }
+
+  .agenda-header {
+    border-block-end: 0;
+    margin-block-end: 0;
+  }
+
+  .agenda-header-cta {
+    inline-size: 100%;
+    justify-content: center;
+  }
+
+  .agenda-views {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    inline-size: 100%;
+    padding: 4px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface-secondary);
+  }
+
+  .agenda-views .record-tab {
+    justify-content: center;
+    border-block-end: 0;
+    border-radius: var(--radius-control);
+    min-block-size: 44px;
+    padding: 6px 8px;
+  }
+
+  .agenda-views .record-tab[aria-pressed="true"] {
+    background: var(--color-surface-elevated);
+    color: var(--color-on-accent-soft);
+    border: 1px solid var(--color-border);
+    box-shadow: var(--shadow-card);
+  }
+
+  .schedule-heading {
+    gap: 10px 12px;
+  }
+
+  .schedule-heading h1 {
+    font-size: var(--type-mid);
+  }
+
+  .schedule-heading .agenda-day-date {
+    font-size: var(--type-mid);
+    font-weight: 600;
+  }
+
+  .agenda-date-actions {
+    inline-size: 100%;
+    justify-content: space-between;
+  }
+
+  .agenda-filter {
+    flex: 1 1 9.5rem;
+    min-inline-size: 0;
+  }
+
+  .agenda-filter .select {
+    inline-size: 100%;
+    max-inline-size: none;
+  }
+
+  .agenda-period .icon-btn,
+  .agenda-period .btn {
+    min-block-size: 44px;
+  }
+
+  .agenda-period .icon-btn {
+    min-inline-size: 44px;
+  }
+
+  .timeline {
+    gap: 8px;
+  }
+
+  .time-row {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .event {
+    padding: 12px;
+    border-radius: var(--radius-panel);
+    box-shadow: var(--shadow-card);
+    gap: 6px 10px;
+  }
+
+  .slot {
+    min-block-size: 48px;
+    border-radius: var(--radius-panel);
+    padding: 8px 12px;
+  }
+
+  .phone-week-days {
+    gap: 4px;
+    padding: 6px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface-secondary);
+  }
+
+  .phone-week-days .phone-week-day {
+    border-radius: var(--radius-control);
+    border: 1px solid transparent;
+    background: transparent;
+  }
+
+  .phone-week-days .phone-week-day[aria-pressed="true"] {
+    background: var(--color-surface-elevated);
+    border-color: var(--color-accent);
+    box-shadow: var(--shadow-card);
+  }
+
+  .month-board {
+    overflow: hidden;
+  }
+
+  .month-date {
+    min-block-size: 48px;
+  }
+
+  /* Tabs horizontales táctiles sin salto de fila */
+  .record-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: inline proximity;
+    -webkit-overflow-scrolling: touch;
+    gap: 16px;
+  }
+
+  .record-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .record-tabs > .record-tab {
+    flex: none;
+    scroll-snap-align: start;
+    white-space: nowrap;
+    min-block-size: 44px;
+  }
+
+  /* Ficha administrativa y detalle */
+  .toolbar.profile-back-desktop,
+  .btn.profile-back-desktop,
+  .profile-back-desktop {
+    display: none;
+  }
+
+  .profile-header {
+    gap: 12px;
+  }
+
+  .profile-header .toolbar {
+    inline-size: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 8px;
+  }
+
+  .profile-header .toolbar .btn {
+    justify-content: center;
+  }
+
+  .profile-header .toolbar .btn--primary {
+    order: -1;
+  }
+
+  .badge {
+    white-space: normal;
+    text-align: start;
+    line-height: 1.35;
+  }
+
+  .palette-item .badge,
+  .booking-patient-item .badge,
+  .phone-sheet-item .badge,
+  .event-badges .badge {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .cd-sheet {
+    padding: 16px;
+  }
+
+  .profile-identity h1 {
+    font-size: var(--type-section);
+  }
+
+  .profile-identity .avatar {
+    inline-size: 40px;
+    block-size: 40px;
+    font-size: var(--type-base);
+  }
+
+  .clinical-patient-bar .profile-identity .avatar {
+    inline-size: 32px;
+    block-size: 32px;
+    font-size: var(--type-small);
+  }
+
+  .appointment-time-text strong {
+    font-size: var(--type-mid);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .cd-master-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .detail-panel {
+    padding: 16px;
+  }
+
+  .directory-tools .directory-menu {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+  }
+
+  .directory-menu {
+    max-inline-size: calc(100vw - 32px);
+  }
+
+  .action-menu {
+    max-inline-size: calc(100vw - 32px);
+  }
+
+  /* Inventario en tarjetas táctiles */
+  .inv-header-actions {
+    inline-size: 100%;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 8px;
+  }
+
+  .inv-header-actions .btn--primary {
+    order: -1;
+    flex: 1 0 100%;
+    justify-content: center;
+  }
+
+  .inv-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .inv-kpi-card {
+    padding: 12px;
+  }
+
+  .inv-filters-bar {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .table-scroll:has(.inv-table),
+  .table-scroll:has(.data-table--cards),
+  .pediatric-table-wrap:has(.data-table--cards) {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .measurement-table.data-table--cards caption:not(.sr-only) {
+    display: block;
+    padding: 0 0 8px;
+  }
+
+  :is(.inv-table, .data-table--cards),
+  :is(.inv-table, .data-table--cards) tbody,
+  :is(.inv-table, .data-table--cards) tr,
+  :is(.inv-table, .data-table--cards) th,
+  :is(.inv-table, .data-table--cards) td,
+  .inv-table th:first-child,
+  .inv-table td:first-child {
+    display: block;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  :is(.inv-table, .data-table--cards) thead {
+    display: none;
+  }
+
+  :is(.inv-table, .data-table--cards) tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  :is(.inv-table, .data-table--cards) tbody tr {
+    padding: 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface-elevated);
+    box-shadow: var(--shadow-card);
+    display: grid;
+    gap: 8px;
+  }
+
+  :is(.inv-table, .data-table--cards) tbody th {
+    order: -1;
+    padding: 0 0 8px;
+    border-block-end: 1px solid var(--color-border-subtle);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :is(.inv-table, .data-table--cards) tbody td,
+  :is(.inv-table, .data-table--cards) tbody td.num {
+    padding: 2px 0;
+    border: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :is(.inv-table, .data-table--cards) tbody td > :is(.select, .ng-select) {
+    flex: 1 1 11rem;
+    max-inline-size: 100%;
+  }
+
+  .inv-qty-stack {
+    text-align: end;
+  }
+
+  :is(.inv-table, .data-table--cards) tbody td[colspan] {
+    display: block;
+    justify-content: flex-start;
+  }
+
+  .measurement-table.data-table--cards .pediatric-sphere-grid {
+    justify-content: flex-end;
+  }
+
+  .measurement-table.data-table--cards .pediatric-cell-stack {
+    display: grid;
+    gap: 4px;
+    text-align: end;
+  }
+
+  :is(.inv-table, .data-table--cards) tbody td[data-label]::before {
+    content: attr(data-label);
+    font-size: var(--type-small);
+    font-weight: 600;
+    color: var(--color-text-tertiary);
+  }
+
+  .inv-template-table.data-table--cards :is(th, td) {
+    white-space: normal;
+  }
+
+  .inv-qty-actions .btn {
+    min-inline-size: 52px;
+    min-block-size: 44px;
+  }
+
+  .appointment-list-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .appointment-list-filters > .appointment-list-search-icon {
+    display: none;
+  }
+
+  .appointment-list-filters > .field-label {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .appointment-list-filters :is(.input-text, .select, .ng-select, .btn) {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    justify-content: center;
+  }
+
+  /* Vademecum móvil */
+  .vad-kbd {
+    display: none;
+  }
+
+  .vad-controls-bar {
+    gap: 10px;
+  }
+
+  .vad-search-landmark {
+    flex: 1 0 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .vad-search-form {
+    flex-wrap: nowrap;
+  }
+
+  .vad-search-input {
+    min-block-size: 44px;
+  }
+
+  .vad-monograph-hero,
+  .vad-section {
+    padding: 16px;
+  }
+
+  .vad-disclosure__preview {
+    white-space: normal;
+    flex-basis: 100%;
+  }
+
+  .vad-monograph-hero__main {
+    gap: 12px;
+  }
+
+  .vad-hero-emblem {
+    inline-size: 40px;
+    block-size: 40px;
+  }
+
+  .vad-metric-pill,
+  .vad-catalog-meta__summary,
+  .vad-notice-banner__close,
+  .vad-clear-filter-btn,
+  .vad-checkbox-field {
+    min-block-size: 44px;
+  }
+
+  .vad-notice-banner__close {
+    min-inline-size: 44px;
+  }
+
+  .vad-pagination {
+    justify-content: center;
+  }
+
+  .vad-pagination__actions {
+    inline-size: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vad-pagination__actions .btn {
+    justify-content: center;
+  }
+
+  /* Periodontograma apilado por pieza en móvil */
+  .perio-table-wrapper {
+    max-block-size: none;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .perio-table,
+  .perio-table tbody,
+  .perio-table tr,
+  .perio-table th,
+  .perio-table td {
+    display: block;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .perio-table thead {
+    display: none;
+  }
+
+  .perio-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+
+  .perio-table tbody tr {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface-elevated);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  .perio-table tbody th {
+    position: static;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+    background: var(--color-surface-secondary);
+    padding: 10px 12px;
+    font-size: var(--type-base);
+    text-align: start;
+  }
+
+  .perio-table tbody td {
+    border-inline-end: 0;
+    padding: 10px 12px;
+  }
+
+  .perio-table th:nth-child(5),
+  .perio-table td:nth-child(5) {
+    border-inline-end: 0;
+  }
+
+  .perio-table tbody td[data-site]::before,
+  .perio-table tbody td[data-label]::before {
+    content: attr(data-site);
+    display: block;
+    margin-block-end: 6px;
+    font-size: var(--type-small);
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  .perio-table tbody td[data-label]::before {
+    content: attr(data-label);
+  }
+
+  .perio-cell-flags {
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
+    gap: 6px;
+  }
+
+  .perio-cell-flags .perio-flag-btn {
+    min-inline-size: 44px;
+  }
+}
+
+@media (max-width: 23rem) {
+  .phone-week-days {
+    grid-template-columns: repeat(7, minmax(44px, 1fr));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .phone-week-days::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (max-width: 24rem) {
+  .ng-date-header {
+    flex-wrap: wrap;
+  }
+
+  .ng-date-selectors {
+    flex: 1 0 100%;
+    order: 3;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  }
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .btn,
+  .btn.small-button,
+  .directory-more.btn,
+  .directory-pager .btn,
+  .agenda-period .btn,
+  .agenda-period .icon-btn,
+  .icon-btn {
+    min-height: 44px;
+    min-block-size: 44px;
+  }
+
+  .icon-btn,
+  .directory-more.btn,
+  .directory-pager .btn,
+  .agenda-period .icon-btn,
+  .ng-toast-close {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  .select,
+  .input-date,
+  .input-text,
+  .ng-select,
+  .agenda-filter .select,
+  .ng-date-trigger,
+  .field input:not([type="checkbox"]):not([type="radio"]),
+  .field select,
+  .od-field input:not([type="checkbox"]):not([type="radio"]),
+  .od-field select,
+  .field .ng-date-popover .ng-date-select,
+  .od-field .ng-date-popover .ng-date-select,
+  .ng-date-popover .ng-date-select,
+  .perio-grades input,
+  .perio-cell-inputs input,
+  .perio-check,
+  .perio-flag-btn,
+  .cd-tab,
+  .clinical-note-encounter,
+  .cd-choice-row,
+  .checkbox-field,
+  .choice-list-item,
+  .appointment-documents-list a,
+  .specialty-module-row,
+  .dev-panel :is(button, input:not([type="checkbox"]):not([type="radio"]), label:has(input[type="checkbox"])),
+  label.badge:has(input[type="radio"]),
+  label.badge:has(input[type="checkbox"]) {
+    min-block-size: 44px;
+  }
+
+  details > summary {
+    min-block-size: 44px;
+    padding-block: 10px;
+  }
+
+  .vad-search-input {
+    padding-inline-end: 74px;
+  }
+
+  .vad-search-controls {
+    inset-inline-end: 4px;
+  }
+
+  .vad-notice-banner__close {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  .vad-toc__link {
+    min-block-size: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .dental-tablist,
+  .cd-tablist {
+    scrollbar-width: none;
+  }
+
+  .dental-tablist::-webkit-scrollbar,
+  .cd-tablist::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .vad-kbd {
+    display: none;
+  }
+
+  .week-event {
+    min-block-size: 32px;
+  }
+}
+
+@media (max-width: 44rem) and (prefers-reduced-motion: no-preference) {
+  .modal {
+    transform: translateY(32px);
+  }
+
+  .modal[open] {
+    transform: none;
+  }
+
+  @starting-style {
+    .modal[open] {
+      opacity: 0;
+      transform: translateY(32px);
+    }
+  }
+
+  .btn:active,
+  .event:active,
+  .slot:active,
+  .phone-sheet-item:active {
+    transform: scale(0.985);
+  }
+}
+
+@media screen and (max-width: 30rem) {
+  .modal-footer > .btn,
+  .form-actions > .btn,
+  .dialog-actions > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .form-actions > .btn--primary,
+  .modal-footer > .btn--primary,
+  .dialog-actions > .btn--primary {
+    order: -1;
+    flex: 1 0 100%;
+    justify-content: center;
+  }
+
+  .modal[role="alertdialog"] .form-actions > .btn--primary,
+  .modal[role="alertdialog"] .modal-footer > .btn--primary,
+  .modal[role="alertdialog"] .dialog-actions > .btn--primary {
+    order: 0;
+  }
+}

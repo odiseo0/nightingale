@@ -1,7 +1,6 @@
 use super::{
-    api::{AccountAccessResponse, ActivityStatus, DeviceRegistration, IdentityAPI},
+    api::{AccountAccessResponse, ActivityStatus, IdentityAPI},
     domain::{AccessStatus, AccountAccess, IdentityContext},
-    oidc::{OidcSession, logout},
     repository::{AccessStore, SqliteAccessStore},
 };
 use crate::components::{
@@ -21,7 +20,7 @@ use crate::components::{
 use crate::platform::{
     config::APIConfig,
     http::{APICode, APIFailure, APITransport},
-    secrets::SecretStore,
+    secrets::{CredentialKey, CredentialKind, SecretStore},
 };
 use crate::shared_kernel::{
     Clock, IdGenerator, NightingaleError,
@@ -121,25 +120,20 @@ impl<S: SecretStore> AccountActivation<'_, S> {
 
     pub async fn activate(
         &self,
-        session: &OidcSession,
+        identity: (&str, &str),
         account: &AccountId,
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> ActivationResult<AccountAccess> {
-        let registration = DeviceRegistration {
-            device_name: format!("Nightingale ({})", self.config.platform()),
-            client_version: self.config.client_version().into(),
-            local_schema_version: self.local(|connection| {
-                connection
-                    .pragma_query_value(None, "user_version", |row| row.get(0))
-                    .map_err(|_| NightingaleError::internal("esquema no disponible"))
-            })?,
-        };
-        let credentials = self.credentials((session.issuer(), session.subject()));
+        let device_name = format!("Nightingale ({})", self.config.platform());
+        let client_version: String = self.config.client_version().into();
+        let credentials = self.credentials(identity);
         let credential = credentials
-            .ensure(self.http, session.access_token(), &registration)
-            .await
-            .map_err(ActivationFailure::Credential)?;
+            .load_for_activation()
+            .map_err(ActivationFailure::Credential)?
+            .ok_or(ActivationFailure::Credential(
+                CredentialFailure::RecoveryRequired,
+            ))?;
         let api = IdentityAPI(self.http);
         let me = api
             .me(&credential.token)
@@ -148,8 +142,8 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             .value;
 
         if me.user_id != credential.user_id
-            || me.oidc_issuer != session.issuer()
-            || me.oidc_subject != session.subject()
+            || me.oidc_issuer != identity.0
+            || me.oidc_subject != identity.1
         {
             return Err(ActivationFailure::IdentityMismatch);
         }
@@ -208,9 +202,9 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             return Err(ActivationFailure::AccountUnavailable);
         }
 
-        let identity = IdentityContext {
-            issuer: session.issuer().into(),
-            subject: session.subject().into(),
+        let identity_context = IdentityContext {
+            issuer: identity.0.into(),
+            subject: identity.1.into(),
             user_id: credential.user_id.clone(),
             selected_account_id: Some(account.clone()),
         };
@@ -223,13 +217,13 @@ impl<S: SecretStore> AccountActivation<'_, S> {
                 &tx,
                 &DeviceInstallation {
                     device_id: credential.device_id.clone(),
-                    display_name: registration.device_name,
+                    display_name: device_name,
                     platform: self.config.platform().into(),
-                    client_version: registration.client_version,
+                    client_version,
                 },
             )?;
 
-            SqliteAccessStore.save_context(&tx, &identity)?;
+            SqliteAccessStore.save_context(&tx, &identity_context)?;
             tx.commit()
                 .map_err(|_| NightingaleError::internal("transacción de identidad fallida"))
         })?;
@@ -479,8 +473,13 @@ impl<S: SecretStore> AccountActivation<'_, S> {
         self.credentials(identity)
             .forget()
             .map_err(ActivationFailure::Credential)?;
-        logout(self.config, self.profile, identity, None, self.secrets)
-            .map_err(|_| ActivationFailure::LocalStorage)?;
+        for kind in [CredentialKind::OidcAccess, CredentialKind::OidcRefresh] {
+            if let Ok(key) =
+                CredentialKey::new(self.config, self.profile, identity, None, None, kind)
+            {
+                let _ = self.secrets.delete(&key);
+            }
+        }
         self.local(|connection| {
             let tx = connection
                 .transaction()

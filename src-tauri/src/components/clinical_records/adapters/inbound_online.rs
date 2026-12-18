@@ -154,7 +154,7 @@ fn remote_error(error: crate::platform::http::APIFailure) -> ClinicalError {
 
 async fn execute(app: AppHandle, patient: String, query: Query) -> Result<Value, ClinicalError> {
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let database = app.state::<Mutex<Connection>>();
     let config = APIConfig::from_environment()
         .map_err(|_| ClinicalError::new("SERVICE_UNAVAILABLE", "configure Nightingale API"))?;
@@ -613,7 +613,7 @@ pub async fn clinical_download_report_attachment_content(
     crate::shared_kernel::id::canonical_uuid_v7(&attachment)
         .map_err(|_| ClinicalError::validation())?;
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let database = app.state::<Mutex<Connection>>();
     let config = APIConfig::from_environment()
         .map_err(|_| ClinicalError::new("SERVICE_UNAVAILABLE", "configure Nightingale API"))?;

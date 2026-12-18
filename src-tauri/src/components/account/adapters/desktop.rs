@@ -27,7 +27,7 @@ pub async fn execute(
         // Use the identity gate to keep logout/account selection from changing
         // scope between the access refresh and the direct submission.
         let session = app.state::<DesktopSession>();
-        let _gate = session.gate.lock().await;
+        let _gate = session.gate.read().await;
         let database = app.state::<Mutex<Connection>>();
         let config = APIConfig::from_environment().map_err(|_| {
             AccountError::new(
@@ -301,7 +301,7 @@ pub enum AccountQueryOutput {
 
 pub async fn query_owner(app: AppHandle, query: AccountQuery) -> Result<AccountQueryOutput> {
     let session = app.state::<DesktopSession>();
-    let _gate = session.gate.lock().await;
+    let _gate = session.gate.read().await;
     let (http, credential, access) = load_online_context(&app)?;
     application::require_owner_read(&access)?;
     let remote = OnlineAccount {
@@ -345,7 +345,7 @@ pub async fn check_operation_result(
 ) -> Result<AccountMutationResult> {
     let mut result = {
         let session = app.state::<DesktopSession>();
-        let _gate = session.gate.lock().await;
+        let _gate = session.gate.read().await;
         let (http, credential, access) = load_online_context(&app)?;
         application::require_owner_read(&access)?;
         let remote = OnlineAccount {

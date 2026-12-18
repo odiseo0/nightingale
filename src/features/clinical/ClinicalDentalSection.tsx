@@ -26,15 +26,14 @@ import {
   ClinicalDentalLabPanel,
   ClinicalDentalSessionsPanel,
 } from "./ClinicalDentalSessionsAndLabPanel";
+import { ClinicalOdontogramArchGrid } from "./ClinicalOdontogramArchGrid";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 import {
   DENTAL_FINDING_KIND_LABELS,
   DENTAL_FINDING_STATUS_LABELS,
-  DENTAL_QUADRANTS,
   DENTAL_SURFACE_LABELS,
   DENTAL_TREATMENT_KIND_LABELS,
   DENTAL_TREATMENT_STATUS_LABELS,
-  ODONTOGRAM_LAYER_BADGE_CODES,
   ODONTOGRAM_LAYER_LABELS,
   dentitionForTooth,
   effectiveOdontogramLayer,
@@ -43,7 +42,6 @@ import {
   partitionDentalFindings,
   partitionDentalTreatments,
   pickSpatialNeighbor,
-  quadrantTeeth,
   type DentitionMode,
   type SpatialDirection,
 } from "./specialty-helpers";
@@ -375,7 +373,6 @@ export default function ClinicalDentalSection({
     target.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  const quadrants = DENTAL_QUADRANTS[dentition];
   const affectedTeeth = Array.from(
     new Set(
       validFindings
@@ -592,101 +589,26 @@ export default function ClinicalDentalSection({
       )}
 
       <div className="chart-dental">
-        <div
-          ref={gridRef}
-          className="chart-dental-grid"
-          role="group"
-          aria-label="Piezas dentales FDI"
+        <ClinicalOdontogramArchGrid
+          gridRef={gridRef}
+          dentition={dentition}
+          filteredValidFindings={filteredValidFindings}
+          selectedTooth={selectedTooth}
+          focusedTooth={focusedTooth}
+          affectedTeeth={affectedTeeth}
           onKeyDown={handleGridKeyDown}
-        >
-          {quadrants.map((q) => {
-            const teeth = quadrantTeeth(q.quadrant, q.size, q.ascending);
-            return (
-              <section key={q.quadrant}>
-                <h3>{q.label}</h3>
-                <ol className="chart-teeth">
-                  {teeth.map((code) => {
-                    const toothFindings = filteredValidFindings.filter(
-                      (r) => visibleClinical(r)?.toothFdi === code,
-                    );
-                    const hasActive = toothFindings.some(
-                      (r) => visibleClinical(r)?.findingStatus === "active",
-                    );
-                    const layerCodes = Array.from(
-                      new Set(
-                        toothFindings
-                          .map((r) => visibleClinical(r))
-                          .filter((f): f is DentalFindingState => f !== null)
-                          .map((f) => ODONTOGRAM_LAYER_BADGE_CODES[effectiveOdontogramLayer(f)]),
-                      ),
-                    );
-                    const statusText = hasActive
-                      ? `Con hallazgo activo (${layerCodes.join(", ")})`
-                      : toothFindings.length > 0
-                        ? `Con historial resuelto (${layerCodes.join(", ")})`
-                        : "Sin hallazgos registrados";
-                    const isSelected = code === selectedTooth;
-                    const isTabStop = code === focusedTooth;
-                    return (
-                      <li key={code}>
-                        <button
-                          type="button"
-                          data-tooth-fdi={code}
-                          tabIndex={isTabStop ? 0 : -1}
-                          className={`btn tabular-nums${hasActive ? " chart-tooth-found" : ""}`}
-                          aria-label={`Pieza ${code}. ${statusText}`}
-                          aria-pressed={isSelected}
-                          onFocus={() => setFocusedTooth(code)}
-                          onClick={() => {
-                            setSelectedTooth(code);
-                            setFocusedTooth(code);
-                            onSelectFindingId(null);
-                          }}
-                        >
-                          <span>{code}</span>
-                          {hasActive && (
-                            <span className="chart-tooth-active-mark" aria-hidden="true">
-                              *
-                            </span>
-                          )}
-                          {layerCodes.length > 0 && (
-                            <span className="chart-tooth-layers" aria-hidden="true">
-                              {layerCodes.join("")}
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
-            );
-          })}
-        </div>
-
-        <p className="muted">
-          Selecciona una pieza FDI (también con las teclas de flecha). El color azul y el indicador * muestran un hallazgo activo.
-        </p>
-
-        {affectedTeeth.length > 0 && (
-          <div className="group" aria-label="Piezas con hallazgos activos">
-            <span className="muted">Piezas activas:</span>
-            {affectedTeeth.map((code) => (
-              <button
-                key={code}
-                type="button"
-                className="btn small-button"
-                onClick={() => {
-                  setDentition(dentitionForTooth(code));
-                  setSelectedTooth(code);
-                  setFocusedTooth(code);
-                }}
-              >
-                {code}
-              </button>
-            ))}
-          </div>
-        )}
+          onSelectTooth={(code) => {
+            setSelectedTooth(code);
+            setFocusedTooth(code);
+            onSelectFindingId(null);
+          }}
+          onFocusTooth={setFocusedTooth}
+          onJumpToAffectedTooth={(code) => {
+            setDentition(dentitionForTooth(code));
+            setSelectedTooth(code);
+            setFocusedTooth(code);
+          }}
+        />
 
         <section className="care-block" aria-labelledby="clinical-detail-title">
           <div className="clinical-history-head">

@@ -197,7 +197,7 @@ export default function ScheduleSettingsPage() {
   if (phase === "loading") {
     return (
       <div className="state-block" role="status">
-        <CircleNotch size={24} aria-hidden="true" />
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
         <p>Cargando los horarios…</p>
       </div>
     );
@@ -268,7 +268,7 @@ export default function ScheduleSettingsPage() {
             </button>
           </div>
           {!rules || rules.length === 0 ? <p className="muted">Sin reglas semanales.</p> : (
-            <div className="table-scroll">
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Reglas semanales">
               <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Día</th><th scope="col">Horario</th><th scope="col">Vigencia</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
@@ -328,7 +328,7 @@ export default function ScheduleSettingsPage() {
             </button>
           </div>
           {!exceptions || exceptions.length === 0 ? <p className="muted">Sin excepciones registradas.</p> : (
-            <div className="table-scroll">
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Excepciones por fecha">
               <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Fecha</th><th scope="col">Tipo</th><th scope="col">Horario</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
@@ -390,7 +390,7 @@ export default function ScheduleSettingsPage() {
             </button>
           </div>
           {!blocks || blocks.length === 0 ? <p className="muted">Sin bloqueos registrados.</p> : (
-            <div className="table-scroll">
+            <div className="table-scroll" tabIndex={0} role="region" aria-label="Bloqueos de agenda">
               <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Intervalo</th><th scope="col">Ámbito</th><th scope="col">Motivo</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>

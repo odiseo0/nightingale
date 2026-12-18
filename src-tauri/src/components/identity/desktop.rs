@@ -1,13 +1,15 @@
 use super::{
-    api::{AccountSummary, ActivityStatus, DeviceRegistration, IdentityAPI},
-    application::AccountActivation,
-    domain::AccessStatus,
-    oidc::{LoginAttempt, LoginCancellation, OidcProvider, OidcSession, SystemBrowser},
+    api::{
+        AccountSummary, ActivityStatus, IdentityAPI, NativeLoginAuthenticated, NativeLoginOutcome,
+        NativeLoginRequest, NativeMfaRequest,
+    },
+    application::{AccountActivation, ActivationFailure},
+    domain::{AccessStatus, IdentityContext},
     repository::{AccessStore, SqliteAccessStore},
 };
 use crate::{
     components::{
-        devices::activation::{DeviceCredential, DeviceCredentials},
+        devices::activation::{CredentialFailure, DeviceCredential, DeviceCredentials},
         projector::DesktopProjector,
         sync::{
             coordinator::{
@@ -16,17 +18,27 @@ use crate::{
             events::{StreamOutcome, reconnect_delay},
         },
     },
-    platform::{config::APIConfig, http::APITransport, secrets::NativeSecretStore},
-    shared_kernel::{NightingaleError, Result, SystemClock, UuidV7Generator, id::AccountId},
+    platform::{
+        config::APIConfig,
+        http::{APICode, APIFailure, APITransport},
+        secrets::{CredentialKey, CredentialKind, NativeSecretStore, Secret, SecretStore},
+    },
+    shared_kernel::{
+        NightingaleError, Result, SystemClock, UuidV7Generator,
+        id::{AccountId, DeviceId, UserId},
+    },
 };
 use rusqlite::Connection;
 use serde::Serialize;
-use std::sync::{Arc, Condvar, Mutex};
-use tauri::{AppHandle, Manager, State};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use tauri::{AppHandle, Manager};
 
 const PROFILE: &str = "desktop";
 
-type Pending = (OidcProvider, LoginAttempt);
+pub(crate) struct PendingMfa {
+    pub(crate) challenge_id: String,
+}
+
 type Stop = Arc<(Mutex<bool>, Condvar)>;
 
 struct Watch {
@@ -49,13 +61,98 @@ impl Drop for Watch {
 
 #[derive(Default)]
 pub struct DesktopSession {
-    pub(crate) gate: tauri::async_runtime::Mutex<()>,
-    pending: Mutex<Option<Pending>>,
+    pub(crate) gate: tauri::async_runtime::RwLock<()>,
+    pending_mfa: Mutex<Option<PendingMfa>>,
     pending_identity: Mutex<Option<(String, String)>>,
-    cancellation: Mutex<LoginCancellation>,
     watch: Mutex<Option<Watch>>,
     last: Mutex<Option<CycleReport>>,
     last_success: Mutex<Option<(crate::shared_kernel::id::OperationContext, u64)>>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LoginCommandResult {
+    #[serde(rename_all = "camelCase")]
+    Authenticated {
+        display_name: String,
+        accounts: Vec<AccountSummary>,
+    },
+    #[serde(rename_all = "camelCase")]
+    MfaRequired {
+        methods: Vec<String>,
+        expires_at: String,
+    },
+}
+
+struct CachedCredential {
+    base_url: String,
+    issuer: String,
+    subject: String,
+    device_id: DeviceId,
+    user_id: UserId,
+    token: Secret,
+}
+
+static CREDENTIAL_CACHE: OnceLock<Mutex<Option<CachedCredential>>> = OnceLock::new();
+
+fn credential_cache() -> &'static Mutex<Option<CachedCredential>> {
+    CREDENTIAL_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn invalidate_credential_cache() {
+    if let Ok(mut guard) = credential_cache().lock() {
+        *guard = None;
+    }
+}
+
+fn cache_credential(
+    base_url: &str,
+    issuer: &str,
+    subject: &str,
+    value: &DeviceCredential,
+) -> Result<()> {
+    let token = Secret::new(value.token.expose().to_owned())?;
+
+    if let Ok(mut guard) = credential_cache().lock() {
+        *guard = Some(CachedCredential {
+            base_url: base_url.to_owned(),
+            issuer: issuer.to_owned(),
+            subject: subject.to_owned(),
+            device_id: value.device_id.clone(),
+            user_id: value.user_id.clone(),
+            token,
+        });
+    }
+
+    Ok(())
+}
+
+fn cached_credential(
+    base_url: &str,
+    issuer: &str,
+    subject: &str,
+    user_id: &UserId,
+) -> Result<Option<DeviceCredential>> {
+    let Ok(guard) = credential_cache().lock() else {
+        return Ok(None);
+    };
+    let Some(entry) = guard.as_ref() else {
+        return Ok(None);
+    };
+
+    if entry.base_url == base_url
+        && entry.issuer == issuer
+        && entry.subject == subject
+        && entry.user_id == *user_id
+    {
+        return Ok(Some(DeviceCredential::from_cached(
+            entry.device_id.clone(),
+            entry.user_id.clone(),
+            Secret::new(entry.token.expose().to_owned())?,
+        )));
+    }
+
+    Ok(None)
 }
 
 fn failed(_: impl std::fmt::Debug) -> NightingaleError {
@@ -64,6 +161,62 @@ fn failed(_: impl std::fmt::Debug) -> NightingaleError {
 
 fn locked() -> NightingaleError {
     NightingaleError::internal("estado local no disponible")
+}
+
+fn map_auth_failure(error: &APIFailure, is_mfa: bool) -> NightingaleError {
+    if error.status == Some(401) || error.code == APICode::AuthenticationRequired {
+        return NightingaleError::validation(if is_mfa {
+            "Código de verificación incorrecto o vencido. Inicia sesión de nuevo."
+        } else {
+            "Credenciales incorrectas o usuario no autorizado."
+        });
+    }
+    if error.status == Some(403) || error.code == APICode::PermissionDenied {
+        return NightingaleError::validation("Tu cuenta no tiene permiso para iniciar sesión.");
+    }
+    if error.status == Some(422) || error.code == APICode::ValidationError {
+        return NightingaleError::validation("Revisa los datos ingresados e inténtalo de nuevo.");
+    }
+    if error.status == Some(429) || error.code == APICode::ConnectionLimit {
+        return NightingaleError::temporary(
+            "Demasiados intentos. Espera un momento antes de volver a intentarlo.",
+        );
+    }
+    if error.status == Some(503)
+        || matches!(
+            error.code,
+            APICode::DependencyUnavailable | APICode::ServiceUnavailable
+        )
+    {
+        return NightingaleError::temporary(
+            "El servicio de autenticación no está disponible en este momento. Inténtalo de nuevo más tarde.",
+        );
+    }
+    if error.status.is_none() || error.code == APICode::TemporaryFailure {
+        return NightingaleError::temporary(
+            "Sin conexión con el servidor. Verifica tu red e inténtalo de nuevo.",
+        );
+    }
+    failed(error)
+}
+
+fn map_activation_failure(error: &ActivationFailure) -> NightingaleError {
+    match error {
+        ActivationFailure::Remote(err)
+        | ActivationFailure::Credential(CredentialFailure::Remote(err)) => {
+            map_auth_failure(err, false)
+        }
+        ActivationFailure::Credential(CredentialFailure::RecoveryRequired) => {
+            NightingaleError::validation("La sesión local requiere iniciar sesión de nuevo.")
+        }
+        ActivationFailure::AccountUnavailable => NightingaleError::validation(
+            "La cuenta seleccionada no está disponible o está inactiva.",
+        ),
+        ActivationFailure::IdentityMismatch => NightingaleError::validation(
+            "La identidad del servidor no coincide con la sesión local.",
+        ),
+        _ => failed(error),
+    }
 }
 
 #[derive(Serialize)]
@@ -83,6 +236,17 @@ pub(crate) fn credential(config: &APIConfig, c: &Mutex<Connection>) -> Result<De
     let context = SqliteAccessStore
         .context(&*c.lock().map_err(|_| locked())?)?
         .ok_or_else(|| NightingaleError::validation("inicie sesión"))?;
+    let base_url = config.base_url().as_str();
+
+    if let Some(cached) = cached_credential(
+        base_url,
+        &context.issuer,
+        &context.subject,
+        &context.user_id,
+    )? {
+        return Ok(cached);
+    }
+
     let value = DeviceCredentials {
         config,
         profile: PROFILE,
@@ -96,6 +260,8 @@ pub(crate) fn credential(config: &APIConfig, c: &Mutex<Connection>) -> Result<De
     if value.user_id != context.user_id {
         return Err(NightingaleError::validation("identidad local no coincide"));
     }
+
+    let _ = cache_credential(base_url, &context.issuer, &context.subject, &value);
 
     Ok(value)
 }
@@ -145,51 +311,287 @@ pub fn identity_get_status(app: AppHandle) -> Result<DesktopView> {
     })
 }
 
-#[tauri::command]
-pub async fn identity_begin_login(app: AppHandle) -> Result<()> {
-    let state = app.state::<DesktopSession>();
-    let _gate = state.gate.lock().await;
-    let cancellation = LoginCancellation::default();
-    *state.cancellation.lock().map_err(|_| locked())? = cancellation.clone();
+pub(crate) struct LoginFlowContext<'a, S> {
+    pub(crate) config: &'a APIConfig,
+    pub(crate) profile: &'a str,
+    pub(crate) http: &'a APITransport,
+    pub(crate) secrets: &'a S,
+    pub(crate) database: &'a Mutex<Connection>,
+    pub(crate) pending_mfa: &'a Mutex<Option<PendingMfa>>,
+    pub(crate) pending_identity: &'a Mutex<Option<(String, String)>>,
+}
 
-    if state.pending.lock().map_err(|_| locked())?.is_some() {
-        return Err(NightingaleError::validation("ya existe un acceso en curso"));
-    }
+pub(crate) struct LoginFlowSuccess {
+    pub(crate) result: LoginCommandResult,
+    pub(crate) authenticated: Option<(DeviceCredential, (String, String))>,
+}
 
-    let c = app.state::<Mutex<Connection>>();
+async fn finalize_authenticated_login<S: SecretStore>(
+    ctx: &LoginFlowContext<'_, S>,
+    auth: NativeLoginAuthenticated,
+) -> Result<(LoginCommandResult, DeviceCredential, (String, String))> {
+    let credentials = DeviceCredentials {
+        config: ctx.config,
+        profile: ctx.profile,
+        identity: (&auth.oidc_issuer, &auth.oidc_subject),
+        secrets: ctx.secrets,
+    };
+    let saved = credentials.save_issued(auth.credential).map_err(failed)?;
+    *ctx.pending_identity.lock().map_err(|_| locked())? =
+        Some((auth.oidc_issuer.clone(), auth.oidc_subject.clone()));
 
-    if SqliteAccessStore
-        .context(&*c.lock().map_err(|_| locked())?)?
-        .is_some()
+    let me = match IdentityAPI(ctx.http).me(&saved.token).await {
+        Ok(response) => response.value,
+        Err(error) => {
+            if matches!(error.status, Some(401 | 403))
+                || matches!(
+                    error.code,
+                    APICode::AuthenticationRequired | APICode::PermissionDenied
+                )
+            {
+                drop(saved);
+                let _ = credentials.forget();
+                ctx.pending_identity.lock().map_err(|_| locked())?.take();
+            }
+            return Err(map_auth_failure(&error, false));
+        }
+    };
+
+    if me.user_id != saved.user_id
+        || me.oidc_issuer != auth.oidc_issuer
+        || me.oidc_subject != auth.oidc_subject
+        || !matches!(me.status, ActivityStatus::Active)
     {
-        return Err(NightingaleError::validation("cierre la sesión anterior"));
+        drop(saved);
+        let _ = credentials.forget();
+        ctx.pending_identity.lock().map_err(|_| locked())?.take();
+        return Err(NightingaleError::validation(
+            "Tu usuario no está autorizado para acceder.",
+        ));
     }
 
-    let config = APIConfig::from_environment()?;
-    let http = APITransport::new(config).map_err(failed)?;
-    let auth = IdentityAPI(&http)
-        .auth_config()
+    {
+        let mut conn = ctx.database.lock().map_err(|_| locked())?;
+        let tx = conn.transaction().map_err(failed)?;
+        SqliteAccessStore.save_context(
+            &tx,
+            &IdentityContext {
+                issuer: auth.oidc_issuer.clone(),
+                subject: auth.oidc_subject.clone(),
+                user_id: saved.user_id.clone(),
+                selected_account_id: None,
+            },
+        )?;
+        tx.commit().map_err(failed)?;
+    }
+
+    ctx.pending_identity.lock().map_err(|_| locked())?.take();
+    let display_name = if me.display_name.trim().is_empty() {
+        auth.display_name
+    } else {
+        me.display_name
+    };
+    let accounts = accounts(ctx.http, &saved).await.unwrap_or_default();
+
+    Ok((
+        LoginCommandResult::Authenticated {
+            display_name,
+            accounts,
+        },
+        saved,
+        (auth.oidc_issuer, auth.oidc_subject),
+    ))
+}
+
+pub(crate) async fn login_with_credentials_flow<S: SecretStore>(
+    ctx: &LoginFlowContext<'_, S>,
+    identifier: String,
+    password: String,
+) -> Result<LoginFlowSuccess> {
+    {
+        let conn = ctx.database.lock().map_err(|_| locked())?;
+        if SqliteAccessStore.context(&conn)?.is_some() {
+            return Err(NightingaleError::validation("cierre la sesión anterior"));
+        }
+    }
+
+    let clean_identifier = identifier.trim().to_owned();
+    if clean_identifier.is_empty() || password.is_empty() {
+        return Err(NightingaleError::validation(
+            "Ingresa tu usuario y contraseña.",
+        ));
+    }
+
+    ctx.pending_mfa.lock().map_err(|_| locked())?.take();
+    let secret_password = Secret::new(password)?;
+    let local_schema_version: i64 = ctx
+        .database
+        .lock()
+        .map_err(|_| locked())?
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(failed)?;
+
+    let request = NativeLoginRequest {
+        identifier: clean_identifier,
+        password: secret_password,
+        device_name: format!("Nightingale ({})", ctx.config.platform()),
+        client_version: ctx.config.client_version().into(),
+        local_schema_version,
+    };
+
+    let outcome = IdentityAPI(ctx.http)
+        .login_with_credentials(&request)
         .await
-        .map_err(failed)?
+        .map_err(|error| map_auth_failure(&error, false))?
         .value;
-    let provider = OidcProvider::discover(&auth, &http).await.map_err(failed)?;
 
-    if cancellation.is_cancelled() {
-        return Err(NightingaleError::temporary("acceso cancelado"));
+    match outcome {
+        NativeLoginOutcome::MfaRequired {
+            challenge_id,
+            methods,
+            expires_at,
+        } => {
+            *ctx.pending_mfa.lock().map_err(|_| locked())? = Some(PendingMfa { challenge_id });
+            Ok(LoginFlowSuccess {
+                result: LoginCommandResult::MfaRequired {
+                    methods,
+                    expires_at,
+                },
+                authenticated: None,
+            })
+        }
+        NativeLoginOutcome::Authenticated {
+            oidc_issuer,
+            oidc_subject,
+            display_name,
+            credential,
+        } => {
+            let (result, saved, identity) = finalize_authenticated_login(
+                ctx,
+                NativeLoginAuthenticated {
+                    oidc_issuer,
+                    oidc_subject,
+                    display_name,
+                    credential,
+                },
+            )
+            .await?;
+            Ok(LoginFlowSuccess {
+                result,
+                authenticated: Some((saved, identity)),
+            })
+        }
+    }
+}
+
+pub(crate) async fn complete_mfa_flow<S: SecretStore>(
+    ctx: &LoginFlowContext<'_, S>,
+    code: String,
+) -> Result<LoginFlowSuccess> {
+    {
+        let conn = ctx.database.lock().map_err(|_| locked())?;
+        if SqliteAccessStore.context(&conn)?.is_some() {
+            return Err(NightingaleError::validation("cierre la sesión anterior"));
+        }
     }
 
-    let attempt = provider.begin(&SystemBrowser).map_err(failed)?;
-    *state.pending.lock().map_err(|_| locked())? = Some((provider, attempt));
+    let clean_code = code.trim().to_owned();
+    if clean_code.is_empty() {
+        return Err(NightingaleError::validation(
+            "Ingresa el código de verificación.",
+        ));
+    }
 
-    Ok(())
+    let pending = ctx
+        .pending_mfa
+        .lock()
+        .map_err(|_| locked())?
+        .take()
+        .ok_or_else(|| {
+            NightingaleError::validation(
+                "No hay una verificación pendiente. Inicia sesión de nuevo.",
+            )
+        })?;
+
+    let challenge_id = pending.challenge_id;
+    let auth = match IdentityAPI(ctx.http)
+        .complete_login_mfa(&NativeMfaRequest {
+            challenge_id: challenge_id.clone(),
+            code: clean_code,
+        })
+        .await
+    {
+        Ok(response) => response.value,
+        Err(error) => {
+            if error.status.is_none() {
+                *ctx.pending_mfa.lock().map_err(|_| locked())? = Some(PendingMfa { challenge_id });
+            }
+            return Err(map_auth_failure(&error, true));
+        }
+    };
+
+    let (result, saved, identity) = finalize_authenticated_login(ctx, auth).await?;
+
+    Ok(LoginFlowSuccess {
+        result,
+        authenticated: Some((saved, identity)),
+    })
 }
 
 #[tauri::command]
-pub fn identity_cancel_login(state: State<DesktopSession>) -> Result<()> {
-    state.cancellation.lock().map_err(|_| locked())?.cancel();
-    state.pending.lock().map_err(|_| locked())?.take();
+pub async fn identity_login_with_credentials(
+    app: AppHandle,
+    identifier: String,
+    password: String,
+) -> Result<LoginCommandResult> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+    invalidate_credential_cache();
+    let config = APIConfig::from_environment()?;
+    let http = APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
+    let c = app.state::<Mutex<Connection>>();
+    let ctx = LoginFlowContext {
+        config: &config,
+        profile: PROFILE,
+        http: &http,
+        secrets: &NativeSecretStore,
+        database: &c,
+        pending_mfa: &state.pending_mfa,
+        pending_identity: &state.pending_identity,
+    };
+    let success = login_with_credentials_flow(&ctx, identifier, password).await?;
 
-    Ok(())
+    if let Some((saved, (issuer, subject))) = success.authenticated {
+        let _ = cache_credential(config.base_url().as_str(), &issuer, &subject, &saved);
+    }
+
+    Ok(success.result)
+}
+
+#[tauri::command]
+pub async fn identity_complete_mfa(app: AppHandle, code: String) -> Result<LoginCommandResult> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+    invalidate_credential_cache();
+    let config = APIConfig::from_environment()?;
+    let http = APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
+    let c = app.state::<Mutex<Connection>>();
+    let ctx = LoginFlowContext {
+        config: &config,
+        profile: PROFILE,
+        http: &http,
+        secrets: &NativeSecretStore,
+        database: &c,
+        pending_mfa: &state.pending_mfa,
+        pending_identity: &state.pending_identity,
+    };
+    let success = complete_mfa_flow(&ctx, code).await?;
+
+    if let Some((saved, (issuer, subject))) = success.authenticated {
+        let _ = cache_credential(config.base_url().as_str(), &issuer, &subject, &saved);
+    }
+
+    Ok(success.result)
 }
 
 async fn accounts(
@@ -229,94 +631,9 @@ async fn accounts(
 }
 
 #[tauri::command]
-pub async fn identity_complete_login(app: AppHandle) -> Result<Vec<AccountSummary>> {
-    let state = app.state::<DesktopSession>();
-    let _gate = state.gate.lock().await;
-    let (provider, attempt) = state
-        .pending
-        .lock()
-        .map_err(|_| locked())?
-        .take()
-        .ok_or_else(|| NightingaleError::validation("no hay acceso pendiente"))?;
-    let cancel = state.cancellation.lock().map_err(|_| locked())?.clone();
-    let config = APIConfig::from_environment()?;
-    let http = APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
-    let session = provider
-        .complete(attempt, cancel, &http)
-        .await
-        .map_err(failed)?;
-    *state.pending_identity.lock().map_err(|_| locked())? =
-        Some((session.issuer().into(), session.subject().into()));
-    let c = app.state::<Mutex<Connection>>();
-    let registration = DeviceRegistration {
-        device_name: format!("Nightingale ({})", config.platform()),
-        client_version: config.client_version().into(),
-        local_schema_version: c
-            .lock()
-            .map_err(|_| locked())?
-            .pragma_query_value(None, "user_version", |r| r.get(0))
-            .map_err(failed)?,
-    };
-    let credentials = DeviceCredentials {
-        config: &config,
-        profile: PROFILE,
-        identity: (session.issuer(), session.subject()),
-        secrets: &NativeSecretStore,
-    };
-    let credential = match credentials
-        .ensure(&http, session.access_token(), &registration)
-        .await
-    {
-        Ok(credential) => credential,
-        Err(crate::components::devices::activation::CredentialFailure::RecoveryRequired) => {
-            credentials.forget().map_err(failed)?;
-            credentials
-                .ensure(&http, session.access_token(), &registration)
-                .await
-                .map_err(failed)?
-        }
-        Err(error) => return Err(failed(error)),
-    };
-    let me = IdentityAPI(&http)
-        .me(&credential.token)
-        .await
-        .map_err(failed)?
-        .value;
-
-    if me.user_id != credential.user_id
-        || me.oidc_issuer != session.issuer()
-        || me.oidc_subject != session.subject()
-        || !matches!(me.status, ActivityStatus::Active)
-    {
-        return Err(NightingaleError::validation("identidad no autorizada"));
-    }
-
-    session
-        .persist(&config, PROFILE, &NativeSecretStore)
-        .map_err(failed)?;
-
-    {
-        let mut c = c.lock().map_err(|_| locked())?;
-        let tx = c.transaction().map_err(failed)?;
-        SqliteAccessStore.save_context(
-            &tx,
-            &super::domain::IdentityContext {
-                issuer: session.issuer().into(),
-                subject: session.subject().into(),
-                user_id: credential.user_id.clone(),
-                selected_account_id: None,
-            },
-        )?;
-        tx.commit().map_err(failed)?;
-    }
-
-    accounts(&http, &credential).await
-}
-
-#[tauri::command]
 pub async fn identity_list_accounts(app: AppHandle) -> Result<Vec<AccountSummary>> {
     let state = app.state::<DesktopSession>();
-    let _gate = state.gate.lock().await;
+    let _gate = state.gate.read().await;
     let config = APIConfig::from_environment()?;
     let c = app.state::<Mutex<Connection>>();
     let credential = credential(&config, &c)?;
@@ -327,9 +644,10 @@ pub async fn identity_list_accounts(app: AppHandle) -> Result<Vec<AccountSummary
 #[tauri::command]
 pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) -> Result<()> {
     let state = app.state::<DesktopSession>();
-    let _gate = state.gate.lock().await;
+    let _gate = state.gate.write().await;
 
     stop_watch_join(&app).await?;
+    invalidate_credential_cache();
 
     let config = APIConfig::from_environment()?;
     let http = APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
@@ -337,14 +655,6 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     let context = SqliteAccessStore
         .context(&*c.lock().map_err(|_| locked())?)?
         .ok_or_else(|| NightingaleError::validation("inicie sesión"))?;
-    let mut session = OidcSession::load(
-        &config,
-        PROFILE,
-        (&context.issuer, &context.subject),
-        &NativeSecretStore,
-    )
-    .map_err(failed)?
-    .ok_or_else(|| NightingaleError::validation("inicie sesión"))?;
     let activation = AccountActivation {
         config: &config,
         profile: PROFILE,
@@ -352,31 +662,15 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
         secrets: &NativeSecretStore,
         database: &c,
     };
-    let access = match activation
-        .activate(&session, &account_id, &UuidV7Generator, &SystemClock)
+    let access = activation
+        .activate(
+            (&context.issuer, &context.subject),
+            &account_id,
+            &UuidV7Generator,
+            &SystemClock,
+        )
         .await
-    {
-        Ok(access) => access,
-        Err(super::application::ActivationFailure::Credential(
-            crate::components::devices::activation::CredentialFailure::Remote(ref err),
-        )) if err.status == Some(401) && session.refresh.is_some() => {
-            let auth = IdentityAPI(&http)
-                .auth_config()
-                .await
-                .map_err(failed)?
-                .value;
-            let provider = OidcProvider::discover(&auth, &http).await.map_err(failed)?;
-            session = provider.refresh(&session, &http).await.map_err(failed)?;
-            session
-                .persist(&config, PROFILE, &NativeSecretStore)
-                .map_err(failed)?;
-            activation
-                .activate(&session, &account_id, &UuidV7Generator, &SystemClock)
-                .await
-                .map_err(failed)?
-        }
-        Err(error) => return Err(failed(error)),
-    };
+        .map_err(|error| map_activation_failure(&error))?;
 
     if access.status != AccessStatus::Active {
         return Err(NightingaleError::validation(
@@ -384,6 +678,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
         ));
     }
 
+    invalidate_credential_cache();
     start_watch(app.clone())?;
 
     Ok(())
@@ -392,10 +687,10 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
 #[tauri::command]
 pub async fn identity_logout(app: AppHandle) -> Result<()> {
     let state = app.state::<DesktopSession>();
-    state.cancellation.lock().map_err(|_| locked())?.cancel();
-    let _gate = state.gate.lock().await;
+    let _gate = state.gate.write().await;
     stop_watch_join(&app).await?;
-    state.pending.lock().map_err(|_| locked())?.take();
+    invalidate_credential_cache();
+    state.pending_mfa.lock().map_err(|_| locked())?.take();
     let c = app.state::<Mutex<Connection>>();
     let context = SqliteAccessStore.context(&*c.lock().map_err(|_| locked())?)?;
     let identity = context
@@ -413,13 +708,13 @@ pub async fn identity_logout(app: AppHandle) -> Result<()> {
             secrets: &NativeSecretStore,
         }
         .forget();
-        let _ = super::oidc::logout(
-            &config,
-            PROFILE,
-            (&issuer, &subject),
-            None,
-            &NativeSecretStore,
-        );
+        for kind in [CredentialKind::OidcAccess, CredentialKind::OidcRefresh] {
+            if let Ok(key) =
+                CredentialKey::new(&config, PROFILE, (&issuer, &subject), None, None, kind)
+            {
+                let _ = NativeSecretStore.delete(&key);
+            }
+        }
     }
 
     if context.is_some() {
@@ -439,7 +734,7 @@ pub async fn identity_logout(app: AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn sync_now(app: AppHandle) -> Result<CycleReport> {
     let state = app.state::<DesktopSession>();
-    let _gate = state.gate.lock().await;
+    let _gate = state.gate.read().await;
     let result = run_cycle(&app, CycleTrigger::Manual).await?;
 
     if result.outcome == CycleOutcome::Complete {
@@ -564,6 +859,7 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
                 result.as_ref().map(|r| r.outcome),
                 Ok(CycleOutcome::AccessDenied)
             ) {
+                invalidate_credential_cache();
                 break;
             }
 
@@ -587,6 +883,7 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
             .await;
 
             if matches!(connection, Ok(StreamOutcome::Revoked)) {
+                invalidate_credential_cache();
                 break;
             }
 
@@ -737,5 +1034,62 @@ mod tests {
         assert!(SqliteOperationStore.reviews(&c, &other).unwrap().is_empty());
         drop(c);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn credential_cache_hits_and_invalidates() {
+        let user_id: UserId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000002")).unwrap();
+        let device_id: DeviceId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000003")).unwrap();
+        invalidate_credential_cache();
+
+        let original = DeviceCredential::from_cached(
+            device_id.clone(),
+            user_id.clone(),
+            Secret::new("tok_cached".into()).unwrap(),
+        );
+        cache_credential(
+            "https://api.example",
+            "https://iss.example",
+            "sub-1",
+            &original,
+        )
+        .unwrap();
+
+        let hit = cached_credential(
+            "https://api.example",
+            "https://iss.example",
+            "sub-1",
+            &user_id,
+        )
+        .unwrap()
+        .expect("cache should hit");
+        assert_eq!(hit.device_id, device_id);
+        assert_eq!(hit.user_id, user_id);
+        assert_eq!(hit.token.expose(), "tok_cached");
+
+        assert!(
+            cached_credential(
+                "https://other.example",
+                "https://iss.example",
+                "sub-1",
+                &user_id
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        invalidate_credential_cache();
+        assert!(
+            cached_credential(
+                "https://api.example",
+                "https://iss.example",
+                "sub-1",
+                &user_id
+            )
+            .unwrap()
+            .is_none()
+        );
     }
 }

@@ -1,7 +1,6 @@
 import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowsLeftRight, Check, Plus } from "@phosphor-icons/react";
+import { Check, Plus } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
-import Modal from "../../components/primitives/Modal";
 import {
   compareDentalPeriodontalCharts,
   invalidateDentalPeriodontalChart,
@@ -15,8 +14,9 @@ import {
   type PeriodontalSiteCode,
   type PeriodontalToothInput,
 } from "../../shared/api/clinical";
+import { ClinicalPeriodontogramHistoryView } from "./ClinicalPeriodontogramHistoryView";
 import { clinicalErrorMessage } from "./presentation";
-import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
+import { baseOfClinical } from "./record-helpers";
 import {
   PERIODONTAL_QUADRANT_GROUPS,
   PERIODONTAL_SITE_ORDER,
@@ -26,7 +26,6 @@ import {
   summarizePeriodontalTeethLocal,
 } from "./specialty-helpers";
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from "./visit-helpers";
-import Select from "../../components/primitives/Select";
 
 function parseGrade(raw: string): number | null {
   if (raw.trim() === "") return null;
@@ -867,277 +866,43 @@ export default function ClinicalPeriodontogramPanel({
       ) : validCharts.length === 0 ? (
         <p className="muted">No hay periodontogramas registrados para este paciente.</p>
       ) : (
-        <>
-          <div className="perio-sessions-bar">
-            <div className="clinical-filter" role="group" aria-label="Sesiones periodontales">
-              {validCharts.map(({ state }) => (
-                <button
-                  key={state.chartId}
-                  type="button"
-                  className="btn small-button tabular-nums"
-                  aria-pressed={selectedEntry?.state.chartId === state.chartId}
-                  onClick={() => setSelectedChartId(state.chartId)}
-                >
-                  {formatClinicalKnownDate(state.chartedAt, zone)}
-                </button>
-              ))}
-            </div>
-            {writable && selectedEntry && (
-              <div className="group">
-                <button
-                  type="button"
-                  className="btn small-button"
-                  onClick={() => openEditEditor(selectedEntry)}
-                >
-                  Editar sesión
-                </button>
-                <button
-                  type="button"
-                  className="btn small-button"
-                  onClick={() => {
-                    setInvalidateReason("");
-                    setInvalidateModalError(null);
-                    setInvalidatingId(selectedEntry.state.chartId);
-                  }}
-                >
-                  Anular
-                </button>
-              </div>
-            )}
-          </div>
-
-          <Modal
-            open={Boolean(selectedEntry && invalidatingId === selectedEntry.state.chartId)}
-            title="Anular periodontograma"
-            onClose={() => {
-              if (!invalidating) {
-                setInvalidatingId(null);
-                setInvalidateReason("");
-                setInvalidateModalError(null);
-              }
-            }}
-            alert
-            initialFocusRef={cancelInvalidateBtnRef}
-            maxWidth={500}
-          >
-            <p className="small muted">
-              Esta acción es irreversible: el periodontograma quedará anulado por error sin
-              eliminarse del historial de auditoría.
-            </p>
-            <form
-              className="clinical-editor-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (selectedEntry) void handleInvalidate(selectedEntry);
-              }}
-              noValidate
-            >
-              {invalidateModalError && (
-                <p className="field-error small" role="alert">
-                  {invalidateModalError}
-                </p>
-              )}
-              <div className="field">
-                <label htmlFor={`${panelId}-inv-reason`}>
-                  Motivo de anulación <span aria-hidden="true">*</span>
-                </label>
-                <textarea
-                  ref={invalidateReasonRef}
-                  id={`${panelId}-inv-reason`}
-                  name="correctionReason"
-                  rows={3}
-                  required
-                  aria-invalid={Boolean(invalidateModalError)}
-                  value={invalidateReason}
-                  onChange={(e) => {
-                    setInvalidateReason(e.target.value);
-                    setInvalidateModalError(null);
-                  }}
-                  placeholder="Explique el motivo"
-                />
-              </div>
-              <div className="dialog-actions">
-                <button
-                  ref={cancelInvalidateBtnRef}
-                  type="button"
-                  className="btn"
-                  disabled={invalidating}
-                  onClick={() => {
-                    setInvalidatingId(null);
-                    setInvalidateReason("");
-                    setInvalidateModalError(null);
-                  }}
-                >
-                  Cancelar
-                </button>
-                <button type="submit" className="btn btn--danger" disabled={invalidating}>
-                  {invalidating ? "Anulando..." : "Anular por error"}
-                </button>
-              </div>
-            </form>
-          </Modal>
-
-          {selectedEntry && (
-            <div
-              tabIndex={0}
-              role="region"
-              aria-labelledby={`${panelId}-view-caption`}
-              className="perio-table-wrapper"
-            >
-              <table className="perio-table">
-                <caption id={`${panelId}-view-caption`} className="sr-only">
-                  Detalle del periodontograma seleccionado
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Pieza FDI</th>
-                    <th scope="col">Detalles</th>
-                    {PERIODONTAL_SITE_ORDER.map((code) => (
-                      <th key={code} scope="col">
-                        {code}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedEntry.state.teeth.map((tooth) => (
-                    <tr key={tooth.toothFdi} className={tooth.isMissing ? "perio-row-missing" : ""}>
-                      <th scope="row" className="tabular-nums">
-                        {tooth.toothFdi}
-                      </th>
-                      <td className="tabular-nums" data-label="Estado y movilidad">
-                        {tooth.isMissing
-                          ? "Ausente"
-                          : [
-                              tooth.isImplant ? "Implante" : "Natural",
-                              tooth.mobilityGrade !== null ? `Mov ${tooth.mobilityGrade}` : null,
-                              tooth.furcationGrade !== null ? `Furca ${tooth.furcationGrade}` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                      </td>
-                      {tooth.isMissing ? (
-                        <td colSpan={6} className="perio-missing-cell muted">
-                          Pieza ausente
-                        </td>
-                      ) : (
-                        PERIODONTAL_SITE_ORDER.map((code) => {
-                          const s = tooth.sites.find((x) => x.siteCode === code);
-                          if (!s) return <td key={code} data-site={code}>—</td>;
-                          const signs: Array<{ label: string; tone: string }> = [
-                            ...(s.bleedingOnProbing ? [{ label: "BOP", tone: "red" }] : []),
-                            ...(s.suppuration ? [{ label: "Sup", tone: "amber" }] : []),
-                            ...(s.plaque ? [{ label: "Pla", tone: "neutral" }] : []),
-                          ];
-                          return (
-                            <td
-                              key={code}
-                              data-site={code}
-                              className={
-                                s.isActivePocket
-                                  ? "perio-cell perio-cell-pocket tabular-nums"
-                                  : "perio-cell tabular-nums"
-                              }
-                            >
-                              <div className="perio-cell-body perio-cell-body--readonly">
-                                <div>
-                                  PS {s.probingDepthMm} · MG {s.gingivalMarginMm}
-                                </div>
-                                <div className="perio-cell-meta">
-                                  <span>NIC {s.nicMm} mm</span>
-                                  {s.isActivePocket && (
-                                    <span className="badge" data-tone="amber">
-                                      Bolsa
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="perio-readonly-signs">
-                                  {signs.length > 0 ? (
-                                    signs.map((sign) => (
-                                      <span
-                                        key={sign.label}
-                                        className="badge"
-                                        data-tone={sign.tone}
-                                      >
-                                        {sign.label}
-                                      </span>
-                                    ))
-                                  ) : (
-                                    <span className="muted">Sin signos</span>
-                                  )}
-                                </div>
-                              </div>
-                            </td>
-                          );
-                        })
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {validCharts.length >= 2 && (
-            <section className="care-block" aria-labelledby={`${panelId}-cmp-title`}>
-              <div className="clinical-history-head">
-                <h4 id={`${panelId}-cmp-title`}>Comparativa longitudinal</h4>
-                <button
-                  type="button"
-                  className="btn small-button"
-                  onClick={handleCompare}
-                >
-                  <ArrowsLeftRight size={16} aria-hidden="true" />
-                  Comparar sesiones
-                </button>
-              </div>
-              <div className="clinical-editor-grid">
-                <div className="field">
-                  <label htmlFor={`${panelId}-baseline`}>Sesión base</label>
-                  <Select
-                    id={`${panelId}-baseline`}
-                    value={baselineId}
-                    onChange={(e) => setBaselineId(e.target.value)}
-                  >
-                    {validCharts.map(({ state }) => (
-                      <option key={state.chartId} value={state.chartId}>
-                        {formatClinicalKnownDate(state.chartedAt, zone)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="field">
-                  <label htmlFor={`${panelId}-current`}>Sesión actual</label>
-                  <Select
-                    id={`${panelId}-current`}
-                    value={currentCompareId}
-                    onChange={(e) => setCurrentCompareId(e.target.value)}
-                  >
-                    {validCharts.map(({ state }) => (
-                      <option key={state.chartId} value={state.chartId}>
-                        {formatClinicalKnownDate(state.chartedAt, zone)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-              {compareError && (
-                <p className="notice" role="alert">
-                  {compareError}
-                </p>
-              )}
-              {comparison && (
-                <div className="perio-comparison-result tabular-nums">
-                  <p>
-                    Δ % BOP: <strong>{comparison.bopPercentDelta}%</strong> · Δ Bolsas ≥ 4 mm:{" "}
-                    <strong>{comparison.pocketsGe4MmDelta}</strong> · Piezas comparadas:{" "}
-                    <strong>{comparison.teeth.length}</strong>
-                  </p>
-                </div>
-              )}
-            </section>
-          )}
-        </>
+        <ClinicalPeriodontogramHistoryView
+          panelId={panelId}
+          zone={zone}
+          writable={writable}
+          validCharts={validCharts}
+          selectedEntry={selectedEntry}
+          onSelectChartId={setSelectedChartId}
+          onEditSession={openEditEditor}
+          invalidatingId={invalidatingId}
+          invalidating={invalidating}
+          invalidateReason={invalidateReason}
+          invalidateModalError={invalidateModalError}
+          invalidateReasonRef={invalidateReasonRef}
+          cancelInvalidateBtnRef={cancelInvalidateBtnRef}
+          onOpenInvalidate={(chartId) => {
+            setInvalidateReason("");
+            setInvalidateModalError(null);
+            setInvalidatingId(chartId);
+          }}
+          onCloseInvalidate={() => {
+            setInvalidatingId(null);
+            setInvalidateReason("");
+            setInvalidateModalError(null);
+          }}
+          onChangeInvalidateReason={(nextReason) => {
+            setInvalidateReason(nextReason);
+            setInvalidateModalError(null);
+          }}
+          onConfirmInvalidate={handleInvalidate}
+          baselineId={baselineId}
+          currentCompareId={currentCompareId}
+          comparison={comparison}
+          compareError={compareError}
+          onChangeBaselineId={setBaselineId}
+          onChangeCurrentCompareId={setCurrentCompareId}
+          onCompare={() => void handleCompare()}
+        />
       )}
     </div>
   );

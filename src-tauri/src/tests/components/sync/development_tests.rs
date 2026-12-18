@@ -15,15 +15,17 @@ use crate::{
     components::{
         devices::activation::{DeviceCredential, DeviceCredentials},
         identity::{
-            api::{DeviceRegistration, IdentityAPI},
+            api::{IdentityAPI, NativeLoginOutcome, NativeLoginRequest},
             application::AccountActivation,
             domain::AccessRole,
-            oidc::{LoginCancellation, OidcProvider, SystemBrowser},
             repository::SqliteAccessStore,
         },
     },
     platform::{
-        config::APIConfig, http::APITransport, secrets::testing::MemorySecretStore, sqlite::open,
+        config::APIConfig,
+        http::APITransport,
+        secrets::{Secret, testing::MemorySecretStore},
+        sqlite::open,
     },
     shared_kernel::{
         Clock, SystemClock, UuidV7Generator,
@@ -121,7 +123,7 @@ async fn cycle(engine: &SyncEngine<'_>, credential: &DeviceCredential, scope: &O
 }
 
 #[test]
-#[ignore = "creates a synthetic patient and two devices in development; requires browser login"]
+#[ignore = "creates a synthetic patient and two devices in development; requires credentials"]
 fn manual_c06_two_profiles_with_development_api() {
     tauri::async_runtime::block_on(async {
         let config = APIConfig::from_environment().unwrap();
@@ -134,14 +136,47 @@ fn manual_c06_two_profiles_with_development_api() {
         );
         let http =
             APITransport::new(APIConfig::parse(config.base_url().as_str()).unwrap()).unwrap();
-        let auth = IdentityAPI(&http).auth_config().await.unwrap().value;
-        let provider = OidcProvider::discover(&auth, &http).await.unwrap();
-        let attempt = provider.begin(&SystemBrowser).unwrap();
-        let session = provider
-            .complete(attempt, LoginCancellation::default(), &http)
+        let identifier = std::env::var("NIGHTINGALE_TEST_IDENTIFIER")
+            .expect("indique NIGHTINGALE_TEST_IDENTIFIER");
+        let password_raw =
+            std::env::var("NIGHTINGALE_TEST_PASSWORD").expect("indique NIGHTINGALE_TEST_PASSWORD");
+        let NativeLoginOutcome::Authenticated {
+            oidc_issuer,
+            oidc_subject,
+            credential: issued_a,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier: identifier.clone(),
+                password: Secret::new(password_raw.clone()).unwrap(),
+                device_name: "Core checkpoint synthetic probe A".into(),
+                client_version: config.client_version().into(),
+                local_schema_version: 4,
+            })
             .await
-            .unwrap();
-        let identity = (session.issuer(), session.subject());
+            .unwrap()
+            .value
+        else {
+            panic!("manual_c06 requiere usuario sin MFA");
+        };
+        let NativeLoginOutcome::Authenticated {
+            credential: issued_b,
+            ..
+        } = IdentityAPI(&http)
+            .login_with_credentials(&NativeLoginRequest {
+                identifier,
+                password: Secret::new(password_raw).unwrap(),
+                device_name: "Core checkpoint synthetic probe B".into(),
+                client_version: config.client_version().into(),
+                local_schema_version: 4,
+            })
+            .await
+            .unwrap()
+            .value
+        else {
+            panic!("manual_c06 requiere usuario sin MFA");
+        };
+        let identity = (oidc_issuer.as_str(), oidc_subject.as_str());
         let a = Database::new();
         let b = Database::new();
         for db in [&a, &b] {
@@ -169,17 +204,8 @@ fn manual_c06_two_profiles_with_development_api() {
             identity,
             secrets: &secrets_b,
         };
-        let registration = DeviceRegistration {
-            device_name: "Core checkpoint synthetic probe".into(),
-            client_version: config.client_version().into(),
-            local_schema_version: 4,
-        };
-        drop(
-            credentials_a
-                .ensure(&http, session.access_token(), &registration)
-                .await
-                .unwrap(),
-        );
+        drop(credentials_a.save_issued(issued_a).unwrap());
+        drop(credentials_b.save_issued(issued_b).unwrap());
         let cred_a = credentials_a.load().unwrap().unwrap();
         let me = IdentityAPI(&http).me(&cred_a.token).await.unwrap().value;
         let account = match std::env::var("NIGHTINGALE_TEST_ACCOUNT_ID") {
@@ -210,11 +236,11 @@ fn manual_c06_two_profiles_with_development_api() {
             database: &b.data,
         };
         let access_a = activation_a
-            .activate(&session, &account, &UuidV7Generator, &SystemClock)
+            .activate(identity, &account, &UuidV7Generator, &SystemClock)
             .await
             .unwrap();
         let access_b = activation_b
-            .activate(&session, &account, &UuidV7Generator, &SystemClock)
+            .activate(identity, &account, &UuidV7Generator, &SystemClock)
             .await
             .unwrap();
         let cred_b = credentials_b.load().unwrap().unwrap();
@@ -478,7 +504,7 @@ fn manual_c06_two_profiles_with_development_api() {
         assert!(credentials_b.load().unwrap().is_none());
         for db in [&a, &b] {
             let bytes = std::fs::read(&db.path).unwrap();
-            for token in [&cred_a.token, &cred_b.token, session.access_token()] {
+            for token in [&cred_a.token, &cred_b.token] {
                 assert!(
                     !bytes
                         .windows(token.expose().len())

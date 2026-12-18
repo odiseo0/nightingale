@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { readAppCss } from "./_css.mjs";
 import { resolveAppointmentClinicalSection } from "../../src/features/appointments/appointment-helpers.ts";
 import {
   canShareDocumentInHub,
@@ -323,16 +324,17 @@ test("private informed consents never share in Hub and dental components respect
     "src/features/clinical/ClinicalDentalSystemicBanner.tsx",
     "src/features/clinical/ClinicalInformedConsentEditorModal.tsx",
     "src/features/clinical/ClinicalPediatricDentistryPanel.tsx",
+    "src/features/clinical/ClinicalPediatricAapdCeilingCard.tsx",
   ]) {
     const src = fs.readFileSync(path.resolve(rel), "utf8");
     assert.equal(/#fff\b|#ffffff\b/i.test(src), false, `${rel} must not hardcode #fff`);
     assert.equal(src.includes("@phosphor-icons/react"), true, `${rel} must use Phosphor icons`);
   }
 
-  const pedPanelSrc = fs.readFileSync(
-    path.resolve("src/features/clinical/ClinicalPediatricDentistryPanel.tsx"),
-    "utf8",
-  );
+  const pedPanelSrc = [
+    fs.readFileSync(path.resolve("src/features/clinical/ClinicalPediatricDentistryPanel.tsx"), "utf8"),
+    fs.readFileSync(path.resolve("src/features/clinical/ClinicalPediatricAapdCeilingCard.tsx"), "utf8"),
+  ].join("\n");
   for (const undefinedClass of ["clinical-stack", "clinical-grid", "clinical-table", "primary-button"]) {
     assert.equal(
       pedPanelSrc.includes(undefinedClass),
@@ -358,7 +360,7 @@ test("private informed consents never share in Hub and dental components respect
     );
   }
 
-  const cssSrc = fs.readFileSync(path.resolve("src/App.css"), "utf8");
+  const cssSrc = readAppCss();
   assert.equal(cssSrc.includes(".ped-aapd-table-wrap"), true);
   assert.equal(cssSrc.includes(".ped-dental-fieldset"), true);
   assert.equal(cssSrc.includes("@container (width < 600px)"), true);
@@ -534,10 +536,10 @@ test("Fase 4C synergy encodes only neutral draft parameters and resolves Agenda 
   );
   assert.equal(perioSrc.includes("positivo en recesión"), true);
   assert.equal(perioSrc.includes("!(draftKey in marginDrafts)"), true);
-  const dentalSrc = fs.readFileSync(
-    path.resolve("src/features/clinical/ClinicalDentalSection.tsx"),
-    "utf8",
-  );
+  const dentalSrc = [
+    fs.readFileSync(path.resolve("src/features/clinical/ClinicalDentalSection.tsx"), "utf8"),
+    fs.readFileSync(path.resolve("src/features/clinical/ClinicalOdontogramArchGrid.tsx"), "utf8"),
+  ].join("\n");
   assert.equal(dentalSrc.includes("chart-tooth-active-mark"), true);
   assert.equal(dentalSrc.includes("toothFindingIdsKey"), true);
   assert.equal(
@@ -564,7 +566,7 @@ test("Fase 4C synergy encodes only neutral draft parameters and resolves Agenda 
   assert.equal(settingsSrc.includes("new Set(originalModules)"), true);
 
   // Dental UI regression assertions: no blue bottom bar on tabs, non-grid td in periodontogram, sr-only instead of visually-hidden, Guardar button, streamlined session chips
-  const appCss = fs.readFileSync(path.resolve("src/App.css"), "utf8");
+  const appCss = readAppCss();
   assert.equal(appCss.includes('.dental-tablist [role="tab"][aria-selected="true"]::after'), false);
   const perioCellRule = appCss.match(/\.perio-cell\s*\{[^}]*\}/)?.[0] ?? "";
   assert.equal(perioCellRule.includes("display: grid"), false);
@@ -577,7 +579,7 @@ test("Fase 4C synergy encodes only neutral draft parameters and resolves Agenda 
   assert.equal(perioSrc.includes('"Guardar"'), true);
 
   const dentalSessionsSrc = fs.readFileSync(
-    path.resolve("src/features/clinical/ClinicalDentalSessionsAndLabPanel.tsx"),
+    path.resolve("src/features/clinical/ClinicalDentalSessionsPanel.tsx"),
     "utf8",
   );
   assert.equal(dentalSessionsSrc.includes("dental-quick-chip"), true);

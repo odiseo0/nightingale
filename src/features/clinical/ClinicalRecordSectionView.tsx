@@ -1,0 +1,445 @@
+import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
+import * as api from "../../shared/api/clinical";
+import type { ClinicalDocumentView, DocumentType } from "../../shared/api/clinical-documents";
+import type { IdentifierState } from "../../shared/api/patients";
+import ClinicalCarePlansSection from "./ClinicalCarePlansSection";
+import ClinicalDentalSection from "./ClinicalDentalSection";
+import ClinicalDiagnosticReportsSection from "./ClinicalDiagnosticReportsSection";
+import ClinicalDocumentsSection from "./ClinicalDocumentsSection";
+import ClinicalHistoryPanel from "./ClinicalHistoryPanel";
+import ClinicalMeasurementsSection from "./ClinicalMeasurementsSection";
+import ClinicalMedicationsSection from "./ClinicalMedicationsSection";
+import ClinicalOverviewPanel from "./ClinicalOverviewPanel";
+import ClinicalPediatricSection from "./ClinicalPediatricSection";
+import ClinicalProfileHub from "./ClinicalProfileHub";
+import ClinicalSpecialtySection from "./ClinicalSpecialtySection";
+import ClinicalVisitsSection from "./ClinicalVisitsSection";
+import { canReadSection } from "./presentation";
+import {
+  CHART_SECTION_LABELS,
+  canWriteChartSection,
+  isProfileHubSection,
+  type ChartSectionId,
+} from "./record-helpers";
+
+interface ClinicalRecordSectionViewProps {
+  activeSection: ChartSectionId;
+  sectionDenied: boolean;
+  patientId: string;
+  patientName: string;
+  identityLine: string;
+  birthDate: string | null;
+  zone: string;
+  role: string;
+  permissions: api.ClinicalPermissions;
+  clinicalDocumentPermissions: api.ClinicalDocumentPermissions | null;
+  clinicalProfile: api.ClinicalProfileState | null;
+  clinicalProfileView: api.EntityView<api.ClinicalProfileState> | null;
+  conditions: api.EntityView<api.ConditionState>[];
+  allergies: api.EntityView<api.AllergyState>[];
+  conditionReview: api.SectionReviewView | null;
+  allergyReview: api.SectionReviewView | null;
+  encounters: api.EntityView<api.EncounterState>[];
+  notes: api.EntityView<api.NoteState>[];
+  antecedents: api.EntityView<api.AntecedentState>[];
+  immunizations: api.EntityView<api.ImmunizationState>[];
+  measurements: api.EntityView<api.MeasurementState>[];
+  declaredMedications: api.EntityView<api.DeclaredMedicationState>[];
+  carePlans: api.EntityView<api.CarePlanState>[];
+  diagnosticReports: api.EntityView<api.DiagnosticReportState>[];
+  specialtyTemplates: api.EntityView<api.SpecialtyTemplateState>[];
+  specialtyTemplateVersions: api.SpecialtyTemplateState[];
+  specialtyRecords: api.EntityView<api.SpecialtyRecordState>[];
+  dentalFindings: api.EntityView<api.DentalFindingState>[];
+  clinicalDocuments: ClinicalDocumentView[];
+  identifiers: IdentifierState[];
+  appointments: AppointmentRow<AppointmentState>[];
+  lastVisit: api.LastVisitState | null;
+  measurementsSummary: api.MeasurementState[];
+  history: api.HistoryPage | null;
+  sectionErrors: Partial<Record<ChartSectionId, string>>;
+  selectedRecordId: string | null;
+  hubScrollNonce: number;
+  initialAppointmentId: string | null;
+  initialCreateType: DocumentType | null;
+  pediatricsModuleActive: boolean;
+  dentistryModuleActive: boolean;
+  pediatricDentistryActive: boolean;
+  hasPediatricHistory: boolean;
+  onSelectSection: (section: ChartSectionId, recordId?: string, fromHistory?: boolean) => void;
+  onSelectRecordInCurrentSection: (recordId: string | null, options?: { replace?: boolean }) => void;
+  onClearCreateIntent: () => void;
+  onLoadClinicalRecord: () => Promise<void>;
+  onOpenNoteModal: (row: api.EntityView<api.NoteState> | null) => void;
+  onOpenEncounterModal: (row: api.EntityView<api.EncounterState> | null) => void;
+}
+
+export function ClinicalRecordSectionView({
+  activeSection,
+  sectionDenied,
+  patientId,
+  patientName,
+  identityLine,
+  birthDate,
+  zone,
+  role,
+  permissions,
+  clinicalDocumentPermissions,
+  clinicalProfile,
+  clinicalProfileView,
+  conditions,
+  allergies,
+  conditionReview,
+  allergyReview,
+  encounters,
+  notes,
+  antecedents,
+  immunizations,
+  measurements,
+  declaredMedications,
+  carePlans,
+  diagnosticReports,
+  specialtyTemplates,
+  specialtyTemplateVersions,
+  specialtyRecords,
+  dentalFindings,
+  clinicalDocuments,
+  identifiers,
+  appointments,
+  lastVisit,
+  measurementsSummary,
+  history,
+  sectionErrors,
+  selectedRecordId,
+  hubScrollNonce,
+  initialAppointmentId,
+  initialCreateType,
+  pediatricsModuleActive,
+  dentistryModuleActive,
+  pediatricDentistryActive,
+  hasPediatricHistory,
+  onSelectSection,
+  onSelectRecordInCurrentSection,
+  onClearCreateIntent,
+  onLoadClinicalRecord,
+  onOpenNoteModal,
+  onOpenEncounterModal,
+}: ClinicalRecordSectionViewProps) {
+  if (sectionDenied) {
+    return (
+      <section className="card chart-section-panel" role="alert">
+        <h2 id="clinical-section-title" tabIndex={-1}>
+          {CHART_SECTION_LABELS[activeSection]}
+        </h2>
+        <p className="muted">
+          Acceso restringido a esta sección en la vista actual.
+        </p>
+      </section>
+    );
+  }
+
+  if (activeSection === "overview") {
+    return (
+      <ClinicalOverviewPanel
+        patientId={patientId}
+        zone={zone}
+        permissions={permissions}
+        profile={clinicalProfile}
+        conditions={conditions}
+        allergies={allergies}
+        conditionReview={conditionReview}
+        allergyReview={allergyReview}
+        encounters={encounters}
+        carePlans={carePlans}
+        lastVisit={lastVisit}
+        measurementsSummary={measurementsSummary}
+        dentalFindingsCount={dentalFindings.length}
+        pediatricsModuleActive={pediatricsModuleActive}
+        hasPediatricHistory={hasPediatricHistory}
+        onSelectSection={(sec, recId) => onSelectSection(sec, recId)}
+        onEditEncounter={(row) => onOpenEncounterModal(row)}
+      />
+    );
+  }
+
+  if (activeSection === "history") {
+    return (
+      <ClinicalHistoryPanel
+        patientId={patientId}
+        zone={zone}
+        permissions={permissions}
+        clinicalDocumentPermissions={clinicalDocumentPermissions}
+        localHistory={history}
+        localError={sectionErrors.history ?? null}
+        onOpenReference={(targetSection, entityId) =>
+          onSelectSection(targetSection, entityId, true)
+        }
+      />
+    );
+  }
+
+  if (isProfileHubSection(activeSection)) {
+    return (
+      <ClinicalProfileHub
+        patientId={patientId}
+        patientName={patientName}
+        identityLine={identityLine}
+        zone={zone}
+        permissions={permissions}
+        activeSection={activeSection}
+        selectedRecordId={selectedRecordId}
+        scrollNonce={hubScrollNonce}
+        profile={clinicalProfile}
+        profileView={clinicalProfileView}
+        allergies={allergies}
+        allergyReview={allergyReview}
+        conditions={conditions}
+        conditionReview={conditionReview}
+        antecedents={antecedents}
+        immunizations={immunizations}
+        encounters={encounters}
+        sectionErrors={sectionErrors}
+        onSelectSubsectionRecord={(subSection, recId) =>
+          onSelectSection(subSection, recId ?? undefined)
+        }
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "encounters" || activeSection === "notes") {
+    return (
+      <ClinicalVisitsSection
+        section={activeSection}
+        patientId={patientId}
+        zone={zone}
+        writable={canWriteChartSection(permissions, activeSection)}
+        permissions={permissions}
+        encounters={encounters}
+        notes={notes}
+        measurements={measurements}
+        antecedents={antecedents}
+        immunizations={immunizations}
+        appointments={appointments}
+        error={sectionErrors[activeSection] ?? null}
+        selectedId={selectedRecordId}
+        onSelectId={onSelectRecordInCurrentSection}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+        onOpenCreate={() => {
+          if (activeSection === "notes") {
+            onOpenNoteModal(null);
+          } else {
+            onOpenEncounterModal(null);
+          }
+        }}
+        onOpenEdit={(row) => {
+          if (activeSection === "notes") {
+            onOpenNoteModal(row as api.EntityView<api.NoteState>);
+          } else {
+            onOpenEncounterModal(row as api.EntityView<api.EncounterState>);
+          }
+        }}
+      />
+    );
+  }
+
+  if (activeSection === "measurements") {
+    return (
+      <ClinicalMeasurementsSection
+        patientId={patientId}
+        patientName={patientName}
+        identityLine={identityLine}
+        zone={zone}
+        writable={canWriteChartSection(permissions, "measurements")}
+        canReadEncounters={canReadSection(permissions.encounters)}
+        encounters={encounters}
+        rows={measurements}
+        error={sectionErrors.measurements ?? null}
+        selectedId={selectedRecordId}
+        onSelectId={onSelectRecordInCurrentSection}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "declaredMedications") {
+    return (
+      <ClinicalMedicationsSection
+        patientId={patientId}
+        patientName={patientName}
+        identityLine={identityLine}
+        zone={zone}
+        writable={canWriteChartSection(permissions, "declaredMedications")}
+        canReadEncounters={canReadSection(permissions.encounters)}
+        canWriteEncounters={canWriteChartSection(permissions, "encounters")}
+        rows={declaredMedications}
+        encounters={encounters}
+        error={sectionErrors.declaredMedications ?? null}
+        selectedId={selectedRecordId}
+        onSelectId={onSelectRecordInCurrentSection}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "carePlans") {
+    return (
+      <ClinicalCarePlansSection
+        patientId={patientId}
+        patientName={patientName}
+        zone={zone}
+        writable={canWriteChartSection(permissions, "carePlans")}
+        dentistryModuleActive={dentistryModuleActive}
+        canReadEncounters={canReadSection(permissions.encounters)}
+        canReadConditions={canReadSection(permissions.conditions)}
+        encounters={encounters}
+        conditions={conditions}
+        rows={carePlans}
+        error={sectionErrors.carePlans ?? null}
+        selectedId={selectedRecordId}
+        onSelectId={onSelectRecordInCurrentSection}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "diagnosticReports") {
+    return (
+      <ClinicalDiagnosticReportsSection
+        patientId={patientId}
+        patientName={patientName}
+        zone={zone}
+        writable={canWriteChartSection(permissions, "diagnosticReports")}
+        dentistryModuleActive={dentistryModuleActive}
+        canReadEncounters={canReadSection(permissions.encounters)}
+        encounters={encounters}
+        rows={diagnosticReports}
+        error={sectionErrors.diagnosticReports ?? null}
+        selectedId={selectedRecordId}
+        onSelectId={onSelectRecordInCurrentSection}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "clinicalDocuments") {
+    return (
+      <ClinicalDocumentsSection
+        patientId={patientId}
+        patientName={patientName}
+        identityLine={identityLine}
+        birthDate={birthDate}
+        zone={zone}
+        role={role}
+        canDraft={clinicalDocumentPermissions?.clinicalDocumentsDraft === "granted"}
+        pediatricsModuleActive={pediatricsModuleActive}
+        dentistryModuleActive={dentistryModuleActive}
+        rows={clinicalDocuments}
+        identifiers={identifiers}
+        appointments={appointments}
+        encounters={encounters}
+        error={sectionErrors.clinicalDocuments ?? null}
+        selectedId={selectedRecordId}
+        initialAppointmentId={initialAppointmentId}
+        initialCreateType={initialCreateType}
+        onSelectId={onSelectRecordInCurrentSection}
+        onClearCreateIntent={onClearCreateIntent}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "specialtyTemplates") {
+    return (
+      <ClinicalSpecialtySection
+        patientId={patientId}
+        patientName={patientName}
+        zone={zone}
+        writable={canWriteChartSection(permissions, "specialtyTemplates")}
+        canReadEncounters={canReadSection(permissions.encounters)}
+        encounters={encounters}
+        templates={specialtyTemplates}
+        templateVersions={specialtyTemplateVersions}
+        rows={specialtyRecords}
+        error={sectionErrors.specialtyTemplates ?? null}
+        selectedId={selectedRecordId}
+        onSelectId={onSelectRecordInCurrentSection}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "pediatric") {
+    return (
+      <ClinicalPediatricSection
+        patientId={patientId}
+        patientName={patientName}
+        identityLine={identityLine}
+        birthDate={birthDate}
+        zone={zone}
+        canReadEncounters={canReadSection(permissions.encounters)}
+        canWriteEncounters={
+          pediatricsModuleActive && canWriteChartSection(permissions, "encounters")
+        }
+        canReadConditions={canReadSection(permissions.conditions)}
+        canReadAllergies={canReadSection(permissions.allergies)}
+        canReadMeasurements={canReadSection(permissions.measurements)}
+        canWriteMeasurements={
+          pediatricsModuleActive && canWriteChartSection(permissions, "measurements")
+        }
+        canReadImmunizations={canReadSection(permissions.immunizations)}
+        canWriteImmunizations={
+          pediatricsModuleActive && canWriteChartSection(permissions, "immunizations")
+        }
+        moduleInactive={!pediatricsModuleActive}
+        encounters={encounters}
+        conditions={conditions}
+        allergies={allergies}
+        immunizations={immunizations}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId || undefined)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  if (activeSection === "dental") {
+    return (
+      <ClinicalDentalSection
+        patientId={patientId}
+        patientName={patientName}
+        patientBirthDate={birthDate}
+        pediatricDentistryActive={pediatricDentistryActive}
+        zone={zone}
+        writable={dentistryModuleActive && canWriteChartSection(permissions, "dental")}
+        moduleInactive={!dentistryModuleActive}
+        canReadEncounters={canReadSection(permissions.encounters)}
+        appointments={appointments}
+        encounters={encounters}
+        rows={dentalFindings}
+        error={sectionErrors.specialtyTemplates ?? null}
+        selectedFindingId={selectedRecordId}
+        onSelectFindingId={onSelectRecordInCurrentSection}
+        onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
+        onChanged={onLoadClinicalRecord}
+      />
+    );
+  }
+
+  return (
+    <section
+      className="chart-section-panel card"
+      aria-labelledby="clinical-section-title"
+    >
+      <p id="clinical-section-title" className="clinical-empty muted" tabIndex={-1}>
+        No hay datos clínicos descargados o guardados en esta sección.
+      </p>
+    </section>
+  );
+}

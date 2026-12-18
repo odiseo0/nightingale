@@ -615,7 +615,7 @@ export default function InlinePatientRegisterForm({
 
       {progress && (
         <p className="small muted" role="status">
-          <CircleNotch size={16} aria-hidden="true" /> {progress}
+          <CircleNotch size={16} className="spin" aria-hidden="true" /> {progress}
         </p>
       )}
 
@@ -662,7 +662,7 @@ export default function InlinePatientRegisterForm({
           <button type="submit" className="btn btn--primary" disabled={saving}>
             {saving ? (
               <>
-                <CircleNotch size={16} aria-hidden="true" />
+                <CircleNotch size={16} className="spin" aria-hidden="true" />
                 Guardando…
               </>
             ) : (

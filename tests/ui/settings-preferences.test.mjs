@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readAppCss } from "./_css.mjs";
 import {
   formatTime,
   formatTimeEnd,
@@ -37,7 +38,7 @@ test("all 7 settings routes exist and App.css keeps zero pure white", () => {
   ]) {
     assert.match(appTsx, new RegExp(`path:\\s*"${route}"`));
   }
-  const css = readFileSync("src/App.css", "utf8");
+  const css = readAppCss();
   assert.doesNotMatch(css, /#fff(?:fff)?\b/i);
   assert.match(css, /transition-behavior:\s*allow-discrete/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);

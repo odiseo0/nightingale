@@ -412,3 +412,17 @@ export function formatRegistryText(raw: string): string {
     .filter(Boolean)
     .join(" · ");
 }
+
+/**
+ * Produces a concise one-line preview trimmed cleanly at a word boundary
+ * for collapsed progressive-disclosure summaries.
+ */
+export function summarizeText(raw: string | null | undefined, maxChars = 110): string {
+  if (!raw) return "";
+  const collapsed = raw.trim().replace(/\s+/g, " ");
+  if (collapsed.length <= maxChars) return collapsed;
+  const slice = collapsed.slice(0, maxChars);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxChars * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[.,;:—-]+$/, "")}…`;
+}

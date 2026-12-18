@@ -5,9 +5,7 @@ import {
   ArrowRight,
   BookOpenText,
   CaretRight,
-  CheckCircle,
   CircleNotch,
-  Clock,
   MagnifyingGlass,
   Package,
   Pill,
@@ -23,19 +21,13 @@ import {
 import {
   VademecumCatalogBanner,
   VademecumErrorCard,
-  VademecumLinkStatusIcon,
 } from "./VademecumCatalogBanner";
 import {
-  INGREDIENT_LINK_STATUS_META,
-  REVIEW_STATUS_META,
-  badgeDataTone,
   filterDistinctAliases,
-  formatMonographIdLabel,
   formatRegistryText,
   formatVademecumDate,
   formatVademecumNumber,
   isDistinctDescription,
-  labelMetaOrFallback,
   monographDetailUrl,
   productDetailUrl,
 } from "./vademecum-helpers";
@@ -204,11 +196,17 @@ export default function VademecumPage() {
     activeTab === "monografias" ? monographData?.catalog : productData?.catalog;
   const hasLoadedActiveData =
     activeTab === "monografias" ? monographData !== null : productData !== null;
+  const activeItemsCount =
+    activeTab === "monografias"
+      ? (monographData?.items.length ?? 0)
+      : (productData?.items.length ?? 0);
   const total =
     activeTab === "monografias" ? (monographData?.total ?? 0) : (productData?.total ?? 0);
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const rangeEnd = Math.min(page * PAGE_SIZE, total);
+  const rangeStart =
+    total === 0 || activeItemsCount === 0 ? 0 : Math.min((page - 1) * PAGE_SIZE + 1, total);
+  const rangeEnd =
+    activeItemsCount === 0 ? 0 : Math.min((page - 1) * PAGE_SIZE + activeItemsCount, total);
   const trimmedQuery = query.trim();
 
   return (
@@ -250,24 +248,27 @@ export default function VademecumPage() {
                     : "Buscar producto, principio activo o registro sanitario (ej. amoxicilina, E.F.)…"
                 }
               />
-              {loading && hasLoadedActiveData ? (
-                <CircleNotch size={16} aria-hidden="true" className="vad-search-spinner spin" />
-              ) : draftQuery ? (
-                <button
-                  type="button"
-                  className="vad-search-clear"
-                  onClick={handleClearSearch}
-                  aria-label="Limpiar búsqueda"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              ) : (
-                !loading && (
-                  <kbd className="vad-kbd" aria-hidden="true">
-                    /
-                  </kbd>
-                )
-              )}
+              <div className="vad-search-controls">
+                {loading && hasLoadedActiveData && (
+                  <CircleNotch size={16} aria-hidden="true" className="vad-search-spinner spin" />
+                )}
+                {draftQuery ? (
+                  <button
+                    type="button"
+                    className="vad-search-clear"
+                    onClick={handleClearSearch}
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                ) : (
+                  !loading && (
+                    <kbd className="vad-kbd" aria-hidden="true">
+                      /
+                    </kbd>
+                  )
+                )}
+              </div>
             </div>
             <button type="submit" className="btn btn--primary">
               Buscar
@@ -323,14 +324,27 @@ export default function VademecumPage() {
         {hasLoadedActiveData && !error && (
           <div className="vad-results-meta tabular-nums" role="status" aria-live="polite">
             <span>
-              {total > 0
-                ? `Mostrando ${formatVademecumNumber(rangeStart)}–${formatVademecumNumber(rangeEnd)} de ${formatVademecumNumber(total)}${
-                    trimmedQuery ? ` para «${trimmedQuery}»` : ""
-                  }`
-                : `0 ${activeTab === "monografias" ? "monografías" : "productos"}${
-                    trimmedQuery ? ` para «${trimmedQuery}»` : ""
-                  }`}
+              {loading
+                ? "Actualizando resultados…"
+                : total > 0 && activeItemsCount > 0
+                  ? `Mostrando ${formatVademecumNumber(rangeStart)}–${formatVademecumNumber(rangeEnd)} de ${formatVademecumNumber(total)}${
+                      trimmedQuery ? ` para «${trimmedQuery}»` : ""
+                    }`
+                  : total > 0
+                    ? `Página fuera de rango · ${formatVademecumNumber(total)} resultados`
+                    : `0 ${activeTab === "monografias" ? "monografías" : "productos"}${
+                        trimmedQuery ? ` para «${trimmedQuery}»` : ""
+                      }`}
             </span>
+            {!loading && total > 0 && activeItemsCount === 0 && (
+              <button
+                type="button"
+                className="vad-clear-filter-btn"
+                onClick={() => handlePageChange(1)}
+              >
+                <span>Ir a la página 1</span>
+              </button>
+            )}
             {trimmedQuery && (
               <button type="button" className="vad-clear-filter-btn" onClick={handleClearSearch}>
                 <X size={14} aria-hidden="true" />
@@ -380,8 +394,7 @@ export default function VademecumPage() {
                   "--label-1": '"Principio activo"',
                   "--label-2": '"Grupo terapéutico"',
                   "--label-3": '"ATC"',
-                  "--label-4": '"Revisión"',
-                  "--label-5": '""',
+                  "--label-4": '""',
                 } as React.CSSProperties
               }
             >
@@ -391,7 +404,6 @@ export default function VademecumPage() {
                     <th scope="col">Principio activo</th>
                     <th scope="col">Grupo terapéutico</th>
                     <th scope="col">ATC</th>
-                    <th scope="col">Revisión</th>
                     <th scope="col" className="vad-table-action-col">
                       <span className="sr-only">Abrir</span>
                     </th>
@@ -399,12 +411,10 @@ export default function VademecumPage() {
                 </thead>
                 <tbody>
                   {monographData.items.map((item) => {
-                    const reviewMeta = labelMetaOrFallback(REVIEW_STATUS_META, item.review.status);
                     const atcCode = item.atc.code.trim();
                     const atcDescription = item.atc.description.trim();
                     const distinctAliases = filterDistinctAliases(item.name, item.sismedAliases);
                     const showDescription = isDistinctDescription(item.name, atcDescription);
-                    const isReviewed = item.review.status === "reviewed";
 
                     return (
                       <tr key={item.id}>
@@ -446,25 +456,6 @@ export default function VademecumPage() {
                             </span>
                           )}
                           {!atcCode && <span className="vad-muted">—</span>}
-                        </td>
-                        <td className="vad-nowrap">
-                          <span
-                            className={`vad-review-meta tabular-nums${
-                              isReviewed ? " vad-review-meta--reviewed" : ""
-                            }`}
-                            title={reviewMeta.label}
-                          >
-                            {isReviewed ? (
-                              <CheckCircle size={14} aria-hidden="true" />
-                            ) : (
-                              <Clock size={14} aria-hidden="true" />
-                            )}
-                            <span>
-                              {isReviewed
-                                ? `Revisada${item.review.date ? ` · ${formatVademecumDate(item.review.date)}` : ""}`
-                                : "Pendiente"}
-                            </span>
-                          </span>
                         </td>
                         <td className="vad-table-action-cell">
                           <Link
@@ -520,88 +511,66 @@ export default function VademecumPage() {
                   "--label-2": '"Principio activo"',
                   "--label-3": '"Registro sanitario"',
                   "--label-4": '"Vigencia"',
-                  "--label-5": '"Vinculación"',
+                  "--label-5": '""',
                 } as React.CSSProperties
               }
             >
-              <table className="vad-table">
+              <table className="vad-table vad-table--products">
                 <thead>
                   <tr>
                     <th scope="col">Producto</th>
                     <th scope="col">Principio activo</th>
                     <th scope="col">Registro sanitario</th>
                     <th scope="col">Vigencia</th>
-                    <th scope="col">Vinculación</th>
+                    <th scope="col" className="vad-table-action-col">
+                      <span className="sr-only">Abrir</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {productData.items.map((product) => {
-                    const linkMeta = labelMetaOrFallback(
-                      INGREDIENT_LINK_STATUS_META,
-                      product.ingredientLinkStatus,
-                    );
-                    return (
-                      <tr key={product.registrationNumber}>
-                        <td>
-                          <div className="vad-row-lead">
-                            <span className="vad-row-emblem vad-row-emblem--neutral" aria-hidden="true">
-                              <Package size={16} />
-                            </span>
-                            <div className="vad-row-content">
-                              <Link
-                                to={productDetailUrl(product.registrationNumber)}
-                                className="vad-table-primary-link"
-                              >
-                                {product.name}
-                              </Link>
-                              <div className="vad-table-sub">
-                                {formatRegistryText(product.representative)}
-                              </div>
+                  {productData.items.map((product) => (
+                    <tr key={product.registrationNumber}>
+                      <td>
+                        <div className="vad-row-lead">
+                          <span className="vad-row-emblem vad-row-emblem--neutral" aria-hidden="true">
+                            <Package size={16} />
+                          </span>
+                          <div className="vad-row-content">
+                            <Link
+                              to={productDetailUrl(product.registrationNumber)}
+                              className="vad-table-primary-link vad-table-product-link"
+                            >
+                              {product.name}
+                            </Link>
+                            <div className="vad-table-sub">
+                              {formatRegistryText(product.representative)}
                             </div>
                           </div>
-                        </td>
-                        <td>
-                          {product.activeIngredientText
-                            ? formatRegistryText(product.activeIngredientText)
-                            : "—"}
-                        </td>
-                        <td className="tabular-nums vad-nowrap">
-                          <code className="vad-code">{product.registrationNumber}</code>
-                        </td>
-                        <td className="tabular-nums vad-nowrap">
-                          {formatVademecumDate(product.validUntil)}
-                        </td>
-                        <td>
-                          <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>
-                            <VademecumLinkStatusIcon status={product.ingredientLinkStatus} />
-                            <span>{linkMeta.label}</span>
-                          </span>
-                          {product.monographIds.length > 0 && (
-                            <div className="vad-table-monographs">
-                              {product.monographIds.slice(0, 2).map((mid) => (
-                                <Link
-                                  key={mid}
-                                  to={monographDetailUrl(mid)}
-                                  className="vad-inline-link"
-                                >
-                                  <BookOpenText size={14} aria-hidden="true" />
-                                  <span>{formatMonographIdLabel(mid)}</span>
-                                </Link>
-                              ))}
-                              {product.monographIds.length > 2 && (
-                                <Link
-                                  to={productDetailUrl(product.registrationNumber)}
-                                  className="vad-table-more-link tabular-nums"
-                                >
-                                  +{product.monographIds.length - 2} más
-                                </Link>
-                              )}
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                        </div>
+                      </td>
+                      <td className="vad-table-ingredient">
+                        {product.activeIngredientText
+                          ? formatRegistryText(product.activeIngredientText)
+                          : "—"}
+                      </td>
+                      <td className="tabular-nums vad-nowrap">
+                        <code className="vad-code">{product.registrationNumber}</code>
+                      </td>
+                      <td className="tabular-nums vad-nowrap">
+                        {formatVademecumDate(product.validUntil)}
+                      </td>
+                      <td className="vad-table-action-cell">
+                        <Link
+                          to={productDetailUrl(product.registrationNumber)}
+                          className="vad-row-open-link"
+                          aria-label={`Abrir ficha de ${product.name}`}
+                        >
+                          <span className="vad-row-open-label">Ver producto</span>
+                          <CaretRight size={16} aria-hidden="true" />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -612,9 +581,10 @@ export default function VademecumPage() {
       {hasLoadedActiveData && !error && total > 0 && (
         <nav className="vad-pagination" aria-label="Paginación de resultados">
           <span className="vad-muted tabular-nums">
-            Mostrando {formatVademecumNumber(rangeStart)}–{formatVademecumNumber(rangeEnd)} de{" "}
-            {formatVademecumNumber(total)} · Página {formatVademecumNumber(page)} de{" "}
-            {formatVademecumNumber(totalPages)}
+            {rangeStart > 0
+              ? `Mostrando ${formatVademecumNumber(rangeStart)}–${formatVademecumNumber(rangeEnd)} de ${formatVademecumNumber(total)} · `
+              : ""}
+            Página {formatVademecumNumber(page)} de {formatVademecumNumber(totalPages)}
           </span>
           <div className="vad-pagination__actions">
             <button

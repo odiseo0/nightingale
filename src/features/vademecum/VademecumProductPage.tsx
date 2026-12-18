@@ -5,14 +5,15 @@ import {
   BookOpenText,
   Buildings,
   CalendarBlank,
+  CaretDown,
+  CaretRight,
   CircleNotch,
   Factory,
   FileText,
   Fingerprint,
-  LinkSimple,
   Package,
+  Pill,
   SealCheck,
-  Tag,
 } from "@phosphor-icons/react";
 import { getVademecumProduct, type ProductResponse } from "../../shared/api/vademecum";
 import {
@@ -24,9 +25,12 @@ import {
   INGREDIENT_LINK_STATUS_META,
   INGREDIENT_RESOLUTION_META,
   badgeDataTone,
+  formatMonographIdLabel,
+  formatRegistryText,
   formatVademecumDate,
   labelMetaOrFallback,
   monographDetailUrl,
+  normalizeComparisonKey,
 } from "./vademecum-helpers";
 
 export default function VademecumProductPage() {
@@ -101,7 +105,7 @@ export default function VademecumProductPage() {
       <div className="vad-page">
         <div className="vad-loading" role="status" aria-live="polite">
           <CircleNotch size={18} aria-hidden="true" className="spin" />
-          <span>Cargando ficha de registro sanitario…</span>
+          <span>Cargando ficha de producto…</span>
         </div>
       </div>
     );
@@ -116,6 +120,25 @@ export default function VademecumProductPage() {
     INGREDIENT_RESOLUTION_META,
     product.ingredientResolution,
   );
+
+  const formattedIngredient = product.activeIngredientText
+    ? formatRegistryText(product.activeIngredientText)
+    : "—";
+  const formattedRepresentative = formatRegistryText(product.representative) || "—";
+  const manufacturerDisplay = (() => {
+    if (!product.manufacturer?.trim()) return "No especificado";
+    if (
+      normalizeComparisonKey(product.manufacturer) ===
+      normalizeComparisonKey(product.representative)
+    ) {
+      return "Mismo que el representante";
+    }
+    return formatRegistryText(product.manufacturer);
+  })();
+
+  const primaryIds = new Set(product.monographIds);
+  const combinationOnlyIds = product.combinationMonographIds.filter((id) => !primaryIds.has(id));
+  const hasAnyMonograph = product.monographIds.length > 0 || combinationOnlyIds.length > 0;
 
   return (
     <div className="vad-page">
@@ -134,29 +157,97 @@ export default function VademecumProductPage() {
             <Package size={24} />
           </span>
           <div className="vad-monograph-hero__copy">
-            <div className="vad-monograph-hero__badges">
-              <span className="badge" data-tone="blue">
-                <Package size={14} aria-hidden="true" />
-                <span>Registro sanitario venezolano</span>
-              </span>
-              <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>
-                <VademecumLinkStatusIcon status={product.ingredientLinkStatus} />
-                <span>{linkMeta.label}</span>
-              </span>
-              <span className="badge" data-tone={badgeDataTone(resolutionMeta.tone)}>
-                <Tag size={14} aria-hidden="true" />
-                <span>{resolutionMeta.label}</span>
-              </span>
-            </div>
             <h1 className="vad-hero-title">{product.name}</h1>
             <p className="vad-hero-subtitle">
-              Principio activo declarado: <strong>{product.activeIngredientText || "—"}</strong>
+              Principio activo: <strong>{formattedIngredient}</strong>
             </p>
           </div>
         </div>
       </header>
 
       <div className="vad-product-grid">
+        <section className="vad-section" aria-label="Monografías para consultar">
+          <div className="vad-section-head">
+            <div className="vad-section-head__title-group">
+              <span className="vad-section-icon vad-section-icon--blue" aria-hidden="true">
+                <BookOpenText size={18} />
+              </span>
+              <div className="vad-section-head__text">
+                <h2>Monografías para consultar</h2>
+                <p className="vad-section-sub">
+                  Fichas clínicas vinculadas a este producto
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {!hasAnyMonograph ? (
+            <div className="vad-stack">
+              <p className="vad-muted">
+                Este producto no tiene monografías clínicas vinculadas todavía. Puedes buscar su
+                principio activo directamente en el catálogo.
+              </p>
+              <div>
+                <Link to="/vademecum" className="btn">
+                  <BookOpenText size={16} aria-hidden="true" />
+                  <span>Buscar en el Vademecum</span>
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="vad-stack">
+              {product.monographIds.length > 0 && (
+                <ul className="vad-monograph-link-list">
+                  {product.monographIds.map((mid) => (
+                    <li key={mid}>
+                      <Link to={monographDetailUrl(mid)} className="vad-monograph-link-row">
+                        <span className="vad-monograph-link-row__lead">
+                          <span className="vad-row-emblem" aria-hidden="true">
+                            <Pill size={16} />
+                          </span>
+                          <span className="vad-monograph-link-row__title">
+                            {formatMonographIdLabel(mid)}
+                          </span>
+                        </span>
+                        <span className="vad-monograph-link-row__action">
+                          <span>Abrir monografía</span>
+                          <CaretRight size={16} aria-hidden="true" />
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {combinationOnlyIds.length > 0 && (
+                <div className="vad-stack">
+                  <h3>Monografías de combinación</h3>
+                  <ul className="vad-monograph-link-list">
+                    {combinationOnlyIds.map((mid) => (
+                      <li key={mid}>
+                        <Link to={monographDetailUrl(mid)} className="vad-monograph-link-row">
+                          <span className="vad-monograph-link-row__lead">
+                            <span className="vad-row-emblem" aria-hidden="true">
+                              <Pill size={16} />
+                            </span>
+                            <span className="vad-monograph-link-row__title">
+                              {formatMonographIdLabel(mid)}
+                            </span>
+                          </span>
+                          <span className="vad-monograph-link-row__action">
+                            <span>Abrir monografía</span>
+                            <CaretRight size={16} aria-hidden="true" />
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
         <section className="vad-section" aria-label="Datos del registro sanitario">
           <div className="vad-section-head">
             <div className="vad-section-head__title-group">
@@ -165,6 +256,7 @@ export default function VademecumProductPage() {
               </span>
               <div className="vad-section-head__text">
                 <h2>Registro sanitario</h2>
+                <p className="vad-section-sub">Titularidad y vigencia del registro</p>
               </div>
             </div>
           </div>
@@ -181,151 +273,115 @@ export default function VademecumProductPage() {
             <div>
               <dt className="vad-dl-term">
                 <CalendarBlank size={14} aria-hidden="true" />
-                <span>Fecha de aprobación</span>
+                <span>Vigencia</span>
               </dt>
-              <dd className="tabular-nums">{formatVademecumDate(product.approvedAt)}</dd>
-            </div>
-            <div>
-              <dt className="vad-dl-term">
-                <CalendarBlank size={14} aria-hidden="true" />
-                <span>Válido hasta</span>
-              </dt>
-              <dd className="tabular-nums">{formatVademecumDate(product.validUntil)}</dd>
+              <dd className="tabular-nums">
+                {formatVademecumDate(product.approvedAt)} —{" "}
+                {formatVademecumDate(product.validUntil)}
+              </dd>
             </div>
             <div>
               <dt className="vad-dl-term">
                 <Buildings size={14} aria-hidden="true" />
                 <span>Representante</span>
               </dt>
-              <dd>{product.representative || "—"}</dd>
+              <dd>{formattedRepresentative}</dd>
             </div>
             <div>
               <dt className="vad-dl-term">
                 <Factory size={14} aria-hidden="true" />
                 <span>Fabricante</span>
               </dt>
-              <dd>{product.manufacturer ?? "No especificado"}</dd>
+              <dd>{manufacturerDisplay}</dd>
             </div>
           </dl>
-        </section>
-
-        <section className="vad-section" aria-label="Vinculación con monografías">
-          <div className="vad-section-head">
-            <div className="vad-section-head__title-group">
-              <span className="vad-section-icon vad-section-icon--blue" aria-hidden="true">
-                <LinkSimple size={18} />
-              </span>
-              <div className="vad-section-head__text">
-                <h2>Vinculación farmacológica</h2>
-              </div>
-            </div>
-          </div>
-
-          <div className="vad-stack">
-            <div>
-              <h3>Monografías vinculadas</h3>
-              {product.monographIds.length === 0 ? (
-                <p className="vad-muted">Sin monografías principales vinculadas.</p>
-              ) : (
-                <div className="vad-chip-row">
-                  {product.monographIds.map((mid) => (
-                    <Link
-                      key={mid}
-                      to={monographDetailUrl(mid)}
-                      className="vad-monograph-pill"
-                    >
-                      <BookOpenText size={14} aria-hidden="true" />
-                      <span>{mid}</span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {product.combinationMonographIds.length > 0 && (
-              <div>
-                <h3>Monografías de combinación</h3>
-                <div className="vad-chip-row">
-                  {product.combinationMonographIds.map((mid) => (
-                    <Link
-                      key={mid}
-                      to={monographDetailUrl(mid)}
-                      className="vad-monograph-pill"
-                    >
-                      <BookOpenText size={14} aria-hidden="true" />
-                      <span>{mid}</span>
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {product.canonicalIngredientIds.length > 0 && (
-              <div>
-                <h3>Identificadores canónicos de principio activo</h3>
-                <div className="vad-chip-row">
-                  {product.canonicalIngredientIds.map((cid) => (
-                    <code key={cid} className="vad-code">
-                      {cid}
-                    </code>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
         </section>
       </div>
 
-      {product.productReference && (
-        <section className="vad-section" aria-label="Referencia documental del producto">
-          <div className="vad-section-head">
-            <div className="vad-section-head__title-group">
-              <span className="vad-section-icon vad-section-icon--neutral" aria-hidden="true">
-                <FileText size={18} />
-              </span>
-              <div className="vad-section-head__text">
-                <h2>Referencia documental del producto</h2>
-              </div>
-            </div>
-          </div>
+      <details key={registrationNumber} className="vad-disclosure vad-disclosure--surface">
+        <summary className="vad-disclosure__summary">
+          <span className="vad-disclosure__head">
+            <FileText size={16} aria-hidden="true" className="vad-cell-icon" />
+            <span className="vad-disclosure__title">Detalles técnicos y trazabilidad</span>
+          </span>
+          <CaretDown size={16} aria-hidden="true" className="vad-accordion-chevron" />
+        </summary>
+        <div className="vad-disclosure__body vad-stack">
           <dl className="vad-dl">
             <div>
-              <dt>Alcance</dt>
-              <dd>{product.productReference.scope}</dd>
+              <dt>Estado de vinculación</dt>
+              <dd>
+                <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>
+                  <VademecumLinkStatusIcon status={product.ingredientLinkStatus} />
+                  <span>{linkMeta.label}</span>
+                </span>
+              </dd>
             </div>
             <div>
-              <dt>Nota de coincidencia</dt>
-              <dd className="vad-prose">{product.productReference.matchNote}</dd>
+              <dt>Origen de resolución</dt>
+              <dd>{resolutionMeta.label}</dd>
             </div>
+            {product.canonicalIngredientIds.length > 0 && (
+              <div>
+                <dt>Identificadores canónicos de principio activo</dt>
+                <dd>
+                  <div className="vad-chip-row">
+                    {product.canonicalIngredientIds.map((cid) => (
+                      <code key={cid} className="vad-code">
+                        {cid}
+                      </code>
+                    ))}
+                  </div>
+                </dd>
+              </div>
+            )}
           </dl>
 
-          {product.productReference.monographIds.length > 0 && (
-            <div className="vad-stack vad-stack--mt-12">
-              <h3>Monografías referenciadas</h3>
-              <div className="vad-chip-row">
-                {product.productReference.monographIds.map((mid) => (
-                  <Link key={mid} to={monographDetailUrl(mid)} className="vad-monograph-pill">
-                    <BookOpenText size={14} aria-hidden="true" />
-                    <span>{mid}</span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
+          {product.productReference && (
+            <div className="vad-stack">
+              <h3>Referencia documental del producto</h3>
+              <dl className="vad-dl">
+                <div>
+                  <dt>Alcance</dt>
+                  <dd>{product.productReference.scope}</dd>
+                </div>
+                <div>
+                  <dt>Nota de coincidencia</dt>
+                  <dd className="vad-prose">{product.productReference.matchNote}</dd>
+                </div>
+              </dl>
 
-          {product.productReference.sources.length > 0 && (
-            <div className="vad-stack vad-stack--mt-12">
-              <h3>Fuentes de referencia</h3>
-              {product.productReference.sources.map((src, idx) => (
-                <article key={`${src.title}-${idx}`} className="vad-subcard">
-                  <h3>{src.title}</h3>
-                  <p className="vad-url-text">{src.url}</p>
-                </article>
-              ))}
+              {product.productReference.monographIds.length > 0 && (
+                <div className="vad-stack">
+                  <h4>Monografías referenciadas</h4>
+                  <div className="vad-chip-row">
+                    {product.productReference.monographIds.map((mid) => (
+                      <Link key={mid} to={monographDetailUrl(mid)} className="vad-monograph-pill">
+                        <BookOpenText size={14} aria-hidden="true" />
+                        <span>{formatMonographIdLabel(mid)}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {product.productReference.sources.length > 0 && (
+                <div className="vad-stack">
+                  <h4>Fuentes de referencia</h4>
+                  <ul className="vad-clean-list">
+                    {product.productReference.sources.map((src, idx) => (
+                      <li key={`${src.title}-${idx}`} className="vad-clean-row">
+                        <strong>{src.title}</strong>
+                        <p className="vad-url-text">{src.url}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
-        </section>
-      )}
+        </div>
+      </details>
     </div>
   );
 }

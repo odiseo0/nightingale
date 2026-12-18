@@ -225,8 +225,10 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const inventoryQuickRestockModal = readFileSync("src/features/inventory/InventoryQuickRestockModal.tsx", "utf8");
   const inventoryCatalogModal = readFileSync("src/features/inventory/InventoryCatalogSettingsModal.tsx", "utf8");
   const inventoryTemplatesModal = readFileSync("src/features/inventory/InventoryTemplatesModal.tsx", "utf8");
+  const vademecumCatalogBanner = readFileSync("src/features/vademecum/VademecumCatalogBanner.tsx", "utf8");
   const vademecumPage = readFileSync("src/features/vademecum/VademecumPage.tsx", "utf8");
   const vademecumMonographPage = readFileSync("src/features/vademecum/VademecumMonographPage.tsx", "utf8");
+  const vademecumProductPage = readFileSync("src/features/vademecum/VademecumProductPage.tsx", "utf8");
   const vademecumSafetyPanel = readFileSync("src/features/vademecum/VademecumSafetyPanel.tsx", "utf8");
   const devicesPage = readFileSync("src/features/settings/DevicesSettingsPage.tsx", "utf8");
   const scheduleSettings = readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8");
@@ -350,22 +352,46 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
     (css.match(/@media\s*\(min-width:\s*44\.0625rem\)\s*and\s*\(max-width:\s*63\.9375rem\)\s*\{\s*\.settings-mobile-strip/g) ?? []).length,
     1,
   );
+  assert.match(vademecumCatalogBanner, /localStorage/);
+  assert.match(vademecumCatalogBanner, /Ocultar aviso del catálogo/);
   assert.match(vademecumPage, /<h1 className="page-heading">Vademecum<\/h1>/);
   assert.doesNotMatch(vademecumPage, /Vademecum venezolano/);
   assert.doesNotMatch(vademecumPage, /vad-monograph-grid|vad-monograph-card/);
+  assert.doesNotMatch(vademecumPage, />Revisión</);
+  assert.doesNotMatch(vademecumPage, />Vinculación</);
   assert.match(vademecumPage, /const atcCode = item\.atc\.code\.trim\(\)/);
   assert.match(vademecumPage, /\{atcCode &&/);
   assert.match(vademecumPage, /filterDistinctAliases/);
-  assert.match(vademecumPage, /formatMonographIdLabel/);
+  assert.match(vademecumPage, /vad-table-product-link/);
+  assert.match(vademecumPage, /vad-table-ingredient/);
   assert.match(vademecumPage, /vad-nowrap/);
   assert.match(css, /\.vad-nowrap\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.doesNotMatch(css, /\.vad-table--products\s+td:nth-child\(2\)/);
+  assert.match(css, /\.vad-table-ingredient\s*\{/);
+  assert.ok(
+    css.indexOf(".vad-alert-card--danger") > css.indexOf(".vad-disclosure {"),
+    ".vad-alert-card--danger must come after .vad-disclosure so severity styling wins",
+  );
+  assert.match(css, /\.vad-disclosure\[open\]\s*>\s*\.vad-disclosure__summary\s+\.vad-disclosure__preview/);
+  assert.doesNotMatch(
+    css,
+    /\.vad-(?:alert-card|pop-card|safety-card|precaution-item)[^{]*\{[^}]*border-inline-start/,
+  );
+  assert.match(css, /\.vad-section\s*\{[^}]*align-content:\s*start;/);
   assert.match(vademecumMonographPage, /vad-hero-metrics/);
+  assert.match(vademecumMonographPage, /vad-posology-list/);
+  assert.match(vademecumMonographPage, /vad-disclosure/);
+  assert.match(vademecumMonographPage, /<details/);
+  assert.match(vademecumMonographPage, /<VademecumSafetyPanel\s+key=\{monograph\.id\}/);
   assert.match(vademecumMonographPage, /isRedundantPopulationNote/);
   assert.match(vademecumMonographPage, /setProducts\(\[\]\)/);
   assert.match(vademecumMonographPage, /setProductsTotal\(0\)/);
   assert.match(vademecumMonographPage, /prefers-reduced-motion:\s*reduce/);
   assert.doesNotMatch(vademecumMonographPage, /\bShieldCheck\b/);
   assert.doesNotMatch(vademecumSafetyPanel, /\bShieldCheck\b/);
+  assert.match(vademecumProductPage, /formatMonographIdLabel/);
+  assert.match(vademecumProductPage, /formatRegistryText/);
+  assert.doesNotMatch(vademecumProductPage, /vad-monograph-hero__badges/);
   for (const iconName of ["Atom", "UsersThree", "Prescription", "ShieldWarning", "Flask"]) {
     assert.match(vademecumMonographPage, new RegExp(`\\b${iconName}\\b`));
   }
@@ -374,7 +400,7 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(css, /@media \(min-width: 48rem\)\s*\{\s*\.vad-population-grid\s*\{\s*grid-template-columns:\s*repeat\(2,/);
   assert.match(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-surface-secondary\)/);
   assert.doesNotMatch(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-status-success/);
-  assert.match(css, /@media print[\s\S]*\.vad-toc/);
+  assert.match(css, /@media print[\s\S]*\.vad-toc[\s\S]*\.vad-search-toolbar[\s\S]*\.vad-pagination/);
   assert.doesNotMatch(css, /font-size:\s*(11|13|14|15)px/);
   assert.doesNotMatch(css, /#fff\b|#ffffff\b/i);
 });

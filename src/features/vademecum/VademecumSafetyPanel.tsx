@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowsLeftRight,
+  CaretDown,
   FirstAid,
   ForkKnife,
   Heartbeat,
@@ -24,11 +25,16 @@ import {
   INTERACTION_TYPE_META,
   badgeDataTone,
   labelMetaOrFallback,
+  summarizeText,
   textMetaOrFallback,
 } from "./vademecum-helpers";
 import Select from "../../components/primitives/Select";
 
 type SafetyTab = "contraindications" | "precautions" | "interactions" | "adverseEffects";
+
+const PRECAUTIONS_INITIAL = 5;
+const INTERACTIONS_INITIAL = 8;
+const ADVERSE_INITIAL = 10;
 
 const SAFETY_TABS: Array<{
   id: SafetyTab;
@@ -55,7 +61,30 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
   const [typeFilter, setTypeFilter] = useState<AdverseEffectType | "all">("all");
   const [criticalOnly, setCriticalOnly] = useState(false);
 
+  const [showAllPrecautions, setShowAllPrecautions] = useState(false);
+  const [showAllInteractions, setShowAllInteractions] = useState(false);
+  const [showAllAdverse, setShowAllAdverse] = useState(false);
+
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    setActiveTab("contraindications");
+    setInteractionFilter("all");
+    setFrequencyFilter("all");
+    setTypeFilter("all");
+    setCriticalOnly(false);
+    setShowAllPrecautions(false);
+    setShowAllInteractions(false);
+    setShowAllAdverse(false);
+  }, [safety]);
+
+  useEffect(() => {
+    setShowAllInteractions(false);
+  }, [interactionFilter]);
+
+  useEffect(() => {
+    setShowAllAdverse(false);
+  }, [frequencyFilter, typeFilter, criticalOnly]);
 
   const counts: Record<SafetyTab, number> = {
     contraindications: safety.contraindications.length,
@@ -77,6 +106,20 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
       return true;
     });
   }, [safety.adverseEffects, frequencyFilter, typeFilter, criticalOnly]);
+
+  const visiblePrecautions = showAllPrecautions
+    ? safety.precautions
+    : safety.precautions.slice(0, PRECAUTIONS_INITIAL);
+  const visibleInteractions = showAllInteractions
+    ? filteredInteractions
+    : filteredInteractions.slice(0, INTERACTIONS_INITIAL);
+  const visibleAdverseEffects = showAllAdverse
+    ? filteredAdverseEffects
+    : filteredAdverseEffects.slice(0, ADVERSE_INITIAL);
+  const remainingAdverseCount = Math.max(
+    0,
+    filteredAdverseEffects.length - visibleAdverseEffects.length,
+  );
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     let nextIndex: number | null = null;
@@ -125,15 +168,12 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
               <span>No hay contraindicaciones registradas en esta monografía.</span>
             </div>
           ) : (
-            <div className="vad-stack">
+            <ul className="vad-clean-list">
               {safety.contraindications.map((item, idx) => (
-                <article
-                  key={`${item.title}-${idx}`}
-                  className="vad-safety-card vad-safety-card--danger"
-                >
-                  <div className="vad-safety-card__head">
-                    <span className="vad-safety-card__title-wrap">
-                      <Prohibit size={16} aria-hidden="true" className="vad-safety-card__icon" />
+                <li key={`${item.title}-${idx}`} className="vad-clean-row">
+                  <div className="vad-clean-row__head">
+                    <span className="vad-clean-row__title-wrap">
+                      <Prohibit size={16} aria-hidden="true" className="vad-safety-icon--danger" />
                       <h3>{item.title}</h3>
                     </span>
                     <span className="badge" data-tone="red">
@@ -142,9 +182,9 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
                     </span>
                   </div>
                   <p className="vad-prose">{item.description}</p>
-                </article>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       )}
@@ -157,14 +197,29 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
               <span>No hay precauciones registradas en esta monografía.</span>
             </div>
           ) : (
-            <ul className="vad-precaution-list">
-              {safety.precautions.map((item, idx) => (
-                <li key={idx} className="vad-precaution-item">
-                  <Warning size={16} aria-hidden="true" className="vad-precaution-item__icon" />
-                  <p className="vad-prose">{item}</p>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="vad-clean-list">
+                {visiblePrecautions.map((item, idx) => (
+                  <li key={idx} className="vad-clean-row vad-clean-row--inline">
+                    <Warning size={16} aria-hidden="true" className="vad-safety-icon--warning" />
+                    <p className="vad-prose">{item}</p>
+                  </li>
+                ))}
+              </ul>
+              {safety.precautions.length > PRECAUTIONS_INITIAL && (
+                <div className="vad-load-more-row">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setShowAllPrecautions((prev) => !prev)}
+                  >
+                    {showAllPrecautions
+                      ? "Mostrar menos"
+                      : `Mostrar todas las precauciones (${safety.precautions.length})`}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -191,31 +246,47 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
           {filteredInteractions.length === 0 ? (
             <p className="vad-muted">No hay interacciones que coincidan con el filtro.</p>
           ) : (
-            <div className="vad-stack">
-              {filteredInteractions.map((item, idx) => {
-                const meta = labelMetaOrFallback(INTERACTION_TYPE_META, item.type);
-                const toneClass =
-                  meta.tone === "warning"
-                    ? "vad-safety-card--warning"
-                    : meta.tone === "info"
-                      ? "vad-safety-card--info"
-                      : "vad-safety-card--neutral";
-                return (
-                  <article key={`${item.agent}-${idx}`} className={`vad-safety-card ${toneClass}`}>
-                    <div className="vad-safety-card__head">
-                      <span className="vad-safety-card__title-wrap">
-                        <h3>{item.agent}</h3>
-                      </span>
-                      <span className="badge" data-tone={badgeDataTone(meta.tone)}>
-                        <InteractionIcon type={item.type} />
-                        <span>{meta.label}</span>
-                      </span>
-                    </div>
-                    <p className="vad-prose">{item.description}</p>
-                  </article>
-                );
-              })}
-            </div>
+            <>
+              <div className="vad-stack">
+                {visibleInteractions.map((item, idx) => {
+                  const meta = labelMetaOrFallback(INTERACTION_TYPE_META, item.type);
+                  return (
+                    <details key={`${item.agent}-${idx}`} className="vad-disclosure">
+                      <summary className="vad-disclosure__summary">
+                        <span className="vad-disclosure__head">
+                          <span className="badge" data-tone={badgeDataTone(meta.tone)}>
+                            <InteractionIcon type={item.type} />
+                            <span>{meta.label}</span>
+                          </span>
+                          <span className="vad-disclosure__title">{item.agent}</span>
+                          <span className="vad-disclosure__preview">
+                            {summarizeText(item.description, 85)}
+                          </span>
+                        </span>
+                        <CaretDown size={16} aria-hidden="true" className="vad-accordion-chevron" />
+                      </summary>
+                      <div className="vad-disclosure__body">
+                        <p className="vad-prose">{item.description}</p>
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+
+              {filteredInteractions.length > INTERACTIONS_INITIAL && (
+                <div className="vad-load-more-row">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setShowAllInteractions((prev) => !prev)}
+                  >
+                    {showAllInteractions
+                      ? "Mostrar menos"
+                      : `Mostrar todas las interacciones (${filteredInteractions.length})`}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -266,61 +337,76 @@ export function VademecumSafetyPanel({ safety }: { safety: Safety }) {
           {filteredAdverseEffects.length === 0 ? (
             <p className="vad-muted">No hay efectos adversos que coincidan con el filtro.</p>
           ) : (
-            <div className="vad-stack">
-              {filteredAdverseEffects.map((item, idx) => {
-                const freqMeta = labelMetaOrFallback(ADVERSE_FREQUENCY_META, item.frequency);
-                const isCritical = item.critical === true;
-                const toneClass = isCritical
-                  ? "vad-safety-card--danger"
-                  : freqMeta.tone === "danger"
-                    ? "vad-safety-card--danger"
-                    : freqMeta.tone === "warning"
-                      ? "vad-safety-card--warning"
-                      : freqMeta.tone === "info"
-                        ? "vad-safety-card--info"
-                        : "vad-safety-card--neutral";
-                return (
-                  <article key={`${item.name}-${idx}`} className={`vad-safety-card ${toneClass}`}>
-                    <div className="vad-safety-card__head">
-                      <span className="vad-safety-card__title-wrap">
-                        {isCritical ? (
-                          <WarningOctagon size={16} aria-hidden="true" className="vad-safety-card__icon" />
-                        ) : (
-                          <Heartbeat size={16} aria-hidden="true" className="vad-safety-card__icon" />
-                        )}
-                        <h3>{item.name}</h3>
-                      </span>
-                      <div className="vad-chip-row">
-                        {isCritical && (
-                          <span className="badge" data-tone="red">
-                            <WarningOctagon size={14} aria-hidden="true" />
-                            <span>Crítico</span>
+            <>
+              <ul className="vad-clean-list">
+                {visibleAdverseEffects.map((item, idx) => {
+                  const freqMeta = labelMetaOrFallback(ADVERSE_FREQUENCY_META, item.frequency);
+                  const isCritical = item.critical === true;
+                  return (
+                    <li key={`${item.name}-${idx}`} className="vad-clean-row">
+                      <div className="vad-clean-row__head">
+                        <span className="vad-clean-row__title-wrap">
+                          {isCritical ? (
+                            <WarningOctagon
+                              size={16}
+                              aria-hidden="true"
+                              className="vad-safety-icon--danger"
+                            />
+                          ) : (
+                            <Heartbeat
+                              size={16}
+                              aria-hidden="true"
+                              className="vad-cell-icon"
+                            />
+                          )}
+                          <h3>{item.name}</h3>
+                        </span>
+                        <div className="vad-chip-row">
+                          {isCritical && (
+                            <span className="badge" data-tone="red">
+                              <WarningOctagon size={14} aria-hidden="true" />
+                              <span>Crítico</span>
+                            </span>
+                          )}
+                          <span className="badge" data-tone={badgeDataTone(freqMeta.tone)}>
+                            <span>{freqMeta.label}</span>
+                          </span>
+                          <span className="badge" data-tone="neutral">
+                            <span>{textMetaOrFallback(ADVERSE_EFFECT_TYPE_META, item.type)}</span>
+                          </span>
+                        </div>
+                      </div>
+                      <div className="vad-adverse-meta">
+                        <span className="vad-adverse-meta__item">
+                          <Stethoscope size={14} aria-hidden="true" />
+                          <span>Sistema: {item.system}</span>
+                        </span>
+                        {item.action && (
+                          <span className="vad-adverse-meta__item">
+                            <FirstAid size={14} aria-hidden="true" />
+                            <span>Conducta: {item.action}</span>
                           </span>
                         )}
-                        <span className="badge" data-tone={badgeDataTone(freqMeta.tone)}>
-                          <span>{freqMeta.label}</span>
-                        </span>
-                        <span className="badge" data-tone="neutral">
-                          <span>{textMetaOrFallback(ADVERSE_EFFECT_TYPE_META, item.type)}</span>
-                        </span>
                       </div>
-                    </div>
-                    <div className="vad-adverse-meta">
-                      <span className="vad-adverse-meta__item">
-                        <Stethoscope size={14} aria-hidden="true" />
-                        <span>Sistema: {item.system}</span>
-                      </span>
-                      {item.action && (
-                        <span className="vad-adverse-meta__item">
-                          <FirstAid size={14} aria-hidden="true" />
-                          <span>Conducta: {item.action}</span>
-                        </span>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {filteredAdverseEffects.length > ADVERSE_INITIAL && (
+                <div className="vad-load-more-row">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setShowAllAdverse((prev) => !prev)}
+                  >
+                    {showAllAdverse
+                      ? "Mostrar menos"
+                      : `Mostrar más (${remainingAdverseCount} restantes)`}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

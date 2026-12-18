@@ -6768,9 +6768,38 @@ dialog::backdrop {
   color: var(--color-accent);
 }
 
+.vad-notice-banner__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  flex: none;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
 .vad-catalog-meta {
   flex: none;
   max-inline-size: 100%;
+}
+
+.vad-notice-banner__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 32px;
+  block-size: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.vad-notice-banner__close:hover {
+  background: var(--color-surface-interaction);
+  color: var(--color-text-primary);
 }
 
 .vad-catalog-meta__summary {
@@ -6858,7 +6887,7 @@ dialog::backdrop {
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 44px;
-  padding: 8px 42px 8px 40px;
+  padding: 8px 64px 8px 40px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface-elevated);
@@ -6877,16 +6906,21 @@ dialog::backdrop {
   appearance: none;
 }
 
-.vad-search-spinner {
+.vad-search-controls {
   position: absolute;
-  inset-inline-end: 12px;
+  inset-inline-end: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vad-search-spinner {
+  flex: none;
   color: var(--color-accent);
   pointer-events: none;
 }
 
 .vad-kbd {
-  position: absolute;
-  inset-inline-end: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6905,8 +6939,6 @@ dialog::backdrop {
 }
 
 .vad-search-clear {
-  position: absolute;
-  inset-inline-end: 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6992,27 +7024,11 @@ dialog::backdrop {
   white-space: nowrap;
 }
 
-.vad-table-primary-link:hover,
-.vad-inline-link:hover,
-.vad-table-more-link:hover {
+.vad-table-primary-link:hover {
   color: var(--color-accent);
   text-decoration: underline;
 }
 
-.vad-review-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--type-small);
-  color: var(--color-text-tertiary);
-}
-
-.vad-review-meta--reviewed {
-  color: var(--color-status-success);
-  font-weight: 600;
-}
-
-.vad-inline-link,
 .vad-table-primary-link {
   display: inline-flex;
   align-items: center;
@@ -7022,11 +7038,20 @@ dialog::backdrop {
   text-decoration: none;
 }
 
-.vad-table-more-link {
-  color: var(--color-text-secondary);
+.vad-table-product-link {
   font-size: var(--type-small);
-  font-weight: 600;
-  text-decoration: none;
+  line-height: 1.45;
+}
+
+.vad-table--products .vad-row-content {
+  max-inline-size: 26rem;
+}
+
+.vad-table-ingredient {
+  font-size: var(--type-small);
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  max-inline-size: 24rem;
 }
 
 .vad-nowrap {
@@ -7196,14 +7221,6 @@ dialog::backdrop {
   margin-block-start: 2px;
 }
 
-.vad-table-monographs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-block-start: 6px;
-  font-size: var(--type-small);
-}
-
 .vad-cell-with-icon {
   display: inline-flex;
   align-items: center;
@@ -7218,23 +7235,6 @@ dialog::backdrop {
 .vad-dose-value {
   font-weight: 600;
   color: var(--color-text-primary);
-}
-
-.vad-posology-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: var(--type-small);
-  line-height: 1.5;
-  color: var(--color-text-secondary);
-}
-
-.vad-posology-note + .vad-posology-note {
-  margin-block-start: 6px;
-}
-
-.vad-posology-note .vad-cell-icon {
-  margin-block-start: 3px;
 }
 
 @container (width < 640px) {
@@ -7299,6 +7299,11 @@ dialog::backdrop {
     overflow: visible;
     clip-path: none;
     white-space: normal;
+  }
+
+  .vad-table--products .vad-row-content,
+  .vad-table-ingredient {
+    max-inline-size: none;
   }
 }
 
@@ -7434,13 +7439,11 @@ dialog::backdrop {
   line-height: 1.5;
 }
 
-.vad-hero-aliases {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding-block-start: 10px;
-  border-block-start: 1px solid var(--color-border-subtle);
+.vad-hero-aliases-inline {
+  margin: 2px 0 0;
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+  line-height: 1.5;
 }
 
 .vad-hero-aliases__label {
@@ -7636,6 +7639,7 @@ dialog::backdrop {
 
 .vad-section {
   display: grid;
+  align-content: start;
   gap: 14px;
   padding: 20px;
   border-radius: var(--radius-panel);
@@ -7707,12 +7711,6 @@ dialog::backdrop {
   color: var(--color-on-accent-soft);
 }
 
-.vad-section-icon--green {
-  background: var(--color-status-success-tint);
-  border-color: var(--color-status-success-border);
-  color: var(--color-status-success);
-}
-
 .vad-section-icon--amber {
   background: var(--color-status-amber-tint);
   border-color: var(--color-status-amber-border);
@@ -7725,50 +7723,6 @@ dialog::backdrop {
   color: var(--color-status-red);
 }
 
-.vad-pilar-grid {
-  display: grid;
-  gap: 12px;
-}
-
-@media (min-width: 48rem) {
-  .vad-pilar-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.vad-pilar-card {
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  padding: 14px 16px;
-  border-radius: var(--radius-control);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-}
-
-.vad-pilar-card__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--color-on-accent-soft);
-}
-
-.vad-pilar-card__head h3 {
-  color: var(--color-text-primary);
-}
-
-.vad-subheading-with-icon {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-text-primary);
-}
-
-.vad-subheading-with-icon > svg {
-  color: var(--color-on-accent-soft);
-  flex: none;
-}
-
 .vad-stack {
   display: grid;
   gap: 12px;
@@ -7776,10 +7730,6 @@ dialog::backdrop {
 
 .vad-stack--mt-12 {
   margin-block-start: 12px;
-}
-
-.vad-stack--mt-16 {
-  margin-block-start: 16px;
 }
 
 .vad-subcard {
@@ -7816,32 +7766,144 @@ dialog::backdrop {
   font-weight: 500;
 }
 
+.vad-disclosure {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+}
+
+.vad-disclosure--surface {
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+
 .vad-alert-card {
   display: grid;
   gap: 8px;
   padding: 14px 16px;
   border-radius: var(--radius-control);
   border: 1px solid var(--color-border);
-  border-inline-start: 3px solid var(--color-accent);
   background: var(--color-bg);
 }
 
 .vad-alert-card--danger {
   background: var(--color-status-red-bg);
   border-color: var(--color-status-red-border);
-  border-inline-start-color: var(--color-status-red);
 }
 
 .vad-alert-card--warning {
   background: var(--color-status-amber-tint);
   border-color: var(--color-status-amber-border);
-  border-inline-start-color: var(--color-status-amber);
 }
 
 .vad-alert-card--info {
   background: var(--color-accent-tint);
   border-color: var(--color-accent-border);
-  border-inline-start-color: var(--color-accent);
+}
+
+.vad-disclosure[open] > .vad-disclosure__summary .vad-disclosure__preview,
+.vad-disclosure[open] > .vad-posology-summary .vad-disclosure__preview,
+.vad-accordion-item[open] > .vad-accordion-summary .vad-disclosure__preview {
+  display: none;
+}
+
+.vad-disclosure h3,
+.vad-disclosure h4 {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.vad-disclosure__summary,
+.vad-posology-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.vad-disclosure__summary::-webkit-details-marker,
+.vad-posology-summary::-webkit-details-marker {
+  display: none;
+}
+
+.vad-disclosure__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.vad-disclosure__title {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.vad-disclosure__preview {
+  margin: 0;
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 100%;
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.vad-disclosure[open] > .vad-disclosure__summary .vad-accordion-chevron,
+.vad-disclosure[open] > .vad-posology-summary .vad-accordion-chevron,
+.vad-pop-card[open] > .vad-pop-card__summary .vad-accordion-chevron {
+  rotate: 180deg;
+}
+
+.vad-disclosure__body,
+.vad-posology-body {
+  padding: 12px 14px 14px;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.vad-posology-list {
+  display: grid;
+  gap: 10px;
+}
+
+.vad-posology-summary__main {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.vad-posology-summary__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-inline-size: 0;
+}
+
+.vad-posology-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+}
+
+.vad-posology-summary__tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .vad-indication-list {
@@ -7871,6 +7933,7 @@ dialog::backdrop {
 .vad-population-grid {
   display: grid;
   gap: 12px;
+  align-items: start;
 }
 
 @media (min-width: 48rem) {
@@ -7880,30 +7943,21 @@ dialog::backdrop {
 }
 
 .vad-pop-card {
-  display: grid;
-  gap: 10px;
-  align-content: start;
-  padding: 14px 16px;
   border-radius: var(--radius-control);
   background: var(--color-bg);
   border: 1px solid var(--color-border);
-  border-inline-start: 3px solid var(--color-border);
 }
 
-.vad-pop-card--danger {
-  border-inline-start-color: var(--color-status-red);
+.vad-pop-card__summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
 }
 
-.vad-pop-card--warning {
-  border-inline-start-color: var(--color-status-amber);
-}
-
-.vad-pop-card--success {
-  border-inline-start-color: var(--color-status-success);
-}
-
-.vad-pop-card--info {
-  border-inline-start-color: var(--color-accent);
+.vad-pop-card__summary::-webkit-details-marker {
+  display: none;
 }
 
 .vad-pop-card__head {
@@ -7921,6 +7975,19 @@ dialog::backdrop {
   min-inline-size: 0;
 }
 
+.vad-pop-card__title {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.vad-pop-card__tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .vad-pop-icon {
   display: grid;
   place-items: center;
@@ -7931,6 +7998,11 @@ dialog::backdrop {
   background: var(--color-surface-secondary);
   border: 1px solid var(--color-border);
   color: var(--color-text-secondary);
+}
+
+.vad-pop-card__body {
+  padding: 10px 14px 14px;
+  border-block-start: 1px solid var(--color-border-subtle);
 }
 
 .vad-safety-panel {
@@ -7951,29 +8023,39 @@ dialog::backdrop {
   gap: 12px;
 }
 
-.vad-safety-card {
-  display: grid;
-  gap: 8px;
-  padding: 14px 16px;
+.vad-clean-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-inline-start: 3px solid var(--color-border);
+  overflow: hidden;
 }
 
-.vad-safety-card--danger {
-  border-inline-start-color: var(--color-status-red);
+.vad-clean-row {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-block-end: 1px solid var(--color-border-subtle);
 }
 
-.vad-safety-card--warning {
-  border-inline-start-color: var(--color-status-amber);
+.vad-clean-row:last-child {
+  border-block-end: 0;
 }
 
-.vad-safety-card--info {
-  border-inline-start-color: var(--color-accent);
+.vad-clean-row--inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 
-.vad-safety-card__head {
+.vad-clean-row--inline > svg {
+  flex: none;
+  margin-block-start: 3px;
+}
+
+.vad-clean-row__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -7981,49 +8063,32 @@ dialog::backdrop {
   gap: 8px;
 }
 
-.vad-safety-card__title-wrap {
+.vad-clean-row__title-wrap {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-inline-size: 0;
 }
 
-.vad-safety-card__icon {
-  flex: none;
-  color: var(--color-text-secondary);
+.vad-clean-row h3 {
+  margin: 0;
+  font-size: var(--type-base);
+  font-weight: 600;
 }
 
-.vad-safety-card--danger .vad-safety-card__icon {
+.vad-safety-icon--danger {
+  flex: none;
   color: var(--color-status-red);
 }
 
-.vad-safety-card--warning .vad-safety-card__icon {
-  color: var(--color-status-amber);
-}
-
-.vad-precaution-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-
-.vad-precaution-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius-control);
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-inline-start: 3px solid var(--color-status-amber);
-}
-
-.vad-precaution-item__icon {
+.vad-safety-icon--warning {
   flex: none;
-  margin-block-start: 2px;
   color: var(--color-status-amber);
+}
+
+.vad-load-more-row {
+  display: flex;
+  justify-content: flex-start;
 }
 
 .vad-adverse-meta {
@@ -8094,6 +8159,14 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.vad-accordion-heading {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 auto;
   min-inline-size: 0;
 }
 
@@ -8145,45 +8218,18 @@ dialog::backdrop {
   color: var(--color-text-primary);
 }
 
-.vad-provenance-details {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-bg);
-}
-
-.vad-provenance-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  list-style: none;
-  font-size: var(--type-small);
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.vad-provenance-summary::-webkit-details-marker {
-  display: none;
-}
-
-.vad-provenance-details[open] .vad-accordion-chevron {
-  rotate: 180deg;
-}
-
-.vad-provenance-body {
-  padding: 0 12px 12px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .vad-accordion-item::details-content {
+  .vad-accordion-item::details-content,
+  .vad-disclosure::details-content,
+  .vad-pop-card::details-content {
     interpolate-size: allow-keywords;
     overflow: clip;
     transition: block-size 0.25s ease, content-visibility 0.25s ease allow-discrete;
   }
 
-  .vad-accordion-item:not([open])::details-content {
+  .vad-accordion-item:not([open])::details-content,
+  .vad-disclosure:not([open])::details-content,
+  .vad-pop-card:not([open])::details-content {
     block-size: 0;
   }
 }
@@ -8191,12 +8237,65 @@ dialog::backdrop {
 .vad-product-grid {
   display: grid;
   gap: 16px;
+  align-items: start;
 }
 
 @media (min-width: 56rem) {
   .vad-product-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.vad-monograph-link-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  overflow: hidden;
+}
+
+.vad-monograph-link-list > li + li {
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.vad-monograph-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 44px;
+  padding: 10px 14px;
+  text-decoration: none;
+  color: var(--color-text-primary);
+  transition: background-color 0.12s ease;
+}
+
+.vad-monograph-link-row:hover {
+  background: var(--color-surface-interaction);
+}
+
+.vad-monograph-link-row__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.vad-monograph-link-row__title {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.vad-monograph-link-row__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-on-accent-soft);
 }
 
 .vad-dl {
@@ -10545,6 +10644,11 @@ code {
     padding: 16px;
   }
 
+  .vad-disclosure__preview {
+    white-space: normal;
+    flex-basis: 100%;
+  }
+
   .vad-monograph-hero__main {
     gap: 12px;
   }
@@ -10556,9 +10660,14 @@ code {
 
   .vad-metric-pill,
   .vad-catalog-meta__summary,
+  .vad-notice-banner__close,
   .vad-clear-filter-btn,
   .vad-checkbox-field {
     min-block-size: 44px;
+  }
+
+  .vad-notice-banner__close {
+    min-inline-size: 44px;
   }
 
   .vad-pagination {
@@ -10735,11 +10844,16 @@ code {
   }
 
   .vad-search-input {
-    padding-inline-end: 52px;
+    padding-inline-end: 74px;
   }
 
-  .vad-search-clear {
-    inset-inline-end: 2px;
+  .vad-search-controls {
+    inset-inline-end: 4px;
+  }
+
+  .vad-notice-banner__close {
+    min-inline-size: 44px;
+    min-block-size: 44px;
   }
 
   .vad-toc__link {
@@ -10827,6 +10941,12 @@ code {
   .vad-back-row,
   .vad-hero-metrics,
   .vad-kbd,
+  .vad-search-toolbar,
+  .vad-controls-bar,
+  .vad-pagination,
+  .vad-load-more-row,
+  .vad-notice-banner__close,
+  .vad-section-head > .btn,
   .vad-table-action-col,
   .vad-table-action-cell,
   .no-print {

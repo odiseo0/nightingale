@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, CircleNotch, Plus } from "@phosphor-icons/react";
+import { ArrowRight, CircleNotch, Heartbeat, Plus, ShieldWarning } from "@phosphor-icons/react";
 import {
   getRemoteAllergyHistory,
   getRemoteConditionHistory,
@@ -16,6 +16,7 @@ import {
 } from "./ClinicalRiskModals";
 import { clinicalErrorMessage } from "./presentation";
 import {
+  activeAllergiesOf,
   ALLERGY_CLINICAL_STATUS_LABELS,
   ALLERGY_TYPE_LABELS,
   ALLERGY_VERIFICATION_STATUS_LABELS,
@@ -41,6 +42,8 @@ interface Props {
   selectedId: string | null;
   onSelectId: (id: string | null) => void;
   onChanged: () => Promise<void>;
+  embedded?: boolean;
+  sectionDomId?: string;
 }
 
 type RiskRow = EntityView<ConditionState> | EntityView<AllergyState>;
@@ -67,6 +70,8 @@ export default function ClinicalRiskSection({
   selectedId,
   onSelectId,
   onChanged,
+  embedded = false,
+  sectionDomId,
 }: Props) {
   const isAllergy = section === "allergies";
   const [editorOpen, setEditorOpen] = useState(false);
@@ -141,13 +146,44 @@ export default function ClinicalRiskSection({
   }
 
   const review = reviewView?.review ?? null;
+  const visibleCount = rows.filter((row) => visibleRisk(row) !== null).length;
+  const hasActiveAllergies =
+    isAllergy && activeAllergiesOf(rows as EntityView<AllergyState>[]).length > 0;
+  const headingId = embedded
+    ? sectionDomId
+      ? `${sectionDomId}-title`
+      : `clinical-${section}-block-title`
+    : "clinical-section-title";
+  const DetailHeading = embedded ? "h4" : "h3";
 
   return (
-    <section className="chart-section-panel card" aria-labelledby="clinical-section-title">
+    <section
+      id={sectionDomId}
+      className={
+        embedded
+          ? `clinical-hub-block${hasActiveAllergies ? " clinical-hub-block--attention" : ""}`
+          : "chart-section-panel card"
+      }
+      aria-labelledby={headingId}
+    >
       <div className="clinical-history-head">
-        <h2 id="clinical-section-title" tabIndex={-1}>
-          {isAllergy ? "Alergias e intolerancias" : "Condiciones"}
-        </h2>
+        {embedded ? (
+          <h3 id={headingId} tabIndex={-1} className="clinical-hub-block__heading">
+            {isAllergy ? (
+              <ShieldWarning size={16} aria-hidden="true" />
+            ) : (
+              <Heartbeat size={16} aria-hidden="true" />
+            )}
+            <span>{isAllergy ? "Alergias e intolerancias" : "Condiciones"}</span>
+            {visibleCount > 0 && (
+              <span className="clinical-hub-block__count">({visibleCount})</span>
+            )}
+          </h3>
+        ) : (
+          <h2 id={headingId} tabIndex={-1}>
+            {isAllergy ? "Alergias e intolerancias" : "Condiciones"}
+          </h2>
+        )}
         {selectedRow ? (
           <button
             type="button"
@@ -160,14 +196,20 @@ export default function ClinicalRiskSection({
           writable && (
             <button
               type="button"
-              className="btn btn--primary small-button"
+              className={embedded ? "btn small-button" : "btn btn--primary small-button"}
               onClick={() => {
                 setEditingRow(null);
                 setEditorOpen(true);
               }}
             >
               <Plus size={14} aria-hidden="true" />
-              {isAllergy ? "Registrar alergia o intolerancia" : "Registrar condición"}
+              {embedded
+                ? isAllergy
+                  ? "Registrar alergia"
+                  : "Registrar condición"
+                : isAllergy
+                  ? "Registrar alergia o intolerancia"
+                  : "Registrar condición"}
             </button>
           )
         )}
@@ -240,11 +282,11 @@ export default function ClinicalRiskSection({
         >
           <div className="clinical-history-head">
             <div className="group">
-              <h3 id="clinical-detail-title" tabIndex={-1}>
+              <DetailHeading id="clinical-detail-title" tabIndex={-1}>
                 {isAllergyState(selectedState)
                   ? selectedState.substance
                   : selectedState.name}
-              </h3>
+              </DetailHeading>
             </div>
             {writable && isEditableRisk(selectedState.verificationStatus) && (
               <div className="group">
@@ -340,7 +382,7 @@ export default function ClinicalRiskSection({
             <div className="clinical-version-content">
               {historyLoading && (
                 <p className="small muted" role="status">
-                  <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                  <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando historial…
                 </p>
               )}
               {historyError && (
@@ -365,9 +407,13 @@ export default function ClinicalRiskSection({
             </div>
           </details>
         </article>
-      ) : rows.length === 0 ? (
-        <p className="clinical-empty muted">
-          No hay datos clínicos descargados o guardados en esta sección.
+      ) : visibleCount === 0 ? (
+        <p className={embedded ? "clinical-hub-empty" : "clinical-empty muted"}>
+          {embedded
+            ? isAllergy
+              ? "Sin alergias ni intolerancias registradas."
+              : "Sin condiciones registradas."
+            : "No hay datos clínicos descargados o guardados en esta sección."}
         </p>
       ) : (
         <ul className="chart-record-list">

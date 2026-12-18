@@ -3812,6 +3812,67 @@ dialog::backdrop {
   color: var(--color-text-secondary);
 }
 
+.clinical-safety-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-block-end: 8px;
+}
+
+.clinical-safety-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  background: var(--color-surface-elevated);
+  color: var(--color-text-secondary);
+  font-size: var(--type-small);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  max-inline-size: min(100%, 24rem);
+}
+
+.clinical-safety-chip > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clinical-safety-chip--btn {
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.clinical-safety-chip--btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.clinical-safety-chip.is-alert {
+  border-color: var(--color-status-amber-border);
+  background: var(--color-status-amber-tint);
+  color: var(--color-status-amber);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .clinical-safety-chip--btn:hover {
+    background: var(--color-surface-secondary);
+    color: var(--color-text-primary);
+  }
+
+  .clinical-safety-chip--btn.is-alert:hover {
+    background: var(--color-status-amber-bg);
+    border-color: var(--color-status-amber-border);
+    color: var(--color-status-amber);
+  }
+}
+
 .clinical-chart {
   display: grid;
   align-items: start;
@@ -3891,7 +3952,7 @@ dialog::backdrop {
 }
 
 #clinical-section-title {
-  scroll-margin-block-start: 9rem;
+  scroll-margin-block-start: 11rem;
 }
 
 .chart-safety-row {
@@ -4151,6 +4212,159 @@ dialog::backdrop {
   line-height: 1.25;
 }
 
+.clinical-profile-hub__header {
+  display: grid;
+  gap: 12px;
+}
+
+.clinical-profile-hub__header h2 {
+  margin: 0;
+  font-size: var(--type-mid);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.clinical-profile-hub__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.clinical-profile-hub__pill.btn {
+  min-block-size: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-primary);
+  font-size: var(--type-small);
+  font-weight: 500;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clinical-profile-hub__pill--alert.btn {
+  border-color: var(--color-status-amber-border);
+  background: var(--color-status-amber-tint);
+  color: var(--color-status-amber);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .clinical-profile-hub__pill.btn:hover {
+    background: var(--color-surface-interaction);
+    border-color: var(--color-border);
+  }
+
+  .clinical-profile-hub__pill--alert.btn:hover {
+    background: var(--color-status-amber-bg);
+    border-color: var(--color-status-amber-border);
+    color: var(--color-status-amber);
+  }
+}
+
+.clinical-profile-hub__blocks {
+  display: grid;
+  gap: 16px;
+}
+
+.clinical-hub-block {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+  padding: 16px 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  scroll-margin-block-start: 11rem;
+}
+
+.clinical-hub-block--attention {
+  border-color: var(--color-status-amber-border);
+}
+
+.clinical-hub-block__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--type-base);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.clinical-hub-block__count {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  font-size: var(--type-small);
+}
+
+.clinical-hub-empty {
+  margin: 0;
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+}
+
+.clinical-pair-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-block-end: 12px;
+  border-block-end: 1px solid var(--color-border);
+}
+
+.clinical-pair-tab.btn {
+  gap: 8px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 40px;
+  padding: 8px 14px;
+  margin-block-end: -1px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--type-base);
+  font-weight: 500;
+}
+
+.clinical-pair-tab.btn > svg {
+  flex-shrink: 0;
+}
+
+.clinical-pair-tab__count {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--type-small);
+  color: var(--color-text-tertiary);
+}
+
+.clinical-pair-tab.btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .clinical-pair-tab.btn:hover {
+    background: var(--color-surface-secondary);
+    color: var(--color-text-primary);
+  }
+}
+
+.clinical-pair-tab.btn[aria-current="page"],
+.clinical-pair-tab.btn[aria-current="page"]:hover {
+  background: transparent;
+  color: var(--color-on-accent-soft);
+  border-block-end-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.clinical-pair-tab.btn[aria-current="page"] .clinical-pair-tab__count {
+  color: var(--color-on-accent-soft);
+}
+
 .chart-date-filter {
   display: flex;
   flex-wrap: wrap;
@@ -4314,10 +4528,11 @@ dialog::backdrop {
   padding: 12px 0 0;
 }
 
-.clinical-detail h3 {
+.clinical-detail h3,
+.clinical-detail h4 {
   margin: 0;
   font-size: var(--type-mid);
-  scroll-margin-block-start: 9rem;
+  scroll-margin-block-start: 11rem;
 }
 
 .clinical-prose,
@@ -4433,8 +4648,8 @@ dialog::backdrop {
 
   .chart-navigation {
     position: sticky;
-    inset-block-start: 8.5rem;
-    max-block-size: calc(100dvh - 9rem);
+    inset-block-start: 10.5rem;
+    max-block-size: calc(100dvh - 11rem);
     overflow: auto;
   }
 
@@ -4467,16 +4682,39 @@ dialog::backdrop {
 @media (max-width: 44rem), (pointer: coarse) {
   .clinical-history-item.btn,
   .chart-record-button.btn,
-  .chart-section-button.btn {
+  .chart-section-button.btn,
+  .clinical-profile-hub__pill.btn,
+  .clinical-pair-tab.btn,
+  .clinical-safety-chip--btn {
     min-block-size: 44px;
   }
 }
 
 @media screen and (max-width: 44rem) {
+  .clinical-pair-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .clinical-pair-tab.btn {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: var(--type-small);
+    line-height: 1.25;
+    text-align: center;
+  }
+
   .clinical-patient-bar {
     position: static;
     padding-block-start: 0;
     margin-block-end: 12px;
+  }
+
+  .clinical-safety-chip {
+    max-inline-size: 100%;
   }
 
   .clinical-patient-bar .profile-header {
@@ -4508,8 +4746,15 @@ dialog::backdrop {
     padding: 16px;
   }
 
-  #clinical-section-title {
-    scroll-margin-block-start: 12px;
+  .clinical-hub-block {
+    padding: 14px 16px;
+    scroll-margin-block-start: calc(var(--mobile-topbar-height) + 12px);
+  }
+
+  #clinical-section-title,
+  .clinical-detail h3,
+  .clinical-detail h4 {
+    scroll-margin-block-start: calc(var(--mobile-topbar-height) + 12px);
   }
 }
 
@@ -10949,6 +11194,8 @@ code {
   .vad-section-head > .btn,
   .vad-table-action-col,
   .vad-table-action-cell,
+  .clinical-profile-hub__nav,
+  .clinical-pair-tabs,
   .no-print {
     display: none !important;
   }

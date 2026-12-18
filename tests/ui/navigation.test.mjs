@@ -237,6 +237,13 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const itemDetail = readFileSync("src/features/inventory/InventoryItemDetailPage.tsx", "utf8");
   const itemRestock = readFileSync("src/features/inventory/InventoryRestockPage.tsx", "utf8");
   const cycleCountPage = readFileSync("src/features/inventory/InventoryCycleCountPage.tsx", "utf8");
+  const clinicalRecordPage = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  const clinicalProfileHub = readFileSync("src/features/clinical/ClinicalProfileHub.tsx", "utf8");
+  const clinicalPairTabs = readFileSync("src/features/clinical/ClinicalPairTabs.tsx", "utf8");
+  const diagnosticReportsSection = readFileSync(
+    "src/features/clinical/ClinicalDiagnosticReportsSection.tsx",
+    "utf8",
+  );
   const toastHost = readFileSync("src/components/primitives/ToastHost.tsx", "utf8");
   const css = readFileSync("src/App.css", "utf8");
 
@@ -400,7 +407,38 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(css, /@media \(min-width: 48rem\)\s*\{\s*\.vad-population-grid\s*\{\s*grid-template-columns:\s*repeat\(2,/);
   assert.match(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-surface-secondary\)/);
   assert.doesNotMatch(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-status-success/);
-  assert.match(css, /@media print[\s\S]*\.vad-toc[\s\S]*\.vad-search-toolbar[\s\S]*\.vad-pagination/);
+  assert.match(css, /@media print[\s\S]*\.vad-toc[\s\S]*\.vad-search-toolbar[\s\S]*\.vad-pagination[\s\S]*\.clinical-profile-hub__nav[\s\S]*\.clinical-pair-tabs/);
+  for (const permKey of ["clinicalProfile", "allergies", "conditions", "antecedents", "immunizations"]) {
+    assert.match(
+      clinicalProfileHub,
+      new RegExp(`canReadChartSection\\(permissions,\\s*"${permKey}"\\)`),
+    );
+  }
+  assert.match(clinicalRecordPage, /clinical-safety-strip/);
+  assert.match(clinicalRecordPage, /isProfileHubSection\(activeSection\)/);
+  assert.doesNotMatch(clinicalProfileHub, /Datos de referencia, alergias, condiciones/);
+  assert.match(clinicalProfileHub, /scrollNonce/);
+  assert.match(clinicalProfileHub, /preventScroll:\s*true/);
+  assert.match(clinicalRecordPage, /canonicalNavSection/);
+  assert.match(clinicalRecordPage, /<ClinicalPairTabs/);
+  assert.match(clinicalRecordPage, /sameUrl/);
+  assert.match(clinicalRecordPage, /recordStatus !== "entered-in-error"/);
+  assert.match(diagnosticReportsSection, /onSelectId\(first\.reportId,\s*\{\s*replace:\s*true\s*\}\)/);
+  assert.match(clinicalPairTabs, /clinical-pair-tabs/);
+  assert.match(css, /\.clinical-pair-tabs\s*\{/);
+  assert.match(css, /\.clinical-pair-tab\.btn\s*\{[^}]*margin-block-end:\s*-1px;/);
+  assert.match(css, /@media screen and \(max-width: 44rem\)[\s\S]*?\.clinical-pair-tab\.btn\s*\{[^}]*flex-wrap:\s*wrap;/);
+  assert.match(css, /\.clinical-detail h4/);
+  assert.match(css, /\.clinical-safety-chip--btn\.is-alert:hover/);
+  assert.match(css, /\.clinical-safety-chip > span\s*\{[^}]*text-overflow:\s*ellipsis;/);
+  assert.match(
+    css,
+    /@media \(max-width: 44rem\), \(pointer: coarse\)[\s\S]*?\.clinical-pair-tab\.btn,[\s\S]*?\.clinical-safety-chip--btn\s*\{\s*min-block-size:\s*44px;/,
+  );
+  assert.doesNotMatch(
+    css,
+    /\.(?:clinical-hub-block|clinical-safety-chip|clinical-pair-tab)[^{]*\{[^}]*border-(?:inline-start|left)/,
+  );
   assert.doesNotMatch(css, /font-size:\s*(11|13|14|15)px/);
   assert.doesNotMatch(css, /#fff\b|#ffffff\b/i);
 });

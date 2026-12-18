@@ -39,18 +39,44 @@ export type ChartSectionId =
   | "dental"
   | "pediatric";
 
+export type ProfileHubSectionId =
+  | "clinicalProfile"
+  | "allergies"
+  | "conditions"
+  | "antecedents"
+  | "immunizations";
+
+export const PROFILE_HUB_SECTIONS: readonly ProfileHubSectionId[] = [
+  "clinicalProfile",
+  "allergies",
+  "conditions",
+  "antecedents",
+  "immunizations",
+];
+
+export function isProfileHubSection(section: ChartSectionId): section is ProfileHubSectionId {
+  return (PROFILE_HUB_SECTIONS as readonly string[]).includes(section);
+}
+
+export function hasAnyProfileHubRead(permissions: ClinicalPermissions | null): boolean {
+  if (!permissions) return false;
+  return PROFILE_HUB_SECTIONS.some((id) => canReadChartSection(permissions, id));
+}
+
 export type ChartGlyph =
-  | "menu"
+  | "overview"
+  | "profile"
   | "clock"
-  | "people"
-  | "list"
-  | "shield"
-  | "inbox"
-  | "check"
-  | "calendar"
-  | "edit"
-  | "file"
-  | "chart";
+  | "pediatric"
+  | "encounters"
+  | "notes"
+  | "measurements"
+  | "medications"
+  | "carePlans"
+  | "reports"
+  | "documents"
+  | "specialty"
+  | "dental";
 
 export interface ChartSectionItem {
   id: ChartSectionId;
@@ -66,49 +92,103 @@ export interface ChartSectionGroup {
 export const CHART_SECTION_GROUPS: ChartSectionGroup[] = [
   {
     items: [
-      { id: "overview", label: "Resumen", glyph: "menu" },
+      { id: "overview", label: "Resumen", glyph: "overview" },
+      { id: "clinicalProfile", label: "Perfil clínico", glyph: "profile" },
       { id: "history", label: "Historial", glyph: "clock" },
-    ],
-  },
-  {
-    label: "Datos de referencia",
-    items: [
-      { id: "clinicalProfile", label: "Perfil clínico", glyph: "people" },
-      { id: "conditions", label: "Condiciones", glyph: "list" },
-      { id: "allergies", label: "Alergias e intolerancias", glyph: "shield" },
-      { id: "antecedents", label: "Antecedentes", glyph: "inbox" },
-      { id: "immunizations", label: "Vacunas", glyph: "check" },
     ],
   },
   {
     label: "Atención y seguimiento",
     items: [
-      { id: "encounters", label: "Atenciones", glyph: "calendar" },
-      { id: "notes", label: "Notas", glyph: "edit" },
-      { id: "measurements", label: "Mediciones", glyph: "chart" },
-      { id: "declaredMedications", label: "Medicación", glyph: "list" },
-      { id: "carePlans", label: "Planes de cuidados", glyph: "check" },
-      { id: "diagnosticReports", label: "Informes diagnósticos", glyph: "inbox" },
-      { id: "clinicalDocuments", label: "Documentos clínicos", glyph: "file" },
-      { id: "specialtyTemplates", label: "Registros de especialidad", glyph: "menu" },
-      { id: "dental", label: "Odontograma", glyph: "chart" },
+      { id: "encounters", label: "Atenciones", glyph: "encounters" },
+      { id: "notes", label: "Notas", glyph: "notes" },
+      { id: "measurements", label: "Mediciones", glyph: "measurements" },
+      { id: "declaredMedications", label: "Medicación", glyph: "medications" },
+      { id: "carePlans", label: "Planes de cuidados", glyph: "carePlans" },
+      { id: "diagnosticReports", label: "Informes diagnósticos", glyph: "reports" },
+      { id: "clinicalDocuments", label: "Documentos clínicos", glyph: "documents" },
+      { id: "specialtyTemplates", label: "Registros de especialidad", glyph: "specialty" },
+      { id: "dental", label: "Odontograma", glyph: "dental" },
     ],
   },
 ];
 
 export const CHART_SECTION_LABELS: Record<ChartSectionId, string> = {
-  ...(Object.fromEntries(
-    CHART_SECTION_GROUPS.flatMap((group) =>
-      group.items.map((item) => [item.id, item.label]),
-    ),
-  ) as Record<ChartSectionId, string>),
+  overview: "Resumen",
+  clinicalProfile: "Perfil clínico",
+  conditions: "Condiciones",
+  allergies: "Alergias e intolerancias",
+  antecedents: "Antecedentes",
+  immunizations: "Vacunas",
+  history: "Historial",
   pediatric: "Pediatría",
+  encounters: "Atenciones",
+  notes: "Notas",
+  measurements: "Mediciones",
+  declaredMedications: "Medicación",
+  carePlans: "Planes de cuidados",
+  diagnosticReports: "Informes diagnósticos",
+  clinicalDocuments: "Documentos clínicos",
+  specialtyTemplates: "Registros de especialidad",
+  dental: "Odontograma",
 };
 
-const ALL_CHART_SECTIONS = new Set<ChartSectionId>([
-  ...CHART_SECTION_GROUPS.flatMap((group) => group.items.map((item) => item.id)),
-  "pediatric",
-]);
+const ALL_CHART_SECTIONS = new Set<ChartSectionId>(
+  Object.keys(CHART_SECTION_LABELS) as ChartSectionId[],
+);
+
+export interface ChartSectionPair {
+  primary: ChartSectionId;
+  secondary: ChartSectionId;
+  combinedLabel: string;
+  ariaLabel: string;
+}
+
+export const CHART_SECTION_PAIRS: readonly ChartSectionPair[] = [
+  {
+    primary: "encounters",
+    secondary: "notes",
+    combinedLabel: "Atenciones y notas",
+    ariaLabel: "Atenciones y notas clínicas",
+  },
+  {
+    primary: "declaredMedications",
+    secondary: "carePlans",
+    combinedLabel: "Medicación y planes",
+    ariaLabel: "Medicación y planes de cuidados",
+  },
+  {
+    primary: "diagnosticReports",
+    secondary: "clinicalDocuments",
+    combinedLabel: "Estudios y documentos",
+    ariaLabel: "Informes diagnósticos y documentos clínicos",
+  },
+];
+
+export function findSectionPair(section: ChartSectionId): ChartSectionPair | null {
+  return (
+    CHART_SECTION_PAIRS.find(
+      (pair) => pair.primary === section || pair.secondary === section,
+    ) ?? null
+  );
+}
+
+export function canonicalNavSection(
+  section: ChartSectionId,
+  permissions: ClinicalPermissions | null,
+  docPermissions: ClinicalDocumentPermissions | null = null,
+): ChartSectionId {
+  if (isProfileHubSection(section)) return "clinicalProfile";
+  const pair = findSectionPair(section);
+  if (
+    pair &&
+    section === pair.secondary &&
+    canReadChartSection(permissions, pair.primary, docPermissions)
+  ) {
+    return pair.primary;
+  }
+  return section;
+}
 
 export function hasAnyClinicalRead(
   permissions: ClinicalPermissions | null,
@@ -233,14 +313,26 @@ export function visibleChartSectionGroups(
   return CHART_SECTION_GROUPS.map((group, idx) => {
     const baseItems =
       idx === 0 && includePediatric
-        ? [...group.items, { id: "pediatric" as const, label: "Pediatría", glyph: "chart" as const }]
+        ? [...group.items, { id: "pediatric" as const, label: "Pediatría", glyph: "pediatric" as const }]
         : group.items;
+    const readableItems = baseItems.filter((item) => {
+      if (item.id === "dental" && !includeDental) return false;
+      if (item.id === "clinicalProfile") return hasAnyProfileHubRead(permissions);
+      return canReadChartSection(permissions, item.id, docPermissions);
+    });
+    const readableIds = new Set(readableItems.map((item) => item.id));
+    const items = readableItems.flatMap((item) => {
+      const pair = findSectionPair(item.id);
+      if (!pair) return [item];
+      const bothReadable =
+        readableIds.has(pair.primary) && readableIds.has(pair.secondary);
+      if (!bothReadable) return [item];
+      if (item.id === pair.secondary) return [];
+      return [{ ...item, label: pair.combinedLabel }];
+    });
     return {
       ...group,
-      items: baseItems.filter((item) => {
-        if (item.id === "dental" && !includeDental) return false;
-        return canReadChartSection(permissions, item.id, docPermissions);
-      }),
+      items,
     };
   }).filter((group) => group.items.length > 0);
 }
@@ -263,7 +355,10 @@ export function resolveRequestedSection(
   if (!hasAnyClinicalRead(permissions, docPermissions)) {
     return { section: candidate, denied: true };
   }
-  const readable = canReadChartSection(permissions, candidate, docPermissions);
+  const readable =
+    candidate === "clinicalProfile"
+      ? hasAnyProfileHubRead(permissions)
+      : canReadChartSection(permissions, candidate, docPermissions);
   if (!readable) {
     return { section: candidate, denied: true };
   }

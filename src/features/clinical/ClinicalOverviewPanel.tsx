@@ -11,6 +11,7 @@ import {
   type EntityView,
   type LastVisitState,
   type MeasurementState,
+  type SectionReviewView,
 } from "../../shared/api/clinical";
 import { partitionCarePlans } from "./care-helpers";
 import ClinicalFollowUpSuggestionsPanel from "./ClinicalFollowUpSuggestionsPanel";
@@ -37,6 +38,8 @@ interface Props {
   profile: ClinicalProfileState | null;
   conditions: EntityView<ConditionState>[];
   allergies: EntityView<AllergyState>[];
+  conditionReview?: SectionReviewView | null;
+  allergyReview?: SectionReviewView | null;
   encounters: EntityView<EncounterState>[];
   carePlans: EntityView<CarePlanState>[];
   lastVisit: LastVisitState | null;
@@ -80,6 +83,8 @@ export default function ClinicalOverviewPanel({
   profile,
   conditions,
   allergies,
+  conditionReview = null,
+  allergyReview = null,
   encounters,
   carePlans,
   lastVisit,
@@ -173,7 +178,11 @@ export default function ClinicalOverviewPanel({
             <section className="clinical-context-group" aria-labelledby="overview-conditions-title">
               <h3 id="overview-conditions-title">Condiciones activas</h3>
               {activeConditions.length === 0 ? (
-                <p className="small muted">Sin registros disponibles.</p>
+                <p className="small muted">
+                  {conditionReview?.review.informationStatus === "none_known"
+                    ? "Ninguna conocida."
+                    : "Sin registros disponibles."}
+                </p>
               ) : (
                 <ul>
                   {activeConditions.map((row) => {
@@ -222,7 +231,11 @@ export default function ClinicalOverviewPanel({
                 Alergias activas
               </h3>
               {activeAllergies.length === 0 ? (
-                <p className="small muted">Sin registros disponibles.</p>
+                <p className="small muted">
+                  {allergyReview?.review.informationStatus === "none_known"
+                    ? "Ninguna conocida."
+                    : "Sin registros disponibles."}
+                </p>
               ) : (
                 <ul>
                   {activeAllergies.map((row) => {

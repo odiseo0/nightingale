@@ -43,7 +43,7 @@ interface Props {
   rows: EntityView<DiagnosticReportState>[];
   error: string | null;
   selectedId: string | null;
-  onSelectId: (id: string | null) => void;
+  onSelectId: (id: string | null, options?: { replace?: boolean }) => void;
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
   onChanged: () => Promise<void>;
 }
@@ -147,7 +147,7 @@ export default function ClinicalDiagnosticReportsSection({
     if (selectedId && selectedReport) return;
     const first = validReports[0] ? visibleClinical(validReports[0]) : null;
     if (first) {
-      onSelectId(first.reportId);
+      onSelectId(first.reportId, { replace: true });
     }
   }, [selectedId, selectedReport, validReports, onSelectId]);
 
@@ -437,7 +437,7 @@ export default function ClinicalDiagnosticReportsSection({
 
                 {childrenLoading ? (
                   <p className="muted">
-                    <CircleNotch size={14} aria-hidden="true" /> Cargando resultados y adjuntos...
+                    <CircleNotch size={14} className="spin" aria-hidden="true" /> Cargando resultados y adjuntos...
                   </p>
                 ) : (
                   <>

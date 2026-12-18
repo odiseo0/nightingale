@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, CircleNotch, Plus } from "@phosphor-icons/react";
+import { ArrowRight, CircleNotch, ClipboardText, Plus, Syringe } from "@phosphor-icons/react";
 import {
   getRemoteAntecedentHistory,
   getRemoteImmunizationHistory,
@@ -39,6 +39,8 @@ interface Props {
   onSelectId: (id: string | null) => void;
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
   onChanged: () => Promise<void>;
+  embedded?: boolean;
+  sectionDomId?: string;
 }
 
 type BackgroundRow = EntityView<AntecedentState> | EntityView<ImmunizationState>;
@@ -67,6 +69,8 @@ export default function ClinicalBackgroundSection({
   onSelectId,
   onJumpToRecord,
   onChanged,
+  embedded = false,
+  sectionDomId,
 }: Props) {
   const isVaccine = section === "immunizations";
   const [editorOpen, setEditorOpen] = useState(false);
@@ -111,12 +115,38 @@ export default function ClinicalBackgroundSection({
     }
   }
 
+  const visibleCount = rows.filter((row) => visibleBackground(row) !== null).length;
+  const headingId = embedded
+    ? sectionDomId
+      ? `${sectionDomId}-title`
+      : `clinical-${section}-block-title`
+    : "clinical-section-title";
+  const DetailHeading = embedded ? "h4" : "h3";
+
   return (
-    <section className="chart-section-panel card" aria-labelledby="clinical-section-title">
+    <section
+      id={sectionDomId}
+      className={embedded ? "clinical-hub-block" : "chart-section-panel card"}
+      aria-labelledby={headingId}
+    >
       <div className="clinical-history-head">
-        <h2 id="clinical-section-title" tabIndex={-1}>
-          {isVaccine ? "Vacunas" : "Antecedentes"}
-        </h2>
+        {embedded ? (
+          <h3 id={headingId} tabIndex={-1} className="clinical-hub-block__heading">
+            {isVaccine ? (
+              <Syringe size={16} aria-hidden="true" />
+            ) : (
+              <ClipboardText size={16} aria-hidden="true" />
+            )}
+            <span>{isVaccine ? "Vacunas" : "Antecedentes"}</span>
+            {visibleCount > 0 && (
+              <span className="clinical-hub-block__count">({visibleCount})</span>
+            )}
+          </h3>
+        ) : (
+          <h2 id={headingId} tabIndex={-1}>
+            {isVaccine ? "Vacunas" : "Antecedentes"}
+          </h2>
+        )}
         {selectedRow ? (
           <button
             type="button"
@@ -129,7 +159,7 @@ export default function ClinicalBackgroundSection({
           writable && (
             <button
               type="button"
-              className="btn btn--primary small-button"
+              className={embedded ? "btn small-button" : "btn btn--primary small-button"}
               onClick={() => {
                 setEditingRow(null);
                 setEditorOpen(true);
@@ -156,11 +186,11 @@ export default function ClinicalBackgroundSection({
         >
           <div className="clinical-history-head">
             <div className="group">
-              <h3 id="clinical-detail-title" tabIndex={-1}>
+              <DetailHeading id="clinical-detail-title" tabIndex={-1}>
                 {isImmunization(selectedState)
                   ? selectedState.vaccineName
                   : `Antecedente · ${ANTECEDENT_CATEGORY_LABELS[selectedState.category]}`}
-              </h3>
+              </DetailHeading>
               {selectedState.recordStatus === "entered-in-error" && (
                 <span className="badge" data-tone="neutral">
                   Anulada por error
@@ -347,7 +377,7 @@ export default function ClinicalBackgroundSection({
             <div className="clinical-version-content">
               {historyLoading && (
                 <p className="small muted" role="status">
-                  <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                  <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando historial…
                 </p>
               )}
               {historyError && (
@@ -371,9 +401,13 @@ export default function ClinicalBackgroundSection({
             </div>
           </details>
         </article>
-      ) : rows.length === 0 ? (
-        <p className="clinical-empty muted">
-          No hay datos clínicos descargados o guardados en esta sección.
+      ) : visibleCount === 0 ? (
+        <p className={embedded ? "clinical-hub-empty" : "clinical-empty muted"}>
+          {embedded
+            ? isVaccine
+              ? "Sin vacunas registradas."
+              : "Sin antecedentes registrados."
+            : "No hay datos clínicos descargados o guardados en esta sección."}
         </p>
       ) : (
         <ul className="chart-record-list">

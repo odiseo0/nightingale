@@ -432,7 +432,7 @@ export default function ClinicalMedicationsSection({
             <div className="clinical-version-content">
               {historyLoading && (
                 <p className="small muted" role="status">
-                  <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                  <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando historial…
                 </p>
               )}
               {historyError && (

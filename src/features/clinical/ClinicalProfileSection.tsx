@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { CircleNotch, PencilSimple, Plus } from "@phosphor-icons/react";
+import { CircleNotch, IdentificationCard, PencilSimple, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   getRemoteProfileHistory,
@@ -31,6 +31,8 @@ interface Props {
   profileView: EntityView<ClinicalProfileState> | null;
   error: string | null;
   onChanged: () => Promise<void>;
+  embedded?: boolean;
+  sectionDomId?: string;
 }
 
 /** T21 · Perfil clínico (sexo al nacer, edad calculada, fuente e historial remoto). */
@@ -42,6 +44,8 @@ export default function ClinicalProfileSection({
   profileView,
   error,
   onChanged,
+  embedded = false,
+  sectionDomId,
 }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [sex, setSex] = useState<string>("");
@@ -229,18 +233,35 @@ export default function ClinicalProfileSection({
     }
   }
 
+  const headingId = embedded
+    ? sectionDomId
+      ? `${sectionDomId}-title`
+      : "clinical-profile-block-title"
+    : "clinical-section-title";
+
   return (
-    <section className="chart-section-panel card" aria-labelledby="clinical-section-title">
+    <section
+      id={sectionDomId}
+      className={embedded ? "clinical-hub-block" : "chart-section-panel card"}
+      aria-labelledby={headingId}
+    >
       <div className="clinical-history-head">
         <div className="group">
-          <h2 id="clinical-section-title" tabIndex={-1}>
-            Perfil clínico
-          </h2>
+          {embedded ? (
+            <h3 id={headingId} tabIndex={-1} className="clinical-hub-block__heading">
+              <IdentificationCard size={16} aria-hidden="true" />
+              <span>Datos base y perinatales</span>
+            </h3>
+          ) : (
+            <h2 id={headingId} tabIndex={-1}>
+              Perfil clínico
+            </h2>
+          )}
         </div>
         {writable && (
           <button
             type="button"
-            className="btn btn--primary small-button"
+            className={embedded ? "btn small-button" : "btn btn--primary small-button"}
             onClick={openEditModal}
           >
             {hasProfileRecord ? (
@@ -248,7 +269,13 @@ export default function ClinicalProfileSection({
             ) : (
               <Plus size={14} aria-hidden="true" />
             )}
-            {hasProfileRecord ? "Editar perfil clínico" : "Registrar perfil clínico"}
+            {embedded
+              ? hasProfileRecord
+                ? "Editar datos"
+                : "Registrar datos"
+              : hasProfileRecord
+                ? "Editar perfil clínico"
+                : "Registrar perfil clínico"}
           </button>
         )}
       </div>
@@ -316,7 +343,7 @@ export default function ClinicalProfileSection({
             <div className="clinical-version-content">
               {historyLoading && (
                 <p className="small muted" role="status">
-                  <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                  <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando historial…
                 </p>
               )}
               {historyError && (
@@ -347,8 +374,10 @@ export default function ClinicalProfileSection({
           </details>
         </article>
       ) : (
-        <p className="clinical-empty muted">
-          No hay datos clínicos descargados o guardados en esta sección.
+        <p className={embedded ? "clinical-hub-empty" : "clinical-empty muted"}>
+          {embedded
+            ? "Sin datos base registrados."
+            : "No hay datos clínicos descargados o guardados en esta sección."}
         </p>
       )}
 

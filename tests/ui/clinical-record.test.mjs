@@ -4,14 +4,18 @@ import {
   activeAllergiesOf,
   activeConditionsOf,
   baseOfClinical,
+  canonicalNavSection,
   canReadChartSection,
   canWriteChartSection,
   filterHistoryReferences,
+  findSectionPair,
   formatClinicalAge,
   hasAnyClinicalRead,
+  hasAnyProfileHubRead,
   isDentistryModuleEnabled,
   isEditableRisk,
   isPediatricsModuleEnabled,
+  isProfileHubSection,
   isValidClinicalDate,
   resolveRequestedSection,
   toggleSpecialtyModule,
@@ -35,8 +39,10 @@ const emptyPermissions = {
 
 test("permisos independientes por sección ocultan secciones denegadas y bloquean enlaces directos", () => {
   assert.equal(hasAnyClinicalRead(emptyPermissions), false);
+  assert.equal(hasAnyProfileHubRead(emptyPermissions), false);
   assert.deepEqual(visibleChartSectionGroups(emptyPermissions), []);
   assert.equal(resolveRequestedSection("allergies", emptyPermissions).denied, true);
+  assert.equal(resolveRequestedSection("clinicalProfile", emptyPermissions).denied, true);
 
   const partial = {
     ...emptyPermissions,
@@ -45,6 +51,8 @@ test("permisos independientes por sección ocultan secciones denegadas y bloquea
     specialtyTemplates: "read",
   };
   assert.equal(hasAnyClinicalRead(partial), true);
+  assert.equal(hasAnyProfileHubRead(partial), true);
+  assert.equal(canReadChartSection(partial, "clinicalProfile"), false);
   assert.equal(canReadChartSection(partial, "allergies"), true);
   assert.equal(canWriteChartSection(partial, "allergies"), false);
   assert.equal(canReadChartSection(partial, "encounters"), true);
@@ -52,9 +60,24 @@ test("permisos independientes por sección ocultan secciones denegadas y bloquea
   assert.equal(canReadChartSection(partial, "conditions"), false);
   assert.equal(canReadChartSection(partial, "dental"), true);
 
+  assert.equal(isProfileHubSection("clinicalProfile"), true);
+  assert.equal(isProfileHubSection("allergies"), true);
+  assert.equal(isProfileHubSection("conditions"), true);
+  assert.equal(isProfileHubSection("antecedents"), true);
+  assert.equal(isProfileHubSection("immunizations"), true);
+  assert.equal(isProfileHubSection("encounters"), false);
+
   const deepLinkDenied = resolveRequestedSection("conditions", partial);
   assert.equal(deepLinkDenied.section, "conditions");
   assert.equal(deepLinkDenied.denied, true);
+
+  const deepLinkAllergies = resolveRequestedSection("allergies", partial);
+  assert.equal(deepLinkAllergies.section, "allergies");
+  assert.equal(deepLinkAllergies.denied, false);
+
+  const deepLinkHub = resolveRequestedSection("clinicalProfile", partial);
+  assert.equal(deepLinkHub.section, "clinicalProfile");
+  assert.equal(deepLinkHub.denied, false);
 
   const deepLinkAllowed = resolveRequestedSection("encounters", partial);
   assert.equal(deepLinkAllowed.section, "encounters");
@@ -63,12 +86,75 @@ test("permisos independientes por sección ocultan secciones denegadas y bloquea
   const ids = visibleChartSectionGroups(partial).flatMap((g) => g.items.map((i) => i.id));
   assert.deepEqual(ids, [
     "overview",
+    "clinicalProfile",
     "history",
-    "allergies",
     "encounters",
     "specialtyTemplates",
     "dental",
   ]);
+});
+
+test("pares clínicos agrupan navegación solo cuando ambas secciones tienen permiso de lectura", () => {
+  const full = Object.fromEntries(
+    Object.keys(emptyPermissions).map((k) => [k, "read_write"]),
+  );
+  const fullDocPerms = {
+    clinicalDocumentsRead: "granted",
+    clinicalDocumentsDraft: "granted",
+  };
+  const fullItems = visibleChartSectionGroups(full, false, fullDocPerms, false).flatMap(
+    (g) => g.items,
+  );
+  assert.deepEqual(
+    fullItems.map((i) => i.id),
+    [
+      "overview",
+      "clinicalProfile",
+      "history",
+      "encounters",
+      "measurements",
+      "declaredMedications",
+      "diagnosticReports",
+      "specialtyTemplates",
+    ],
+  );
+  assert.equal(fullItems.find((i) => i.id === "encounters")?.label, "Atenciones y notas");
+  assert.equal(fullItems.find((i) => i.id === "declaredMedications")?.label, "Medicación y planes");
+  assert.equal(fullItems.find((i) => i.id === "diagnosticReports")?.label, "Estudios y documentos");
+
+  assert.equal(findSectionPair("notes")?.primary, "encounters");
+  assert.equal(canonicalNavSection("notes", full, fullDocPerms), "encounters");
+  assert.equal(canonicalNavSection("carePlans", full, fullDocPerms), "declaredMedications");
+  assert.equal(canonicalNavSection("clinicalDocuments", full, fullDocPerms), "diagnosticReports");
+
+  const notesOnly = { ...emptyPermissions, notes: "read" };
+  const notesOnlyItems = visibleChartSectionGroups(notesOnly, false, null, false).flatMap(
+    (g) => g.items,
+  );
+  assert.deepEqual(
+    notesOnlyItems.map((i) => i.id),
+    ["overview", "history", "notes"],
+  );
+  assert.equal(notesOnlyItems.find((i) => i.id === "notes")?.label, "Notas");
+  assert.equal(canonicalNavSection("notes", notesOnly), "notes");
+  assert.equal(resolveRequestedSection("encounters", notesOnly).denied, true);
+
+  const docsOnlyItems = visibleChartSectionGroups(emptyPermissions, false, fullDocPerms, false).flatMap(
+    (g) => g.items,
+  );
+  assert.deepEqual(
+    docsOnlyItems.map((i) => i.id),
+    ["overview", "history", "clinicalDocuments"],
+  );
+  assert.equal(
+    docsOnlyItems.find((i) => i.id === "clinicalDocuments")?.label,
+    "Documentos clínicos",
+  );
+  assert.equal(
+    canonicalNavSection("clinicalDocuments", emptyPermissions, fullDocPerms),
+    "clinicalDocuments",
+  );
+  assert.equal(resolveRequestedSection("diagnosticReports", emptyPermissions, fullDocPerms).denied, true);
 });
 
 test("módulos por cuenta aíslan Odontología y Pediatría y conservan submódulos con padre", () => {

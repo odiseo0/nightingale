@@ -461,7 +461,7 @@ export default function ClinicalCarePlansSection({
 
           {childrenLoading && (
             <p className="small muted" role="status">
-              <CircleNotch size={14} aria-hidden="true" /> Cargando detalles del plan…
+              <CircleNotch size={14} className="spin" aria-hidden="true" /> Cargando detalles del plan…
             </p>
           )}
           {childrenError && (
@@ -795,7 +795,7 @@ export default function ClinicalCarePlansSection({
             <div className="clinical-version-content">
               {historyLoading && (
                 <p className="small muted" role="status">
-                  <CircleNotch size={14} aria-hidden="true" /> Consultando historial…
+                  <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando historial…
                 </p>
               )}
               {historyError && (

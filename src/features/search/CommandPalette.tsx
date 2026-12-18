@@ -167,7 +167,7 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
       initialFocusRef={inputRef}
       restoreFocus={!navigating}
     >
-      <div onKeyDown={onPaletteKeyDown} style={{ display: "grid", gap: 12 }}>
+      <div onKeyDown={onPaletteKeyDown} className="palette-shell">
         <label className="field-label" htmlFor={inputId}>
           <span>Nombre, teléfono o documento</span>
           <input
@@ -184,9 +184,8 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
         </label>
         <div
           ref={listRef}
-          className="callback-list"
+          className="callback-list palette-list"
           aria-live="polite"
-          style={{ maxHeight: 320, overflowY: "auto", marginBlockStart: 0 }}
         >
           {!canSearch && (
             <p className="muted">Inicia sesión con una cuenta activa para buscar pacientes.</p>
@@ -212,17 +211,16 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
               <button
                 key={result.patientId}
                 type="button"
-                className="btn btn--subtle"
-                style={{ justifyContent: "flex-start", textAlign: "left" }}
+                className="btn btn--subtle palette-item"
                 onClick={() => openResult(result.to)}
                 onFocus={() => setActiveIndex(index)}
               >
                 <span className="avatar" data-tone={result.avatarTone} aria-hidden="true">
                   {result.initials}
                 </span>
-                <span style={{ flex: "1 1 auto", minWidth: 0 }}>
+                <span className="palette-item-copy">
                   <strong>{result.fullName}</strong>
-                  <span className="small muted block-text">
+                  <span className="small muted block-text num">
                     {result.contactText}
                   </span>
                 </span>

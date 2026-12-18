@@ -1,5 +1,15 @@
-import { ArrowsClockwise, GlobeHemisphereWest, Info, WarningCircle } from "@phosphor-icons/react";
-import type { CatalogContext } from "../../shared/api/vademecum";
+import {
+  ArrowsClockwise,
+  CalendarBlank,
+  CaretDown,
+  GlobeHemisphereWest,
+  Info,
+  LinkSimple,
+  SealCheck,
+  Warning,
+  WarningCircle,
+} from "@phosphor-icons/react";
+import type { CatalogContext, IngredientLinkStatus } from "../../shared/api/vademecum";
 import { formatVademecumDate, formatVademecumError } from "./vademecum-helpers";
 
 interface CatalogBannerProps {
@@ -10,15 +20,24 @@ interface CatalogBannerProps {
 export function VademecumCatalogBanner({ catalog, compact = false }: CatalogBannerProps) {
   return (
     <aside className="vad-notice-banner" aria-label="Aviso médico y contexto del catálogo">
-      <div className="vad-notice-banner__head">
+      <div className="vad-notice-banner__main">
         <span className="badge" data-tone="blue">
           <GlobeHemisphereWest size={14} aria-hidden="true" />
-          <span>Consulta en línea · Solo lectura</span>
+          <span>En línea · Solo lectura</span>
         </span>
-        <div className="vad-notice-banner__meta tabular-nums">
-          <span>
-            Corte de registro: <strong>{formatVademecumDate(catalog.registryCutoffDate)}</strong>
-          </span>
+        <p className="vad-notice-banner__text">
+          <Info size={16} aria-hidden="true" className="vad-notice-banner__icon" />
+          <span>{catalog.medicalNotice}</span>
+        </p>
+      </div>
+
+      <details className="vad-catalog-meta">
+        <summary className="vad-catalog-meta__summary tabular-nums">
+          <CalendarBlank size={14} aria-hidden="true" />
+          <span>Corte: {formatVademecumDate(catalog.registryCutoffDate)}</span>
+          <CaretDown size={14} aria-hidden="true" className="vad-catalog-meta__chevron" />
+        </summary>
+        <div className="vad-catalog-meta__body tabular-nums">
           <span>
             Esquema: <code className="vad-code">{catalog.schemaVersion}</code>
           </span>
@@ -28,11 +47,7 @@ export function VademecumCatalogBanner({ catalog, compact = false }: CatalogBann
             </span>
           )}
         </div>
-      </div>
-      <p className="vad-notice-banner__text">
-        <Info size={16} aria-hidden="true" className="vad-notice-banner__icon" />
-        <span>{catalog.medicalNotice}</span>
-      </p>
+      </details>
     </aside>
   );
 }
@@ -61,4 +76,17 @@ export function VademecumErrorCard({ error, onRetry }: ErrorCardProps) {
       )}
     </section>
   );
+}
+
+export function VademecumLinkStatusIcon({ status }: { status: IngredientLinkStatus }) {
+  if (status === "complete") return <SealCheck size={14} aria-hidden="true" />;
+  if (
+    status === "historical_complete" ||
+    status === "product_reference" ||
+    status === "combination_only"
+  ) {
+    return <LinkSimple size={14} aria-hidden="true" />;
+  }
+  if (status === "unlinked") return <Info size={14} aria-hidden="true" />;
+  return <Warning size={14} aria-hidden="true" />;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowsClockwise, SignOut } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
@@ -39,6 +39,8 @@ export default function DevicesSettingsPage() {
   const [checkingOp, setCheckingOp] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const logoutCancelRef = useRef<HTMLButtonElement>(null);
+  const revokeCancelRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -377,8 +379,9 @@ export default function DevicesSettingsPage() {
       <Modal
         open={logoutOpen}
         title="Cerrar sesión en este equipo"
-        onClose={() => setLogoutOpen(false)}
+        onClose={() => { if (!loggingOut) setLogoutOpen(false); }}
         alert
+        initialFocusRef={logoutCancelRef}
         maxWidth={480}
       >
         <p className="muted">
@@ -386,6 +389,7 @@ export default function DevicesSettingsPage() {
         </p>
         <div className="dialog-actions">
           <button
+            ref={logoutCancelRef}
             type="button"
             className="btn"
             disabled={loggingOut}
@@ -407,8 +411,9 @@ export default function DevicesSettingsPage() {
       <Modal
         open={revokeTarget !== null}
         title="Revocar acceso remoto"
-        onClose={() => setRevokeTarget(null)}
+        onClose={() => { if (deviceBusyId === null) setRevokeTarget(null); }}
         alert
+        initialFocusRef={revokeCancelRef}
         maxWidth={480}
       >
         <p className="muted">
@@ -416,6 +421,7 @@ export default function DevicesSettingsPage() {
         </p>
         <div className="dialog-actions">
           <button
+            ref={revokeCancelRef}
             type="button"
             className="btn"
             disabled={deviceBusyId !== null}

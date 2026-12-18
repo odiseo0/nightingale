@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
@@ -52,6 +52,7 @@ export default function InventoryItemModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const [saving, setSaving] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -136,6 +137,7 @@ export default function InventoryItemModal({
       title={item ? `Editar · ${item.name}` : "Nuevo artículo de inventario"}
       closedBy="closerequest"
       maxWidth={620}
+      initialFocusRef={nameInputRef}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)} noValidate>
         {submitError && (
@@ -148,8 +150,8 @@ export default function InventoryItemModal({
           <div className="field">
             <label htmlFor="inv-item-name">Nombre del artículo</label>
             <input
+              ref={nameInputRef}
               id="inv-item-name"
-              autoFocus
               required
               value={values.name}
               aria-invalid={Boolean(errors.name)}

@@ -17,6 +17,7 @@ export default function AppointmentEditorPage() {
 
   const dirtyRef = useRef(false);
   const savedRef = useRef(false);
+  const blockerSafeBtnRef = useRef<HTMLButtonElement>(null);
   const [dirty, setDirty] = useState(false);
   const [pageTitle, setPageTitle] = useState("Nueva cita");
 
@@ -79,6 +80,7 @@ export default function AppointmentEditorPage() {
         open={blocker.state === "blocked"}
         onClose={() => blocker.reset?.()}
         alert
+        initialFocusRef={blockerSafeBtnRef}
         labelledBy="descartar-titulo"
       >
         <h2 id="descartar-titulo">Cambios sin guardar</h2>
@@ -86,7 +88,7 @@ export default function AppointmentEditorPage() {
           Si sales ahora, la cita no se guardará y los cambios de este formulario se perderán.
         </p>
         <div className="form-actions">
-          <button type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
+          <button ref={blockerSafeBtnRef} type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
             Seguir editando
           </button>
           <button type="button" className="btn" onClick={() => blocker.proceed?.()}>

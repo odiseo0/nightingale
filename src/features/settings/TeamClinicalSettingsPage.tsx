@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Modal from "../../components/primitives/Modal";
 import {
   checkAccountOperationResult,
@@ -65,6 +65,7 @@ export default function TeamClinicalSettingsPage() {
   const [busy, setBusy] = useState(false);
   const [statusTarget, setStatusTarget] = useState<AccountMember | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
+  const statusCancelRef = useRef<HTMLButtonElement>(null);
 
   const loadTeam = useCallback(async () => {
     setTeamLoading(true);
@@ -509,8 +510,9 @@ export default function TeamClinicalSettingsPage() {
             ? "Desactivar miembro del equipo"
             : "Reactivar miembro del equipo"
         }
-        onClose={() => setStatusTarget(null)}
+        onClose={() => { if (!statusBusy) setStatusTarget(null); }}
         alert={statusTarget?.status === "active"}
+        initialFocusRef={statusCancelRef}
         maxWidth={460}
       >
         <p className="muted">
@@ -520,6 +522,7 @@ export default function TeamClinicalSettingsPage() {
         </p>
         <div className="dialog-actions">
           <button
+            ref={statusCancelRef}
             type="button"
             className="btn"
             disabled={statusBusy}

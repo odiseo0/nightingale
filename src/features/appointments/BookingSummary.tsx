@@ -29,7 +29,7 @@ export default function BookingSummary({
   if (!slot) missing.push("intervalo");
 
   return (
-    <section className="detail-panel" aria-labelledby="resumen-titulo" style={{ width: "100%" }}>
+    <section className="detail-panel detail-panel--full" aria-labelledby="resumen-titulo">
       <h2 id="resumen-titulo" className="section-heading">Resumen</h2>
       <dl className="fact-grid">
         <div>

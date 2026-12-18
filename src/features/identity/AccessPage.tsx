@@ -178,7 +178,7 @@ export default function AccessPage() {
 
       {/* Acceso */}
       <section className="card card--padded" aria-labelledby="acceso-titulo">
-        <h2 id="acceso-titulo" className="section-heading" style={{ marginBottom: 12 }}>Acceso</h2>
+        <h2 id="acceso-titulo" className="section-heading section-heading--spaced">Acceso</h2>
         {!core?.signedIn ? (
           <div className="toolbar">
             <button
@@ -257,7 +257,7 @@ export default function AccessPage() {
       {/* Preparación */}
       {ready && (
         <section className="card card--padded" aria-labelledby="preparacion-titulo">
-          <h2 id="preparacion-titulo" className="section-heading" style={{ marginBottom: 12 }}>Preparación de la consulta</h2>
+          <h2 id="preparacion-titulo" className="section-heading section-heading--spaced">Preparación de la consulta</h2>
           <ul className="stack-list stack-list--compact">
             <PreparationStep
               ok={Boolean(accountLabel)}
@@ -280,7 +280,7 @@ export default function AccessPage() {
               detail={ruleCount === null ? "Sin datos de horario descargados." : `${ruleCount} regla(s) de horario activas.`}
             />
           </ul>
-          <p className="small muted" style={{ marginTop: 12 }}>
+          <p className="small muted card-footnote">
             La gestión detallada de cuenta, servicios y horarios vive en Configuración (planes
             siguientes); mientras tanto puedes revisarla en{" "}
             <Link to="/desarrollo">Desarrollo</Link>. No hace falta completar nada más para abrir la agenda.
@@ -295,8 +295,8 @@ function PreparationStep({ ok, title, detail }: { ok: boolean; title: string; de
   return (
     <li className="prep-step">
       {ok
-        ? <CheckCircle size={18} aria-hidden="true" style={{ color: "var(--color-status-success)", flexShrink: 0, marginTop: 2 }} />
-        : <Warning size={18} aria-hidden="true" style={{ color: "var(--color-text-tertiary)", flexShrink: 0, marginTop: 2 }} />}
+        ? <CheckCircle size={18} aria-hidden="true" className="prep-step-icon prep-step-icon--ok" />
+        : <Warning size={18} aria-hidden="true" className="prep-step-icon prep-step-icon--pending" />}
       <div>
         <p className="text-strong">{title}</p>
         <p className="small muted">{detail}</p>

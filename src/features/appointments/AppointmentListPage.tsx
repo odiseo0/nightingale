@@ -110,14 +110,13 @@ export default function AppointmentListPage({ zone, context, professionals, serv
 
   return (
     <>
-      <form className="toolbar" role="search" aria-label="Filtros de la lista" onSubmit={submit}>
-        <MagnifyingGlass size={16} aria-hidden="true" style={{ color: "var(--color-text-tertiary)" }} />
+      <form className="toolbar appointment-list-filters" role="search" aria-label="Filtros de la lista" onSubmit={submit}>
+        <MagnifyingGlass size={16} aria-hidden="true" className="muted appointment-list-search-icon" />
         <label className="field-label">
           Buscar
           <input
             type="search"
-            className="input-text"
-            style={{ minWidth: 200 }}
+            className="input-text appointment-list-search-input"
             placeholder="Paciente o servicio"
             value={draft.q}
             onChange={(event) => setDraft({ ...draft, q: event.target.value })}
@@ -213,8 +212,8 @@ export default function AppointmentListPage({ zone, context, professionals, serv
       )}
 
       {visibleRows.length > 0 && (
-        <div className="table-scroll">
-          <table className="data-table">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Lista de citas">
+          <table className="data-table data-table--cards">
             <thead>
               <tr>
                 <th scope="col">Fecha</th>
@@ -228,16 +227,16 @@ export default function AppointmentListPage({ zone, context, professionals, serv
             <tbody>
               {visibleRows.map(({ state }) => (
                 <tr key={state.appointmentId}>
-                  <td>
+                  <td data-label="Fecha">
                     <Link to={`/cita/${state.appointmentId}`}>{formatDateFull(zone, state.startsAt)}</Link>
                   </td>
-                  <td className="num">
+                  <td className="num" data-label="Intervalo">
                     {formatTime(zone, state.startsAt)}–{formatTimeEnd(zone, state.endsAt)}
                   </td>
-                  <td>{patientNameOf(context, state.patientId)}</td>
-                  <td>{state.serviceName}</td>
-                  {showProfessional && <td>{state.professionalName}</td>}
-                  <td><span className="badge">{statusLabel[state.status] ?? state.status}</span></td>
+                  <td data-label="Paciente">{patientNameOf(context, state.patientId)}</td>
+                  <td data-label="Servicio">{state.serviceName}</td>
+                  {showProfessional && <td data-label="Profesional">{state.professionalName}</td>}
+                  <td data-label="Estado"><span className="badge">{statusLabel[state.status] ?? state.status}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -252,7 +251,7 @@ export default function AppointmentListPage({ zone, context, professionals, serv
             <CaretLeft size={16} aria-hidden="true" />
             Anterior
           </button>
-          <span className="muted" aria-live="polite">Página {page} de {totalPages}</span>
+          <span className="muted num" aria-live="polite">Página {page} de {totalPages}</span>
           <button type="button" className="btn" disabled={page >= totalPages}
             onClick={() => setPage(page + 1)}>
             Siguiente

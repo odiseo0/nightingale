@@ -1,13 +1,60 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, CaretDown, Warning } from "@phosphor-icons/react";
+import {
+  ArrowLeft,
+  ArrowsClockwise,
+  Atom,
+  Baby,
+  BabyCarriage,
+  BookBookmark,
+  CalendarBlank,
+  CaretDown,
+  CheckCircle,
+  CircleNotch,
+  ClipboardText,
+  Clock,
+  Drop,
+  DropHalfBottom,
+  Eye,
+  FileText,
+  Flask,
+  ForkKnife,
+  Funnel,
+  GlobeHemisphereWest,
+  Heartbeat,
+  Info,
+  LinkSimple,
+  ListBullets,
+  Package,
+  PersonSimpleWalk,
+  Pill,
+  Prescription,
+  Prohibit,
+  ShieldWarning,
+  Sliders,
+  Tag,
+  Target,
+  Timer,
+  TreeStructure,
+  User,
+  UsersThree,
+  Warning,
+  WarningOctagon,
+} from "@phosphor-icons/react";
 import {
   getVademecumMonograph,
   listVademecumProducts,
+  type AlertSeverity,
+  type IndicationType,
   type MonographResponse,
+  type PopulationStatus,
   type Product,
 } from "../../shared/api/vademecum";
-import { VademecumCatalogBanner, VademecumErrorCard } from "./VademecumCatalogBanner";
+import {
+  VademecumCatalogBanner,
+  VademecumErrorCard,
+  VademecumLinkStatusIcon,
+} from "./VademecumCatalogBanner";
 import { VademecumSafetyPanel } from "./VademecumSafetyPanel";
 import {
   ALERT_SEVERITY_META,
@@ -19,26 +66,89 @@ import {
   TRIMESTER_META,
   badgeDataTone,
   formatVademecumDate,
+  isRedundantPopulationNote,
   labelMetaOrFallback,
+  normalizeUniqueAliases,
   productDetailUrl,
   textMetaOrFallback,
 } from "./vademecum-helpers";
 
-const TOC_SECTIONS = [
-  { id: "vad-pilar", label: "Pilar terapéutico y mecanismo" },
-  { id: "vad-indicaciones", label: "Indicaciones" },
-  { id: "vad-alertas", label: "Alertas" },
-  { id: "vad-poblaciones", label: "Poblaciones especiales" },
-  { id: "vad-posologia", label: "Posología" },
-  { id: "vad-formas", label: "Formas y especialidades" },
-  { id: "vad-seguridad", label: "Seguridad" },
-  { id: "vad-perfil", label: "Perfil farmacológico" },
-  { id: "vad-grupo", label: "Grupo terapéutico (ATC)" },
-  { id: "vad-productos", label: "Productos en Venezuela" },
-  { id: "vad-fuentes", label: "Fuentes y procedencia" },
+type PhosphorIcon = typeof Pill;
+type SectionTone = "blue" | "amber" | "red" | "green" | "neutral";
+
+const TOC_SECTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  Icon: PhosphorIcon;
+}> = [
+  { id: "vad-pilar", label: "Pilar y mecanismo", Icon: Atom },
+  { id: "vad-indicaciones", label: "Indicaciones", Icon: CheckCircle },
+  { id: "vad-alertas", label: "Alertas", Icon: WarningOctagon },
+  { id: "vad-poblaciones", label: "Poblaciones", Icon: UsersThree },
+  { id: "vad-posologia", label: "Posología", Icon: Prescription },
+  { id: "vad-formas", label: "Formas y marcas", Icon: Pill },
+  { id: "vad-seguridad", label: "Seguridad", Icon: ShieldWarning },
+  { id: "vad-perfil", label: "Farmacocinética", Icon: Flask },
+  { id: "vad-grupo", label: "Grupo ATC", Icon: TreeStructure },
+  { id: "vad-productos", label: "Productos en VE", Icon: Package },
+  { id: "vad-fuentes", label: "Fuentes y revisión", Icon: BookBookmark },
 ] as const;
 
 type SectionId = (typeof TOC_SECTIONS)[number]["id"];
+
+function SectionHeader({
+  Icon,
+  tone = "blue",
+  title,
+  subtitle,
+  action,
+}: {
+  Icon: PhosphorIcon;
+  tone?: SectionTone;
+  title: string;
+  subtitle?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="vad-section-head">
+      <div className="vad-section-head__title-group">
+        <span className={`vad-section-icon vad-section-icon--${tone}`} aria-hidden="true">
+          <Icon size={18} />
+        </span>
+        <div className="vad-section-head__text">
+          <h2>{title}</h2>
+          {subtitle && <p className="vad-section-sub">{subtitle}</p>}
+        </div>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function IndicationIcon({ type }: { type: IndicationType }) {
+  if (type === "primary") return <CheckCircle size={14} aria-hidden="true" />;
+  if (type === "off_label") return <Warning size={14} aria-hidden="true" />;
+  return <ListBullets size={14} aria-hidden="true" />;
+}
+
+function AlertSeverityIcon({ severity }: { severity: AlertSeverity }) {
+  if (severity === "critical") return <WarningOctagon size={14} aria-hidden="true" />;
+  if (severity === "important") return <Warning size={14} aria-hidden="true" />;
+  return <Info size={14} aria-hidden="true" />;
+}
+
+function PopulationStatusIcon({ status }: { status: PopulationStatus }) {
+  if (status === "contraindicated" || status === "not_recommended") {
+    return <Prohibit size={14} aria-hidden="true" />;
+  }
+  if (status === "no_adjustment") {
+    return <CheckCircle size={14} aria-hidden="true" />;
+  }
+  if (status === "no_data") {
+    return <Info size={14} aria-hidden="true" />;
+  }
+  return <Warning size={14} aria-hidden="true" />;
+}
 
 export default function VademecumMonographPage() {
   const { monographId } = useParams<{ monographId: string }>();
@@ -72,7 +182,10 @@ export default function VademecumMonographPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setProducts([]);
+    setProductsTotal(0);
     setProductsError(null);
+    setActiveSection("vad-pilar");
 
     getVademecumMonograph({ monographId: decodedId })
       .then((res) => {
@@ -129,15 +242,20 @@ export default function VademecumMonographPage() {
     return () => observer.disconnect();
   }, [data]);
 
-  const handleTocClick = (event: React.MouseEvent<HTMLAnchorElement>, sectionId: SectionId) => {
-    // HashRouter uses window.location.hash for routing; preventDefault avoids route navigation.
-    event.preventDefault();
+  const scrollToSection = (sectionId: SectionId) => {
     setActiveSection(sectionId);
     const target = document.getElementById(sectionId);
     if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth", block: "start" });
       target.focus({ preventScroll: true });
     }
+  };
+
+  const handleTocClick = (event: React.MouseEvent<HTMLAnchorElement>, sectionId: SectionId) => {
+    // HashRouter uses window.location.hash for routing; preventDefault avoids route navigation.
+    event.preventDefault();
+    scrollToSection(sectionId);
   };
 
   if (!decodedId) {
@@ -166,7 +284,8 @@ export default function VademecumMonographPage() {
     return (
       <div className="vad-page">
         <div className="vad-loading" role="status" aria-live="polite">
-          Cargando monografía en línea…
+          <CircleNotch size={18} aria-hidden="true" className="spin" />
+          <span>Cargando monografía en línea…</span>
         </div>
       </div>
     );
@@ -186,40 +305,80 @@ export default function VademecumMonographPage() {
     });
   };
 
-  const profileItems = [
+  const profileItems: Array<{
+    key: string;
+    label: string;
+    Icon: PhosphorIcon;
+    data: MonographResponse["monograph"]["pharmacologicalProfile"]["administrationAndFood"];
+  }> = [
     {
       key: "administrationAndFood",
       label: "Administración y alimentos",
+      Icon: ForkKnife,
       data: monograph.pharmacologicalProfile.administrationAndFood,
     },
     {
       key: "metabolismAndActivation",
       label: "Metabolismo y activación",
+      Icon: ArrowsClockwise,
       data: monograph.pharmacologicalProfile.metabolismAndActivation,
     },
     {
       key: "durationAndHalfLife",
       label: "Duración y semivida",
+      Icon: Timer,
       data: monograph.pharmacologicalProfile.durationAndHalfLife,
     },
     {
       key: "eliminationAndExcretion",
       label: "Eliminación y excreción",
+      Icon: Funnel,
       data: monograph.pharmacologicalProfile.eliminationAndExcretion,
     },
   ];
 
-  const populationCards = [
-    { key: "breastfeeding", title: "Lactancia", data: monograph.specialPopulations.breastfeeding },
-    { key: "pediatrics", title: "Pediatría", data: monograph.specialPopulations.pediatrics },
-    { key: "olderAdults", title: "Adultos mayores", data: monograph.specialPopulations.olderAdults },
-    { key: "renalImpairment", title: "Insuficiencia renal", data: monograph.specialPopulations.renalImpairment },
-    { key: "hepaticImpairment", title: "Insuficiencia hepática", data: monograph.specialPopulations.hepaticImpairment },
+  const populationCards: Array<{
+    key: string;
+    title: string;
+    Icon: PhosphorIcon;
+    data: MonographResponse["monograph"]["specialPopulations"]["breastfeeding"];
+  }> = [
+    {
+      key: "breastfeeding",
+      title: "Lactancia",
+      Icon: Drop,
+      data: monograph.specialPopulations.breastfeeding,
+    },
+    {
+      key: "pediatrics",
+      title: "Pediatría",
+      Icon: Baby,
+      data: monograph.specialPopulations.pediatrics,
+    },
+    {
+      key: "olderAdults",
+      title: "Adultos mayores",
+      Icon: PersonSimpleWalk,
+      data: monograph.specialPopulations.olderAdults,
+    },
+    {
+      key: "renalImpairment",
+      title: "Insuficiencia renal",
+      Icon: DropHalfBottom,
+      data: monograph.specialPopulations.renalImpairment,
+    },
+    {
+      key: "hepaticImpairment",
+      title: "Insuficiencia hepática",
+      Icon: Heartbeat,
+      data: monograph.specialPopulations.hepaticImpairment,
+    },
   ];
 
   const atcCode = monograph.atc.code.trim();
   const atcDescription = monograph.atc.description.trim();
   const groupAtcCode = monograph.therapeuticGroup.atcCode.trim();
+  const formattedAliases = normalizeUniqueAliases(monograph.sismedAliases);
 
   return (
     <div className="vad-page">
@@ -233,41 +392,129 @@ export default function VademecumMonographPage() {
       <VademecumCatalogBanner catalog={catalog} />
 
       <header className="vad-monograph-hero">
-        <div className="vad-monograph-hero__badges">
-          {atcCode && <span className="badge tabular-nums" data-tone="blue">{atcCode}</span>}
-          <span className="badge" data-tone={badgeDataTone(reviewMeta.tone)}>{reviewMeta.label}</span>
-          <span className="badge tabular-nums" data-tone="neutral">
-            Esquema {monograph.schemaVersion}
+        <div className="vad-monograph-hero__main">
+          <span className="vad-hero-emblem" aria-hidden="true">
+            <Pill size={24} />
           </span>
-        </div>
-        <h1 className="page-heading">{monograph.name}</h1>
-        {atcDescription && <p className="muted">{atcDescription}</p>}
-        {monograph.sismedAliases.length > 0 && (
-          <div className="vad-chip-row" aria-label="Alias SISMED">
-            {monograph.sismedAliases.map((alias) => (
-              <span key={alias} className="vad-chip">
-                {alias}
+          <div className="vad-monograph-hero__copy">
+            <div className="vad-monograph-hero__badges">
+              {atcCode && (
+                <span className="badge tabular-nums" data-tone="blue">
+                  <Tag size={14} aria-hidden="true" />
+                  <span>ATC {atcCode}</span>
+                </span>
+              )}
+              <span className="badge" data-tone={badgeDataTone(reviewMeta.tone)}>
+                {monograph.review.status === "reviewed" ? (
+                  <CheckCircle size={14} aria-hidden="true" />
+                ) : (
+                  <Clock size={14} aria-hidden="true" />
+                )}
+                <span>{reviewMeta.label}</span>
               </span>
-            ))}
+              <span className="vad-meta-tag tabular-nums">
+                <FileText size={14} aria-hidden="true" />
+                <span>Esquema {monograph.schemaVersion}</span>
+              </span>
+            </div>
+            <h1 className="vad-hero-title">{monograph.name}</h1>
+            {atcDescription && <p className="vad-hero-subtitle">{atcDescription}</p>}
+          </div>
+        </div>
+
+        {formattedAliases.length > 0 && (
+          <div className="vad-hero-aliases" aria-label="Alias SISMED">
+            <span className="vad-hero-aliases__label">
+              <Tag size={14} aria-hidden="true" />
+              <span>Alias SISMED</span>
+            </span>
+            <div className="vad-chip-row">
+              {formattedAliases.map((alias) => (
+                <span key={alias} className="vad-chip">
+                  {alias}
+                </span>
+              ))}
+            </div>
           </div>
         )}
+
+        <div className="vad-hero-metrics" aria-label="Resumen rápido de la monografía">
+          <button
+            type="button"
+            className="vad-metric-pill tabular-nums"
+            onClick={() => scrollToSection("vad-indicaciones")}
+          >
+            <CheckCircle size={16} aria-hidden="true" />
+            <span>
+              {monograph.indications.length}{" "}
+              {monograph.indications.length === 1 ? "indicación" : "indicaciones"}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`vad-metric-pill tabular-nums${
+              monograph.alerts.length > 0 ? " vad-metric-pill--alert" : ""
+            }`}
+            onClick={() => scrollToSection("vad-alertas")}
+          >
+            <WarningOctagon size={16} aria-hidden="true" />
+            <span>
+              {monograph.alerts.length} {monograph.alerts.length === 1 ? "alerta" : "alertas"}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="vad-metric-pill tabular-nums"
+            onClick={() => scrollToSection("vad-seguridad")}
+          >
+            <ShieldWarning size={16} aria-hidden="true" />
+            <span>
+              {monograph.safety.contraindications.length}{" "}
+              {monograph.safety.contraindications.length === 1
+                ? "contraindicación"
+                : "contraindicaciones"}{" "}
+              · {monograph.safety.interactions.length}{" "}
+              {monograph.safety.interactions.length === 1 ? "interacción" : "interacciones"}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="vad-metric-pill tabular-nums"
+            onClick={() => scrollToSection("vad-productos")}
+          >
+            <Package size={16} aria-hidden="true" />
+            <span>
+              {productsTotal} {productsTotal === 1 ? "producto en VE" : "productos en VE"}
+            </span>
+          </button>
+        </div>
       </header>
 
       <div className="vad-monograph-layout">
         <nav className="vad-toc" aria-label="Índice de la monografía">
           <p className="vad-toc__title">Contenido</p>
           <ul className="vad-toc__list">
-            {TOC_SECTIONS.map((sec) => {
-              const isCurrent = activeSection === sec.id;
+            {TOC_SECTIONS.map(({ id, label, Icon }) => {
+              const isCurrent = activeSection === id;
+              const badgeCount =
+                id === "vad-alertas" && monograph.alerts.length > 0
+                  ? monograph.alerts.length
+                  : id === "vad-productos" && productsTotal > 0
+                    ? productsTotal
+                    : null;
               return (
-                <li key={sec.id}>
+                <li key={id}>
                   <a
-                    href={`#${sec.id}`}
+                    href={`#${id}`}
                     className={`vad-toc__link${isCurrent ? " target-current" : ""}`}
                     aria-current={isCurrent ? "true" : undefined}
-                    onClick={(e) => handleTocClick(e, sec.id)}
+                    onClick={(e) => handleTocClick(e, id)}
                   >
-                    {sec.label}
+                    <Icon size={16} aria-hidden="true" className="vad-toc__icon" />
+                    <span className="vad-toc__label">{label}</span>
+                    {badgeCount !== null && (
+                      <span className="vad-toc__count tabular-nums">{badgeCount}</span>
+                    )}
                   </a>
                 </li>
               );
@@ -277,21 +524,38 @@ export default function VademecumMonographPage() {
 
         <div className="vad-monograph-main">
           <section id="vad-pilar" tabIndex={-1} className="vad-section">
-            <h2>Pilar terapéutico y mecanismo de acción</h2>
-            <div className="vad-stack">
-              <div>
-                <h3>Pilar terapéutico</h3>
+            <SectionHeader
+              Icon={Atom}
+              tone="blue"
+              title="Pilar terapéutico y mecanismo de acción"
+            />
+            <div className="vad-pilar-grid">
+              <article className="vad-pilar-card">
+                <div className="vad-pilar-card__head">
+                  <Target size={16} aria-hidden="true" />
+                  <h3>Pilar terapéutico</h3>
+                </div>
                 <p className="vad-prose">{monograph.therapeuticOverview}</p>
-              </div>
-              <div>
-                <h3>Mecanismo de acción</h3>
+              </article>
+              <article className="vad-pilar-card">
+                <div className="vad-pilar-card__head">
+                  <Atom size={16} aria-hidden="true" />
+                  <h3>Mecanismo de acción</h3>
+                </div>
                 <p className="vad-prose">{monograph.mechanismOfAction}</p>
-              </div>
+              </article>
             </div>
           </section>
 
           <section id="vad-indicaciones" tabIndex={-1} className="vad-section">
-            <h2>Indicaciones</h2>
+            <SectionHeader
+              Icon={CheckCircle}
+              tone="blue"
+              title="Indicaciones"
+              subtitle={`${monograph.indications.length} ${
+                monograph.indications.length === 1 ? "registrada" : "registradas"
+              }`}
+            />
             {monograph.indications.length === 0 ? (
               <p className="vad-muted">Sin indicaciones registradas.</p>
             ) : (
@@ -300,8 +564,11 @@ export default function VademecumMonographPage() {
                   const meta = labelMetaOrFallback(INDICATION_TYPE_META, ind.type);
                   return (
                     <li key={`${ind.name}-${idx}`} className="vad-indication-item">
-                      <span className="badge" data-tone={badgeDataTone(meta.tone)}>{meta.label}</span>
-                      <span>{ind.name}</span>
+                      <span className="badge" data-tone={badgeDataTone(meta.tone)}>
+                        <IndicationIcon type={ind.type} />
+                        <span>{meta.label}</span>
+                      </span>
+                      <span className="vad-indication-text">{ind.name}</span>
                     </li>
                   );
                 })}
@@ -310,9 +577,16 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-alertas" tabIndex={-1} className="vad-section">
-            <h2>Alertas</h2>
+            <SectionHeader
+              Icon={WarningOctagon}
+              tone={monograph.alerts.length > 0 ? "amber" : "neutral"}
+              title="Alertas clínicas"
+            />
             {monograph.alerts.length === 0 ? (
-              <p className="vad-muted">Sin alertas activas en esta monografía.</p>
+              <div className="vad-empty-inline">
+                <Info size={18} aria-hidden="true" />
+                <span>Sin alertas activas en esta monografía.</span>
+              </div>
             ) : (
               <div className="vad-stack">
                 {monograph.alerts.map((alert, idx) => {
@@ -323,8 +597,10 @@ export default function VademecumMonographPage() {
                       className={`vad-alert-card vad-alert-card--${meta.tone}`}
                     >
                       <div className="vad-subcard__head">
-                        <Warning size={16} aria-hidden="true" />
-                        <span className="badge" data-tone={badgeDataTone(meta.tone)}>{meta.label}</span>
+                        <span className="badge" data-tone={badgeDataTone(meta.tone)}>
+                          <AlertSeverityIcon severity={alert.severity} />
+                          <span>{meta.label}</span>
+                        </span>
                         <h3>{alert.name}</h3>
                       </div>
                       <p className="vad-prose">{alert.description}</p>
@@ -336,24 +612,34 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-poblaciones" tabIndex={-1} className="vad-section">
-            <h2>Poblaciones especiales</h2>
+            <SectionHeader
+              Icon={UsersThree}
+              tone="blue"
+              title="Poblaciones especiales"
+              subtitle="Criterios de uso y ajuste por grupo clínico"
+            />
             <div className="vad-population-grid">
               {(() => {
                 const preg = monograph.specialPopulations.pregnancy;
                 const statusMeta = labelMetaOrFallback(POPULATION_STATUS_META, preg.status);
-                const pregNote = preg.label.trim();
-                const showNote = pregNote && pregNote.toLowerCase() !== statusMeta.label.toLowerCase();
+                const showNote = !isRedundantPopulationNote(preg.status, preg.label);
                 return (
-                  <article className="vad-subcard">
-                    <div className="vad-subcard__head">
-                      <h3>Embarazo</h3>
-                      <span className="badge" data-tone={badgeDataTone(statusMeta.tone)}>
-                        {statusMeta.label}
+                  <article className={`vad-pop-card vad-pop-card--${statusMeta.tone}`}>
+                    <div className="vad-pop-card__head">
+                      <span className="vad-pop-card__title-wrap">
+                        <span className="vad-pop-icon" aria-hidden="true">
+                          <BabyCarriage size={18} />
+                        </span>
+                        <h3>Embarazo</h3>
                       </span>
-                      {showNote && <span className="vad-chip">{pregNote}</span>}
+                      <span className="badge" data-tone={badgeDataTone(statusMeta.tone)}>
+                        <PopulationStatusIcon status={preg.status} />
+                        <span>{statusMeta.label}</span>
+                      </span>
                     </div>
-                    {preg.trimesters.length > 0 && (
+                    {(showNote || preg.trimesters.length > 0) && (
                       <div className="vad-chip-row">
+                        {showNote && <span className="vad-chip">{preg.label.trim()}</span>}
                         {preg.trimesters.map((t) => (
                           <span key={t} className="vad-chip">
                             {textMetaOrFallback(TRIMESTER_META, t)}
@@ -370,19 +656,28 @@ export default function VademecumMonographPage() {
                 );
               })()}
 
-              {populationCards.map(({ key, title, data: pop }) => {
+              {populationCards.map(({ key, title, Icon, data: pop }) => {
                 const statusMeta = labelMetaOrFallback(POPULATION_STATUS_META, pop.status);
-                const popNote = pop.label.trim();
-                const showNote = popNote && popNote.toLowerCase() !== statusMeta.label.toLowerCase();
+                const showNote = !isRedundantPopulationNote(pop.status, pop.label);
                 return (
-                  <article key={key} className="vad-subcard">
-                    <div className="vad-subcard__head">
-                      <h3>{title}</h3>
-                      <span className="badge" data-tone={badgeDataTone(statusMeta.tone)}>
-                        {statusMeta.label}
+                  <article key={key} className={`vad-pop-card vad-pop-card--${statusMeta.tone}`}>
+                    <div className="vad-pop-card__head">
+                      <span className="vad-pop-card__title-wrap">
+                        <span className="vad-pop-icon" aria-hidden="true">
+                          <Icon size={18} />
+                        </span>
+                        <h3>{title}</h3>
                       </span>
-                      {showNote && <span className="vad-chip">{popNote}</span>}
+                      <span className="badge" data-tone={badgeDataTone(statusMeta.tone)}>
+                        <PopulationStatusIcon status={pop.status} />
+                        <span>{statusMeta.label}</span>
+                      </span>
                     </div>
+                    {showNote && (
+                      <div className="vad-chip-row">
+                        <span className="vad-chip">{pop.label.trim()}</span>
+                      </div>
+                    )}
                     {pop.detail.trim() ? (
                       <p className="vad-prose">{pop.detail}</p>
                     ) : (
@@ -395,7 +690,20 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-posologia" tabIndex={-1} className="vad-section">
-            <h2>Posología de referencia</h2>
+            <SectionHeader
+              Icon={Prescription}
+              tone="blue"
+              title="Posología de referencia"
+              subtitle={
+                monograph.posology.length > 0
+                  ? `${monograph.posology.length} ${
+                      monograph.posology.length === 1
+                        ? "esquema de referencia"
+                        : "esquemas de referencia"
+                    }`
+                  : undefined
+              }
+            />
             {monograph.posology.length === 0 ? (
               <p className="vad-muted">Sin esquemas posológicos registrados.</p>
             ) : (
@@ -428,22 +736,49 @@ export default function VademecumMonographPage() {
                     {monograph.posology.map((row, idx) => (
                       <tr key={idx}>
                         <td>
-                          <strong>{row.population}</strong>
+                          <div className="vad-cell-with-icon">
+                            <User size={14} aria-hidden="true" className="vad-cell-icon" />
+                            <strong>{row.population}</strong>
+                          </div>
                           <div className="vad-table-sub">{row.indication}</div>
                           {row.specificIndication && (
                             <div className="vad-table-sub">{row.specificIndication}</div>
                           )}
                         </td>
                         <td>
-                          <div>{row.pharmaceuticalForm}</div>
+                          <div className="vad-cell-with-icon">
+                            <Pill size={14} aria-hidden="true" className="vad-cell-icon" />
+                            <span>{row.pharmaceuticalForm}</span>
+                          </div>
                           <div className="vad-table-sub">Vía: {row.route}</div>
                         </td>
-                        <td className="tabular-nums">{row.usualDose}</td>
-                        <td className="tabular-nums">{row.maximumFrequency ?? "—"}</td>
+                        <td className="tabular-nums vad-dose-value">{row.usualDose}</td>
+                        <td className="tabular-nums">
+                          {row.maximumFrequency ? (
+                            <span className="vad-cell-with-icon">
+                              <Clock size={14} aria-hidden="true" className="vad-cell-icon" />
+                              <span>{row.maximumFrequency}</span>
+                            </span>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
                         <td>
-                          {row.commonAdjustments && <div>Ajustes: {row.commonAdjustments}</div>}
+                          {row.commonAdjustments && (
+                            <div className="vad-posology-note">
+                              <Sliders size={14} aria-hidden="true" className="vad-cell-icon" />
+                              <span>
+                                <strong>Ajustes:</strong> {row.commonAdjustments}
+                              </span>
+                            </div>
+                          )}
                           {row.monitoring && (
-                            <div className="vad-table-sub">Monitoreo: {row.monitoring}</div>
+                            <div className="vad-posology-note">
+                              <Eye size={14} aria-hidden="true" className="vad-cell-icon" />
+                              <span>
+                                <strong>Monitoreo:</strong> {row.monitoring}
+                              </span>
+                            </div>
                           )}
                           {!row.commonAdjustments && !row.monitoring && "—"}
                         </td>
@@ -456,10 +791,20 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-formas" tabIndex={-1} className="vad-section">
-            <h2>Formas, concentraciones y especialidades de referencia</h2>
+            <SectionHeader
+              Icon={Pill}
+              tone="blue"
+              title="Formas, concentraciones y especialidades de referencia"
+            />
+            {monograph.forms.length === 0 && monograph.referenceSpecialties.length === 0 && (
+              <p className="vad-muted">Sin formas ni especialidades de referencia registradas.</p>
+            )}
             {monograph.forms.length > 0 && (
               <div className="vad-stack">
-                <h3>Formas y concentraciones</h3>
+                <h3 className="vad-subheading-with-icon">
+                  <Pill size={16} aria-hidden="true" />
+                  <span>Formas y concentraciones</span>
+                </h3>
                 <div
                   className="vad-table-wrapper"
                   tabIndex={0}
@@ -486,7 +831,7 @@ export default function VademecumMonographPage() {
                         <tr key={idx}>
                           <td>{f.substance}</td>
                           <td>{f.pharmaceuticalForm}</td>
-                          <td className="tabular-nums">{f.concentration}</td>
+                          <td className="tabular-nums vad-dose-value">{f.concentration}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -496,8 +841,11 @@ export default function VademecumMonographPage() {
             )}
 
             {monograph.referenceSpecialties.length > 0 && (
-              <div className="vad-stack" style={{ marginTop: 16 }}>
-                <h3>Especialidades de referencia extranjeras</h3>
+              <div className="vad-stack vad-stack--mt-16">
+                <h3 className="vad-subheading-with-icon">
+                  <GlobeHemisphereWest size={16} aria-hidden="true" />
+                  <span>Especialidades de referencia extranjeras</span>
+                </h3>
                 <p className="vad-muted">
                   Las especialidades de referencia muestran su país de origen y no sustituyen el
                   registro sanitario venezolano.
@@ -530,9 +878,12 @@ export default function VademecumMonographPage() {
                         <tr key={idx}>
                           <td>{spec.name}</td>
                           <td>{spec.pharmaceuticalForm}</td>
-                          <td className="tabular-nums">{spec.concentration}</td>
+                          <td className="tabular-nums vad-dose-value">{spec.concentration}</td>
                           <td>
-                            <span className="badge" data-tone="neutral">{spec.country}</span>
+                            <span className="badge" data-tone="neutral">
+                              <GlobeHemisphereWest size={14} aria-hidden="true" />
+                              <span>{spec.country}</span>
+                            </span>
                           </td>
                         </tr>
                       ))}
@@ -544,44 +895,59 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-seguridad" tabIndex={-1} className="vad-section">
-            <h2>Seguridad</h2>
+            <SectionHeader
+              Icon={ShieldWarning}
+              tone="red"
+              title="Seguridad"
+              subtitle="Contraindicaciones, precauciones, interacciones y efectos adversos"
+            />
             <VademecumSafetyPanel safety={monograph.safety} />
           </section>
 
           <section id="vad-perfil" tabIndex={-1} className="vad-section">
-            <div className="vad-section-head-row">
-              <h2>Perfil farmacológico</h2>
-              <button
-                type="button"
-                className="btn"
-                aria-expanded={allProfileOpen}
-                onClick={toggleAllProfile}
-              >
-                {allProfileOpen ? "Contraer todo" : "Expandir todo"}
-              </button>
-            </div>
+            <SectionHeader
+              Icon={Flask}
+              tone="blue"
+              title="Perfil farmacológico"
+              action={
+                <button
+                  type="button"
+                  className="btn"
+                  aria-expanded={allProfileOpen}
+                  onClick={toggleAllProfile}
+                >
+                  {allProfileOpen ? "Contraer todo" : "Expandir todo"}
+                </button>
+              }
+            />
             <div className="vad-accordion">
-              {profileItems.map((item) => {
-                const isOpen = Boolean(openProfileKeys[item.key]);
+              {profileItems.map(({ key, label, Icon, data: sectionData }) => {
+                const isOpen = Boolean(openProfileKeys[key]);
                 return (
                   <details
-                    key={item.key}
+                    key={key}
                     className="vad-accordion-item"
                     open={isOpen}
                     onToggle={(e) => {
                       const openState = (e.currentTarget as HTMLDetailsElement).open;
-                      setOpenProfileKeys((prev) => ({ ...prev, [item.key]: openState }));
+                      setOpenProfileKeys((prev) => ({ ...prev, [key]: openState }));
                     }}
                   >
                     <summary className="vad-accordion-summary">
-                      <span className="vad-accordion-label">{item.label}</span>
+                      <span className="vad-accordion-title-group">
+                        <span className="vad-accordion-icon" aria-hidden="true">
+                          <Icon size={18} />
+                        </span>
+                        <span className="vad-accordion-label">{label}</span>
+                      </span>
                       <CaretDown size={16} aria-hidden="true" className="vad-accordion-chevron" />
                     </summary>
                     <div className="vad-accordion-body">
-                      <p className="vad-prose">
-                        <strong>Resumen:</strong> {item.data.summary}
-                      </p>
-                      <p className="vad-prose">{item.data.detail}</p>
+                      <div className="vad-pk-summary">
+                        <span className="vad-pk-summary__label">Resumen clínico</span>
+                        <p className="vad-prose">{sectionData.summary}</p>
+                      </div>
+                      <p className="vad-prose">{sectionData.detail}</p>
                     </div>
                   </details>
                 );
@@ -590,27 +956,38 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-grupo" tabIndex={-1} className="vad-section">
-            <h2>Grupo terapéutico (ATC) y asociaciones</h2>
+            <SectionHeader
+              Icon={TreeStructure}
+              tone="blue"
+              title="Grupo terapéutico (ATC) y asociaciones"
+            />
             <div className="vad-subcard">
               <div className="vad-subcard__head">
                 {groupAtcCode ? (
                   <span className="badge tabular-nums" data-tone="blue">
-                    {groupAtcCode}
+                    <Tag size={14} aria-hidden="true" />
+                    <span>{groupAtcCode}</span>
                   </span>
                 ) : null}
                 {atcDescription ? (
-                  <span>{atcDescription}</span>
+                  <strong className="vad-group-desc">{atcDescription}</strong>
                 ) : !groupAtcCode ? (
                   <span className="vad-muted">Sin clasificación ATC registrada.</span>
                 ) : null}
               </div>
               {monograph.therapeuticGroup.associations.length > 0 ? (
-                <div className="vad-chip-row">
-                  {monograph.therapeuticGroup.associations.map((assoc) => (
-                    <span key={assoc} className="vad-chip">
-                      {assoc}
-                    </span>
-                  ))}
+                <div className="vad-stack vad-stack--mt-12">
+                  <span className="vad-hero-aliases__label">
+                    <LinkSimple size={14} aria-hidden="true" />
+                    <span>Asociaciones terapéuticas</span>
+                  </span>
+                  <div className="vad-chip-row">
+                    {monograph.therapeuticGroup.associations.map((assoc) => (
+                      <span key={assoc} className="vad-chip">
+                        {assoc}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <p className="vad-muted">Sin asociaciones registradas.</p>
@@ -619,7 +996,11 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-productos" tabIndex={-1} className="vad-section">
-            <h2>Productos registrados en Venezuela ({productsTotal})</h2>
+            <SectionHeader
+              Icon={Package}
+              tone="blue"
+              title={`Productos registrados en Venezuela (${productsTotal})`}
+            />
             {productsError ? (
               <VademecumErrorCard error={productsError} />
             ) : products.length === 0 ? (
@@ -652,7 +1033,10 @@ export default function VademecumMonographPage() {
                   </thead>
                   <tbody>
                     {products.map((p) => {
-                      const linkMeta = labelMetaOrFallback(INGREDIENT_LINK_STATUS_META, p.ingredientLinkStatus);
+                      const linkMeta = labelMetaOrFallback(
+                        INGREDIENT_LINK_STATUS_META,
+                        p.ingredientLinkStatus,
+                      );
                       return (
                         <tr key={p.registrationNumber}>
                           <td>
@@ -670,7 +1054,8 @@ export default function VademecumMonographPage() {
                           <td className="tabular-nums">{formatVademecumDate(p.validUntil)}</td>
                           <td>
                             <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>
-                              {linkMeta.label}
+                              <VademecumLinkStatusIcon status={p.ingredientLinkStatus} />
+                              <span>{linkMeta.label}</span>
                             </span>
                           </td>
                         </tr>
@@ -683,32 +1068,53 @@ export default function VademecumMonographPage() {
           </section>
 
           <section id="vad-fuentes" tabIndex={-1} className="vad-section">
-            <h2>Fuentes, procedencia y revisión</h2>
+            <SectionHeader
+              Icon={BookBookmark}
+              tone="neutral"
+              title="Fuentes, procedencia y revisión"
+            />
             <div className="vad-subcard">
               <div className="vad-subcard__head">
-                <span className="badge" data-tone={badgeDataTone(reviewMeta.tone)}>{reviewMeta.label}</span>
-                <span className="vad-muted tabular-nums">
-                  Fecha de revisión: {formatVademecumDate(monograph.review.date)}
+                <span className="badge" data-tone={badgeDataTone(reviewMeta.tone)}>
+                  {monograph.review.status === "reviewed" ? (
+                    <CheckCircle size={14} aria-hidden="true" />
+                  ) : (
+                    <Clock size={14} aria-hidden="true" />
+                  )}
+                  <span>{reviewMeta.label}</span>
+                </span>
+                <span className="vad-cell-with-icon vad-muted tabular-nums">
+                  <CalendarBlank size={14} aria-hidden="true" />
+                  <span>Revisión: {formatVademecumDate(monograph.review.date)}</span>
                 </span>
                 {monograph.review.reviewer && (
-                  <span className="vad-muted">Revisor: {monograph.review.reviewer}</span>
+                  <span className="vad-cell-with-icon vad-muted">
+                    <User size={14} aria-hidden="true" />
+                    <span>Revisor: {monograph.review.reviewer}</span>
+                  </span>
                 )}
               </div>
             </div>
 
             {monograph.sources.length > 0 && (
-              <div className="vad-stack" style={{ marginTop: 12 }}>
-                <h3>Fuentes consultadas</h3>
+              <div className="vad-stack vad-stack--mt-12">
+                <h3 className="vad-subheading-with-icon">
+                  <BookBookmark size={16} aria-hidden="true" />
+                  <span>Fuentes consultadas</span>
+                </h3>
                 {monograph.sources.map((src) => (
                   <article key={src.id} className="vad-subcard">
                     <div className="vad-subcard__head">
                       <code className="vad-code">{src.id}</code>
                       <h3>{src.title}</h3>
                     </div>
-                    <p className="vad-muted tabular-nums">
-                      Consultada: {formatVademecumDate(src.consultedOn)} · Revisada:{" "}
-                      {formatVademecumDate(src.revisedOn)} · Actualizada:{" "}
-                      {formatVademecumDate(src.updatedOn)}
+                    <p className="vad-cell-with-icon vad-muted tabular-nums">
+                      <CalendarBlank size={14} aria-hidden="true" />
+                      <span>
+                        Consultada: {formatVademecumDate(src.consultedOn)} · Revisada:{" "}
+                        {formatVademecumDate(src.revisedOn)} · Actualizada:{" "}
+                        {formatVademecumDate(src.updatedOn)}
+                      </span>
                     </p>
                     <p className="vad-url-text">{src.url}</p>
                   </article>
@@ -717,48 +1123,60 @@ export default function VademecumMonographPage() {
             )}
 
             {monograph.provenance.length > 0 && (
-              <div className="vad-stack" style={{ marginTop: 16 }}>
-                <h3>Trazabilidad por sección</h3>
-                <div
-                  className="vad-table-wrapper"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Procedencia de datos"
-                  style={
-                    {
-                      "--label-1": '"Fuente"',
-                      "--label-2": '"Sección origen"',
-                      "--label-3": '"Ruta"',
-                      "--label-4": '"Método"',
-                    } as React.CSSProperties
-                  }
-                >
-                  <table className="vad-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Fuente</th>
-                        <th scope="col">Sección origen</th>
-                        <th scope="col">Ruta</th>
-                        <th scope="col">Método</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {monograph.provenance.map((prov, idx) => (
-                        <tr key={idx}>
-                          <td>
-                            <code className="vad-code">{prov.sourceId}</code>
-                          </td>
-                          <td>{prov.sourceSection ?? "—"}</td>
-                          <td>
-                            <code className="vad-code">{prov.path}</code>
-                          </td>
-                          <td>{textMetaOrFallback(EXTRACTION_METHOD_META, prov.extractionMethod)}</td>
+              <details className="vad-provenance-details vad-stack--mt-16">
+                <summary className="vad-provenance-summary">
+                  <span className="vad-accordion-title-group">
+                    <ClipboardText size={16} aria-hidden="true" />
+                    <span className="tabular-nums">
+                      Trazabilidad por sección ({monograph.provenance.length})
+                    </span>
+                  </span>
+                  <CaretDown size={16} aria-hidden="true" className="vad-accordion-chevron" />
+                </summary>
+                <div className="vad-provenance-body">
+                  <div
+                    className="vad-table-wrapper"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Procedencia de datos"
+                    style={
+                      {
+                        "--label-1": '"Fuente"',
+                        "--label-2": '"Sección origen"',
+                        "--label-3": '"Ruta"',
+                        "--label-4": '"Método"',
+                      } as React.CSSProperties
+                    }
+                  >
+                    <table className="vad-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Fuente</th>
+                          <th scope="col">Sección origen</th>
+                          <th scope="col">Ruta</th>
+                          <th scope="col">Método</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {monograph.provenance.map((prov, idx) => (
+                          <tr key={idx}>
+                            <td>
+                              <code className="vad-code">{prov.sourceId}</code>
+                            </td>
+                            <td>{prov.sourceSection ?? "—"}</td>
+                            <td>
+                              <code className="vad-code">{prov.path}</code>
+                            </td>
+                            <td>
+                              {textMetaOrFallback(EXTRACTION_METHOD_META, prov.extractionMethod)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
+              </details>
             )}
           </section>
         </div>

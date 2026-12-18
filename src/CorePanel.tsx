@@ -39,15 +39,15 @@ export default function CorePanel() {
     <p role="status">{busy === "login" ? "Completa el acceso en el navegador externo." : label}</p>
     {view && !view.configured && <p>La API de desarrollo aún no está configurada. El diagnóstico local sigue disponible.</p>}
     <div className="flex flex-wrap gap-3">
-      {!view?.signedIn && <button disabled={!!busy || !view?.configured} onClick={() => void act("login", async () => { await beginLogin(); setAccounts(await completeLogin()); })}>Iniciar sesión</button>}
-      {busy === "login" && <button onClick={() => void cancelLogin().catch(() => setError(true))}>Cancelar acceso</button>}
+      {!view?.signedIn && <button type="button" disabled={!!busy || !view?.configured} onClick={() => void act("login", async () => { await beginLogin(); setAccounts(await completeLogin()); })}>Iniciar sesión</button>}
+      {busy === "login" && <button type="button" onClick={() => void cancelLogin().catch(() => setError(true))}>Cancelar acceso</button>}
       {view?.signedIn && <>
-        <button disabled={!!busy} onClick={() => void act("accounts", async () => setAccounts(await listAccounts()))}>Elegir cuenta</button>
-        <button disabled={!!busy || !view.accountId || !view.configured} onClick={() => void act("sync", syncNow)}>Sincronizar ahora</button>
+        <button type="button" disabled={!!busy} onClick={() => void act("accounts", async () => setAccounts(await listAccounts()))}>Elegir cuenta</button>
+        <button type="button" disabled={!!busy || !view.accountId || !view.configured} onClick={() => void act("sync", syncNow)}>Sincronizar ahora</button>
       </>}
-      {view?.configured && <button disabled={!!busy} onClick={() => void act("logout", async () => { await logout(); setAccounts([]); })}>Cerrar sesión local</button>}
+      {view?.configured && <button type="button" disabled={!!busy} onClick={() => void act("logout", async () => { await logout(); setAccounts([]); })}>Cerrar sesión local</button>}
     </div>
-    {accounts.length > 0 && <ul className="space-y-2">{accounts.map(account => <li key={account.id}><button disabled={!!busy || account.status !== "active"} onClick={() => void act("activate", async () => { await activateAccount(account.id); setAccounts([]); })}>{account.displayName}{account.id === view?.accountId ? " · Actual" : ""}</button></li>)}</ul>}
+    {accounts.length > 0 && <ul className="space-y-2">{accounts.map(account => <li key={account.id}><button type="button" disabled={!!busy || account.status !== "active"} onClick={() => void act("activate", async () => { await activateAccount(account.id); setAccounts([]); })}>{account.displayName}{account.id === view?.accountId ? " · Actual" : ""}</button></li>)}</ul>}
     {outbox && <dl className="grid gap-3 sm:grid-cols-3">
       <div><dt>Pendientes</dt><dd>{outbox.pending + outbox.retryable + outbox.unknown + outbox.inFlight}</dd></div>
       <div><dt>Conflictos</dt><dd>{outbox.conflicts}</dd></div>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
@@ -34,6 +34,7 @@ export default function InventoryQuickRestockModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const [saving, setSaving] = useState(false);
+  const qtyInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open || !item) return;
@@ -91,6 +92,7 @@ export default function InventoryQuickRestockModal({
       title={item ? `Ingresar stock · ${item.name}` : "Ingresar stock"}
       closedBy="closerequest"
       maxWidth={480}
+      initialFocusRef={qtyInputRef}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)} noValidate>
         {submitError && (
@@ -102,11 +104,11 @@ export default function InventoryQuickRestockModal({
         <div className="field">
           <label htmlFor="inv-restock-qty">Cantidad a ingresar</label>
           <input
+            ref={qtyInputRef}
             id="inv-restock-qty"
             type="number"
             min={1}
             step={1}
-            autoFocus
             value={qty}
             aria-invalid={Boolean(errors.qty)}
             aria-describedby={errors.qty ? "inv-restock-qty-err" : undefined}

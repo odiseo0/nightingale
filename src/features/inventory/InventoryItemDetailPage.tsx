@@ -83,6 +83,7 @@ export default function InventoryItemDetailPage() {
 
   const generation = useRef(0);
   const syncAttemptedRef = useRef(false);
+  const archiveCancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     syncAttemptedRef.current = false;
@@ -665,8 +666,9 @@ export default function InventoryItemDetailPage() {
         open={archiveConfirmOpen}
         title="Archivar artículo de inventario"
         alert
+        initialFocusRef={archiveCancelRef}
         maxWidth={440}
-        onClose={() => setArchiveConfirmOpen(false)}
+        onClose={() => { if (!busy) setArchiveConfirmOpen(false); }}
       >
         <p className="muted">
           «{item.name}» dejará de mostrarse en el tablero diario y en nuevos pedidos, pero conservará
@@ -674,6 +676,7 @@ export default function InventoryItemDetailPage() {
         </p>
         <div className="dialog-actions">
           <button
+            ref={archiveCancelRef}
             type="button"
             className="btn"
             disabled={busy}

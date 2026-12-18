@@ -118,6 +118,13 @@ export default function BookingForm({
   const serviceSelectRef = useRef<HTMLSelectElement>(null);
   const dateInputRef = useRef<HTMLButtonElement>(null);
   const endInputRef = useRef<HTMLButtonElement>(null);
+  const discardSafeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirmDiscard) {
+      discardSafeBtnRef.current?.focus({ preventScroll: true });
+    }
+  }, [confirmDiscard]);
 
   const defaultEndFor = useCallback((start: string, duration: number) => {
     const computed = computeEndClock(start, duration);
@@ -662,7 +669,7 @@ export default function BookingForm({
         <div className="booking-discard-bar" role="alertdialog" aria-label="¿Descartar esta cita?">
           <span>¿Descartar los datos de esta cita?</span>
           <div className="toolbar">
-            <button type="button" className="btn btn--primary" onClick={onCancelDiscard}>
+            <button ref={discardSafeBtnRef} type="button" className="btn btn--primary" onClick={onCancelDiscard}>
               Seguir editando
             </button>
             <button type="button" className="btn" onClick={onConfirmDiscard}>

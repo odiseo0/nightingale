@@ -40,8 +40,8 @@ export default function DevelopmentPage() {
   }
 
   return (
-    <div className="dev-panel" style={{ maxWidth: 768 }}>
-      <p style={{ marginBottom: 12 }}>
+    <div className="dev-panel dev-panel--narrow">
+      <p className="dev-panel-back">
         <Link className="btn" to="/agenda">Volver a la agenda</Link>
       </p>
       <section aria-labelledby="diagnostics-heading" className="space-y-4">

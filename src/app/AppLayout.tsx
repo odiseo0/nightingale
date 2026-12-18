@@ -421,7 +421,7 @@ export default function AppLayout() {
             )}
             <strong>{breadcrumb.current}</strong>
           </nav>
-          <div className="toolbar" style={{ gap: 8 }}>
+          <div className="toolbar">
             <button
               ref={paletteTriggerRef}
               type="button"
@@ -657,7 +657,7 @@ export default function AppLayout() {
           Estás en <strong>{breadcrumb.current}</strong>. La navegación muestra solo superficies funcionales;
           el diagnóstico técnico vive fuera del trabajo diario en Desarrollo.
         </p>
-        <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+        <ul className="help-list">
           <li>Agenda: día, semana y mes de citas con detalle y acciones del ciclo.</li>
           <li>Pacientes: directorio, ficha administrativa, registro y registro clínico.</li>
           {canReadInventory && (

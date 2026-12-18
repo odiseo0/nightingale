@@ -277,7 +277,7 @@ export default function InventoryCatalogSettingsModal({
             </form>
 
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Listado de ubicaciones">
-              <table className="data-table">
+              <table className="data-table data-table--cards">
                 <thead>
                   <tr>
                     <th scope="col">Ubicación</th>
@@ -299,10 +299,10 @@ export default function InventoryCatalogSettingsModal({
                           <div>{loc.name}</div>
                           {loc.description && <div className="small muted">{loc.description}</div>}
                         </th>
-                        <td>
+                        <td data-label="Estado">
                           <CatalogStatusBadge status={loc.status} />
                         </td>
-                        <td>
+                        <td data-label="Acciones">
                           <div className="group">
                             <button
                               type="button"
@@ -406,7 +406,7 @@ export default function InventoryCatalogSettingsModal({
             </form>
 
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Listado de proveedores">
-              <table className="data-table">
+              <table className="data-table data-table--cards">
                 <thead>
                   <tr>
                     <th scope="col">Proveedor</th>
@@ -431,11 +431,11 @@ export default function InventoryCatalogSettingsModal({
                             <div>{sup.name}</div>
                             {sup.email && <div className="small muted">{sup.email}</div>}
                           </th>
-                          <td className="num">{phoneText}</td>
-                          <td>
+                          <td className="num" data-label="WhatsApp">{phoneText}</td>
+                          <td data-label="Estado">
                             <CatalogStatusBadge status={sup.status} />
                           </td>
-                          <td>
+                          <td data-label="Acciones">
                             <div className="group">
                               <button
                                 type="button"

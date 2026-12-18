@@ -130,7 +130,7 @@ export default function SettingsPanel() {
             <button type="submit">Guardar política con conexión</button>
           </fieldset>
         </form>
-        <button disabled={busy} onClick={() => void act(() => setAccountStatus({ expectedVersion: account.version, status: account.status === "active" ? "inactive" : "active" }))}>{account.status === "active" ? "Desactivar cuenta con conexión" : "Activar cuenta con conexión"}</button>
+        <button type="button" disabled={busy} onClick={() => void act(() => setAccountStatus({ expectedVersion: account.version, status: account.status === "active" ? "inactive" : "active" }))}>{account.status === "active" ? "Desactivar cuenta con conexión" : "Activar cuenta con conexión"}</button>
       </> : <p>Los datos de cuenta son de solo lectura para este acceso.</p>}
     </>}
     {screen && <form key={`preferences-${account?.accountId ?? "selected"}-${screen.preferences.theme}-${screen.preferences.servicesShowInactive}`} onSubmit={savePreferences}>

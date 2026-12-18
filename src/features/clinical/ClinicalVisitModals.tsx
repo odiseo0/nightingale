@@ -69,6 +69,7 @@ export function ClinicalNoteModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const validEncounters = useMemo(
     () =>
@@ -193,6 +194,7 @@ export function ClinicalNoteModal({
       onClose={requestNoteClose}
       maxWidth={540}
       title={isEditing ? "Corregir nota clínica" : "Nueva nota clínica"}
+      initialFocusRef={bodyTextareaRef}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
         {!isEditing && canReadEncounters && validEncounters.length > 0 && (
@@ -215,12 +217,12 @@ export function ClinicalNoteModal({
         <label className="field">
           <span>Nota clínica</span>
           <textarea
+            ref={bodyTextareaRef}
             rows={5}
             maxLength={4000}
             value={body}
             onChange={(e) => setBody(e.target.value)}
             placeholder="Escribe la evolución, observación o seguimiento clínico"
-            autoFocus
             required
           />
         </label>
@@ -339,6 +341,7 @@ export function ClinicalEncounterModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const reasonInputRef = useRef<HTMLInputElement>(null);
   const currentRef = useRef(current);
   currentRef.current = current;
   const professionalsRef = useRef(professionals);
@@ -631,6 +634,7 @@ export function ClinicalEncounterModal({
       }}
       maxWidth={680}
       title={isEditing ? "Corregir atención clínica" : "Registrar atención clínica"}
+      initialFocusRef={reasonInputRef}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
         {activeAllergies.length > 0 && (
@@ -738,12 +742,12 @@ export function ClinicalEncounterModal({
                 Motivo <small>(opcional)</small>
               </span>
               <input
+                ref={reasonInputRef}
                 type="text"
                 maxLength={3000}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Motivo principal de la consulta"
-                autoFocus
               />
             </label>
 

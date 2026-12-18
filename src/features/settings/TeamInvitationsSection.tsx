@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import Modal from "../../components/primitives/Modal";
 import {
   createInvitation,
@@ -35,6 +35,7 @@ export default function TeamInvitationsSection({
   const [sending, setSending] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState<AccountInvitation | null>(null);
+  const revokeCancelRef = useRef<HTMLButtonElement>(null);
 
   async function submitInvitation(userId: string) {
     if (sending) return;
@@ -190,8 +191,9 @@ export default function TeamInvitationsSection({
       <Modal
         open={confirmRevoke !== null}
         title="Revocar invitación"
-        onClose={() => setConfirmRevoke(null)}
+        onClose={() => { if (!revoking) setConfirmRevoke(null); }}
         alert
+        initialFocusRef={revokeCancelRef}
         maxWidth={460}
       >
         <p className="muted">
@@ -199,6 +201,7 @@ export default function TeamInvitationsSection({
         </p>
         <div className="dialog-actions">
           <button
+            ref={revokeCancelRef}
             type="button"
             className="btn"
             disabled={revoking}

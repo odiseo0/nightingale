@@ -1,8 +1,25 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, BookOpenText, Package } from "@phosphor-icons/react";
+import {
+  ArrowLeft,
+  BookOpenText,
+  Buildings,
+  CalendarBlank,
+  CircleNotch,
+  Factory,
+  FileText,
+  Fingerprint,
+  LinkSimple,
+  Package,
+  SealCheck,
+  Tag,
+} from "@phosphor-icons/react";
 import { getVademecumProduct, type ProductResponse } from "../../shared/api/vademecum";
-import { VademecumCatalogBanner, VademecumErrorCard } from "./VademecumCatalogBanner";
+import {
+  VademecumCatalogBanner,
+  VademecumErrorCard,
+  VademecumLinkStatusIcon,
+} from "./VademecumCatalogBanner";
 import {
   INGREDIENT_LINK_STATUS_META,
   INGREDIENT_RESOLUTION_META,
@@ -83,7 +100,8 @@ export default function VademecumProductPage() {
     return (
       <div className="vad-page">
         <div className="vad-loading" role="status" aria-live="polite">
-          Cargando ficha de registro sanitario…
+          <CircleNotch size={18} aria-hidden="true" className="spin" />
+          <span>Cargando ficha de registro sanitario…</span>
         </div>
       </div>
     );
@@ -111,53 +129,97 @@ export default function VademecumProductPage() {
       <VademecumCatalogBanner catalog={catalog} />
 
       <header className="vad-monograph-hero">
-        <div className="vad-monograph-hero__badges">
-          <span className="badge" data-tone="blue">
-            <Package size={14} aria-hidden="true" />
-            <span>Registro sanitario venezolano</span>
+        <div className="vad-monograph-hero__main">
+          <span className="vad-hero-emblem" aria-hidden="true">
+            <Package size={24} />
           </span>
-          <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>{linkMeta.label}</span>
-          <span className="badge" data-tone={badgeDataTone(resolutionMeta.tone)}>
-            {resolutionMeta.label}
-          </span>
+          <div className="vad-monograph-hero__copy">
+            <div className="vad-monograph-hero__badges">
+              <span className="badge" data-tone="blue">
+                <Package size={14} aria-hidden="true" />
+                <span>Registro sanitario venezolano</span>
+              </span>
+              <span className="badge" data-tone={badgeDataTone(linkMeta.tone)}>
+                <VademecumLinkStatusIcon status={product.ingredientLinkStatus} />
+                <span>{linkMeta.label}</span>
+              </span>
+              <span className="badge" data-tone={badgeDataTone(resolutionMeta.tone)}>
+                <Tag size={14} aria-hidden="true" />
+                <span>{resolutionMeta.label}</span>
+              </span>
+            </div>
+            <h1 className="vad-hero-title">{product.name}</h1>
+            <p className="vad-hero-subtitle">
+              Principio activo declarado: <strong>{product.activeIngredientText || "—"}</strong>
+            </p>
+          </div>
         </div>
-        <h1 className="page-heading">{product.name}</h1>
-        <p className="muted">
-          Principio activo declarado: <strong>{product.activeIngredientText || "—"}</strong>
-        </p>
       </header>
 
       <div className="vad-product-grid">
         <section className="vad-section" aria-label="Datos del registro sanitario">
-          <h2>Registro sanitario</h2>
+          <div className="vad-section-head">
+            <div className="vad-section-head__title-group">
+              <span className="vad-section-icon vad-section-icon--blue" aria-hidden="true">
+                <SealCheck size={18} />
+              </span>
+              <div className="vad-section-head__text">
+                <h2>Registro sanitario</h2>
+              </div>
+            </div>
+          </div>
           <dl className="vad-dl">
             <div>
-              <dt>Número de registro</dt>
+              <dt className="vad-dl-term">
+                <Fingerprint size={14} aria-hidden="true" />
+                <span>Número de registro</span>
+              </dt>
               <dd className="tabular-nums">
                 <code className="vad-code">{product.registrationNumber}</code>
               </dd>
             </div>
             <div>
-              <dt>Fecha de aprobación</dt>
+              <dt className="vad-dl-term">
+                <CalendarBlank size={14} aria-hidden="true" />
+                <span>Fecha de aprobación</span>
+              </dt>
               <dd className="tabular-nums">{formatVademecumDate(product.approvedAt)}</dd>
             </div>
             <div>
-              <dt>Válido hasta</dt>
+              <dt className="vad-dl-term">
+                <CalendarBlank size={14} aria-hidden="true" />
+                <span>Válido hasta</span>
+              </dt>
               <dd className="tabular-nums">{formatVademecumDate(product.validUntil)}</dd>
             </div>
             <div>
-              <dt>Representante</dt>
+              <dt className="vad-dl-term">
+                <Buildings size={14} aria-hidden="true" />
+                <span>Representante</span>
+              </dt>
               <dd>{product.representative || "—"}</dd>
             </div>
             <div>
-              <dt>Fabricante</dt>
+              <dt className="vad-dl-term">
+                <Factory size={14} aria-hidden="true" />
+                <span>Fabricante</span>
+              </dt>
               <dd>{product.manufacturer ?? "No especificado"}</dd>
             </div>
           </dl>
         </section>
 
         <section className="vad-section" aria-label="Vinculación con monografías">
-          <h2>Vinculación farmacológica</h2>
+          <div className="vad-section-head">
+            <div className="vad-section-head__title-group">
+              <span className="vad-section-icon vad-section-icon--blue" aria-hidden="true">
+                <LinkSimple size={18} />
+              </span>
+              <div className="vad-section-head__text">
+                <h2>Vinculación farmacológica</h2>
+              </div>
+            </div>
+          </div>
 
           <div className="vad-stack">
             <div>
@@ -216,7 +278,16 @@ export default function VademecumProductPage() {
 
       {product.productReference && (
         <section className="vad-section" aria-label="Referencia documental del producto">
-          <h2>Referencia documental del producto</h2>
+          <div className="vad-section-head">
+            <div className="vad-section-head__title-group">
+              <span className="vad-section-icon vad-section-icon--neutral" aria-hidden="true">
+                <FileText size={18} />
+              </span>
+              <div className="vad-section-head__text">
+                <h2>Referencia documental del producto</h2>
+              </div>
+            </div>
+          </div>
           <dl className="vad-dl">
             <div>
               <dt>Alcance</dt>
@@ -229,7 +300,7 @@ export default function VademecumProductPage() {
           </dl>
 
           {product.productReference.monographIds.length > 0 && (
-            <div className="vad-stack" style={{ marginTop: 12 }}>
+            <div className="vad-stack vad-stack--mt-12">
               <h3>Monografías referenciadas</h3>
               <div className="vad-chip-row">
                 {product.productReference.monographIds.map((mid) => (
@@ -243,7 +314,7 @@ export default function VademecumProductPage() {
           )}
 
           {product.productReference.sources.length > 0 && (
-            <div className="vad-stack" style={{ marginTop: 12 }}>
+            <div className="vad-stack vad-stack--mt-12">
               <h3>Fuentes de referencia</h3>
               {product.productReference.sources.map((src, idx) => (
                 <article key={`${src.title}-${idx}`} className="vad-subcard">

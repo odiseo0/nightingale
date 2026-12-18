@@ -59,6 +59,7 @@ export default function InventoryRestockPage() {
   const [copyFallbackText, setCopyFallbackText] = useState<string | null>(null);
 
   const generation = useRef(0);
+  const cancelOrderSafeRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
     const req = ++generation.current;
@@ -478,14 +479,15 @@ export default function InventoryRestockPage() {
         open={cancelTarget !== null}
         title="Cancelar orden de reposición"
         alert
+        initialFocusRef={cancelOrderSafeRef}
         maxWidth={440}
-        onClose={() => setCancelTarget(null)}
+        onClose={() => { if (!busy) setCancelTarget(null); }}
       >
         <p className="muted">
           Esta orden pasará a estado cancelado y no sumará existencias al inventario.
         </p>
         <div className="dialog-actions">
-          <button type="button" className="btn" disabled={busy} onClick={() => setCancelTarget(null)}>
+          <button ref={cancelOrderSafeRef} type="button" className="btn" disabled={busy} onClick={() => setCancelTarget(null)}>
             Mantener orden
           </button>
           <button

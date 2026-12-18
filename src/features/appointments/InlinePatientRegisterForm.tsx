@@ -97,6 +97,16 @@ export default function InlinePatientRegisterForm({
   const contactGeneration = useRef(0);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const discardSafeBtnRef = useRef<HTMLButtonElement>(null);
+  const orphanSafeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (confirmDiscard) {
+      discardSafeBtnRef.current?.focus({ preventScroll: true });
+    } else if (confirmLeaveOrphan) {
+      orphanSafeBtnRef.current?.focus({ preventScroll: true });
+    }
+  }, [confirmDiscard, confirmLeaveOrphan]);
 
   const hasDraftChanges =
     fullName.trim() !== initialPrefill.fullName ||
@@ -467,7 +477,7 @@ export default function InlinePatientRegisterForm({
         <fieldset className="booking-fields">
           <legend>Responsable</legend>
           <div className="toolbar" role="radiogroup" aria-label="Origen del responsable">
-            <label className="badge" style={{ cursor: "pointer" }}>
+            <label className="badge badge--interactive">
               <input
                 type="radio"
                 name="inline-contact-mode"
@@ -479,7 +489,7 @@ export default function InlinePatientRegisterForm({
               />
               Nuevo contacto
             </label>
-            <label className="badge" style={{ cursor: "pointer" }}>
+            <label className="badge badge--interactive">
               <input
                 type="radio"
                 name="inline-contact-mode"
@@ -548,8 +558,8 @@ export default function InlinePatientRegisterForm({
                     if (!contact) return null;
                     const label = `${contact.fullName}${contact.phone ? ` · ${contact.phoneCode ?? ""} ${contact.phone}` : ""}`;
                     return (
-                      <li key={contact.contactPersonId} style={{ padding: "8px 10px" }}>
-                        <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}>
+                      <li key={contact.contactPersonId} className="booking-match-option-item">
+                        <label className="booking-match-option-label">
                           <input
                             type="radio"
                             name="inline-existing-contact"
@@ -619,7 +629,7 @@ export default function InlinePatientRegisterForm({
         <div className="booking-discard-bar" role="alertdialog" aria-label="¿Descartar esta cita?">
           <span>¿Descartar los datos ingresados?</span>
           <div className="toolbar">
-            <button type="button" className="btn btn--primary" onClick={onCancelDiscard}>
+            <button ref={discardSafeBtnRef} type="button" className="btn btn--primary" onClick={onCancelDiscard}>
               Seguir editando
             </button>
             <button type="button" className="btn" onClick={onConfirmDiscard}>
@@ -632,6 +642,7 @@ export default function InlinePatientRegisterForm({
           <span>La ficha del menor ya quedó guardada en este equipo sin contacto responsable.</span>
           <div className="toolbar">
             <button
+              ref={orphanSafeBtnRef}
               type="button"
               className="btn btn--primary"
               onClick={() => setConfirmLeaveOrphan(false)}

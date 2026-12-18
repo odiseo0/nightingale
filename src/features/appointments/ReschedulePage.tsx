@@ -26,6 +26,7 @@ export default function ReschedulePage() {
 
   const dirtyRef = useRef(false);
   const savedRef = useRef(false);
+  const blockerSafeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!appointmentId) return;
@@ -168,6 +169,7 @@ export default function ReschedulePage() {
         open={blocker.state === "blocked"}
         onClose={() => blocker.reset?.()}
         alert
+        initialFocusRef={blockerSafeBtnRef}
         labelledBy="descartar-reprog"
       >
         <h2 id="descartar-reprog">Cambios sin guardar</h2>
@@ -175,7 +177,7 @@ export default function ReschedulePage() {
           Si sales ahora, el nuevo horario elegido no se guardará.
         </p>
         <div className="form-actions">
-          <button type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
+          <button ref={blockerSafeBtnRef} type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
             Seguir editando
           </button>
           <button type="button" className="btn" onClick={() => blocker.proceed?.()}>

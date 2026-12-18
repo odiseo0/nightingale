@@ -218,6 +218,16 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const growthPanel = readFileSync("src/features/clinical/ClinicalGrowthPanel.tsx", "utf8");
   const syncReview = readFileSync("src/features/sync/SyncReviewPage.tsx", "utf8");
   const accessPage = readFileSync("src/features/identity/AccessPage.tsx", "utf8");
+  const diagnosticsPage = readFileSync("src/features/diagnostics/DiagnosticsPage.tsx", "utf8");
+  const appointmentList = readFileSync("src/features/appointments/AppointmentListPage.tsx", "utf8");
+  const clinicalVisitModals = readFileSync("src/features/clinical/ClinicalVisitModals.tsx", "utf8");
+  const inventoryItemModal = readFileSync("src/features/inventory/InventoryItemModal.tsx", "utf8");
+  const inventoryQuickRestockModal = readFileSync("src/features/inventory/InventoryQuickRestockModal.tsx", "utf8");
+  const inventoryCatalogModal = readFileSync("src/features/inventory/InventoryCatalogSettingsModal.tsx", "utf8");
+  const inventoryTemplatesModal = readFileSync("src/features/inventory/InventoryTemplatesModal.tsx", "utf8");
+  const vademecumPage = readFileSync("src/features/vademecum/VademecumPage.tsx", "utf8");
+  const vademecumMonographPage = readFileSync("src/features/vademecum/VademecumMonographPage.tsx", "utf8");
+  const vademecumSafetyPanel = readFileSync("src/features/vademecum/VademecumSafetyPanel.tsx", "utf8");
   const devicesPage = readFileSync("src/features/settings/DevicesSettingsPage.tsx", "utf8");
   const scheduleSettings = readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8");
   const servicesPage = readFileSync("src/features/services/ServicesPage.tsx", "utf8");
@@ -271,6 +281,26 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(teamSettings, /data-table--cards/);
   assert.match(itemDetail, /data-table--cards/);
   assert.match(itemRestock, /data-table--cards/);
+  assert.match(appointmentList, /data-table--cards/);
+  assert.match(appointmentList, /role="region"/);
+  assert.match(appointmentList, /data-label="Fecha"/);
+  assert.match(appointmentList, /data-label="Intervalo"/);
+  assert.match(appointmentList, /data-label="Paciente"/);
+  assert.match(appointmentList, /data-label="Servicio"/);
+  assert.match(appointmentList, /data-label="Estado"/);
+
+  assert.match(palette, /palette-item/);
+  assert.doesNotMatch(palette, /style=\{\{/);
+  assert.match(inventoryCatalogModal, /data-table--cards/);
+  assert.match(inventoryTemplatesModal, /data-table--cards/);
+  for (const modalSource of [clinicalVisitModals, inventoryItemModal, inventoryQuickRestockModal]) {
+    assert.match(modalSource, /initialFocusRef=/);
+    assert.doesNotMatch(modalSource, /\bautoFocus\b/);
+  }
+
+  for (const source of [layout, diagnosticsPage, accessPage, syncReview, appointmentList]) {
+    assert.doesNotMatch(source, /style=\{\{/);
+  }
 
   assert.match(cycleCount, /data-label="Sistema"/);
   assert.match(cycleCount, /data-label="Conteo físico"/);
@@ -314,6 +344,37 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(css, /\.modal:not\(\.modal--shell\) > form > \.form-actions/);
   assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overflow:\s*hidden/);
   assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overscroll-behavior:\s*contain/);
+  assert.match(css, /@media print[\s\S]*\.ng-toast-stack/);
+  assert.match(css, /\.modal\[role="alertdialog"\]\s+\.modal-footer\s*>\s*\.btn--primary/);
+  assert.equal(
+    (css.match(/@media\s*\(min-width:\s*44\.0625rem\)\s*and\s*\(max-width:\s*63\.9375rem\)\s*\{\s*\.settings-mobile-strip/g) ?? []).length,
+    1,
+  );
+  assert.match(vademecumPage, /<h1 className="page-heading">Vademecum<\/h1>/);
+  assert.doesNotMatch(vademecumPage, /Vademecum venezolano/);
+  assert.doesNotMatch(vademecumPage, /vad-monograph-grid|vad-monograph-card/);
+  assert.match(vademecumPage, /const atcCode = item\.atc\.code\.trim\(\)/);
+  assert.match(vademecumPage, /\{atcCode &&/);
+  assert.match(vademecumPage, /filterDistinctAliases/);
+  assert.match(vademecumPage, /formatMonographIdLabel/);
+  assert.match(vademecumPage, /vad-nowrap/);
+  assert.match(css, /\.vad-nowrap\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(vademecumMonographPage, /vad-hero-metrics/);
+  assert.match(vademecumMonographPage, /isRedundantPopulationNote/);
+  assert.match(vademecumMonographPage, /setProducts\(\[\]\)/);
+  assert.match(vademecumMonographPage, /setProductsTotal\(0\)/);
+  assert.match(vademecumMonographPage, /prefers-reduced-motion:\s*reduce/);
+  assert.doesNotMatch(vademecumMonographPage, /\bShieldCheck\b/);
+  assert.doesNotMatch(vademecumSafetyPanel, /\bShieldCheck\b/);
+  for (const iconName of ["Atom", "UsersThree", "Prescription", "ShieldWarning", "Flask"]) {
+    assert.match(vademecumMonographPage, new RegExp(`\\b${iconName}\\b`));
+  }
+
+  assert.match(css, /\.vad-table thead th[\s\S]*?text-align:\s*start;/);
+  assert.match(css, /@media \(min-width: 48rem\)\s*\{\s*\.vad-population-grid\s*\{\s*grid-template-columns:\s*repeat\(2,/);
+  assert.match(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-surface-secondary\)/);
+  assert.doesNotMatch(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-status-success/);
+  assert.match(css, /@media print[\s\S]*\.vad-toc/);
   assert.doesNotMatch(css, /font-size:\s*(11|13|14|15)px/);
   assert.doesNotMatch(css, /#fff\b|#ffffff\b/i);
 });

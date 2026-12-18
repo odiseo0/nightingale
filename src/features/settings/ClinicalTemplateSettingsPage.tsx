@@ -69,6 +69,7 @@ export default function ClinicalTemplateSettingsPage() {
   const [editorError, setEditorError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busyRef = useRef(false);
+  const retireCancelRef = useRef<HTMLButtonElement>(null);
   const formId = useId();
 
   const loadCatalog = useCallback(async () => {
@@ -624,8 +625,9 @@ export default function ClinicalTemplateSettingsPage() {
       <Modal
         open={Boolean(retireRow)}
         title="Retirar plantilla clínica"
-        onClose={() => setRetireRow(null)}
+        onClose={() => { if (!saving) setRetireRow(null); }}
         alert
+        initialFocusRef={retireCancelRef}
         maxWidth={500}
       >
         <p className="muted">
@@ -633,6 +635,7 @@ export default function ClinicalTemplateSettingsPage() {
         </p>
         <div className="dialog-actions">
           <button
+            ref={retireCancelRef}
             type="button"
             className="btn"
             disabled={saving}

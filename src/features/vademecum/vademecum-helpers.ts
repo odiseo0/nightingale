@@ -274,3 +274,141 @@ export function monographDetailUrl(monographId: string): string {
 export function productDetailUrl(registrationNumber: string): string {
   return `/vademecum/producto?registro=${encodeURIComponent(registrationNumber)}`;
 }
+
+const REDUNDANT_POPULATION_NOTES = new Set([
+  "nr",
+  "no recomendado",
+  "sin ajuste",
+  "eval. r/b",
+  "evaluar r/b",
+  "contraindicado",
+  "sin datos",
+  "ajuste de dosis",
+  "requiere ajuste",
+  "requiere revisión",
+]);
+
+/**
+ * Hides redundant short chips (e.g. "NR", "Sin ajuste", "Eval. R/B") when the
+ * status badge already communicates the same label, preserving caveats such as
+ * trimester specifics ("1T, 2T, 3T: Eval. R/B").
+ */
+export function isRedundantPopulationNote(
+  status: PopulationStatus,
+  rawLabel: string,
+): boolean {
+  const normalized = rawLabel.trim().toLowerCase();
+  if (!normalized) return true;
+  const statusLabel = POPULATION_STATUS_META[status]?.label.trim().toLowerCase();
+  if (statusLabel && normalized === statusLabel) return true;
+  return REDUNDANT_POPULATION_NOTES.has(normalized);
+}
+
+/**
+ * Converts shouting ALL-CAPS SISMED alias strings to calm sentence case while
+ * preserving mixed-case labels.
+ */
+export function formatAliasLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed === trimmed.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(trimmed)) {
+    return trimmed.charAt(0) + trimmed.slice(1).toLowerCase();
+  }
+  return trimmed;
+}
+
+/**
+ * Formats SISMED aliases and deduplicates case-insensitively while keeping
+ * the first occurrence order so chips and React keys never collide.
+ */
+export function normalizeUniqueAliases(aliases: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of aliases) {
+    const formatted = formatAliasLabel(raw);
+    if (!formatted) continue;
+    const key = formatted.toLocaleLowerCase("es");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(formatted);
+  }
+  return out;
+}
+
+const NUMBER_FORMATTER = new Intl.NumberFormat("es-ES");
+const COMBINING_MARKS_PATTERN = /[\u0300-\u036f]/g;
+const UPPERCASE_ABBREV_PATTERN =
+  /\b(c\.a\.?|s\.a\.s\.?|s\.a\.?|s\.r\.l\.?|r\.l\.?|u\.i\.?)\b/gi;
+
+/**
+ * Formats integer catalog counts with locale grouping (`es-ES`).
+ */
+export function formatVademecumNumber(value: number): string {
+  return NUMBER_FORMATTER.format(value);
+}
+
+/**
+ * Normalizes a string (NFKD, diacritics removed, collapsed whitespace, lowercase)
+ * to compare terms regardless of casing or accents.
+ */
+export function normalizeComparisonKey(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(COMBINING_MARKS_PATTERN, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+/**
+ * Returns normalized unique SISMED aliases excluding any alias identical
+ * (ignoring accents and case) to the primary monograph name.
+ */
+export function filterDistinctAliases(primaryName: string, aliases: string[]): string[] {
+  const primaryKey = normalizeComparisonKey(primaryName);
+  return normalizeUniqueAliases(aliases).filter(
+    (alias) => normalizeComparisonKey(alias) !== primaryKey,
+  );
+}
+
+/**
+ * Returns true when a therapeutic description adds information beyond the
+ * monograph's primary name.
+ */
+export function isDistinctDescription(primaryName: string, description: string): boolean {
+  const trimmed = description.trim();
+  if (!trimmed) return false;
+  return normalizeComparisonKey(trimmed) !== normalizeComparisonKey(primaryName);
+}
+
+/**
+ * Converts a kebab-case `MonographId` slug (e.g. `cloruro-de-sodio`) into
+ * a human-readable Spanish label (`Cloruro de sodio`).
+ */
+export function formatMonographIdLabel(monographId: string): string {
+  const words = monographId.trim().replace(/-/g, " ").replace(/\s+/g, " ");
+  if (!words) return monographId;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Calms pure ALL-CAPS sanitary registry strings while preserving mixed-case
+ * product names, multi-ingredient lists, and legal/pharma acronyms.
+ */
+export function formatRegistryText(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/[a-záéíóúñü]/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return trimmed
+    .split(/\s+-\s+/)
+    .map((segment) =>
+      formatAliasLabel(segment).replace(UPPERCASE_ABBREV_PATTERN, (match) =>
+        match.toUpperCase(),
+      ),
+    )
+    .filter(Boolean)
+    .join(" · ");
+}

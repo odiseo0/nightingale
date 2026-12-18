@@ -180,7 +180,7 @@ export default function AgendaEditor() {
           {row.provisional && <em> (provisional)</em>}
           <Changes ops={row.operations} />
           <span className="flex gap-2">
-            <button disabled={busy} onClick={() => toggleRule(row, state.status === "active" ? "inactive" : "active")}>
+            <button type="button" disabled={busy} onClick={() => toggleRule(row, state.status === "active" ? "inactive" : "active")}>
               {state.status === "active" ? "Desactivar" : "Activar"}
             </button>
           </span>
@@ -198,7 +198,7 @@ export default function AgendaEditor() {
           {state.localDate} · {state.kind === "closed" ? "cerrado" : `reemplazo ${minute(state.localStartMinute ?? 0)}–${minute(state.localEndMinute ?? 0)}`}
           {state.status === "inactive" && " · inactiva"}{row.provisional && <em> (provisional)</em>}
           <Changes ops={row.operations} />
-          <button disabled={busy} onClick={() => toggleException(row, state.status === "active" ? "inactive" : "active")}>
+          <button type="button" disabled={busy} onClick={() => toggleException(row, state.status === "active" ? "inactive" : "active")}>
             {state.status === "active" ? "Desactivar" : "Activar"}
           </button>
         </li>
@@ -216,7 +216,7 @@ export default function AgendaEditor() {
           {state.reasonCode ? ` ${reason[state.reasonCode]}` : " motivo no disponible para este acceso"}
           {state.status === "inactive" && " · inactiva"}{row.provisional && <em> (provisional)</em>}
           <Changes ops={row.operations} />
-          <button disabled={busy} onClick={() => toggleBlock(row, state.status === "active" ? "inactive" : "active")}>
+          <button type="button" disabled={busy} onClick={() => toggleBlock(row, state.status === "active" ? "inactive" : "active")}>
             {state.status === "active" ? "Desactivar" : "Activar"}
           </button>
         </li>

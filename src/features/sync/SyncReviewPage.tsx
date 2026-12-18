@@ -137,7 +137,7 @@ export default function SyncReviewPage() {
             const accepted = row?.accepted?.state ?? null;
             const proposed = row?.provisional?.state ?? null;
             return (
-              <li key={review.operationId} className="card card--padded">
+              <li key={review.operationId} className="card card--padded sync-review-card">
                 <p className="text-strong">
                   {review.status === "conflict"
                     ? "Un cambio compartido pide tu decisión"
@@ -164,7 +164,7 @@ export default function SyncReviewPage() {
                   </p>
                 )}
                 {row && accepted && proposed && (
-                  <dl className="fact-grid" style={{ marginTop: 8 }}>
+                  <dl className="fact-grid">
                     <div>
                       <dt>Estado compartido (aceptado)</dt>
                       <dd className="num">
@@ -181,7 +181,7 @@ export default function SyncReviewPage() {
                     </div>
                   </dl>
                 )}
-                <div className="toolbar" style={{ marginTop: 8 }}>
+                <div className="toolbar">
                   {route ? (
                     <>
                       <Link className="btn" to={route}>Ver {entityLabel[review.entityType] ?? "detalle"}</Link>

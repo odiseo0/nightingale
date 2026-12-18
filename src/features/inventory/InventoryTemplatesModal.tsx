@@ -199,7 +199,7 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
         ) : (
           <>
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Vista previa de plantilla">
-              <table className="data-table inv-template-table">
+              <table className="data-table inv-template-table data-table--cards">
                 <thead>
                   <tr>
                     <th scope="col">Artículo</th>
@@ -219,9 +219,9 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
                     pagedItems.map((item) => (
                       <tr key={item.templateItemCode}>
                         <th scope="row">{item.name}</th>
-                        <td>{ITEM_KIND_LABELS[item.itemKind]}</td>
-                        <td>{item.defaultLocationName}</td>
-                        <td className="num">
+                        <td data-label="Naturaleza">{ITEM_KIND_LABELS[item.itemKind]}</td>
+                        <td data-label="Ubicación">{item.defaultLocationName}</td>
+                        <td className="num" data-label="Mín. / Ideal">
                           {item.defaultMinStock} / {item.defaultParLevel}
                         </td>
                       </tr>

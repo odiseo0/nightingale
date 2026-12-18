@@ -68,7 +68,7 @@ export default function ServicesPanel() {
     {screen && <>
       <p>Los cambios locales quedan provisionales hasta que la API los acepte y se descargue su vista.</p>
       {!screen.canManage && <p>Catálogo de solo lectura para este acceso.</p>}
-      <button disabled={busy} onClick={() => void act(syncCatalog, "Se solicitó la sincronización. Revisa el estado de cada cambio.")}>Sincronizar catálogo</button>
+      <button type="button" disabled={busy} onClick={() => void act(syncCatalog, "Se solicitó la sincronización. Revisa el estado de cada cambio.")}>Sincronizar catálogo</button>
       {screen.canManage && <form onSubmit={create}>
         <fieldset disabled={busy || !screen.professionals.some(row => row.accepted)} className="grid gap-3 sm:grid-cols-2">
           <legend>Nuevo servicio</legend>
@@ -107,7 +107,7 @@ export default function ServicesPanel() {
                 <button type="submit">Guardar cambio local</button>
               </fieldset>
             </form>
-            <button disabled={blocked} onClick={() => void act(() => setServiceStatus({ serviceId: service.serviceId, expectedVersion: accepted.version, status: accepted.status === "active" ? "inactive" : "active" }))}>{accepted.status === "active" ? "Desactivar servicio" : "Activar servicio"}</button>
+            <button type="button" disabled={blocked} onClick={() => void act(() => setServiceStatus({ serviceId: service.serviceId, expectedVersion: accepted.version, status: accepted.status === "active" ? "inactive" : "active" }))}>{accepted.status === "active" ? "Desactivar servicio" : "Activar servicio"}</button>
           </>}
           {screen.canManage && !hasOffer && <form onSubmit={event => {
             event.preventDefault(); const data = new FormData(event.currentTarget);
@@ -145,7 +145,7 @@ export default function ServicesPanel() {
               <button type="submit">Guardar oferta local</button>
             </fieldset>
           </form>}
-          {screen.canManage && accepted && <button disabled={blocked} onClick={() => void act(() => setServiceOfferStatus({ professionalId: offer.professionalId, serviceId: offer.serviceId, expectedVersion: accepted.version, status: accepted.status === "active" ? "inactive" : "active" }))}>{accepted.status === "active" ? "Desactivar oferta" : "Activar oferta"}</button>}
+          {screen.canManage && accepted && <button type="button" disabled={blocked} onClick={() => void act(() => setServiceOfferStatus({ professionalId: offer.professionalId, serviceId: offer.serviceId, expectedVersion: accepted.version, status: accepted.status === "active" ? "inactive" : "active" }))}>{accepted.status === "active" ? "Desactivar oferta" : "Activar oferta"}</button>}
         </li>;
       })}</ul>
 

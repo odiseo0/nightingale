@@ -672,7 +672,7 @@ export default function AgendaPage() {
               setJumpOpen(false);
             }
           }}
-          style={{ display: "grid", gap: 12 }}
+          className="stack-grid-12"
         >
           <div className="field-label">
             <label htmlFor="agenda-jump-date">Fecha</label>

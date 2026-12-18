@@ -77,6 +77,14 @@ export default function PatientEditorPage() {
   const dirtyRef = useRef(false);
   const validFromTouchedRef = useRef(false);
   const contactGeneration = useRef(0);
+  const statusCancelBtnRef = useRef<HTMLButtonElement>(null);
+  const blockerSafeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (statusConfirm) {
+      statusCancelBtnRef.current?.focus({ preventScroll: true });
+    }
+  }, [statusConfirm]);
 
   useEffect(() => {
     getAccountView()
@@ -569,7 +577,7 @@ export default function PatientEditorPage() {
             <fieldset className="editor-fieldset">
               <legend className="muted">Responsable</legend>
               <div className="toolbar" role="radiogroup" aria-label="Origen del responsable">
-                <label className="badge" style={{ cursor: "pointer" }}>
+                <label className="badge badge--interactive">
                   <input
                     type="radio"
                     name="contact-mode"
@@ -578,7 +586,7 @@ export default function PatientEditorPage() {
                   />
                   Nuevo contacto
                 </label>
-                <label className="badge" style={{ cursor: "pointer" }}>
+                <label className="badge badge--interactive">
                   <input
                     type="radio"
                     name="contact-mode"
@@ -772,7 +780,7 @@ export default function PatientEditorPage() {
                   >
                     Confirmar
                   </button>
-                  <button type="button" className="btn" onClick={() => setStatusConfirm(false)}>
+                  <button ref={statusCancelBtnRef} type="button" className="btn" onClick={() => setStatusConfirm(false)}>
                     Cancelar
                   </button>
                 </div>
@@ -797,11 +805,11 @@ export default function PatientEditorPage() {
         </div>
       </form>
 
-      <Modal open={blocker.state === "blocked"} onClose={() => blocker.reset?.()} alert labelledBy="descartar-registro">
+      <Modal open={blocker.state === "blocked"} onClose={() => blocker.reset?.()} alert initialFocusRef={blockerSafeBtnRef} labelledBy="descartar-registro">
         <h2 id="descartar-registro">Cambios sin guardar</h2>
         <p className="muted">Si sales ahora, el registro no se guardará y los cambios se perderán.</p>
         <div className="form-actions">
-          <button type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
+          <button ref={blockerSafeBtnRef} type="button" className="btn btn--primary" onClick={() => blocker.reset?.()}>
             Seguir editando
           </button>
           <button type="button" className="btn" onClick={() => blocker.proceed?.()}>

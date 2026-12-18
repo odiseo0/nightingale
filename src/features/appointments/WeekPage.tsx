@@ -404,7 +404,7 @@ export default function WeekPage({
             );
           })}
         </div>
-        <h2 id="phone-week-title" style={{ textTransform: "capitalize" }}>
+        <h2 id="phone-week-title" className="phone-week-title">
           {formatDateLong(zone, civil)}
         </h2>
         <DailyTimeline

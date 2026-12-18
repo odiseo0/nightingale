@@ -49,7 +49,7 @@ export default function AvailabilityPicker({ zone, availability, slot, onSlotCha
   const intervals = evaluation.intervals;
 
   return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div className="stack-grid-12">
       <p className="muted" role="status">
         {coverageLabel[evaluation.coverage] ?? evaluation.coverage}
       </p>

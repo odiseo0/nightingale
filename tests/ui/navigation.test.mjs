@@ -217,6 +217,15 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const perioPanel = readFileSync("src/features/clinical/ClinicalPeriodontogramPanel.tsx", "utf8");
   const growthPanel = readFileSync("src/features/clinical/ClinicalGrowthPanel.tsx", "utf8");
   const syncReview = readFileSync("src/features/sync/SyncReviewPage.tsx", "utf8");
+  const accessPage = readFileSync("src/features/identity/AccessPage.tsx", "utf8");
+  const devicesPage = readFileSync("src/features/settings/DevicesSettingsPage.tsx", "utf8");
+  const scheduleSettings = readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8");
+  const servicesPage = readFileSync("src/features/services/ServicesPage.tsx", "utf8");
+  const teamSettings = readFileSync("src/features/settings/TeamClinicalSettingsPage.tsx", "utf8");
+  const itemDetail = readFileSync("src/features/inventory/InventoryItemDetailPage.tsx", "utf8");
+  const itemRestock = readFileSync("src/features/inventory/InventoryRestockPage.tsx", "utf8");
+  const cycleCountPage = readFileSync("src/features/inventory/InventoryCycleCountPage.tsx", "utf8");
+  const toastHost = readFileSync("src/components/primitives/ToastHost.tsx", "utf8");
   const css = readFileSync("src/App.css", "utf8");
 
   assert.match(palette, /listPatients/);
@@ -249,8 +258,19 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
 
   assert.match(timeline, /className="event-badges"/);
   assert.match(lifecycle, /addEventListener\("keydown",\s*onKeyDown,\s*true\)/);
+  assert.match(lifecycle, /closest\("dialog\[open\]"\)/);
+  assert.match(toastHost, /childList:\s*true/);
+  assert.match(cycleCountPage, /profile-back-desktop/);
   assert.doesNotMatch(patientsPage, /role="menuitemradio"[\s\S]*?aria-pressed=/);
   assert.match(syncReview, /<dl className="fact-grid"/);
+  assert.match(syncReview, /className="stack-list"/);
+  assert.match(accessPage, /className="stack-list/);
+  assert.match(devicesPage, /data-table--cards/);
+  assert.match(scheduleSettings, /data-table--cards/);
+  assert.match(servicesPage, /data-table--cards/);
+  assert.match(teamSettings, /data-table--cards/);
+  assert.match(itemDetail, /data-table--cards/);
+  assert.match(itemRestock, /data-table--cards/);
 
   assert.match(cycleCount, /data-label="Sistema"/);
   assert.match(cycleCount, /data-label="Conteo físico"/);
@@ -276,6 +296,10 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(css, /\.directory-tools \.directory-menu/);
   assert.match(css, /\.avatar--tone-1/);
   assert.match(css, /\.ped-aapd-table tbody td \.badge/);
+  assert.match(css, /data-table--cards/);
+  assert.match(css, /@media screen and \(max-width: 44rem\)/);
+  assert.match(css, /\.ng-select\.select/);
+  assert.match(css, /@media print\s*\{[\s\S]*$/);
   assert.match(css, /@media \(pointer: coarse\), \(max-width: 44rem\)[\s\S]*?\.ng-date-day\s*\{[\s\S]*?min-inline-size:\s*0/);
   assert.match(css, /@media \(max-width: 62rem\)/);
   assert.match(css, /@media \(max-width: 44rem\)/);

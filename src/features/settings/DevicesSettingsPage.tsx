@@ -309,7 +309,7 @@ export default function DevicesSettingsPage() {
                   role="region"
                   aria-label="Lista de dispositivos de la cuenta"
                 >
-                  <table className="data-table">
+                  <table className="data-table data-table--cards">
                     <thead>
                       <tr>
                         <th scope="col">Dispositivo</th>
@@ -328,18 +328,18 @@ export default function DevicesSettingsPage() {
                               {device.displayName}
                               {isCurrent && " (Este equipo)"}
                             </th>
-                            <td>
+                            <td data-label="Estado">
                               <span className="badge" data-tone={device.status === "active" ? "green" : "red"}>
                                 {device.status === "active" ? "Activo" : "Revocado"}
                               </span>
                             </td>
-                            <td className="num">{device.clientVersion}</td>
-                            <td className="num">
+                            <td className="num" data-label="Versión">{device.clientVersion}</td>
+                            <td className="num" data-label="Última actividad">
                               {device.lastSeenAt
                                 ? new Date(device.lastSeenAt).toLocaleString("es")
                                 : "Sin registro"}
                             </td>
-                            <td>
+                            <td data-label="Acciones">
                               {isCurrent ? (
                                 <span className="muted">Usa “Cerrar sesión” arriba</span>
                               ) : device.status === "active" ? (

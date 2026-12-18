@@ -268,12 +268,12 @@ export default function InventoryItemDetailPage() {
   return (
     <div className="od-stack">
       <div className="page-header">
-        <Link className="btn" to="/inventario">
+        <Link className="btn profile-back-desktop" to="/inventario">
           <ArrowLeft size={16} aria-hidden="true" />
           <span>Volver a Inventario</span>
         </Link>
 
-        <div className="group">
+        <div className="group inv-header-actions">
           {access.canUse && item.itemKind !== "reusable_instrument" && item.status === "active" && (
             <button
               type="button"
@@ -445,7 +445,7 @@ export default function InventoryItemDetailPage() {
           </div>
 
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Lotes registrados">
-            <table className="data-table">
+            <table className="data-table data-table--cards">
               <thead>
                 <tr>
                   <th scope="col">Lote</th>
@@ -468,11 +468,11 @@ export default function InventoryItemDetailPage() {
                     return (
                       <tr key={batch.id}>
                         <th scope="row">{batch.batchCode}</th>
-                        <td className="num">
+                        <td className="num" data-label="Vencimiento">
                           {formatDisplayDate(batch.expiresAt) || batch.expiresAt}
                         </td>
-                        <td className="num">{batch.qtyRemaining}</td>
-                        <td>
+                        <td className="num" data-label="Disponible">{batch.qtyRemaining}</td>
+                        <td data-label="Estado">
                           <div className="group">
                             <ExpiryBandBadge band={batch.expiryBand} />
                             <BatchStatusBadge status={batch.status} />
@@ -481,7 +481,7 @@ export default function InventoryItemDetailPage() {
                             <p className="small muted">{batch.quarantineReason}</p>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Acciones">
                           {access.canManage && batch.qtyRemaining > 0 && isCanonicalUuidV7(batch.id) ? (
                             <button
                               type="button"
@@ -593,7 +593,7 @@ export default function InventoryItemDetailPage() {
         </div>
 
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Movimientos Kardex">
-          <table className="data-table">
+          <table className="data-table data-table--cards">
             <thead>
               <tr>
                 <th scope="col">Fecha</th>
@@ -614,21 +614,21 @@ export default function InventoryItemDetailPage() {
               ) : (
                 movements.map((mov) => (
                   <tr key={mov.id}>
-                    <td className="num">
+                    <td className="num" data-label="Fecha">
                       {safeFormatDateTime(mov.occurredAt, "es", {
                         dateStyle: "short",
                         timeStyle: "short",
                       })}
                     </td>
-                    <td>{MOVEMENT_KIND_LABELS[mov.movementKind]}</td>
-                    <td className="num">
+                    <td data-label="Movimiento">{MOVEMENT_KIND_LABELS[mov.movementKind]}</td>
+                    <td className="num" data-label="Variación">
                       {mov.qtyDelta > 0 ? `+${mov.qtyDelta}` : String(mov.qtyDelta)}
                     </td>
-                    <td className="num">
+                    <td className="num" data-label="Antes / Después">
                       {mov.qtyBefore} -&gt; {mov.qtyAfter}
                     </td>
-                    <td className="num">{formatCost(mov.unitCost, mov.costCurrency)}</td>
-                    <td>{mov.reason ?? "—"}</td>
+                    <td className="num" data-label="Costo ref.">{formatCost(mov.unitCost, mov.costCurrency)}</td>
+                    <td data-label="Motivo">{mov.reason ?? "—"}</td>
                   </tr>
                 ))
               )}

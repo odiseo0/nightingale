@@ -250,7 +250,7 @@ export default function InventoryRestockPage() {
             <Printer size={16} aria-hidden="true" />
             <span>Imprimir lista</span>
           </button>
-          <Link className="btn" to="/inventario">
+          <Link className="btn profile-back-desktop" to="/inventario">
             <ArrowLeft size={16} aria-hidden="true" />
             <span>Volver al tablero</span>
           </Link>
@@ -317,7 +317,7 @@ export default function InventoryRestockPage() {
               </div>
 
               <div className="table-scroll" tabIndex={0} role="region" aria-label={`Reposición ${group.supplierName}`}>
-                <table className="data-table">
+                <table className="data-table data-table--cards">
                   <thead>
                     <tr>
                       <th scope="col">Artículo</th>
@@ -336,11 +336,11 @@ export default function InventoryRestockPage() {
                             <div className="small muted">{item.packSizeNote}</div>
                           )}
                         </th>
-                        <td className="num">
+                        <td className="num" data-label="Actual / Mín. / Ideal">
                           {item.currentQty} / {item.minStock} / {item.parLevel}
                         </td>
-                        <td>{COUNTING_UNIT_LABELS[item.countingUnit].plural}</td>
-                        <td className="num">
+                        <td data-label="Unidad">{COUNTING_UNIT_LABELS[item.countingUnit].plural}</td>
+                        <td className="num" data-label="Cantidad a pedir">
                           <input
                             type="number"
                             min={0}
@@ -357,7 +357,7 @@ export default function InventoryRestockPage() {
                           />
                           <span className="inv-print-only num">{effectiveQty(item)}</span>
                         </td>
-                        <td className="num no-print">
+                        <td className="num no-print" data-label="Último costo ref.">
                           {formatCost(item.lastUnitCost, item.costCurrency)}
                         </td>
                       </tr>
@@ -379,7 +379,7 @@ export default function InventoryRestockPage() {
         </div>
 
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Órdenes registradas">
-          <table className="data-table">
+          <table className="data-table data-table--cards">
             <thead>
               <tr>
                 <th scope="col">Proveedor</th>
@@ -407,17 +407,17 @@ export default function InventoryRestockPage() {
                   return (
                     <tr key={order.id}>
                       <th scope="row">{supName}</th>
-                      <td>
+                      <td data-label="Estado">
                         <RestockOrderStatusBadge status={order.status} />
                       </td>
-                      <td className="num">{order.lines.length}</td>
-                      <td className="num">
+                      <td className="num" data-label="Renglones">{order.lines.length}</td>
+                      <td className="num" data-label="Fecha">
                         {safeFormatDateTime(order.receivedAt ?? order.orderedAt ?? order.createdAt, "es", {
                           dateStyle: "short",
                           timeStyle: "short",
                         })}
                       </td>
-                      <td>
+                      <td data-label="Acciones">
                         {canEditOrder ? (
                           <div className="group">
                             {order.status === "draft" && (

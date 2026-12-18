@@ -65,8 +65,10 @@ export default function DiagnosticsPage() {
           <h1 className="page-heading">Diagnóstico de desarrollo</h1>
           <p className="muted">Metadatos técnicos locales de esta instalación.</p>
         </div>
-        <button type="button" className="btn" onClick={() => void load()}>Actualizar</button>
-        <Link className="btn" to="/agenda">Volver a la agenda</Link>
+        <div className="group">
+          <button type="button" className="btn" onClick={() => void load()}>Actualizar</button>
+          <Link className="btn" to="/agenda">Volver a la agenda</Link>
+        </div>
       </div>
 
       <div className="notice">

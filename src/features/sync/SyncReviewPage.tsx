@@ -130,14 +130,14 @@ export default function SyncReviewPage() {
           </p>
         </div>
       ) : (
-        <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 10 }}>
+        <ul className="stack-list">
           {reviews.map((review) => {
             const route = reviewRoute(review.entityType, review.entityKey);
             const row = appointmentRows.get(review.operationId);
             const accepted = row?.accepted?.state ?? null;
             const proposed = row?.provisional?.state ?? null;
             return (
-              <li key={review.operationId} className="card" style={{ padding: "12px 16px" }}>
+              <li key={review.operationId} className="card card--padded">
                 <p className="text-strong">
                   {review.status === "conflict"
                     ? "Un cambio compartido pide tu decisión"

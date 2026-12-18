@@ -31,6 +31,7 @@ export default function ToastHost() {
   const containerId = `ng-toast-stack-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [toasts, setToasts] = useState<readonly ToastItem[]>(() => getToasts());
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
+  const [layerBlocked, setLayerBlocked] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
   const pausedRef = useRef(false);
   const focusedRef = useRef(false);
@@ -58,19 +59,13 @@ export default function ToastHost() {
     }
 
     const syncVisibility = () => {
-      if (toasts.length === 0) {
+      const blocked = hasBlockingLayer();
+      setLayerBlocked(blocked);
+      if (toasts.length === 0 || blocked) {
         try {
           if (el.matches(":popover-open")) el.hidePopover();
         } catch {
           // Ignorar si el entorno no soporta :popover-open.
-        }
-        return;
-      }
-      if (hasBlockingLayer()) {
-        try {
-          if (el.matches(":popover-open")) el.hidePopover();
-        } catch {
-          // Ignorar.
         }
         return;
       }
@@ -90,6 +85,7 @@ export default function ToastHost() {
       const observer = new MutationObserver(() => syncVisibility());
       observer.observe(document.body, {
         attributes: true,
+        childList: true,
         subtree: true,
         attributeFilter: ["open", "hidden"],
       });
@@ -101,7 +97,7 @@ export default function ToastHost() {
   }, [toasts.length]);
 
   useEffect(() => {
-    if (toasts.length === 0 || hasBlockingLayer()) return;
+    if (toasts.length === 0 || layerBlocked || hasBlockingLayer()) return;
     const doc = document as NotifyDocument;
     for (const item of toasts) {
       if (announcedIdsRef.current.has(item.id)) continue;
@@ -118,7 +114,7 @@ export default function ToastHost() {
         });
       }
     }
-  }, [toasts]);
+  }, [toasts, layerBlocked]);
 
   useEffect(() => {
     if (toasts.length === 0) return;

@@ -235,7 +235,7 @@ export default function AccessPage() {
         )}
 
         {accounts.length > 0 && (
-          <ul style={{ margin: "12px 0 0", paddingLeft: 20, display: "grid", gap: 8 }}>
+          <ul className="stack-list stack-list--compact stack-list--mt">
             {accounts.map((account) => (
               <li key={account.id}>
                 <button
@@ -258,7 +258,7 @@ export default function AccessPage() {
       {ready && (
         <section className="card card--padded" aria-labelledby="preparacion-titulo">
           <h2 id="preparacion-titulo" className="section-heading" style={{ marginBottom: 12 }}>Preparación de la consulta</h2>
-          <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 8 }}>
+          <ul className="stack-list stack-list--compact">
             <PreparationStep
               ok={Boolean(accountLabel)}
               title={`Cuenta y zona${context ? ` (${context.timeZone})` : ""}`}
@@ -293,7 +293,7 @@ export default function AccessPage() {
 
 function PreparationStep({ ok, title, detail }: { ok: boolean; title: string; detail: string }) {
   return (
-    <li style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+    <li className="prep-step">
       {ok
         ? <CheckCircle size={18} aria-hidden="true" style={{ color: "var(--color-status-success)", flexShrink: 0, marginTop: 2 }} />
         : <Warning size={18} aria-hidden="true" style={{ color: "var(--color-text-tertiary)", flexShrink: 0, marginTop: 2 }} />}

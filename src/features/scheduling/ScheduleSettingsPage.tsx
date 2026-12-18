@@ -269,7 +269,7 @@ export default function ScheduleSettingsPage() {
           </div>
           {!rules || rules.length === 0 ? <p className="muted">Sin reglas semanales.</p> : (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Día</th><th scope="col">Horario</th><th scope="col">Vigencia</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
                 </thead>
@@ -280,15 +280,15 @@ export default function ScheduleSettingsPage() {
                     const busy = row.provisional !== null;
                     return (
                       <tr key={rule.ruleId}>
-                        <td>{weekdayLabel[rule.isoWeekday - 1] ?? rule.isoWeekday}</td>
-                        <td className="num">{minutesToTime(rule.localStartMinute)}–{minutesToTime(rule.localEndMinute)}</td>
-                        <td className="num">{rule.validFrom}{rule.validUntil ? ` – ${rule.validUntil}` : " en adelante"}</td>
-                        <td>
+                        <td data-label="Día">{weekdayLabel[rule.isoWeekday - 1] ?? rule.isoWeekday}</td>
+                        <td className="num" data-label="Horario">{minutesToTime(rule.localStartMinute)}–{minutesToTime(rule.localEndMinute)}</td>
+                        <td className="num" data-label="Vigencia">{rule.validFrom}{rule.validUntil ? ` – ${rule.validUntil}` : " en adelante"}</td>
+                        <td data-label="Estado">
                           <span className="badge" data-tone={rule.status === "active" ? "green" : "neutral"}>
                             {rule.status === "active" ? "Activa" : "Inactiva"}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Acciones">
                           <button type="button" className="btn small-button" disabled={busy || saving}
                             onClick={() => void run(() => setRuleStatus({
                               ruleId: rule.ruleId, base: baseOf(row),
@@ -329,7 +329,7 @@ export default function ScheduleSettingsPage() {
           </div>
           {!exceptions || exceptions.length === 0 ? <p className="muted">Sin excepciones registradas.</p> : (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Fecha</th><th scope="col">Tipo</th><th scope="col">Horario</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
                 </thead>
@@ -340,17 +340,17 @@ export default function ScheduleSettingsPage() {
                     const busy = row.provisional !== null;
                     return (
                       <tr key={exception.exceptionId}>
-                        <td className="num">{exception.localDate}</td>
-                        <td>{exception.kind === "closed" ? "Cierre" : "Reemplazo"}</td>
-                        <td className="num">
+                        <td className="num" data-label="Fecha">{exception.localDate}</td>
+                        <td data-label="Tipo">{exception.kind === "closed" ? "Cierre" : "Reemplazo"}</td>
+                        <td className="num" data-label="Horario">
                           {exception.kind === "closed" ? "—" : `${minutesToTime(exception.localStartMinute ?? 0)}–${minutesToTime(exception.localEndMinute ?? 0)}`}
                         </td>
-                        <td>
+                        <td data-label="Estado">
                           <span className="badge" data-tone={exception.status === "active" ? "green" : "neutral"}>
                             {exception.status === "active" ? "Activa" : "Inactiva"}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Acciones">
                           <button type="button" className="btn small-button" disabled={busy || saving}
                             onClick={() => void run(() => setExceptionStatus({
                               exceptionId: exception.exceptionId, base: baseOf(row),
@@ -391,7 +391,7 @@ export default function ScheduleSettingsPage() {
           </div>
           {!blocks || blocks.length === 0 ? <p className="muted">Sin bloqueos registrados.</p> : (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Intervalo</th><th scope="col">Ámbito</th><th scope="col">Motivo</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
                 </thead>
@@ -402,15 +402,15 @@ export default function ScheduleSettingsPage() {
                     const busy = row.provisional !== null;
                     return (
                       <tr key={block.blockId}>
-                        <td className="num">{formatDateTime(zone, block.startsAt)} – {formatDateTime(zone, block.endsAt)}</td>
-                        <td>{block.blockAccountId ? "Cuenta" : "Global"}</td>
-                        <td>{block.reasonCode ? (blockReasonLabel[block.reasonCode] ?? block.reasonCode) : "No registrado"}</td>
-                        <td>
+                        <td className="num" data-label="Intervalo">{formatDateTime(zone, block.startsAt)} – {formatDateTime(zone, block.endsAt)}</td>
+                        <td data-label="Ámbito">{block.blockAccountId ? "Cuenta" : "Global"}</td>
+                        <td data-label="Motivo">{block.reasonCode ? (blockReasonLabel[block.reasonCode] ?? block.reasonCode) : "No registrado"}</td>
+                        <td data-label="Estado">
                           <span className="badge" data-tone={block.status === "active" ? "green" : "neutral"}>
                             {block.status === "active" ? "Activo" : "Inactivo"}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Acciones">
                           <button type="button" className="btn small-button" disabled={busy || saving}
                             onClick={() => void run(() => setBlockStatus({
                               blockId: block.blockId, base: baseOf(row),

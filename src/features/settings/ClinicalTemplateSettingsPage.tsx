@@ -594,7 +594,7 @@ export default function ClinicalTemplateSettingsPage() {
             ))}
           </div>
 
-          <div className="dialog-actions">
+          <div>
             <button
               type="button"
               className="btn small-button"
@@ -603,6 +603,9 @@ export default function ClinicalTemplateSettingsPage() {
               <Plus size={14} aria-hidden="true" />
               Añadir campo
             </button>
+          </div>
+
+          <div className="dialog-actions">
             <button
               type="button"
               className="btn"

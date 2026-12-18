@@ -140,7 +140,7 @@ export default function InventoryCycleCountPage() {
       <div className="state-block" role="alert">
         <Lock size={24} aria-hidden="true" />
         <p>Tu cuenta no tiene permiso de uso o conteo rápido de inventario.</p>
-        <Link className="btn" to="/inventario">
+        <Link className="btn profile-back-desktop" to="/inventario">
           <ArrowLeft size={16} aria-hidden="true" />
           <span>Volver a Inventario</span>
         </Link>
@@ -169,7 +169,7 @@ export default function InventoryCycleCountPage() {
             guardan en la bitácora.
           </p>
         </div>
-        <Link className="btn" to="/inventario">
+        <Link className="btn profile-back-desktop" to="/inventario">
           <ArrowLeft size={16} aria-hidden="true" />
           <span>Volver al tablero</span>
         </Link>

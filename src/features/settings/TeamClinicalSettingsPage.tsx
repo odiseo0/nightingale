@@ -265,7 +265,7 @@ export default function TeamClinicalSettingsPage() {
             <p className="muted">No hay miembros cargados.</p>
           ) : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Miembros del equipo">
-              <table className="data-table">
+              <table className="data-table data-table--cards">
                 <thead>
                   <tr>
                     <th scope="col">Nombre</th>
@@ -279,14 +279,14 @@ export default function TeamClinicalSettingsPage() {
                   {members.map((member) => (
                     <tr key={member.userId}>
                       <th scope="row">{member.displayName}</th>
-                      <td>{member.role === "owner" ? "Propietario" : "Asistente"}</td>
-                      <td>
+                      <td data-label="Rol">{member.role === "owner" ? "Propietario" : "Asistente"}</td>
+                      <td data-label="Estado">
                         <span className="badge" data-tone={member.status === "active" ? "green" : "neutral"}>
                           {member.status === "active" ? "Activo" : "Inactivo"}
                         </span>
                       </td>
-                      <td className="num">{member.version}</td>
-                      <td>
+                      <td className="num" data-label="Versión">{member.version}</td>
+                      <td data-label="Acciones">
                         {member.role === "assistant" ? (
                           <div className="group">
                             <button
@@ -355,7 +355,7 @@ export default function TeamClinicalSettingsPage() {
         </div>
 
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Matriz de permisos clínicos">
-          <table className="data-table">
+          <table className="data-table data-table--cards">
             <thead>
               <tr>
                 <th scope="col">Sección</th>
@@ -366,7 +366,7 @@ export default function TeamClinicalSettingsPage() {
               {(Object.keys(sectionLabels) as ClinicalSectionKey[]).map((key) => (
                 <tr key={key}>
                   <th scope="row">{sectionLabels[key]}</th>
-                  <td>
+                  <td data-label="Nivel">
                     <Select
                       className="select"
                       aria-label={sectionLabels[key]}

@@ -1213,6 +1213,10 @@ textarea[rows="6"] {
   color: var(--color-text-tertiary);
   padding: 8px 12px;
   border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.data-table thead th {
   white-space: nowrap;
 }
 
@@ -1295,9 +1299,33 @@ textarea[rows="6"] {
 
 .detail-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+  min-inline-size: 0;
+}
+
+.stack-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.stack-list--compact {
+  gap: 8px;
+}
+
+.stack-list--mt {
+  margin-block-start: 12px;
+}
+
+.prep-step {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
 }
 
 /* ---- Estados de página ---- */
@@ -2093,7 +2121,7 @@ textarea[rows="6"] {
   font-size: var(--type-small);
 }
 
-@media (max-width: 64rem) {
+@media (max-width: 63.9375rem) {
   .month-cell {
     min-block-size: 3.5rem;
     padding: 2px;
@@ -2781,13 +2809,14 @@ dialog::backdrop {
 
 .booking-time-options {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr));
   gap: 8px;
 }
 
 .booking-time-option.btn {
   min-inline-size: 4.5rem;
   justify-content: center;
+  white-space: nowrap;
 }
 
 .booking-time-option.btn[aria-pressed="true"] {
@@ -3103,6 +3132,13 @@ dialog::backdrop {
 @media (max-width: 29.9375rem) {
   .appointment-detail-actions > .btn--primary {
     flex: 1 0 100%;
+  }
+}
+
+@media (min-width: 44.0625rem) and (max-width: 63.9375rem) {
+  .settings-mobile-strip {
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
 }
 
@@ -3641,6 +3677,13 @@ dialog::backdrop {
   min-inline-size: 0;
 }
 
+@media (min-width: 44.0625rem) and (max-width: 63.9375rem) {
+  .settings-mobile-strip {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
 @media (min-width: 48rem) {
   .profile-grid {
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -3680,14 +3723,6 @@ dialog::backdrop {
 
 .clinical-patient-bar .profile-identity h1 {
   font-size: var(--type-section);
-}
-
-@media (max-width: 63.9375rem) {
-  .clinical-patient-bar {
-    position: static;
-    padding-block-start: 0;
-    margin-block-end: 12px;
-  }
 }
 
 .clinical-identity-meta {
@@ -4782,7 +4817,7 @@ dialog::backdrop {
   font-size: var(--type-base);
 }
 
-@media (min-width: 59rem) {
+@media (min-width: 64rem) {
   .clinical-editor-layout {
     grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem);
   }
@@ -5158,12 +5193,8 @@ dialog::backdrop {
   flex-wrap: nowrap;
   gap: 8px;
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   scroll-snap-type: inline proximity;
-}
-
-.dental-tablist::-webkit-scrollbar {
-  display: none;
 }
 
 .dental-tablist [role="tab"] {
@@ -5508,6 +5539,10 @@ dialog::backdrop {
   padding: 4px 2px;
   min-block-size: 28px;
   justify-content: center;
+}
+
+.perio-flag-btn > svg {
+  flex-shrink: 0;
 }
 
 .perio-flag-btn[aria-pressed="true"] {
@@ -5873,6 +5908,13 @@ dialog::backdrop {
   gap: 12px;
 }
 
+@media (min-width: 44.0625rem) and (max-width: 63.9375rem) {
+  .settings-mobile-strip {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
 @media (min-width: 48rem) {
   .specialty-modules-clusters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6124,13 +6166,9 @@ dialog::backdrop {
   display: flex;
   gap: 4px;
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   scroll-snap-type: inline proximity;
   border-bottom: 1px solid var(--color-border);
-}
-
-.cd-tablist::-webkit-scrollbar {
-  display: none;
 }
 
 .cd-tab {
@@ -6457,7 +6495,8 @@ dialog::backdrop {
 }
 
 .cd-dirty-guard {
-  display: none;
+  display: flex;
+  visibility: hidden;
   min-height: 2.5rem;
   padding: 8px 12px;
   border-radius: var(--radius-control);
@@ -6469,7 +6508,7 @@ dialog::backdrop {
 }
 
 .cd-dirty-guard[data-visible="true"] {
-  display: flex;
+  visibility: visible;
 }
 
 .cd-radio-group,
@@ -7427,6 +7466,11 @@ dialog::backdrop {
   font-weight: 400;
   line-height: 1.5;
   max-inline-size: 100%;
+}
+
+.ng-select.select {
+  min-block-size: 36px;
+  padding: 6px 10px;
 }
 
 .ng-select--full {
@@ -8584,35 +8628,6 @@ code {
   display: none;
 }
 
-@media print {
-  .app-sidebar,
-  .app-topbar,
-  .no-print {
-    display: none !important;
-  }
-
-  .app-content {
-    max-inline-size: none;
-    padding: 0;
-  }
-
-  .inv-print-header {
-    display: grid;
-    gap: 4px;
-    margin-block-end: 12px;
-  }
-
-  .inv-print-only {
-    display: inline;
-  }
-
-  .detail-panel,
-  .table-scroll {
-    box-shadow: none;
-    border-color: var(--color-text-secondary);
-  }
-}
-
 /* ---- Configuración (S12 · Open Design) ---- */
 
 .settings-layout {
@@ -8916,13 +8931,22 @@ code {
   .settings-grid-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
+@media (min-width: 44.0625rem) and (max-width: 63.9375rem) {
+  .settings-mobile-strip {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
+@media (min-width: 48rem) {
   .settings-grid-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 60rem) {
+@media (min-width: 64rem) {
   .settings-layout {
     grid-template-columns: minmax(13.5rem, 15.5rem) minmax(0, 1fr);
     gap: 28px;
@@ -9106,7 +9130,11 @@ code {
 
 /* ---- Adaptación móvil por componente (en cascada posterior a las bases de escritorio) ---- */
 
-@media (max-width: 44rem) {
+@media screen and (max-width: 44rem) {
+  .cd-dirty-guard:not([data-visible="true"]) {
+    display: none;
+  }
+
   /* Modales nativos como Bottom Sheets en móvil */
   .modal {
     margin: auto 0 0 0;
@@ -9160,6 +9188,9 @@ code {
   }
 
   .modal:not(.modal--shell) > form > .form-actions,
+  .modal:not(.modal--shell) > form > .dialog-actions,
+  .modal:not(.modal--shell) > div > .form-actions,
+  .modal:not(.modal--shell) > div > .dialog-actions,
   .modal:not(.modal--shell) > .form-actions,
   .modal:not(.modal--shell) > .dialog-actions {
     position: sticky;
@@ -9464,17 +9495,18 @@ code {
     gap: 10px;
   }
 
-  .table-scroll:has(.inv-table) {
+  .table-scroll:has(.inv-table),
+  .table-scroll:has(.data-table--cards) {
     border: 0;
     background: transparent;
     overflow: visible;
   }
 
-  .inv-table,
-  .inv-table tbody,
-  .inv-table tr,
-  .inv-table th,
-  .inv-table td,
+  :is(.inv-table, .data-table--cards),
+  :is(.inv-table, .data-table--cards) tbody,
+  :is(.inv-table, .data-table--cards) tr,
+  :is(.inv-table, .data-table--cards) th,
+  :is(.inv-table, .data-table--cards) td,
   .inv-table th:first-child,
   .inv-table td:first-child {
     display: block;
@@ -9482,16 +9514,16 @@ code {
     min-inline-size: 0;
   }
 
-  .inv-table thead {
+  :is(.inv-table, .data-table--cards) thead {
     display: none;
   }
 
-  .inv-table tbody {
+  :is(.inv-table, .data-table--cards) tbody {
     display: grid;
     gap: 10px;
   }
 
-  .inv-table tbody tr {
+  :is(.inv-table, .data-table--cards) tbody tr {
     padding: 14px;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-panel);
@@ -9501,15 +9533,15 @@ code {
     gap: 8px;
   }
 
-  .inv-table tbody th {
+  :is(.inv-table, .data-table--cards) tbody th {
     padding: 0 0 8px;
     border-block-end: 1px solid var(--color-border-subtle);
     white-space: normal;
     overflow-wrap: anywhere;
   }
 
-  .inv-table tbody td,
-  .inv-table tbody td.num {
+  :is(.inv-table, .data-table--cards) tbody td,
+  :is(.inv-table, .data-table--cards) tbody td.num {
     padding: 2px 0;
     border: 0;
     display: flex;
@@ -9521,11 +9553,16 @@ code {
     overflow-wrap: anywhere;
   }
 
+  :is(.inv-table, .data-table--cards) tbody td > :is(.select, .ng-select) {
+    flex: 1 1 11rem;
+    max-inline-size: 100%;
+  }
+
   .inv-qty-stack {
     text-align: end;
   }
 
-  .inv-table tbody td[data-label]::before {
+  :is(.inv-table, .data-table--cards) tbody td[data-label]::before {
     content: attr(data-label);
     font-size: var(--type-small);
     font-weight: 600;
@@ -9717,6 +9754,8 @@ code {
   .checkbox-field,
   .choice-list-item,
   .appointment-documents-list a,
+  .specialty-module-row,
+  .dev-panel :is(button, input:not([type="checkbox"]):not([type="radio"]), label:has(input[type="checkbox"])),
   label.badge:has(input[type="radio"]),
   label.badge:has(input[type="checkbox"]) {
     min-block-size: 44px;
@@ -9739,6 +9778,16 @@ code {
     min-block-size: 44px;
     display: inline-flex;
     align-items: center;
+  }
+
+  .dental-tablist,
+  .cd-tablist {
+    scrollbar-width: none;
+  }
+
+  .dental-tablist::-webkit-scrollbar,
+  .cd-tablist::-webkit-scrollbar {
+    display: none;
   }
 }
 
@@ -9791,5 +9840,34 @@ code {
   .modal[role="alertdialog"] .form-actions > .btn--primary,
   .modal[role="alertdialog"] .dialog-actions > .btn--primary {
     order: 0;
+  }
+}
+
+@media print {
+  .app-sidebar,
+  .app-topbar,
+  .no-print {
+    display: none !important;
+  }
+
+  .app-content {
+    max-inline-size: none;
+    padding: 0;
+  }
+
+  .inv-print-header {
+    display: grid;
+    gap: 4px;
+    margin-block-end: 12px;
+  }
+
+  .inv-print-only {
+    display: inline;
+  }
+
+  .detail-panel,
+  .table-scroll {
+    box-shadow: none;
+    border-color: var(--color-text-secondary);
   }
 }

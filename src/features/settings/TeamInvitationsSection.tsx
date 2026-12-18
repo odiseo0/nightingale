@@ -128,7 +128,7 @@ export default function TeamInvitationsSection({
         <p className="muted">No hay invitaciones registradas en esta cuenta.</p>
       ) : (
         <div className="table-scroll" tabIndex={0} role="region" aria-label="Listado de invitaciones">
-          <table className="data-table">
+          <table className="data-table data-table--cards">
             <thead>
               <tr>
                 <th scope="col">Usuario invitado</th>
@@ -142,7 +142,7 @@ export default function TeamInvitationsSection({
               {invitations.map((inv) => (
                 <tr key={inv.id}>
                   <th scope="row">{inv.inviteeUserId}</th>
-                  <td>
+                  <td data-label="Estado">
                     <span
                       className="badge"
                       data-tone={
@@ -156,10 +156,10 @@ export default function TeamInvitationsSection({
                       {invitationStatusLabels[inv.status]}
                     </span>
                   </td>
-                  <td className="num">{inv.expiresAt.slice(0, 10)}</td>
-                  <td className="num">{inv.version}</td>
-                  <td>
-                    {inv.status === "pending" && (
+                  <td className="num" data-label="Expira">{inv.expiresAt.slice(0, 10)}</td>
+                  <td className="num" data-label="Versión">{inv.version}</td>
+                  <td data-label="Acciones">
+                    {inv.status === "pending" ? (
                       <button
                         type="button"
                         className="btn small-button"
@@ -167,8 +167,7 @@ export default function TeamInvitationsSection({
                       >
                         Revocar
                       </button>
-                    )}
-                    {(inv.status === "revoked" || inv.status === "expired") && (
+                    ) : inv.status === "revoked" || inv.status === "expired" ? (
                       <button
                         type="button"
                         className="btn small-button"
@@ -177,6 +176,8 @@ export default function TeamInvitationsSection({
                       >
                         Volver a invitar
                       </button>
+                    ) : (
+                      <span className="small muted">—</span>
                     )}
                   </td>
                 </tr>

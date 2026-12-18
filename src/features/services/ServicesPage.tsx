@@ -354,7 +354,7 @@ export default function ServicesPage() {
             <p className="muted">Sin servicios en los datos disponibles.</p>
           ) : (
             <div className="table-scroll">
-              <table className="data-table">
+              <table className="data-table data-table--cards">
                 <thead>
                   <tr>
                     <th scope="col">Servicio</th>
@@ -379,18 +379,18 @@ export default function ServicesPage() {
 
                     return (
                       <tr key={serviceId || `provisional-${name}`}>
-                        <td>{name}</td>
-                        <td className="num">{duration} min</td>
-                        <td className="num">
+                        <td data-label="Servicio">{name}</td>
+                        <td className="num" data-label="Duración">{duration} min</td>
+                        <td className="num" data-label="Precio al público">
                           {priceLabel ?? <span className="muted">Sin precio</span>}
                         </td>
-                        <td>
+                        <td data-label="Estado">
                           <span className="badge" data-tone={status === "active" ? "green" : "neutral"}>
                             {status === "active" ? "Activo" : "Inactivo"}
                           </span>
                         </td>
-                        <td>
-                          {canManage && (
+                        <td data-label="Acciones">
+                          {canManage ? (
                             <div className="group">
                               <button
                                 type="button"
@@ -430,6 +430,8 @@ export default function ServicesPage() {
                                 {status === "active" ? "Desactivar" : "Activar"}
                               </button>
                             </div>
+                          ) : (
+                            <span className="small muted">—</span>
                           )}
                         </td>
                       </tr>

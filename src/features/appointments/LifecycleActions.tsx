@@ -69,6 +69,8 @@ export default function LifecycleActions({
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        const openDialog = document.querySelector("dialog[open]");
+        if (openDialog && !menuWrapRef.current?.closest("dialog[open]")) return;
         event.preventDefault();
         event.stopPropagation();
         setMenuOpen(false);

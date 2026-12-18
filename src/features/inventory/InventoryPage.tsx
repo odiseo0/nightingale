@@ -216,7 +216,7 @@ export default function InventoryPage() {
             Control diario de insumos, vencimientos FEFO e instrumental reutilizable.
           </p>
         </div>
-        <div className="group inv-header-actions">
+        <div className="group inv-header-actions" data-onboarding-target="inventory-actions">
           {canUse && (
             <Link className="btn" to="/inventario/conteo">
               <ListChecks size={16} aria-hidden="true" />
@@ -286,7 +286,11 @@ export default function InventoryPage() {
         </div>
       )}
 
-      <section className="inv-summary-grid" aria-label="Resumen diario de alertas">
+      <section
+        className="inv-summary-grid"
+        aria-label="Resumen diario de alertas"
+        data-onboarding-target="inventory-summary"
+      >
         <button
           type="button"
           className="inv-kpi-card"
@@ -435,7 +439,8 @@ export default function InventoryPage() {
         </div>
       </section>
 
-      {items.length === 0 ? (
+      <div data-onboarding-target="inventory-list">
+        {items.length === 0 ? (
         <div className="state-block">
           <Package size={24} aria-hidden="true" />
           <h2>Tu inventario aún está vacío</h2>
@@ -578,6 +583,7 @@ export default function InventoryPage() {
           </table>
         </div>
       )}
+      </div>
 
       <InventoryItemModal
         open={itemModalOpen}

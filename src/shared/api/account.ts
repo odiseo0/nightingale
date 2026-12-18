@@ -11,7 +11,34 @@ export type SpecialtyModule =
   | "pediatric_dentistry";
 export type Theme = "system" | "light" | "dark";
 export type HourFormat = "24" | "12";
-export interface Preferences { theme: Theme; servicesShowInactive: boolean; hourFormat: HourFormat }
+export type OnboardingWelcomeStatus = "pending" | "completed" | "dismissed";
+export type OnboardingTourId =
+  | "agenda"
+  | "patients"
+  | "clinical"
+  | "inventory"
+  | "vademecum"
+  | "settings";
+export interface OnboardingToursCompleted {
+  agenda: boolean;
+  patients: boolean;
+  clinical: boolean;
+  inventory: boolean;
+  vademecum: boolean;
+  settings: boolean;
+}
+export interface OnboardingState {
+  schemaVersion: 1;
+  welcomeStatus: OnboardingWelcomeStatus;
+  bannerDismissed: boolean;
+  tours: OnboardingToursCompleted;
+}
+export interface Preferences {
+  theme: Theme;
+  servicesShowInactive: boolean;
+  hourFormat: HourFormat;
+  onboardingState: OnboardingState;
+}
 export interface AccountView {
   accountId: string;
   displayName: string;
@@ -50,7 +77,8 @@ export const setPreference = (
   request:
     | { key: "theme"; value: Theme }
     | { key: "servicesShowInactive"; value: boolean }
-    | { key: "hourFormat"; value: HourFormat },
+    | { key: "hourFormat"; value: HourFormat }
+    | { key: "onboardingState"; value: OnboardingState },
 ) => invoke<Preferences>("account_set_preference", { request });
 export const updateAccountDetails = (request: { expectedVersion: number; patch: AccountDetailsPatch }) =>
   invoke<AccountMutationResult>("account_update_details", { request });

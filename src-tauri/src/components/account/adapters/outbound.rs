@@ -2,8 +2,8 @@
 use super::super::{
     application::{AccountError, AccountReadRepository, AccountViewQuery, Result},
     domain::{
-        AccountPolicy, AccountStatus, AccountView, HourFormat, Preference, Preferences,
-        SpecialtyModule, SpecialtyModulesPatch, Theme,
+        AccountPolicy, AccountStatus, AccountView, HourFormat, OnboardingState, Preference,
+        Preferences, SpecialtyModule, SpecialtyModulesPatch, Theme,
     },
 };
 use crate::{
@@ -137,6 +137,12 @@ fn read_preferences(connection: &Connection, scope: &OperationContext) -> Result
                     AccountError::new("INTERNAL_ERROR", "formato de hora local inválido")
                 })?)?)
             }
+            "onboardingState" => {
+                let state: OnboardingState = serde_json::from_value(value).map_err(|_| {
+                    AccountError::new("INTERNAL_ERROR", "estado de onboarding local inválido")
+                })?;
+                Preference::OnboardingState(state.validate()?)
+            }
             _ => {
                 return Err(AccountError::new(
                     "INTERNAL_ERROR",
@@ -166,6 +172,13 @@ impl AccountReadRepository for SqliteAccountRepository<'_> {
                 ("servicesShowInactive", serde_json::json!(value))
             }
             Preference::HourFormat(format) => ("hourFormat", serde_json::json!(format.as_str())),
+            Preference::OnboardingState(state) => {
+                let validated = state.validate()?;
+                let serialized = serde_json::to_value(validated).map_err(|_| {
+                    AccountError::new("INTERNAL_ERROR", "no se pudo serializar onboarding")
+                })?;
+                ("onboardingState", serialized)
+            }
         };
         let now = self
             .clock

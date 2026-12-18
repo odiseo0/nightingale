@@ -339,11 +339,65 @@ impl TryFrom<&str> for HourFormat {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingWelcomeStatus {
+    #[default]
+    Pending,
+    Completed,
+    Dismissed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OnboardingToursCompleted {
+    pub agenda: bool,
+    pub patients: bool,
+    pub clinical: bool,
+    pub inventory: bool,
+    pub vademecum: bool,
+    pub settings: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OnboardingState {
+    pub schema_version: u8,
+    pub welcome_status: OnboardingWelcomeStatus,
+    pub banner_dismissed: bool,
+    pub tours: OnboardingToursCompleted,
+}
+
+impl OnboardingState {
+    pub const CURRENT_SCHEMA_VERSION: u8 = 1;
+
+    pub fn validate(self) -> Result<Self> {
+        if self.schema_version != Self::CURRENT_SCHEMA_VERSION {
+            return Err(NightingaleError::validation(
+                "versión de onboarding inválida",
+            ));
+        }
+        Ok(self)
+    }
+}
+
+impl Default for OnboardingState {
+    fn default() -> Self {
+        Self {
+            schema_version: Self::CURRENT_SCHEMA_VERSION,
+            welcome_status: OnboardingWelcomeStatus::Pending,
+            banner_dismissed: false,
+            tours: OnboardingToursCompleted::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreferenceKey {
     Theme,
     ServicesShowInactive,
     HourFormat,
+    OnboardingState,
 }
 
 impl TryFrom<&str> for PreferenceKey {
@@ -354,6 +408,7 @@ impl TryFrom<&str> for PreferenceKey {
             "theme" => Ok(Self::Theme),
             "servicesShowInactive" => Ok(Self::ServicesShowInactive),
             "hourFormat" => Ok(Self::HourFormat),
+            "onboardingState" => Ok(Self::OnboardingState),
             _ => Err(NightingaleError::validation(
                 "preferencia local no permitida",
             )),
@@ -366,6 +421,7 @@ pub enum Preference {
     Theme(Theme),
     ServicesShowInactive(bool),
     HourFormat(HourFormat),
+    OnboardingState(OnboardingState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -373,6 +429,7 @@ pub struct Preferences {
     pub theme: Theme,
     pub services_show_inactive: bool,
     pub hour_format: HourFormat,
+    pub onboarding_state: OnboardingState,
 }
 
 impl Default for Preferences {
@@ -381,6 +438,7 @@ impl Default for Preferences {
             theme: Theme::System,
             services_show_inactive: true,
             hour_format: HourFormat::H24,
+            onboarding_state: OnboardingState::default(),
         }
     }
 }
@@ -391,6 +449,7 @@ impl Preferences {
             Preference::Theme(value) => self.theme = value,
             Preference::ServicesShowInactive(value) => self.services_show_inactive = value,
             Preference::HourFormat(value) => self.hour_format = value,
+            Preference::OnboardingState(value) => self.onboarding_state = value,
         }
     }
 }
@@ -462,7 +521,58 @@ mod tests {
                 theme: Theme::Dark,
                 services_show_inactive: false,
                 hour_format: HourFormat::H12,
+                onboarding_state: OnboardingState::default(),
             }
+        );
+    }
+
+    #[test]
+    fn onboarding_state_validates_schema_version_and_defaults() {
+        let state = OnboardingState::default();
+        assert_eq!(state.schema_version, 1);
+        assert_eq!(state.welcome_status, OnboardingWelcomeStatus::Pending);
+        assert!(!state.banner_dismissed);
+        assert!(!state.tours.agenda);
+        assert!(state.validate().is_ok());
+
+        let invalid = OnboardingState {
+            schema_version: 2,
+            ..state
+        };
+        assert!(invalid.validate().is_err());
+
+        let parsed: OnboardingState = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1,
+            "welcomeStatus": "completed",
+            "bannerDismissed": true,
+            "tours": {
+                "agenda": true,
+                "patients": false,
+                "clinical": false,
+                "inventory": false,
+                "vademecum": false,
+                "settings": false
+            }
+        }))
+        .unwrap();
+        assert!(parsed.validate().is_ok());
+        assert!(parsed.tours.agenda);
+        assert!(
+            serde_json::from_value::<OnboardingState>(serde_json::json!({
+                "schemaVersion": 1,
+                "welcomeStatus": "pending",
+                "bannerDismissed": false,
+                "tours": {
+                    "agenda": false,
+                    "patients": false,
+                    "clinical": false,
+                    "inventory": false,
+                    "vademecum": false,
+                    "settings": false
+                },
+                "extra": "pii"
+            }))
+            .is_err()
         );
     }
 

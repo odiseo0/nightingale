@@ -171,6 +171,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0031_service_prices",
         sql: include_str!("../../../migrations/0031_service_prices.sql"),
     },
+    Migration {
+        version: 32,
+        name: "0032_account_onboarding_preference",
+        sql: include_str!("../../../migrations/0032_account_onboarding_preference.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -1295,5 +1300,74 @@ INVALID SQL;",
         );
         drop(connection);
         assert!(open(&path).is_ok());
+    }
+
+    #[test]
+    fn onboarding_preference_migration_preserves_rows_and_enforces_keys() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..31]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO account_preferences VALUES ('a','u','d','theme','\"light\"',10)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO account_preferences VALUES ('a','u','d','hourFormat','\"12\"',11)",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            32
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT value FROM account_preferences WHERE account_id='a' AND key='theme'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            "\"light\""
+        );
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT value FROM account_preferences WHERE account_id='a' AND key='hourFormat'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            "\"12\""
+        );
+        connection
+            .execute(
+                "INSERT INTO account_preferences VALUES ('a','u','d','onboardingState','{\"schemaVersion\":1}',12)",
+                [],
+            )
+            .unwrap();
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO account_preferences VALUES ('a','u','d','unknownKey','\"x\"',13)",
+                    [],
+                )
+                .is_err()
+        );
+        assert_eq!(
+            connection
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
     }
 }

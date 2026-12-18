@@ -25,6 +25,9 @@
   .clinical-patient-bar .record-tabs,
   .dental-tablist,
   .pediatric-tabs,
+  .onboarding-banner,
+  .onboarding-spotlight-ring,
+  .onboarding-popover,
   .no-print {
     display: none !important;
   }

@@ -7,7 +7,8 @@ use super::super::{
     },
     domain::{
         AccountDetailsPatch, AccountPolicyPatch, AccountStatus, AccountView, HourFormat,
-        Preference, PreferenceKey, Preferences, SpecialtyModule, SpecialtyModulesPatch, Theme,
+        OnboardingState, Preference, PreferenceKey, Preferences, SpecialtyModule,
+        SpecialtyModulesPatch, Theme,
     },
 };
 use super::{desktop, outbound::SqliteAccountRepository};
@@ -35,6 +36,7 @@ pub struct PreferencesDto {
     pub theme: String,
     pub services_show_inactive: bool,
     pub hour_format: String,
+    pub onboarding_state: OnboardingState,
 }
 
 impl From<Preferences> for PreferencesDto {
@@ -43,6 +45,7 @@ impl From<Preferences> for PreferencesDto {
             theme: value.theme.as_str().to_owned(),
             services_show_inactive: value.services_show_inactive,
             hour_format: value.hour_format.as_str().to_owned(),
+            onboarding_state: value.onboarding_state,
         }
     }
 }
@@ -135,6 +138,12 @@ impl PreferenceRequest {
                     AccountError::new("VALIDATION_ERROR", "el formato de hora debe ser texto")
                 })?,
             )?)),
+            PreferenceKey::OnboardingState => {
+                let state: OnboardingState = serde_json::from_value(self.value).map_err(|_| {
+                    AccountError::new("VALIDATION_ERROR", "estado de onboarding inválido")
+                })?;
+                Ok(Preference::OnboardingState(state.validate()?))
+            }
         }
     }
 }
@@ -858,7 +867,149 @@ mod tests {
             serde_json::to_value(PreferencesDto::from(Preferences::default())).unwrap();
         assert_eq!(
             preferences,
-            json!({"theme":"system","servicesShowInactive":true,"hourFormat":"24"})
+            json!({
+                "theme":"system",
+                "servicesShowInactive":true,
+                "hourFormat":"24",
+                "onboardingState":{
+                    "schemaVersion":1,
+                    "welcomeStatus":"pending",
+                    "bannerDismissed":false,
+                    "tours":{
+                        "agenda":false,
+                        "patients":false,
+                        "clinical":false,
+                        "inventory":false,
+                        "vademecum":false,
+                        "settings":false
+                    }
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn onboarding_state_persists_scoped_offline_and_validates_payload() {
+        use crate::components::{
+            account::application,
+            identity::{
+                domain::{AccessRole, AccessStatus, AccountAccess, IdentityContext},
+                repository::{AccessStore, SqliteAccessStore},
+            },
+        };
+        use crate::shared_kernel::{SystemClock, id::OperationContext};
+
+        let mut connection =
+            crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+        let scope_a: OperationContext = serde_json::from_value(json!({
+            "accountId": "019a1234-0000-7000-8000-000000000001",
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "deviceId": "019a1234-0000-7000-8000-000000000003",
+            "permissionEpoch": 1
+        }))
+        .unwrap();
+        let scope_b: OperationContext = serde_json::from_value(json!({
+            "accountId": "019a1234-0000-7000-8000-000000000099",
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "deviceId": "019a1234-0000-7000-8000-000000000003",
+            "permissionEpoch": 1
+        }))
+        .unwrap();
+
+        let access_a = AccountAccess {
+            context: scope_a.clone(),
+            role: AccessRole::Assistant,
+            status: AccessStatus::Active,
+            allowed_actions: vec![],
+            clinical_permissions: None,
+            clinical_document_permissions: None,
+            inventory_permissions: None,
+            checked_at_millis: 10,
+        };
+        let access_b = AccountAccess {
+            context: scope_b.clone(),
+            ..access_a.clone()
+        };
+
+        let req = PreferenceRequest {
+            key: "onboardingState".into(),
+            value: json!({
+                "schemaVersion": 1,
+                "welcomeStatus": "completed",
+                "bannerDismissed": true,
+                "tours": {
+                    "agenda": true,
+                    "patients": false,
+                    "clinical": false,
+                    "inventory": false,
+                    "vademecum": false,
+                    "settings": false
+                }
+            }),
+        };
+        let parsed = req.preference().unwrap();
+
+        let mut repo = SqliteAccountRepository {
+            connection: &mut connection,
+            clock: &SystemClock,
+        };
+        let saved = application::set_preference(&mut repo, &access_a, parsed).unwrap();
+        assert!(saved.onboarding_state.banner_dismissed);
+        assert!(saved.onboarding_state.tours.agenda);
+        assert_eq!(
+            application::get_preferences(&repo, &access_b)
+                .unwrap()
+                .onboarding_state,
+            OnboardingState::default()
+        );
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM sync_outbox", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+
+        let bad_version = PreferenceRequest {
+            key: "onboardingState".into(),
+            value: json!({
+                "schemaVersion": 2,
+                "welcomeStatus": "pending",
+                "bannerDismissed": false,
+                "tours": {
+                    "agenda": false,
+                    "patients": false,
+                    "clinical": false,
+                    "inventory": false,
+                    "vademecum": false,
+                    "settings": false
+                }
+            }),
+        };
+        assert_eq!(
+            bad_version.preference().unwrap_err().code,
+            "VALIDATION_ERROR"
+        );
+
+        let tx = connection.transaction().unwrap();
+        SqliteAccessStore
+            .save_context(
+                &tx,
+                &IdentityContext {
+                    issuer: "https://issuer.example".into(),
+                    subject: "synthetic".into(),
+                    user_id: scope_a.user_id.clone(),
+                    selected_account_id: Some(scope_a.account_id.clone()),
+                },
+            )
+            .unwrap();
+        let mut revoked = access_a;
+        revoked.status = AccessStatus::Revoked;
+        SqliteAccessStore.save_access(&tx, &revoked).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(
+            read_view(&mut connection).unwrap_err().code,
+            "PERMISSION_DENIED"
         );
     }
 }

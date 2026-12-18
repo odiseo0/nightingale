@@ -351,7 +351,7 @@ La superficie deberá distinguir:
 
 La activación de un dispositivo, el alta y los cambios de permisos requieren conexión. Una sesión remota vencida no implica borrar datos locales ni pendientes. La política de acceso local, sesiones, PIN o biometría queda **Pendiente** y no se deducirá de una pantalla de acceso.
 
-La preparación deberá mostrar pasos reales completados y solo los datos necesarios: cuenta, zona horaria, servicio, horario y datos administrativos. No se impondrá un tutorial antes de operar. Las acciones de configuración se limitarán al permiso disponible.
+La preparación deberá mostrar pasos reales completados y solo los datos necesarios: cuenta, zona horaria, servicio, horario y datos administrativos. No se impondrá un tutorial antes de operar. Las acciones de configuración se limitarán al permiso disponible. Un onboarding híbrido no bloqueante (invitación descartable en Agenda, guía rápida con setup real del titular y mini-tours interactivos por módulo filtrados por rol y permisos) podrá abrirse y reiniciarse desde Ayuda o Acceso.
 
 ### 9.2 Shell de escritorio
 

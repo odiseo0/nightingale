@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle,
   CircleNotch,
+  Compass,
   Eye,
   EyeSlash,
   ShieldCheck,
@@ -28,6 +29,7 @@ import {
 } from "../../shared/api/identity";
 import { getBookingContext, type BookingContext } from "../../shared/api/appointments";
 import { listRules } from "../../shared/api/scheduling";
+import { useOptionalOnboarding } from "../onboarding/OnboardingContext";
 
 type Phase = "loading" | "ready" | "error";
 
@@ -43,6 +45,7 @@ const DEFAULT_ACTION_ERROR =
  * cuenta y preparación derivada de datos descargados. */
 export default function AccessPage() {
   const navigate = useNavigate();
+  const onboarding = useOptionalOnboarding();
   const [phase, setPhase] = useState<Phase>("loading");
   const [core, setCore] = useState<CoreStatus | null>(null);
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
@@ -158,6 +161,7 @@ export default function AccessPage() {
       setBusy(null);
     }
     await refresh();
+    onboarding?.refreshAccount();
     if (failed) {
       options?.onError?.(caught);
     }
@@ -552,6 +556,18 @@ export default function AccessPage() {
             ) : null}
             . No hace falta completar nada más para abrir la agenda.
           </p>
+          {onboarding?.isEligible && (
+            <div className="toolbar stack-list--mt">
+              <button
+                type="button"
+                className="btn"
+                onClick={onboarding.openWizard}
+              >
+                <Compass size={16} aria-hidden="true" />
+                Abrir guía rápida
+              </button>
+            </div>
+          )}
         </section>
       )}
     </>

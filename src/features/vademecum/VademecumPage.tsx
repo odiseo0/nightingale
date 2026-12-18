@@ -211,7 +211,7 @@ export default function VademecumPage() {
 
   return (
     <div className="vad-page">
-      <header className="page-header">
+      <header className="page-header" data-onboarding-target="vademecum-banner">
         <div className="vad-page-header-inner">
           <span className="vad-page-emblem" aria-hidden="true">
             <BookOpenText size={24} />
@@ -227,7 +227,7 @@ export default function VademecumPage() {
 
       {activeCatalog && <VademecumCatalogBanner catalog={activeCatalog} />}
 
-      <div className="vad-search-toolbar">
+      <div className="vad-search-toolbar" data-onboarding-target="vademecum-search">
         <search className="vad-search-landmark">
           <form className="vad-search-form" onSubmit={handleSearchSubmit}>
             <div className="vad-search-input-wrap">
@@ -278,7 +278,12 @@ export default function VademecumPage() {
       </div>
 
       <div className="vad-controls-bar">
-        <div className="record-tabs" role="tablist" aria-label="Secciones del Vademecum">
+        <div
+          className="record-tabs"
+          role="tablist"
+          aria-label="Secciones del Vademecum"
+          data-onboarding-target="vademecum-tabs"
+        >
           <button
             ref={(el) => {
               tabRefs.current[0] = el;

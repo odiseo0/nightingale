@@ -359,7 +359,7 @@ export default function PatientsPage() {
         <h1 id="page-title" className="page-heading" tabIndex={-1}>
           Directorio
         </h1>
-        <Link className="btn btn--primary" to="/pacientes/nueva">
+        <Link className="btn btn--primary" to="/pacientes/nueva" data-onboarding-target="patients-new">
           <Plus size={16} aria-hidden="true" />
           Registrar paciente
         </Link>
@@ -371,8 +371,17 @@ export default function PatientsPage() {
         </div>
       )}
 
-      <section className="patient-directory" aria-label="Directorio de pacientes">
-        <form className="directory-tools" role="search" aria-label="Búsqueda de pacientes" onSubmit={submit}>
+      <section
+        className="patient-directory"
+        aria-label="Directorio de pacientes"
+      >
+        <form
+          className="directory-tools"
+          role="search"
+          aria-label="Búsqueda de pacientes"
+          data-onboarding-target="patients-search"
+          onSubmit={submit}
+        >
           <label className="directory-search" htmlFor="patient-search">
             <span>
               <MagnifyingGlass size={16} aria-hidden="true" />
@@ -426,6 +435,7 @@ export default function PatientsPage() {
           </div>
         </form>
 
+        <div data-onboarding-target="patients-list">
         {error && (
           <p role="alert" className="form-error">
             No se pudo actualizar el directorio. {error}
@@ -667,6 +677,7 @@ export default function PatientsPage() {
             </nav>
           )}
         </footer>
+        </div>
       </section>
     </>
   );

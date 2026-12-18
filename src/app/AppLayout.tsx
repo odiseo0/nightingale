@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   ArrowsClockwise,
@@ -21,6 +21,10 @@ import {
 import CommandPalette from "../features/search/CommandPalette";
 import Modal from "../components/primitives/Modal";
 import ToastHost from "../components/primitives/ToastHost";
+import HelpOnboardingHub from "../features/onboarding/HelpOnboardingHub";
+import { OnboardingProvider } from "../features/onboarding/OnboardingContext";
+import SpotlightTour from "../features/onboarding/SpotlightTour";
+import WelcomeWizardModal from "../features/onboarding/WelcomeWizardModal";
 import { getAccountView, type AccountScreen } from "../shared/api/account";
 import { setDisplayHourFormat } from "../features/appointments/presentation";
 import { getCoreStatus, type CoreStatus } from "../shared/api/identity";
@@ -37,7 +41,10 @@ export default function AppLayout() {
   const [attentionCount, setAttentionCount] = useState(0);
   const [signedIn, setSignedIn] = useState(true);
   const [accessStatus, setAccessStatus] = useState<CoreStatus["access"]>(null);
+  const [coreAccountId, setCoreAccountId] = useState<string | null>(null);
+  const [accountRefreshTick, setAccountRefreshTick] = useState(0);
   const [canReadInventory, setCanReadInventory] = useState(false);
+  const [canManageInventory, setCanManageInventory] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpNavigating, setHelpNavigating] = useState(false);
@@ -93,14 +100,16 @@ export default function AppLayout() {
         setAccountScreen(screen);
         setDisplayHourFormat(screen.preferences.hourFormat);
         setCanReadInventory(Boolean(invAccess?.canRead));
+        setCanManageInventory(Boolean(invAccess?.canManage));
       })
       .catch(() => {
         if (cancelled) return;
         setAccountScreen(null);
         setCanReadInventory(false);
+        setCanManageInventory(false);
       });
     return () => { cancelled = true; };
-  }, [location.pathname]);
+  }, [location.pathname, signedIn, accessStatus, coreAccountId, accountRefreshTick]);
 
   /* Ctrl/Cmd+K abre la búsqueda global (con alternativa visible en la barra). */
   useEffect(() => {
@@ -130,6 +139,7 @@ export default function AppLayout() {
         if (cancelled) return;
         setSignedIn(status.signedIn);
         setAccessStatus(status.access);
+        setCoreAccountId(status.accountId ?? null);
         const outbox = status.sync?.outbox;
         setAttentionCount(outbox ? outbox.conflicts + outbox.rejected + outbox.reviewRequired : 0);
       })
@@ -137,7 +147,11 @@ export default function AppLayout() {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 15_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [location.pathname]);
+  }, [location.pathname, accountRefreshTick]);
+
+  const refreshAccountView = useCallback(() => {
+    setAccountRefreshTick((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     setPhoneMenu(null);
@@ -253,7 +267,18 @@ export default function AppLayout() {
   const moreAriaLabel = `Más opciones · ${identity.practiceName}${attentionCount > 0 ? ` · ${attentionCount} por revisar` : ""}`;
 
   return (
-    <div className="app-shell">
+    <OnboardingProvider
+      accountScreen={accountScreen}
+      signedIn={signedIn}
+      accessStatus={accessStatus}
+      canReadInventory={canReadInventory}
+      canManageInventory={canManageInventory}
+      onPreferencesChange={(preferences) =>
+        setAccountScreen((prev) => (prev ? { ...prev, preferences } : prev))
+      }
+      onRefreshAccount={refreshAccountView}
+    >
+      <div className="app-shell">
       <a
         href="#contenido"
         className="skip-link"
@@ -273,7 +298,7 @@ export default function AppLayout() {
           <span>Nightingale</span>
         </NavLink>
         <p className="app-practice-name">{identity.practiceName}</p>
-        <nav className="app-nav" aria-label="Principal">
+        <nav className="app-nav" aria-label="Principal" data-onboarding-target="shell-nav">
           <Link
             to="/agenda"
             className="nav-link nav-link--agenda"
@@ -382,6 +407,7 @@ export default function AppLayout() {
           <button
             type="button"
             className="nav-link"
+            data-onboarding-target="shell-help"
             onClick={() => setHelpOpen(true)}
           >
             <Question size={18} aria-hidden="true" />
@@ -431,6 +457,7 @@ export default function AppLayout() {
               ref={paletteTriggerRef}
               type="button"
               className="btn btn--subtle topbar-search-btn"
+              data-onboarding-target="shell-search"
               onClick={() => {
                 if (phoneMenu !== null) {
                   pendingPaletteRef.current = true;
@@ -683,6 +710,14 @@ export default function AppLayout() {
           <li>Vademecum: consulta en línea del catálogo venezolano de referencia (solo lectura).</li>
           <li>Configuración: cuenta, servicios, horarios y permisos clínicos.</li>
         </ul>
+        {helpOpen && (
+          <HelpOnboardingHub
+            onActionStart={() => {
+              setHelpNavigating(true);
+              setHelpOpen(false);
+            }}
+          />
+        )}
         <div className="toolbar">
           <NavLink
             to="/diagnostico"
@@ -711,6 +746,9 @@ export default function AppLayout() {
       </Modal>
 
       <ToastHost />
-    </div>
+      </div>
+      <WelcomeWizardModal />
+      <SpotlightTour />
+    </OnboardingProvider>
   );
 }

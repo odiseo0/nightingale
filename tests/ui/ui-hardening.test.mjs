@@ -170,7 +170,7 @@ test("todos los componentes clínicos TSX son menores a 1000 líneas", () => {
 test("App.css está modularizado bajo src/styles y corrige contención móvil e impresión clínica", () => {
   const entry = readFileSync(path.join(ROOT, "src/App.css"), "utf8");
   const imports = entry.match(/@import\s+["']\.\/styles\/[^"']+["']\s*;/g) ?? [];
-  assert.equal(imports.length, 15, "App.css debe importar los 15 módulos de estilo en orden");
+  assert.equal(imports.length, 16, "App.css debe importar los 16 módulos de estilo en orden");
 
   const fullCss = readAppCss();
   assert.match(fullCss, /\.chart-dental\s*\{[^}]*min-inline-size:\s*0/);

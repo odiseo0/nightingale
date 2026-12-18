@@ -51,6 +51,7 @@ import AppointmentDetail from "./AppointmentDetail";
 import BookingForm from "./BookingForm";
 import DailyTimeline from "./DailyTimeline";
 import MonthPage from "./MonthPage";
+import OnboardingBanner from "../onboarding/OnboardingBanner";
 import RescheduleForm from "./RescheduleForm";
 import WeekPage from "./WeekPage";
 
@@ -438,7 +439,7 @@ export default function AgendaPage() {
       </p>
 
       <header className="agenda-header">
-        <div className="agenda-views" role="group" aria-label="Vista de agenda">
+        <div className="agenda-views" role="group" aria-label="Vista de agenda" data-onboarding-target="agenda-views">
           {(["day", "week", "month"] as const).map((candidate) => (
             <button
               key={candidate}
@@ -455,6 +456,7 @@ export default function AgendaPage() {
           <button
             type="button"
             className="btn btn--primary agenda-header-cta"
+            data-onboarding-target="agenda-new-appointment"
             onClick={() => openNewBooking(civil)}
           >
             <Plus size={16} aria-hidden="true" />
@@ -462,6 +464,8 @@ export default function AgendaPage() {
           </button>
         )}
       </header>
+
+      <OnboardingBanner />
 
       <div className="schedule-heading">
         <div>
@@ -483,7 +487,7 @@ export default function AgendaPage() {
           )}
         </div>
 
-        <div className="agenda-date-actions">
+        <div className="agenda-date-actions" data-onboarding-target="agenda-controls">
           {view !== "day" && (
             <label className="agenda-filter">
               <span className="sr-only">Filtrar citas por estado</span>

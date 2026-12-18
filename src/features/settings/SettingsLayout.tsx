@@ -70,7 +70,11 @@ export default function SettingsLayout() {
 
   return (
     <div className="settings-layout">
-      <nav className="settings-navigation" aria-label="Secciones de configuración">
+      <nav
+        className="settings-navigation"
+        aria-label="Secciones de configuración"
+        data-onboarding-target="settings-nav"
+      >
         <div className="settings-rail">
           {groups.map((group) => (
             <div key={group.label} className="settings-nav-group">

@@ -741,9 +741,22 @@ export default function ClinicalRecordPage() {
           <nav
             className="chart-navigation"
             aria-label="Secciones del registro clínico"
+            data-onboarding-target="clinical-sections-nav"
           >
             <div className="chart-section-rail">
-              {navGroups.map((group, idx) => (
+              {(() => {
+                const firstSpecialtyId =
+                  enabledSpecialtyModules.length > 0
+                    ? navGroups
+                        .flatMap((g) => g.items)
+                        .find(
+                          (it) =>
+                            it.id === "pediatric" ||
+                            it.id === "dental" ||
+                            it.id === "specialtyTemplates",
+                        )?.id
+                    : undefined;
+                return navGroups.map((group, idx) => (
                 <div key={group.label ?? idx} className="chart-nav-group">
                   {group.label && (
                     <p className="chart-nav-group-label">{group.label}</p>
@@ -753,6 +766,7 @@ export default function ClinicalRecordPage() {
                       key={item.id}
                       type="button"
                       className="btn chart-section-button"
+                      data-onboarding-target={item.id === firstSpecialtyId ? "clinical-specialty-section" : undefined}
                       aria-current={
                         !sectionDenied && navActiveSection === item.id ? "page" : undefined
                       }
@@ -763,7 +777,8 @@ export default function ClinicalRecordPage() {
                     </button>
                   ))}
                 </div>
-              ))}
+                ));
+              })()}
             </div>
 
             <label className="field chart-section-select">

@@ -680,7 +680,9 @@ pub async fn set_member_clinical_permissions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::account::domain::Theme;
+    use crate::components::account::domain::{
+        OnboardingState, OnboardingToursCompleted, OnboardingWelcomeStatus, Theme,
+    };
 
     #[derive(Default)]
     struct Fake {
@@ -757,7 +759,23 @@ mod tests {
                 .theme,
             Theme::Dark
         );
-        assert_eq!(repository.writes, 1);
+        let custom_onboarding = OnboardingState {
+            welcome_status: OnboardingWelcomeStatus::Completed,
+            banner_dismissed: true,
+            tours: OnboardingToursCompleted {
+                agenda: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let after_onboarding = set_preference(
+            &mut repository,
+            &access,
+            Preference::OnboardingState(custom_onboarding),
+        )
+        .unwrap();
+        assert_eq!(after_onboarding.onboarding_state, custom_onboarding);
+        assert_eq!(repository.writes, 2);
     }
 
     #[test]
@@ -771,6 +789,14 @@ mod tests {
         );
         assert!(get_account_view(&repository, &access).is_err());
         assert!(set_preference(&mut repository, &access, Preference::Theme(Theme::Dark)).is_err());
+        assert!(
+            set_preference(
+                &mut repository,
+                &access,
+                Preference::OnboardingState(OnboardingState::default())
+            )
+            .is_err()
+        );
         assert_eq!(repository.writes, 0);
     }
 }

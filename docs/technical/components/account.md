@@ -3,7 +3,7 @@
 Responsabilidad: vista aceptada de la cuenta seleccionada, preferencias de este
 dispositivo y cambios administrativos con conexión. También administra los permisos clínicos de miembros mediante la operación online contratada; no posee credenciales.
 
-Datos: `account_view` y `account_preferences`, migraciones `0005_account` y `0018_account_specialty_modules`.
+Datos: `account_view` y `account_preferences`, migraciones `0005_account`, `0015_account_communications_policy`, `0018_account_specialty_modules` y `0032_account_onboarding_preference`.
 Cada fila tiene ámbito de cuenta, usuario y dispositivo. Solo el proyector escribe
 la vista; las preferencias se guardan sin Outbox y no sustituyen la política central.
 `enabled_specialty_modules` persiste los módulos clínicos habilitados por cuenta (`pediatrics`, `neonatology`, `adolescent_medicine`, `dentistry`, `orthodontics`, `endodontics`, `pediatric_dentistry`) mediante la operación online `UpdateAccountSpecialtyModules` (`account_update_specialty_modules` con `expectedVersion`). Desactivar un módulo oculta la captura activa en `ClinicalRecordPage.tsx` y mantiene legibles los registros históricos existentes.
@@ -27,10 +27,7 @@ permiso Tauri explícito. React usa solo src/shared/api/account.ts. El panel est
 src/features/settings y se monta desde la ruta `/desarrollo` del router (`src/app/`),
 definido en `src/App.tsx`.
 
-Preferencias: theme (system/light/dark) y servicesShowInactive (boolean), con lista
-cerrada de claves y valores. El componente guarda estas opciones de dispositivo;
-no impone política clínica ni cambia permisos. Las listas de zonas y países tienen
-origen, versión y hash en [datos de referencia](../reference-data.md).
+Preferencias: `theme` (`system`/`light`/`dark`), `servicesShowInactive` (`boolean`), `hourFormat` (`"24"`/`"12"`) y `onboardingState` (`{ schemaVersion: 1, welcomeStatus, bannerDismissed, tours }`), con lista cerrada de claves y valores. El componente guarda estas opciones de dispositivo en `account_preferences` sin escribir en `sync_outbox`; no impone política clínica ni cambia permisos. Las listas de zonas y países tienen origen, versión y hash en [datos de referencia](../reference-data.md).
 
 Errores: códigos estables y mensajes seguros; sin SQL, tokens ni estado de transporte.
 El envío conserva el ID durante dos intentos. duplicate usa su resultado original;

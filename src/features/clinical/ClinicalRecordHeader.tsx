@@ -3,6 +3,7 @@ import {
   Baby,
   ClipboardText,
   ClockCounterClockwise,
+  Compass,
   Files,
   Flask,
   Heartbeat,
@@ -20,6 +21,7 @@ import {
   UserCircle,
 } from "@phosphor-icons/react";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
+import { useOptionalOnboarding } from "../onboarding/OnboardingContext";
 import type { ChartGlyph, ChartSectionId } from "./record-helpers";
 
 export function renderSectionGlyph(glyph: ChartGlyph) {
@@ -93,8 +95,19 @@ export function ClinicalRecordHeader({
   onOpenNewEncounter,
   onSelectSection,
 }: ClinicalRecordHeaderProps) {
+  const onboarding = useOptionalOnboarding();
+  const clinicalTour = onboarding?.availableTours.find((tour) => tour.id === "clinical");
+  const canStartClinicalTour = Boolean(
+    onboarding?.isEligible &&
+      clinicalTour &&
+      onboarding.isTourAvailableHere(clinicalTour),
+  );
+
   return (
-    <div className="clinical-patient-bar">
+    <div
+      className="clinical-patient-bar"
+      data-onboarding-target={!showSafetyStrip ? "clinical-safety-strip" : undefined}
+    >
       <header className="profile-header">
         <div className="profile-identity">
           <span
@@ -113,7 +126,22 @@ export function ClinicalRecordHeader({
           </div>
         </div>
 
-        <div className="toolbar" role="group" aria-label="Acciones clínicas">
+        <div
+          className="toolbar"
+          role="group"
+          aria-label="Acciones clínicas"
+          data-onboarding-target="clinical-quick-actions"
+        >
+          {canStartClinicalTour && (
+            <button
+              type="button"
+              className="btn btn--subtle"
+              onClick={() => onboarding?.startTour("clinical")}
+            >
+              <Compass size={16} aria-hidden="true" />
+              Guía clínica
+            </button>
+          )}
           {canWriteNotes && (
             <button
               type="button"
@@ -141,6 +169,7 @@ export function ClinicalRecordHeader({
         <div
           className="clinical-safety-strip"
           aria-label="Resumen rápido de seguridad clínica"
+          data-onboarding-target="clinical-safety-strip"
         >
           {safetySexLabel && (
             <span className="clinical-safety-chip">

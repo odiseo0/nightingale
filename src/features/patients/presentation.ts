@@ -24,6 +24,6 @@ export const relationshipKindLabel: Record<string, string> = {
 };
 
 export const documentTypeLabel: Record<string, string> = {
-  national_id: "Documento nacional",
+  national_id: "Cédula",
   passport: "Pasaporte",
 };

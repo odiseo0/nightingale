@@ -29,6 +29,7 @@ interface Props {
   confirmDiscard?: boolean;
   onCancelDiscard?: () => void;
   onConfirmDiscard?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onCancel: () => void;
   onRegistered: (patient: BookingProfileState, responsibleContactId?: string | null) => void;
 }
@@ -50,13 +51,14 @@ export default function InlinePatientRegisterForm({
   confirmDiscard = false,
   onCancelDiscard,
   onConfirmDiscard,
+  onDirtyChange,
   onCancel,
   onRegistered,
 }: Props) {
-  const prefill = initialPrefillFromQuery(initialQuery);
+  const initialPrefill = useRef(initialPrefillFromQuery(initialQuery)).current;
   const fieldId = useId();
   const [basis, setBasis] = useState<"own_document" | "minor_without_document">("own_document");
-  const [fullName, setFullName] = useState(prefill.fullName);
+  const [fullName, setFullName] = useState(initialPrefill.fullName);
   const [birthDate, setBirthDate] = useState("");
   const [phoneCode, setPhoneCode] = useState("+58");
   const [phone, setPhone] = useState("");
@@ -65,7 +67,7 @@ export default function InlinePatientRegisterForm({
       id: uuidV7(),
       issuingCountry: "VE",
       documentType: "national_id",
-      documentNumber: prefill.documentNumber,
+      documentNumber: initialPrefill.documentNumber,
     },
   ]);
 
@@ -88,11 +90,30 @@ export default function InlinePatientRegisterForm({
   const [createdPatientId, setCreatedPatientId] = useState<string | null>(null);
   const [createdContactId, setCreatedContactId] = useState<string | null>(null);
   const [relationshipCreated, setRelationshipCreated] = useState(false);
+  const [confirmLeaveOrphan, setConfirmLeaveOrphan] = useState(false);
 
   const savingRef = useRef(false);
   const contactGeneration = useRef(0);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const hasDraftChanges =
+    fullName.trim() !== initialPrefill.fullName ||
+    birthDate !== "" ||
+    phone.trim() !== "" ||
+    identifiers.some((item, idx) =>
+      idx === 0
+        ? item.documentNumber.trim() !== initialPrefill.documentNumber
+        : item.documentNumber.trim() !== "",
+    ) ||
+    contactName.trim() !== "" ||
+    contactPhone.trim() !== "" ||
+    selectedContactId !== null ||
+    createdPatientId !== null;
+
+  useEffect(() => {
+    onDirtyChange?.(hasDraftChanges);
+  }, [hasDraftChanges, onDirtyChange]);
 
   useEffect(() => {
     window.requestAnimationFrame(() => {
@@ -130,6 +151,14 @@ export default function InlinePatientRegisterForm({
 
   function updateIdentifier(index: number, patch: Partial<IdentifierDraft>) {
     setIdentifiers((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  }
+
+  function requestCancel() {
+    if (createdPatientId && !relationshipCreated) {
+      setConfirmLeaveOrphan(true);
+      return;
+    }
+    onCancel();
   }
 
   function validate(): string | null {
@@ -297,15 +326,28 @@ export default function InlinePatientRegisterForm({
   return (
     <form className="booking-form" noValidate onSubmit={(event) => void handleSubmit(event)}>
       <div className="booking-inline-register-head">
-        <button type="button" className="btn btn--subtle small-button" disabled={saving} onClick={onCancel}>
+        <button type="button" className="btn btn--subtle small-button" disabled={saving} onClick={requestCancel}>
           <ArrowLeft size={16} aria-hidden="true" />
           Volver a la cita
         </button>
-        <span className="small muted">La ficha se guarda en este equipo y se selecciona al volver.</span>
       </div>
 
       <fieldset className="booking-fields">
         <legend>Perfil del paciente</legend>
+
+        <label className="field-label" htmlFor={`${fieldId}-fullname`}>
+          <span>Nombre completo</span>
+          <input
+            id={`${fieldId}-fullname`}
+            ref={nameInputRef}
+            type="text"
+            className="input-text"
+            value={fullName}
+            onChange={(event) => setFullName(event.target.value)}
+            autoComplete="name"
+            placeholder="Ej. María Fernanda Pérez"
+          />
+        </label>
 
         <div className="field-pair">
           <label className="field-label" htmlFor={`${fieldId}-basis`}>
@@ -335,20 +377,6 @@ export default function InlinePatientRegisterForm({
             />
           </div>
         </div>
-
-        <label className="field-label" htmlFor={`${fieldId}-fullname`}>
-          <span>Nombre completo</span>
-          <input
-            id={`${fieldId}-fullname`}
-            ref={nameInputRef}
-            type="text"
-            className="input-text"
-            value={fullName}
-            onChange={(event) => setFullName(event.target.value)}
-            autoComplete="name"
-            placeholder="Ej. María Fernanda Pérez"
-          />
-        </label>
       </fieldset>
 
       {basis === "own_document" && (
@@ -600,9 +628,25 @@ export default function InlinePatientRegisterForm({
             </button>
           </div>
         </div>
+      ) : confirmLeaveOrphan ? (
+        <div className="booking-discard-bar" role="alertdialog" aria-label="La ficha del menor ya se guardó">
+          <span>La ficha del menor ya quedó guardada en este equipo sin contacto responsable.</span>
+          <div className="toolbar">
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => setConfirmLeaveOrphan(false)}
+            >
+              Seguir completando responsable
+            </button>
+            <button type="button" className="btn" onClick={onCancel}>
+              Volver a la cita sin responsable
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="form-actions">
-          <button type="button" className="btn" disabled={saving} onClick={onCancel}>
+          <button type="button" className="btn" disabled={saving} onClick={requestCancel}>
             Cancelar
           </button>
           <button type="submit" className="btn btn--primary" disabled={saving}>

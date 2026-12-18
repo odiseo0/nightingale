@@ -562,4 +562,24 @@ test("Fase 4C synergy encodes only neutral draft parameters and resolves Agenda 
     "utf8",
   );
   assert.equal(settingsSrc.includes("new Set(originalModules)"), true);
+
+  // Dental UI regression assertions: no blue bottom bar on tabs, non-grid td in periodontogram, sr-only instead of visually-hidden, Guardar button, streamlined session chips
+  const appCss = fs.readFileSync(path.resolve("src/App.css"), "utf8");
+  assert.equal(appCss.includes('.dental-tablist [role="tab"][aria-selected="true"]::after'), false);
+  const perioCellRule = appCss.match(/\.perio-cell\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.equal(perioCellRule.includes("display: grid"), false);
+  const perioBodyRule = appCss.match(/\.perio-cell-body\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.equal(perioBodyRule.includes("display: grid"), true);
+
+  assert.equal(perioSrc.includes("visually-hidden"), false);
+  assert.equal(perioSrc.includes("sr-only"), true);
+  assert.equal(perioSrc.includes("Guardar periodontograma"), false);
+  assert.equal(perioSrc.includes('"Guardar"'), true);
+
+  const dentalSessionsSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalDentalSessionsAndLabPanel.tsx"),
+    "utf8",
+  );
+  assert.equal(dentalSessionsSrc.includes("dental-quick-chip"), true);
+  assert.equal(dentalSessionsSrc.includes("dental-notes-textarea"), true);
 });

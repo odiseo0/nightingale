@@ -448,6 +448,16 @@ export default function PatientEditorPage() {
           <fieldset style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 16 }}>
             <legend className="muted" style={{ marginBottom: 8 }}>Perfil</legend>
             <label className="field-label">
+              Nombre completo
+              <input
+                type="text"
+                className="input-text"
+                value={fullName}
+                onChange={(event) => setFullName(event.target.value)}
+                autoComplete="name"
+              />
+            </label>
+            <label className="field-label">
               Base de identificación
               <select
                 className="select"
@@ -458,16 +468,6 @@ export default function PatientEditorPage() {
                 <option value="own_document">Persona con documento propio</option>
                 <option value="minor_without_document">Menor sin documento</option>
               </select>
-            </label>
-            <label className="field-label">
-              Nombre completo
-              <input
-                type="text"
-                className="input-text"
-                value={fullName}
-                onChange={(event) => setFullName(event.target.value)}
-                autoComplete="name"
-              />
             </label>
             <div className="field-label">
               <label htmlFor={`${dateFieldId}-birth`}>

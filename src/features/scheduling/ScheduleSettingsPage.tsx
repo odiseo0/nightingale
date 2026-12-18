@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { CircleNotch, Lock, Plus, Power } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
-import TimePicker from "../../components/primitives/TimePicker";
+import TimePicker, { parseTimeValue } from "../../components/primitives/TimePicker";
 import {
   createBlock, createException, createRule, listBlocks, listExceptions, listRules,
   setBlockStatus, setExceptionStatus, setRuleStatus,
@@ -23,9 +23,9 @@ const blockReasonLabel: Record<string, string> = {
 
 const minutesToTime = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-const timeToMinutes = (time: string) => {
-  const [h, m] = time.split(":").map(Number);
-  return h * 60 + m;
+const timeToMinutes = (time: string): number | null => {
+  const parsed = parseTimeValue(time);
+  return parsed ? parsed.hour * 60 + parsed.minute : null;
 };
 
 function baseOf<T>(row: EntityRow<T>): { acceptedVersion?: number; operationId?: string } {
@@ -119,6 +119,7 @@ export default function ScheduleSettingsPage() {
     if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
     const start = timeToMinutes(ruleDraft.start);
     const end = timeToMinutes(ruleDraft.end);
+    if (start === null || end === null) { setFormError("Indica una hora válida de inicio y fin."); return; }
     if (end <= start) { setFormError("La hora de fin debe ser posterior al inicio."); return; }
     const validFrom = ruleDraft.validFrom.trim() || civilToday(zone);
     if (ruleDraft.validUntil.trim() && ruleDraft.validUntil.trim() < validFrom) {
@@ -139,20 +140,28 @@ export default function ScheduleSettingsPage() {
     event.preventDefault();
     if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
     if (!exceptionDraft.date) { setFormError("Indica la fecha de la excepción."); return; }
+    let exceptionStart: number | undefined;
+    let exceptionEnd: number | undefined;
     if (exceptionDraft.kind === "replacement") {
       const start = timeToMinutes(exceptionDraft.start);
       const end = timeToMinutes(exceptionDraft.end);
+      if (start === null || end === null) {
+        setFormError("Indica una hora válida de inicio y fin para el horario de reemplazo.");
+        return;
+      }
       if (end <= start) {
         setFormError("La hora de fin de la excepción debe ser posterior al inicio.");
         return;
       }
+      exceptionStart = start;
+      exceptionEnd = end;
     }
     void run(() => createException({
       professionalId,
       localDate: exceptionDraft.date,
       kind: exceptionDraft.kind as "closed" | "replacement",
-      ...(exceptionDraft.kind === "replacement"
-        ? { localStartMinute: timeToMinutes(exceptionDraft.start), localEndMinute: timeToMinutes(exceptionDraft.end) }
+      ...(exceptionDraft.kind === "replacement" && exceptionStart !== undefined && exceptionEnd !== undefined
+        ? { localStartMinute: exceptionStart, localEndMinute: exceptionEnd }
         : {}),
     }), "Excepción guardada.");
   }
@@ -445,6 +454,7 @@ export default function ScheduleSettingsPage() {
               <label htmlFor={`${dateBaseId}-rule-start`}>Inicio</label>
               <TimePicker
                 id={`${dateBaseId}-rule-start`}
+                required
                 value={ruleDraft.start}
                 onChange={(val) => setRuleDraft({ ...ruleDraft, start: val })}
               />
@@ -453,6 +463,8 @@ export default function ScheduleSettingsPage() {
               <label htmlFor={`${dateBaseId}-rule-end`}>Fin</label>
               <TimePicker
                 id={`${dateBaseId}-rule-end`}
+                required
+                allowEndOfDay
                 value={ruleDraft.end}
                 onChange={(val) => setRuleDraft({ ...ruleDraft, end: val })}
               />
@@ -523,6 +535,7 @@ export default function ScheduleSettingsPage() {
                   <label htmlFor={`${dateBaseId}-exc-start`}>Inicio</label>
                   <TimePicker
                     id={`${dateBaseId}-exc-start`}
+                    required
                     value={exceptionDraft.start}
                     onChange={(val) => setExceptionDraft({ ...exceptionDraft, start: val })}
                   />
@@ -531,6 +544,8 @@ export default function ScheduleSettingsPage() {
                   <label htmlFor={`${dateBaseId}-exc-end`}>Fin</label>
                   <TimePicker
                     id={`${dateBaseId}-exc-end`}
+                    required
+                    allowEndOfDay
                     value={exceptionDraft.end}
                     onChange={(val) => setExceptionDraft({ ...exceptionDraft, end: val })}
                   />

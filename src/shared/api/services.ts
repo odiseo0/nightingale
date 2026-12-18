@@ -39,6 +39,7 @@ export interface CatalogScreen {
   offers: CatalogRow<ServiceOfferView, ServiceOfferDraft>[];
   professionals: CatalogRow<ProfessionalView, ProfessionalDraft>[];
   canManage: boolean;
+  canManagePrices: boolean;
 }
 export interface LocalMutationResult {
   operationId: string; entityType: "service" | "service_price" | "service_offer" | "professional";

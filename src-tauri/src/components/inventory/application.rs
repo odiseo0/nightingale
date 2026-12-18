@@ -72,10 +72,17 @@ pub fn get_summary(
         .iter()
         .filter(|i| i.status == CatalogStatus::Active)
         .collect();
-    let out_of_stock_count = active_items.iter().filter(|i| i.current_qty == 0).count() as i64;
+    let out_of_stock_count = active_items
+        .iter()
+        .filter(|i| i.item_kind != ItemKind::ReusableInstrument && i.current_qty == 0)
+        .count() as i64;
     let low_stock_count = active_items
         .iter()
-        .filter(|i| i.current_qty > 0 && i.current_qty <= i.min_stock)
+        .filter(|i| {
+            i.item_kind != ItemKind::ReusableInstrument
+                && i.current_qty > 0
+                && i.current_qty <= i.min_stock
+        })
         .count() as i64;
     let active_ids: HashSet<&str> = active_items.iter().map(|i| i.id.as_str()).collect();
     let mut expired_count = 0i64;

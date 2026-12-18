@@ -100,6 +100,7 @@ export function CarePlanEditorModal({
 }: PlanModalProps) {
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
+  const formId = useId();
   const [title, setTitle] = useState("");
   const [purpose, setPurpose] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -296,30 +297,28 @@ export function CarePlanEditorModal({
           />
         </label>
         <div className="field-pair">
-          <label className="field">
-            <span>
+          <div className="field">
+            <label htmlFor={`${formId}-plan-start`}>
               Inicio <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              maxLength={10}
-              placeholder="AAAA-MM-DD"
+            </label>
+            <DatePicker
+              id={`${formId}-plan-start`}
+              timeZone={zone}
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={setStartDate}
             />
-          </label>
-          <label className="field">
-            <span>
+          </div>
+          <div className="field">
+            <label htmlFor={`${formId}-plan-end`}>
               Fin previsto <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              maxLength={10}
-              placeholder="AAAA-MM-DD"
+            </label>
+            <DatePicker
+              id={`${formId}-plan-end`}
+              timeZone={zone}
               value={expectedEndDate}
-              onChange={(e) => setExpectedEndDate(e.target.value)}
+              onChange={setExpectedEndDate}
             />
-          </label>
+          </div>
         </div>
         {(dentistryModuleActive ||
           Boolean(current?.treatmentPhase) ||
@@ -368,18 +367,17 @@ export function CarePlanEditorModal({
               </label>
             </div>
             {clinicalLifecycleStatus === "in_progress_provisional" && (
-              <label className="field">
-                <span>
+              <div className="field">
+                <label htmlFor={`${formId}-plan-provisional-due`}>
                   Fecha límite del provisional <small>(opcional)</small>
-                </span>
-                <input
-                  type="text"
-                  maxLength={10}
-                  placeholder="AAAA-MM-DD"
+                </label>
+                <DatePicker
+                  id={`${formId}-plan-provisional-due`}
+                  timeZone={zone}
                   value={provisionalDueDate}
-                  onChange={(e) => setProvisionalDueDate(e.target.value)}
+                  onChange={setProvisionalDueDate}
                 />
-              </label>
+              </div>
             )}
             <div className="field-pair">
               <label className="field">
@@ -621,6 +619,7 @@ export function CareGoalEditorModal({
 }) {
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
+  const formId = useId();
   const [description, setDescription] = useState("");
   const [goalKind, setGoalKind] = useState<CarePlanGoalKind>("narrative");
   const [measurementKind, setMeasurementKind] = useState<MeasurementState["kind"] | "">("");
@@ -819,18 +818,17 @@ export function CareGoalEditorModal({
               onChange={(e) => setUnit(e.target.value)}
             />
           </label>
-          <label className="field">
-            <span>
+          <div className="field">
+            <label htmlFor={`${formId}-goal-due`}>
               Plazo <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              maxLength={10}
-              placeholder="AAAA-MM-DD"
+            </label>
+            <DatePicker
+              id={`${formId}-goal-due`}
+              timeZone="America/Caracas"
               value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
+              onChange={setDueDate}
             />
-          </label>
+          </div>
         </div>
         <label className="field">
           <span>
@@ -991,6 +989,7 @@ export function CareActionEditorModal({
 }) {
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
+  const formId = useId();
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [goalId, setGoalId] = useState("");
@@ -1082,18 +1081,17 @@ export function CareActionEditorModal({
             required
           />
         </label>
-        <label className="field">
-          <span>
+        <div className="field">
+          <label htmlFor={`${formId}-action-due`}>
             Fecha prevista <small>(opcional)</small>
-          </span>
-          <input
-            type="text"
-            maxLength={10}
-            placeholder="AAAA-MM-DD"
+          </label>
+          <DatePicker
+            id={`${formId}-action-due`}
+            timeZone="America/Caracas"
             value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
+            onChange={setDueDate}
           />
-        </label>
+        </div>
         {!isEditing && validGoals.length > 0 && (
           <label className="field">
             <span>

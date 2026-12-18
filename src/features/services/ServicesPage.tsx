@@ -12,7 +12,7 @@ import { mutationErrorMessage } from "../appointments/presentation";
 
 type Editor =
   | { kind: "none" }
-  | { kind: "new-service" }
+  | { kind: "new-service"; createdServiceId?: string; offered?: boolean }
   | {
       kind: "edit-service";
       serviceId: string;
@@ -20,7 +20,6 @@ type Editor =
       duration: string;
       priceAmount: string;
       priceCurrency: ServiceCurrency;
-      priceVersion: number;
       pricePending: boolean;
       servicePending: boolean;
     }
@@ -90,6 +89,7 @@ export default function ServicesPage() {
       await load();
     } catch (error: unknown) {
       setFormError(mutationErrorMessage(error));
+      await load();
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -135,21 +135,34 @@ export default function ServicesPage() {
     if (editor.kind === "new-service") {
       const professional = screen?.professionals[0]?.accepted;
       if (!professional) return;
+      let createdServiceId = editor.createdServiceId;
+      let offered = Boolean(editor.offered);
       void run(async () => {
-        const created = await createService({
-          professionalId: professional.professionalId,
-          name: trimmedName,
-          defaultDurationMinutes: durationNum,
-        });
-        const serviceId = String(created.entityKey);
-        await offerService({
-          professionalId: professional.professionalId,
-          serviceId,
-          durationMinutesOverride: null,
-        });
-        if (normalizedPrice !== null) {
+        if (!createdServiceId) {
+          const created = await createService({
+            professionalId: professional.professionalId,
+            name: trimmedName,
+            defaultDurationMinutes: durationNum,
+          });
+          createdServiceId = String(created.entityKey);
+          setEditor((prev) =>
+            prev.kind === "new-service" ? { ...prev, createdServiceId } : prev,
+          );
+        }
+        if (!offered) {
+          await offerService({
+            professionalId: professional.professionalId,
+            serviceId: createdServiceId,
+            durationMinutesOverride: null,
+          });
+          offered = true;
+          setEditor((prev) =>
+            prev.kind === "new-service" ? { ...prev, createdServiceId, offered: true } : prev,
+          );
+        }
+        if (normalizedPrice !== null && screen?.canManagePrices) {
           await setServicePrice({
-            serviceId,
+            serviceId: createdServiceId,
             expectedVersion: 0,
             amount: normalizedPrice,
             currency: newCurrency,
@@ -158,8 +171,10 @@ export default function ServicesPage() {
       }, "Servicio guardado.");
     } else if (editor.kind === "edit-service") {
       const detailsChanged =
-        trimmedName !== editor.name || String(durationNum) !== editor.duration;
+        !editor.servicePending &&
+        (trimmedName !== editor.name || String(durationNum) !== editor.duration);
       const priceChanged =
+        Boolean(screen?.canManagePrices) &&
         normalizedPrice !== null &&
         !editor.pricePending &&
         (normalizedPrice !== editor.priceAmount || newCurrency !== editor.priceCurrency);
@@ -170,17 +185,20 @@ export default function ServicesPage() {
       }
 
       void run(async () => {
-        if (detailsChanged && !editor.servicePending) {
+        if (detailsChanged) {
           await updateService({
             serviceId: editor.serviceId,
             expectedVersion: versionOfService(editor.serviceId),
             patch: { name: trimmedName, defaultDurationMinutes: durationNum },
           });
+          setEditor((prev) =>
+            prev.kind === "edit-service" ? { ...prev, servicePending: true } : prev,
+          );
         }
         if (priceChanged) {
           await setServicePrice({
             serviceId: editor.serviceId,
-            expectedVersion: editor.priceVersion,
+            expectedVersion: versionOfPrice(editor.serviceId),
             amount: normalizedPrice,
             currency: newCurrency,
           });
@@ -206,6 +224,9 @@ export default function ServicesPage() {
   function versionOfService(serviceId: string): number {
     return screen?.services.find((row) => row.accepted?.serviceId === serviceId)?.accepted?.version ?? 0;
   }
+  function versionOfPrice(serviceId: string): number {
+    return screen?.prices.find((row) => row.accepted?.serviceId === serviceId)?.accepted?.version ?? 0;
+  }
   function professionalVersion(professionalId: string): number {
     return screen?.professionals.find((row) => row.accepted?.professionalId === professionalId)?.accepted?.version ?? 0;
   }
@@ -230,6 +251,7 @@ export default function ServicesPage() {
 
   if (!screen) return null;
   const canManage = screen.canManage;
+  const canManagePrices = screen.canManagePrices;
   const professional = screen.professionals[0]?.accepted ?? null;
 
   const visibleServices = screen.services.filter((row) =>
@@ -386,7 +408,6 @@ export default function ServicesPage() {
                                     duration: String(duration),
                                     priceAmount: activePrice?.amount ?? "",
                                     priceCurrency: activePrice?.currency ?? "USD",
-                                    priceVersion: priceRow?.accepted?.version ?? 0,
                                     pricePending: Boolean(priceRow?.isProvisional),
                                     servicePending: busy,
                                   });
@@ -442,7 +463,7 @@ export default function ServicesPage() {
               id={`${baseId}-service-name`}
               type="text"
               required
-              disabled={editor.kind === "edit-service" && editor.servicePending}
+              disabled={(editor.kind === "edit-service" && editor.servicePending) || (editor.kind === "new-service" && Boolean(editor.createdServiceId))}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
             />
@@ -454,10 +475,10 @@ export default function ServicesPage() {
                 id={`${baseId}-service-duration`}
                 type="number"
                 inputMode="numeric"
-                min={5}
+                min={1}
                 max={1440}
                 required
-                disabled={editor.kind === "edit-service" && editor.servicePending}
+                disabled={(editor.kind === "edit-service" && editor.servicePending) || (editor.kind === "new-service" && Boolean(editor.createdServiceId))}
                 value={newDuration}
                 onChange={(e) => setNewDuration(e.target.value)}
               />
@@ -466,7 +487,7 @@ export default function ServicesPage() {
               <label htmlFor={`${baseId}-service-currency`}>Moneda</label>
               <select
                 id={`${baseId}-service-currency`}
-                disabled={editor.kind === "edit-service" && editor.pricePending}
+                disabled={!canManagePrices || (editor.kind === "edit-service" && editor.pricePending)}
                 value={newCurrency}
                 onChange={(e) => setNewCurrency(e.target.value as ServiceCurrency)}
               >
@@ -481,15 +502,12 @@ export default function ServicesPage() {
                 type="text"
                 inputMode="decimal"
                 placeholder="0.00"
-                disabled={editor.kind === "edit-service" && editor.pricePending}
+                disabled={!canManagePrices || (editor.kind === "edit-service" && editor.pricePending)}
                 value={newPrice}
                 onChange={(e) => setNewPrice(e.target.value)}
               />
             </div>
           </div>
-          {editor.kind === "edit-service" && editor.pricePending && (
-            <p className="small muted">Hay una actualización de precio pendiente de sincronizar.</p>
-          )}
           <div className="dialog-actions">
             <button type="button" className="btn" disabled={saving} onClick={closeEditor}>
               Cancelar

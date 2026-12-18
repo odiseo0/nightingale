@@ -77,9 +77,10 @@ export function nearestExpiringBatch(item: InventoryItemView): InventoryBatchVie
 
 function alertPriority(item: InventoryItemView): number {
   if (item.status === "inactive") return 5;
-  if (item.currentQty === 0) return 0;
+  const trackStock = item.itemKind !== "reusable_instrument";
+  if (trackStock && item.currentQty === 0) return 0;
   if (item.batches.some((b) => isUsableBatchInAlert(b, "expired"))) return 1;
-  if (item.stockStatus === "low_stock") return 2;
+  if (trackStock && item.stockStatus === "low_stock") return 2;
   if (item.batches.some((b) => isUsableBatchInAlert(b, "expiring_30d"))) return 3;
   return 4;
 }
@@ -89,9 +90,13 @@ function matchesAlert(item: InventoryItemView, alert: InventoryAlertFilter): boo
   if (item.status !== "active") return false;
   switch (alert) {
     case "out_of_stock":
-      return item.currentQty === 0;
+      return item.itemKind !== "reusable_instrument" && item.currentQty === 0;
     case "low_stock":
-      return item.currentQty > 0 && item.currentQty <= item.minStock;
+      return (
+        item.itemKind !== "reusable_instrument" &&
+        item.currentQty > 0 &&
+        item.currentQty <= item.minStock
+      );
     case "expiring_30d":
       return item.batches.some((b) => isUsableBatchInAlert(b, "expiring_30d"));
     case "expired":

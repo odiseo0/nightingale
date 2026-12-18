@@ -1513,6 +1513,10 @@ textarea[rows="6"] {
   color: var(--color-text-tertiary);
 }
 
+.week-hour-label:first-child {
+  transform: translateY(2px);
+}
+
 .week-day-body {
   position: relative;
   border-right: 1px solid var(--color-border-subtle);
@@ -1918,11 +1922,17 @@ textarea[rows="6"] {
 }
 
 .week-event--brief {
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 1px 6px;
+  padding: 0 6px;
+  line-height: 1.15;
+}
+
+.week-event--brief .week-card-name {
+  flex: 1 1 auto;
 }
 
 .week-event-time {
@@ -2218,6 +2228,12 @@ dialog::backdrop {
 @media (min-width: 34rem) {
   .modal .field-pair,
   .modal .clinical-editor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 40rem) {
+  .clinical-editor-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -4732,25 +4748,95 @@ dialog::backdrop {
   flex-wrap: nowrap;
   gap: 8px;
   overflow-x: auto;
-  border-block-end: 1px solid var(--color-border);
-  padding-block-end: 4px;
 }
 
 .dental-tablist [role="tab"] {
-  position: relative;
   flex: none;
 }
 
 .dental-tablist [role="tab"][aria-selected="true"] {
   color: var(--color-on-accent-soft);
   background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  font-weight: 600;
 }
 
-.dental-tablist [role="tab"][aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 -4px;
-  border-block-end: 3px solid var(--color-accent);
+.dental-session-form {
+  display: grid;
+  gap: 12px;
+}
+
+.dental-session-group {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.dental-session-group-title {
+  margin: 0;
+  padding: 0 4px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.dental-branch-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dental-branch-pill[aria-pressed="true"],
+.dental-quick-chip[aria-pressed="true"],
+.dental-toggle-chip[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+  border-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.dental-session-row-2,
+.dental-session-row-3 {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+@media (min-width: 40rem) {
+  .dental-session-row-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dental-session-row-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.dental-quick-chips,
+.dental-toggle-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dental-quick-chip {
+  min-block-size: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.dental-toggle-chip {
+  gap: 6px;
+}
+
+.dental-notes-textarea {
+  resize: none;
 }
 
 .dental-odontogram-controls {
@@ -4802,6 +4888,19 @@ dialog::backdrop {
   gap: 12px;
 }
 
+.perio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.perio-legend {
+  margin: 0;
+  font-size: 12px;
+}
+
 .perio-sessions-bar {
   display: flex;
   flex-wrap: wrap;
@@ -4813,7 +4912,7 @@ dialog::backdrop {
 .perio-table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
-  max-block-size: min(520px, 70vh);
+  max-block-size: min(540px, 70vh);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface-elevated);
@@ -4836,12 +4935,35 @@ dialog::backdrop {
   text-align: start;
 }
 
+.perio-table th:last-child,
+.perio-table td:last-child {
+  border-inline-end: 0;
+}
+
+/* Vestibular (MB, B, DB) vs Lingual/Palatal (ML, L, DL) visual divider */
+.perio-table th:nth-child(5),
+.perio-table td:nth-child(5) {
+  border-inline-end: 2px solid var(--color-text-disabled);
+}
+
 .perio-table thead th {
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
   background: var(--color-surface-secondary);
   font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.perio-table thead th:first-child {
+  inset-inline-start: 0;
+  z-index: 3;
+}
+
+.perio-table thead th:nth-child(1),
+.perio-table thead th:nth-child(2) {
+  text-align: start;
 }
 
 .perio-table tbody th {
@@ -4849,7 +4971,11 @@ dialog::backdrop {
   inset-inline-start: 0;
   z-index: 1;
   background: var(--color-surface-elevated);
+  font-size: 16px;
   font-weight: 600;
+  text-align: center;
+  vertical-align: middle;
+  min-inline-size: 56px;
 }
 
 .perio-row-missing {
@@ -4857,10 +4983,38 @@ dialog::backdrop {
   color: var(--color-text-secondary);
 }
 
-.perio-tooth-flags,
+.perio-row-missing th {
+  background: var(--color-surface-secondary);
+}
+
+.perio-missing-cell {
+  vertical-align: middle;
+  padding-inline: 12px;
+}
+
+.perio-tooth-flags {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 124px;
+}
+
 .perio-grades {
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.perio-grade-field,
+.perio-num-field {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.perio-mini-label {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.2;
 }
 
 .perio-check {
@@ -4868,46 +5022,71 @@ dialog::backdrop {
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .perio-grades input,
 .perio-cell-inputs input {
-  inline-size: 56px;
-  padding: 4px 6px;
+  inline-size: 100%;
+  min-inline-size: 44px;
+  padding: 4px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface-elevated);
   color: var(--color-text-primary);
   font-size: 12px;
+  text-align: center;
 }
 
 .perio-cell {
+  min-inline-size: 136px;
+}
+
+.perio-cell-body {
   display: grid;
+  gap: 6px;
+}
+
+.perio-cell-body--readonly {
   gap: 4px;
-  min-inline-size: 112px;
 }
 
 .perio-cell-pocket {
-  background: var(--color-accent-soft);
+  background: var(--color-status-amber-bg);
 }
 
 .perio-cell-inputs {
-  display: flex;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
 }
 
-.perio-cell-meta,
-.perio-cell-flags {
+.perio-cell-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.perio-cell-flags {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.perio-readonly-signs {
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
 .perio-flag-btn {
   font-size: 12px;
-  padding: 4px 6px;
+  padding: 4px;
   min-block-size: 28px;
+  justify-content: center;
 }
 
 .perio-flag-btn[aria-pressed="true"] {
@@ -4915,6 +5094,24 @@ dialog::backdrop {
   color: var(--color-on-accent-soft);
   border-color: var(--color-accent);
   font-weight: 600;
+}
+
+.perio-flag-btn[data-flag="bop"][aria-pressed="true"] {
+  background: var(--color-status-red-bg);
+  color: var(--color-status-red);
+  border-color: var(--color-status-red);
+}
+
+.perio-flag-btn[data-flag="sup"][aria-pressed="true"] {
+  background: var(--color-status-amber-bg);
+  color: var(--color-status-amber);
+  border-color: var(--color-status-amber);
+}
+
+.perio-flag-btn[data-flag="pla"][aria-pressed="true"] {
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+  border-color: var(--color-accent);
 }
 
 .perio-comparison-result {
@@ -8368,5 +8565,135 @@ code {
   .settings-nav-link,
   .settings-check-row {
     min-block-size: 44px;
+  }
+}
+
+/* ---- Notificaciones (Toast) ---- */
+
+.ng-toast-stack {
+  position: fixed;
+  inset: auto 20px 20px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  width: max-content;
+  max-width: min(26rem, calc(100vw - 2rem));
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease,
+    display 180ms ease,
+    overlay 180ms ease;
+  transition-behavior: allow-discrete;
+}
+
+.ng-toast-stack:is(:popover-open, .\:popover-open) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  .ng-toast-stack:popover-open {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@supports not selector(:popover-open) {
+  .ng-toast-stack:not(.\:popover-open) {
+    display: none;
+  }
+}
+
+.ng-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-dialog);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ng-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 9999px;
+}
+
+.ng-toast-icon[data-tone="success"] {
+  background: var(--color-status-success-bg);
+  color: var(--color-status-success);
+}
+
+.ng-toast-icon[data-tone="info"] {
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+}
+
+.ng-toast-icon[data-tone="error"] {
+  background: var(--color-status-red-bg);
+  color: var(--color-status-red);
+}
+
+.ng-toast-message {
+  margin: 0;
+  flex: 1 1 auto;
+  font-weight: 500;
+}
+
+.ng-toast-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.ng-toast-close:hover {
+  background: var(--color-surface-interaction);
+  color: var(--color-text-primary);
+}
+
+.ng-toast-close:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .ng-toast-stack {
+    inset: auto 12px 12px 12px;
+    width: auto;
+    max-width: calc(100vw - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ng-toast-stack {
+    transition: none;
+    transform: none;
   }
 }

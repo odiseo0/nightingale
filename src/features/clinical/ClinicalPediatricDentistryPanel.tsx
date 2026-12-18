@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { CheckCircle, Info, Plus, ShieldCheck, WarningCircle } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import DatePicker from "../../components/primitives/DatePicker";
 import {
   evaluateLocalDentalAnestheticCeiling,
   invalidatePediatricDentalPreventive,
@@ -105,7 +106,7 @@ export default function ClinicalPediatricDentistryPanel({
   const activePatientIdRef = useRef(patientId);
   activePatientIdRef.current = patientId;
   const fluorideProductRef = useRef<HTMLInputElement>(null);
-  const fluorideDueRef = useRef<HTMLInputElement>(null);
+  const fluorideDueRef = useRef<HTMLButtonElement>(null);
   const sealantsRef = useRef<HTMLInputElement>(null);
   const eruptingRef = useRef<HTMLInputElement>(null);
   const exfoliatingRef = useRef<HTMLInputElement>(null);
@@ -229,7 +230,7 @@ export default function ClinicalPediatricDentistryPanel({
     if (busyRef.current || saving) return;
 
     const nextFieldErrors: Partial<Record<PreventiveFieldErrorKey, string>> = {};
-    let firstInvalidRef: HTMLInputElement | null = null;
+    let firstInvalidRef: HTMLElement | null = null;
 
     if (!fluorideApplied && fluorideProduct.trim()) {
       nextFieldErrors.fluorideProduct =
@@ -689,31 +690,23 @@ export default function ClinicalPediatricDentistryPanel({
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-fluoride-due`}>Próximo refuerzo de flúor</label>
-                  <input
+                  <DatePicker
                     ref={fluorideDueRef}
                     id={`${formId}-fluoride-due`}
                     name="fluorideNextDueDate"
-                    type="text"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    className="tabular-nums"
+                    timeZone={zone}
                     value={fluorideNextDueDate}
-                    onChange={(e) => {
-                      setFluorideNextDueDate(e.target.value);
-                      clearFieldError("fluorideNextDueDate");
-                    }}
                     aria-invalid={Boolean(fieldErrors.fluorideNextDueDate)}
                     aria-describedby={
                       fieldErrors.fluorideNextDueDate
                         ? `${formId}-fluoride-due-err`
-                        : `${formId}-fluoride-due-hint`
+                        : undefined
                     }
-                    placeholder="2027-06-15"
+                    onChange={(val) => {
+                      setFluorideNextDueDate(val);
+                      clearFieldError("fluorideNextDueDate");
+                    }}
                   />
-                  <span id={`${formId}-fluoride-due-hint`} className="small muted">
-                    Formato: AAAA-MM-DD, AAAA-MM o AAAA.
-                  </span>
                   {fieldErrors.fluorideNextDueDate ? (
                     <span id={`${formId}-fluoride-due-err`} className="field-error" role="alert">
                       {fieldErrors.fluorideNextDueDate}

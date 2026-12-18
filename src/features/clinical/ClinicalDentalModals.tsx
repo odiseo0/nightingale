@@ -258,12 +258,11 @@ export function DentalFindingEditorModal({
 
         <div className="field">
           <label htmlFor={`${formId}-date`}>Fecha conocida (opcional)</label>
-          <input
+          <DatePicker
             id={`${formId}-date`}
-            type="text"
+            timeZone={zone}
             value={recordedDate}
-            onChange={(e) => setRecordedDate(e.target.value)}
-            placeholder="AAAA, AAAA-MM o AAAA-MM-DD"
+            onChange={setRecordedDate}
           />
         </div>
 

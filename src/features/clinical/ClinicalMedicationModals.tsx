@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   declareMedication,
@@ -44,6 +45,7 @@ export function DeclaredMedicationEditorModal({
 }: EditorProps) {
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
+  const formId = useId();
 
   const [medicationName, setMedicationName] = useState("");
   const [sourceType, setSourceType] = useState<MedicationSourceType | "">("");
@@ -210,35 +212,29 @@ export function DeclaredMedicationEditorModal({
           </select>
         </label>
 
-        <p className="small muted">
-          Usa AAAA-MM-DD. Si la fecha es parcial, escribe AAAA-MM o AAAA.
-        </p>
-
         <div className="field-pair">
-          <label className="field">
-            <span>
+          <div className="field">
+            <label htmlFor={`${formId}-med-start`}>
               Inicio conocido <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              maxLength={10}
-              placeholder="AAAA-MM-DD"
+            </label>
+            <DatePicker
+              id={`${formId}-med-start`}
+              timeZone={zone}
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={setStartDate}
             />
-          </label>
-          <label className="field">
-            <span>
+          </div>
+          <div className="field">
+            <label htmlFor={`${formId}-med-end`}>
               Fin conocido <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
-              maxLength={10}
-              placeholder="AAAA-MM-DD"
+            </label>
+            <DatePicker
+              id={`${formId}-med-end`}
+              timeZone={zone}
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={setEndDate}
             />
-          </label>
+          </div>
         </div>
 
         <details className="medication-form-details" open={hasOptionalDetails}>

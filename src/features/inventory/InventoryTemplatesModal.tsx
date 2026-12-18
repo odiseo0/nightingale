@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { CaretLeft, CaretRight, Check, StackPlus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
+import { syncNow } from "../../shared/api/identity";
 import {
   applyInventoryTemplate,
   listInventoryTemplates,
@@ -19,8 +21,29 @@ interface Props {
   onApplied: (message: string) => void;
 }
 
-const PROFILES: TemplateProfile[] = ["general", "pediatrics", "dentistry"];
 const PAGE_SIZE = 8;
+
+function resolveAvailableProfiles(modules: readonly SpecialtyModule[]): TemplateProfile[] {
+  const out: TemplateProfile[] = ["general"];
+  const active = new Set(modules);
+  if (
+    active.has("pediatrics") ||
+    active.has("neonatology") ||
+    active.has("adolescent_medicine") ||
+    active.has("pediatric_dentistry")
+  ) {
+    out.push("pediatrics");
+  }
+  if (
+    active.has("dentistry") ||
+    active.has("orthodontics") ||
+    active.has("endodontics") ||
+    active.has("pediatric_dentistry")
+  ) {
+    out.push("dentistry");
+  }
+  return out;
+}
 
 function templatePageChoices(current: number, total: number): (number | "gap")[] {
   if (total <= 1) return [];
@@ -36,6 +59,7 @@ function templatePageChoices(current: number, total: number): (number | "gap")[]
 }
 
 export default function InventoryTemplatesModal({ open, onClose, onApplied }: Props) {
+  const [availableProfiles, setAvailableProfiles] = useState<TemplateProfile[]>(["general"]);
   const [selected, setSelected] = useState<TemplateProfile[]>(["general"]);
   const [catalog, setCatalog] = useState<StarterTemplateItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -49,12 +73,19 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
     setLoading(true);
     setError("");
     setPage(1);
-    listInventoryTemplates()
-      .then((items) => {
-        if (!cancelled) {
-          setCatalog(items);
-          setLoading(false);
-        }
+    Promise.all([listInventoryTemplates(), getAccountView().catch(() => null)])
+      .then(([items, accountScreen]) => {
+        if (cancelled) return;
+        const allowed = resolveAvailableProfiles(
+          accountScreen?.account?.enabledSpecialtyModules ?? [],
+        );
+        setAvailableProfiles(allowed);
+        setSelected((prev) => {
+          const filtered = prev.filter((p) => allowed.includes(p));
+          return filtered.length > 0 ? filtered : ["general"];
+        });
+        setCatalog(items);
+        setLoading(false);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -93,6 +124,7 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
     setError("");
     try {
       await applyInventoryTemplate(selected);
+      await syncNow().catch(() => {});
       onApplied("Plantilla inicial cargada en el inventario.");
       onClose();
     } catch (err: unknown) {
@@ -139,7 +171,7 @@ export default function InventoryTemplatesModal({ open, onClose, onApplied }: Pr
         )}
 
         <div className="inv-template-grid" role="group" aria-label="Especialidades disponibles">
-          {PROFILES.map((profile) => {
+          {availableProfiles.map((profile) => {
             const active = selected.includes(profile);
             const meta = TEMPLATE_PROFILE_META[profile];
             const count = catalog.filter((i) => i.profile === profile).length;

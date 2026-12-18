@@ -29,6 +29,7 @@ import {
   AGENDA_STATE_KEY,
   BOOKING_DRAFT_KEY,
   EDITOR_MESSAGE_KEY,
+  computeEndClock,
   parseClockMinute,
   pickInitialOffer,
   resolveSlotForClock,
@@ -53,7 +54,6 @@ interface Props {
   onConfirmDiscard?: () => void;
   onRequestClose: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  onNavigatingToRegister?: () => void;
   onTitleChange?: (title: string) => void;
   onSaved: (appointmentId: string | null, civil: string) => void;
 }
@@ -88,16 +88,21 @@ export default function BookingForm({
   const [offer, setOffer] = useState<ServiceOfferView | null>(null);
   const [civil, setCivil] = useState<string>(initialDate ?? "");
   const [startClock, setStartClock] = useState<string>(initialStartClock ?? "");
+  const [endClock, setEndClock] = useState<string>(
+    initialEndClock === "24:00" ? "23:59" : (initialEndClock ?? ""),
+  );
   const [bookingReason, setBookingReason] = useState<string>(initialBookingReason ?? "");
   const [responsibleId, setResponsibleId] = useState<string | null>(null);
   const [contacts, setContacts] = useState<ContactRow<RelationshipView>[]>([]);
   const [contactsStatus, setContactsStatus] = useState<ResponsibleState["status"]>("idle");
   const [availability, setAvailability] = useState<AvailabilityState>({ status: "idle" });
+  const [availabilityKey, setAvailabilityKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [errorField, setErrorField] = useState<"patient" | "service" | "date" | "start" | null>(null);
+  const [errorField, setErrorField] = useState<"patient" | "service" | "date" | "start" | "end" | null>(null);
   const [registeringPatient, setRegisteringPatient] = useState(false);
   const [pendingPatientQuery, setPendingPatientQuery] = useState("");
+  const [inlineDirty, setInlineDirty] = useState(false);
 
   const generation = useRef(0);
   const contactsGeneration = useRef(0);
@@ -106,10 +111,19 @@ export default function BookingForm({
   const dirtyRef = useRef(false);
   const startClockRef = useRef(startClock);
   startClockRef.current = startClock;
+  const endClockRef = useRef(endClock);
+  endClockRef.current = endClock;
   const errorRef = useRef<HTMLParagraphElement>(null);
   const patientQueryRef = useRef<HTMLInputElement>(null);
   const serviceSelectRef = useRef<HTMLSelectElement>(null);
   const dateInputRef = useRef<HTMLButtonElement>(null);
+  const endInputRef = useRef<HTMLButtonElement>(null);
+
+  const defaultEndFor = useCallback((start: string, duration: number) => {
+    const computed = computeEndClock(start, duration);
+    if (!computed) return "";
+    return computed === "24:00" ? "23:59" : computed;
+  }, []);
 
   const markDirty = useCallback(() => {
     if (!dirtyRef.current) {
@@ -117,6 +131,10 @@ export default function BookingForm({
       onDirtyChange?.(true);
     }
   }, [onDirtyChange]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirtyRef.current || inlineDirty);
+  }, [inlineDirty, onDirtyChange]);
 
   const loadContext = useCallback(async () => {
     setPhase("loading");
@@ -280,8 +298,14 @@ export default function BookingForm({
     void loadContacts();
   }, [loadContacts, responsibleRequired]);
 
+  const expectedAvailabilityKey =
+    offer && civil && /^\d{4}-\d{2}-\d{2}$/.test(civil)
+      ? `${offer.professionalId}:${offer.serviceId}:${civil}`
+      : "";
+
   const loadAvailability = useCallback(async () => {
     if (!offer || !civil || !/^\d{4}-\d{2}-\d{2}$/.test(civil)) return;
+    const targetKey = `${offer.professionalId}:${offer.serviceId}:${civil}`;
     const request = ++generation.current;
     setAvailability((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     try {
@@ -289,10 +313,11 @@ export default function BookingForm({
         professionalId: offer.professionalId,
         serviceId: offer.serviceId,
         ...dayRange(zone, civil),
-        durationMinutes: offer.effectiveDurationMinutes,
+        durationMinutes: 1,
       });
       if (request !== generation.current) return;
       setAvailability({ status: "ready", evaluation });
+      setAvailabilityKey(targetKey);
       if (!startClockRef.current) {
         const firstSuggested = suggestedStartClocks(
           zone,
@@ -300,10 +325,18 @@ export default function BookingForm({
           evaluation.intervals,
           offer.effectiveDurationMinutes,
         )[0];
-        if (firstSuggested) setStartClock(firstSuggested);
+        if (firstSuggested) {
+          setStartClock(firstSuggested);
+          setEndClock((currentEnd) =>
+            currentEnd || defaultEndFor(firstSuggested, offer.effectiveDurationMinutes),
+          );
+        }
+      } else if (!endClockRef.current) {
+        setEndClock(defaultEndFor(startClockRef.current, offer.effectiveDurationMinutes));
       }
     } catch (loadError: unknown) {
       if (request !== generation.current) return;
+      setAvailabilityKey("");
       setAvailability({ status: "error", message: errorMessage(loadError) });
     }
   }, [offer, civil, zone]);
@@ -312,16 +345,33 @@ export default function BookingForm({
     void loadAvailability();
   }, [loadAvailability]);
 
+  const availabilityFresh =
+    availability.status === "ready" &&
+    expectedAvailabilityKey !== "" &&
+    availabilityKey === expectedAvailabilityKey;
+
+  const parsedStartMin = parseClockMinute(startClock);
+  const parsedEndMin = parseClockMinute(endClock);
+  const invalidEndRange =
+    parsedStartMin !== null && parsedEndMin !== null && parsedEndMin <= parsedStartMin;
+  const selectedDurationMinutes = invalidEndRange
+    ? 0
+    : parsedStartMin !== null && parsedEndMin !== null
+      ? parsedEndMin - parsedStartMin
+      : (offer?.effectiveDurationMinutes ?? 0);
+
   const resolvedSlot = useMemo(() => {
-    if (availability.status !== "ready" || !offer || !startClock) return null;
+    if (!availabilityFresh || availability.status !== "ready" || !offer || !startClock || selectedDurationMinutes <= 0) {
+      return null;
+    }
     return resolveSlotForClock(
       zone,
       civil,
       availability.evaluation.intervals,
       startClock,
-      offer.effectiveDurationMinutes,
+      selectedDurationMinutes,
     );
-  }, [availability, offer, startClock, zone, civil]);
+  }, [availabilityFresh, availability, offer, startClock, selectedDurationMinutes, zone, civil]);
 
   function openInlineRegisterPatient(currentQuery?: string) {
     setPendingPatientQuery(currentQuery?.trim() ?? "");
@@ -333,7 +383,7 @@ export default function BookingForm({
 
   function showValidationError(
     message: string,
-    field: "patient" | "service" | "date" | "start" | null,
+    field: "patient" | "service" | "date" | "start" | "end" | null,
   ) {
     setFormError(message);
     setErrorField(field);
@@ -341,6 +391,7 @@ export default function BookingForm({
       if (field === "patient") patientQueryRef.current?.focus();
       else if (field === "service") serviceSelectRef.current?.focus();
       else if (field === "date") dateInputRef.current?.focus();
+      else if (field === "end") endInputRef.current?.focus();
       else errorRef.current?.focus();
     });
   }
@@ -361,14 +412,29 @@ export default function BookingForm({
       showValidationError("Elige una fecha válida.", "date");
       return;
     }
-    if (parseClockMinute(startClock) === null) {
+    const startMin = parseClockMinute(startClock);
+    if (startMin === null) {
       showValidationError("Elige una hora de inicio válida.", "start");
+      return;
+    }
+    const endMin = parseClockMinute(endClock);
+    if (endMin === null || endMin <= startMin) {
+      showValidationError("La hora de fin debe ser posterior a la hora de inicio.", "end");
       return;
     }
     if (responsibleRequired && (contactsStatus !== "ready" || !responsibleId)) {
       showValidationError(
         "El menor sin documento requiere un contacto responsable vigente.",
         null,
+      );
+      return;
+    }
+    if (!availabilityFresh) {
+      showValidationError(
+        availability.status === "error"
+          ? "No se pudo evaluar la disponibilidad local para este horario. Reintenta antes de guardar."
+          : "Actualizando disponibilidad para este servicio y fecha. Intenta de nuevo en un momento.",
+        "start",
       );
       return;
     }
@@ -402,6 +468,7 @@ export default function BookingForm({
       });
       const newId = typeof result.entityKey === "string" ? result.entityKey : null;
       dirtyRef.current = false;
+      setInlineDirty(false);
       onDirtyChange?.(false);
       try {
         const raw = sessionStorage.getItem(AGENDA_STATE_KEY);
@@ -473,11 +540,14 @@ export default function BookingForm({
         confirmDiscard={confirmDiscard}
         onCancelDiscard={onCancelDiscard}
         onConfirmDiscard={onConfirmDiscard}
+        onDirtyChange={setInlineDirty}
         onCancel={() => {
+          setInlineDirty(false);
           setRegisteringPatient(false);
           onTitleChange?.("Nueva cita");
         }}
         onRegistered={(registered, createdResponsibleId) => {
+          setInlineDirty(false);
           setExtraPatient(registered);
           setPatientId(registered.patientId);
           if (createdResponsibleId) {
@@ -531,6 +601,9 @@ export default function BookingForm({
           setFormError(null);
           setErrorField(null);
           setOffer(next);
+          if (next && startClock) {
+            setEndClock(defaultEndFor(startClock, next.effectiveDurationMinutes));
+          }
         }}
         civil={civil}
         onCivilChange={(next) => {
@@ -545,6 +618,16 @@ export default function BookingForm({
           setFormError(null);
           setErrorField(null);
           setStartClock(next);
+          if (offer) {
+            setEndClock(defaultEndFor(next, offer.effectiveDurationMinutes));
+          }
+        }}
+        endClock={endClock}
+        onEndClockChange={(next) => {
+          markDirty();
+          setFormError(null);
+          setErrorField(null);
+          setEndClock(next);
         }}
         slotFitsAvailability={resolvedSlot !== null}
         responsibleId={responsibleId}
@@ -561,10 +644,12 @@ export default function BookingForm({
         patientQueryRef={patientQueryRef}
         serviceSelectRef={serviceSelectRef}
         dateInputRef={dateInputRef}
+        endInputRef={endInputRef}
         patientError={errorField === "patient"}
         serviceError={errorField === "service"}
         dateError={errorField === "date"}
         startError={errorField === "start"}
+        endError={errorField === "end"}
       />
 
       {formError && (

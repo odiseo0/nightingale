@@ -28,6 +28,8 @@ import {
   assignColumns,
   eventBox,
   visibleMinuteRange,
+  WEEK_BASE_END_MINUTE,
+  WEEK_BASE_START_MINUTE,
   WEEK_HOUR_HEIGHT,
 } from "./week-layout";
 import {
@@ -303,12 +305,24 @@ export default function WeekPage({
 
   const range = useMemo(() => {
     const spans: { startMin: number; endMin: number }[] = [];
+    let earliestWindow = Infinity;
+    let latestWindow = -Infinity;
     for (const d of dayData) {
-      for (const w of d.windows) spans.push(w);
+      for (const w of d.windows) {
+        spans.push(w);
+        earliestWindow = Math.min(earliestWindow, w.startMin);
+        latestWindow = Math.max(latestWindow, w.endMin);
+      }
       for (const b of d.dayBlocks) spans.push({ startMin: b.startMin, endMin: b.endMin });
       for (const item of d.items) spans.push({ startMin: item.startMin, endMin: item.endMin });
     }
-    return visibleMinuteRange(spans);
+    const baseStart = Number.isFinite(earliestWindow)
+      ? Math.floor(earliestWindow / 60) * 60
+      : WEEK_BASE_START_MINUTE;
+    const baseEnd = Number.isFinite(latestWindow)
+      ? Math.max(baseStart + 60, Math.ceil(latestWindow / 60) * 60)
+      : WEEK_BASE_END_MINUTE;
+    return visibleMinuteRange(spans, baseStart, baseEnd);
   }, [dayData]);
 
   const bodyHeight = (range.endMinute - range.startMinute) * PX_PER_MINUTE;
@@ -508,9 +522,10 @@ export default function WeekPage({
               {placed.map(({ item, column, columns }) => {
                 const box = eventBox(item.startMin, item.endMin, range);
                 const width = 100 / columns;
+                const inset = box.height < 18 ? 0 : box.height < 28 ? 1 : 2;
                 const style = {
-                  top: box.top + 2,
-                  height: Math.max(box.height - 4, 20),
+                  top: box.top + inset,
+                  height: Math.max(box.height - inset * 2, Math.min(box.height, 16)),
                   left: `calc(${width * column}% + 2px)`,
                   width: `calc(${width}% - 4px)`,
                 };

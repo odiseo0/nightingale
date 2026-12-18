@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   Archive,
   ArrowCounterClockwise,
@@ -13,10 +13,13 @@ import {
   Trash,
   Wrench,
 } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
+import { syncNow } from "../../shared/api/identity";
 import {
   getInventoryAccess,
   getInventoryItem,
+  listInventoryItems,
   listInventoryItemMovements,
   listInventoryLocations,
   listInventorySuppliers,
@@ -56,6 +59,7 @@ import {
 
 export default function InventoryItemDetailPage() {
   const { itemId = "" } = useParams();
+  const navigate = useNavigate();
   const [access, setAccess] = useState<InventoryAccessView | null>(null);
   const [item, setItem] = useState<InventoryItemView | null>(null);
   const [movements, setMovements] = useState<InventoryMovementView[]>([]);
@@ -77,6 +81,11 @@ export default function InventoryItemDetailPage() {
   const [instReason, setInstReason] = useState("");
 
   const generation = useRef(0);
+  const syncAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    syncAttemptedRef.current = false;
+  }, [itemId]);
 
   const load = useCallback(async () => {
     if (!itemId) return;
@@ -90,6 +99,27 @@ export default function InventoryItemDetailPage() {
         listInventorySuppliers(),
       ]);
       if (req !== generation.current) return;
+      if (!isCanonicalUuidV7(loadedItem.id) && !syncAttemptedRef.current) {
+        syncAttemptedRef.current = true;
+        try {
+          await syncNow();
+          const refreshed = await listInventoryItems();
+          if (req !== generation.current) return;
+          const resolved = refreshed.find(
+            (candidate) =>
+              isCanonicalUuidV7(candidate.id) &&
+              ((loadedItem.templateItemCode &&
+                candidate.templateItemCode === loadedItem.templateItemCode) ||
+                candidate.name === loadedItem.name),
+          );
+          if (resolved) {
+            navigate(`/inventario/articulo/${resolved.id}`, { replace: true });
+            return;
+          }
+        } catch {
+          /* continúa con la vista local si no hay conexión */
+        }
+      }
       setAccess(acc);
       setItem(loadedItem);
       setMovements(kardex);
@@ -104,7 +134,7 @@ export default function InventoryItemDetailPage() {
       setError(inventoryErrorMessage(err));
       setPhase("error");
     }
-  }, [itemId]);
+  }, [itemId, navigate]);
 
   useEffect(() => {
     void load();
@@ -177,7 +207,7 @@ export default function InventoryItemDetailPage() {
 
   async function handleInstrumentSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!item || busy) return;
+    if (!item || busy || !isCanonicalUuidV7(item.id)) return;
     setBusy(true);
     setError("");
     try {
@@ -321,6 +351,24 @@ export default function InventoryItemDetailPage() {
         <p className="notice" role="alert">
           {error}
         </p>
+      )}
+      {!isCanonicalUuidV7(item.id) && (
+        <div className="notice" role="status">
+          <p>
+            Este artículo de plantilla necesita conexión con el servidor antes de registrar movimientos o editarlo.
+          </p>
+          <button
+            type="button"
+            className="btn small-button"
+            disabled={busy}
+            onClick={() => {
+              syncAttemptedRef.current = false;
+              void load();
+            }}
+          >
+            Reintentar
+          </button>
+        </div>
       )}
 
       <section className="detail-panel" aria-labelledby="inv-detail-title">
@@ -480,7 +528,7 @@ export default function InventoryItemDetailPage() {
                 <select
                   id="detail-inst-status"
                   value={instStatus}
-                  disabled={!access.canManage || busy}
+                  disabled={!access.canManage || busy || !isCanonicalUuidV7(item.id)}
                   onChange={(e) => setInstStatus(e.target.value as InstrumentStatus)}
                 >
                   {INSTRUMENT_STATUS_OPTIONS.map((opt) => (
@@ -492,12 +540,12 @@ export default function InventoryItemDetailPage() {
               </div>
               <div className="field">
                 <label htmlFor="detail-inst-date">Próximo mantenimiento</label>
-                <input
+                <DatePicker
                   id="detail-inst-date"
-                  type="date"
+                  timeZone="America/Caracas"
                   value={instMaintDate}
-                  disabled={!access.canManage || busy}
-                  onChange={(e) => setInstMaintDate(e.target.value)}
+                  disabled={!access.canManage || busy || !isCanonicalUuidV7(item.id)}
+                  onChange={setInstMaintDate}
                 />
               </div>
               <div className="field">
@@ -505,7 +553,7 @@ export default function InventoryItemDetailPage() {
                 <input
                   id="detail-inst-notes"
                   value={instMaintNotes}
-                  disabled={!access.canManage || busy}
+                  disabled={!access.canManage || busy || !isCanonicalUuidV7(item.id)}
                   onChange={(e) => setInstMaintNotes(e.target.value)}
                 />
               </div>
@@ -514,7 +562,7 @@ export default function InventoryItemDetailPage() {
                 <input
                   id="detail-inst-reason"
                   value={instReason}
-                  disabled={!access.canManage || busy}
+                  disabled={!access.canManage || busy || !isCanonicalUuidV7(item.id)}
                   placeholder="Ej. Enviado a afilado o calibración"
                   onChange={(e) => setInstReason(e.target.value)}
                 />
@@ -522,7 +570,11 @@ export default function InventoryItemDetailPage() {
             </div>
             {access.canManage && (
               <div className="dialog-actions">
-                <button type="submit" className="btn btn--primary" disabled={busy}>
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={busy || !isCanonicalUuidV7(item.id)}
+                >
                   {busy ? "Guardando..." : "Actualizar estado operativo"}
                 </button>
               </div>

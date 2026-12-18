@@ -24,6 +24,7 @@ pub fn access() -> AccountAccess {
             "CreateService",
             "UpdateService",
             "SetServiceStatus",
+            "SetServicePrice",
             "OfferService",
             "UpdateServiceOffer",
             "SetServiceOfferStatus",

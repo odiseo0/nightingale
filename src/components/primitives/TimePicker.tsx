@@ -21,6 +21,7 @@ export interface TimePickerProps {
   disabled?: boolean;
   required?: boolean;
   minuteStep?: number;
+  allowEndOfDay?: boolean;
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -54,6 +55,7 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
     disabled = false,
     required = false,
     minuteStep = 5,
+    allowEndOfDay = false,
     className,
     "aria-label": ariaLabel,
     "aria-labelledby": ariaLabelledBy,
@@ -66,10 +68,17 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
   const popoverId = `ng-tp-pop-${uid}`;
   const anchorName = `--ng-tp-${uid}`;
   const popoverRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const hourListRef = useRef<HTMLDivElement>(null);
   const minuteListRef = useRef<HTMLDivElement>(null);
   const periodListRef = useRef<HTMLDivElement>(null);
   const validityInputRef = useRef<HTMLInputElement>(null);
+
+  const setTriggerRef = (node: HTMLButtonElement | null) => {
+    triggerRef.current = node;
+    if (typeof ref === "function") ref(node);
+    else if (ref) ref.current = node;
+  };
 
   const parsed = parseTimeValue(value);
   const [isOpen, setIsOpen] = useState(false);
@@ -135,19 +144,27 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
     if (parsed) {
       set.add(parsed.minute);
     }
+    if (allowEndOfDay && (parsed?.hour ?? 8) === 23) {
+      set.add(59);
+    }
     return Array.from(set)
       .sort((a, b) => a - b)
       .map((m) => ({
         key: m,
         label: String(m).padStart(2, "0"),
       }));
-  }, [minuteStep, parsed]);
+  }, [minuteStep, parsed, allowEndOfDay]);
 
   const formattedValue = parsed ? formatDisplayTime24or12(parsed.hour, parsed.minute, hourFormat) : "";
   const fallbackPlaceholder = placeholder ?? "Seleccionar hora";
 
-  function hidePopover() {
+  function hidePopover(restoreTriggerFocus = false) {
     popoverRef.current?.hidePopover?.();
+    if (restoreTriggerFocus) {
+      window.requestAnimationFrame(() => {
+        triggerRef.current?.focus({ preventScroll: true });
+      });
+    }
   }
 
   function handleSelectHour(hourKey: number) {
@@ -192,7 +209,7 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
     <div className={["ng-date-field", className].filter(Boolean).join(" ")}>
       {name && <input type="hidden" name={name} value={value} />}
       <button
-        ref={ref}
+        ref={setTriggerRef}
         id={id}
         type="button"
         className="ng-date-trigger ng-time-trigger"
@@ -341,7 +358,7 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
                 className="btn btn--subtle small-button"
                 onClick={() => {
                   onChange("");
-                  hidePopover();
+                  hidePopover(true);
                 }}
               >
                 Limpiar
@@ -351,7 +368,7 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
           <button
             type="button"
             className="btn btn--primary small-button"
-            onClick={hidePopover}
+            onClick={() => hidePopover(true)}
           >
             Listo
           </button>

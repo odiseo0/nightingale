@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   createInventoryItem,
@@ -366,13 +367,13 @@ export default function InventoryItemModal({
 
             <div className="field">
               <label htmlFor="inv-inst-maint-date">Próximo mantenimiento (opcional)</label>
-              <input
+              <DatePicker
                 id="inv-inst-maint-date"
-                type="date"
+                timeZone="America/Caracas"
                 value={values.nextMaintenanceDate}
                 aria-invalid={Boolean(errors.nextMaintenanceDate)}
                 aria-describedby={errors.nextMaintenanceDate ? "inv-inst-maint-err" : undefined}
-                onChange={(e) => setField("nextMaintenanceDate", e.target.value)}
+                onChange={(val) => setField("nextMaintenanceDate", val)}
               />
               {errors.nextMaintenanceDate && (
                 <small id="inv-inst-maint-err" className="field-error">

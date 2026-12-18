@@ -355,3 +355,55 @@ fn stale_permissions_and_other_professionals_cannot_queue_changes() {
     );
     assert_eq!(count(&c, "sync_outbox"), 0);
 }
+
+#[test]
+fn set_service_price_persists_intent_respects_permission_and_resolves() {
+    use crate::components::services::domain::{Currency, ServicePriceAmount};
+
+    let mut c = database();
+    let access = access();
+    seed_service(&c, &access.context, SERVICE, 1);
+
+    let result = {
+        let mut repo = SqliteCatalogRepository { connection: &mut c };
+        cases(&mut repo, &access)
+            .set_service_price(
+                SERVICE.to_owned().try_into().unwrap(),
+                0,
+                ServicePriceAmount::parse("45,5").unwrap(),
+                Currency::Usd,
+            )
+            .unwrap()
+    };
+
+    assert_eq!(result.entity_type, "service_price");
+    assert_eq!(count(&c, "service_price_local"), 1);
+    assert_eq!(count(&c, "sync_outbox"), 1);
+
+    let screen = {
+        let mut repo = SqliteCatalogRepository { connection: &mut c };
+        repo.catalog(&access).unwrap()
+    };
+    assert!(screen.can_manage_prices);
+    assert_eq!(screen.prices.len(), 1);
+    assert!(screen.prices[0].is_provisional);
+    assert_eq!(
+        screen.prices[0].provisional.as_ref().unwrap().amount,
+        "45.50"
+    );
+    assert_eq!(
+        screen.prices[0].provisional.as_ref().unwrap().currency,
+        "USD"
+    );
+
+    let mut without_price_perm = access.clone();
+    without_price_perm
+        .allowed_actions
+        .retain(|action| action != "SetServicePrice");
+    let screen_without = {
+        let mut repo = SqliteCatalogRepository { connection: &mut c };
+        repo.catalog(&without_price_perm).unwrap()
+    };
+    assert!(screen_without.can_manage);
+    assert!(!screen_without.can_manage_prices);
+}

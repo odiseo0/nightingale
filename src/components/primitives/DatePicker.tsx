@@ -130,12 +130,32 @@ function parseValidYmd(raw?: string): { ymd: string; year: number; month: number
   };
 }
 
+function formatPartialOrCivilDate(raw: string): string {
+  const full = formatDisplayDate(raw);
+  if (full) return full;
+  const trimmed = raw.trim();
+  const partial = /^([1-9]\d{3})(?:-(\d{2}))?$/.exec(trimmed);
+  if (!partial) return "";
+  if (partial[2]) {
+    const month1 = Number(partial[2]);
+    if (month1 < 1 || month1 > 12) return "";
+    return `${MONTH_OPTIONS[month1 - 1].label.slice(0, 3).toLowerCase()} ${partial[1]}`;
+  }
+  return partial[1];
+}
+
 function parseValueParts(value: string, mode: "date" | "datetime", nowParts: TodayParts) {
   const trimmed = value.trim();
   const validDate = parseValidYmd(trimmed);
+  const partial = validDate ? null : /^([1-9]\d{3})(?:-(\d{2}))?$/.exec(trimmed);
+  const partialMonth1 = partial?.[2] ? Number(partial[2]) : null;
+  const validPartialMonth =
+    partialMonth1 !== null && partialMonth1 >= 1 && partialMonth1 <= 12
+      ? partialMonth1 - 1
+      : null;
   const ymd = validDate?.ymd ?? "";
-  const year = validDate?.year ?? null;
-  const month = validDate?.month ?? null;
+  const year = validDate?.year ?? (partial ? Number(partial[1]) : null);
+  const month = validDate?.month ?? validPartialMonth;
   let hour = 9;
   let minute = 0;
   if (mode === "datetime") {
@@ -327,7 +347,7 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
   const formattedValue =
     mode === "datetime"
       ? formatDisplayDateTime(value, hourFormat)
-      : formatDisplayDate(value);
+      : formatPartialOrCivilDate(value);
 
   const fallbackPlaceholder =
     placeholder ?? (mode === "datetime" ? "Seleccionar fecha y hora" : "Seleccionar fecha");

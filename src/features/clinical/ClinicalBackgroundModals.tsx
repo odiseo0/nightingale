@@ -94,7 +94,7 @@ export function ClinicalBackgroundEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
-  const knownDateHintId = useId();
+  const knownDateId = useId();
 
   const validEncounters = encounters
     .map((row) => ({ row, state: visibleClinical(row) }))
@@ -466,23 +466,18 @@ export function ClinicalBackgroundEditorModal({
         )}
 
         <div className="field-pair">
-          <label className="field">
-            <span>
+          <div className="field">
+            <label htmlFor={knownDateId}>
               Fecha conocida {isVaccine ? "" : <small>(opcional)</small>}
-            </span>
-            <small id={knownDateHintId} className="muted">
-              AAAA, AAAA-MM o AAAA-MM-DD
-            </small>
-            <input
-              type="text"
-              maxLength={10}
+            </label>
+            <DatePicker
+              id={knownDateId}
+              timeZone={zone}
               value={knownDate}
-              onChange={(e) => setKnownDate(e.target.value)}
-              placeholder="AAAA-MM-DD"
-              aria-describedby={knownDateHintId}
+              onChange={setKnownDate}
               required={isVaccine}
             />
-          </label>
+          </div>
 
           <label className="field">
             <span>Fuente</span>

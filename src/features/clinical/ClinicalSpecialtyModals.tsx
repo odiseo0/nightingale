@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   captureSpecialtyRecord,
@@ -289,6 +290,33 @@ export function SpecialtyRecordEditorModal({
             );
           }
 
+          if (field.fieldKind === "date_partial") {
+            return (
+              <div key={field.fieldKey} className="field">
+                <label htmlFor={inputId}>
+                  {field.label}{" "}
+                  {field.required ? (
+                    <span aria-hidden="true">*</span>
+                  ) : (
+                    <span className="muted">(opcional)</span>
+                  )}
+                </label>
+                <DatePicker
+                  id={inputId}
+                  timeZone={zone}
+                  required={field.required}
+                  aria-invalid={isBad}
+                  aria-describedby={isBad ? `${formId}-error` : undefined}
+                  value={val}
+                  onChange={(next) => {
+                    setRawValues((prev) => ({ ...prev, [field.fieldKey]: next }));
+                    if (isBad) setInvalidKey(null);
+                  }}
+                />
+              </div>
+            );
+          }
+
           return (
             <div key={field.fieldKey} className="field">
               <label htmlFor={inputId}>
@@ -308,11 +336,7 @@ export function SpecialtyRecordEditorModal({
                 aria-describedby={isBad ? `${formId}-error` : undefined}
                 value={val}
                 placeholder={
-                  field.fieldKind === "date_partial"
-                    ? "AAAA, AAAA-MM o AAAA-MM-DD"
-                    : field.fieldKind === "number"
-                      ? "Ej. 0 o 12.5"
-                      : undefined
+                  field.fieldKind === "number" ? "Ej. 0 o 12.5" : undefined
                 }
                 onChange={(e) => {
                   const next = e.target.value;

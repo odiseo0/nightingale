@@ -16,6 +16,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
+import { syncNow } from "../../shared/api/identity";
 import {
   getInventoryAccess,
   getInventorySummary,
@@ -77,6 +78,7 @@ export default function InventoryPage() {
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
+  const [syncingProvisional, setSyncingProvisional] = useState(false);
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -84,6 +86,7 @@ export default function InventoryPage() {
   const [restockTarget, setRestockTarget] = useState<InventoryItemView | null>(null);
 
   const generation = useRef(0);
+  const templateSyncAttemptedRef = useRef(false);
 
   const load = useCallback(async () => {
     const req = ++generation.current;
@@ -102,6 +105,16 @@ export default function InventoryPage() {
         listInventorySuppliers(),
       ]);
       if (req !== generation.current) return;
+      if (allItems.some((item) => !isCanonicalUuidV7(item.id)) && !templateSyncAttemptedRef.current) {
+        templateSyncAttemptedRef.current = true;
+        setSyncingProvisional(true);
+        void syncNow()
+          .catch(() => {})
+          .finally(() => {
+            setSyncingProvisional(false);
+            void load();
+          });
+      }
       setSummary(sum);
       setItems(allItems);
       setLocations(locs);
@@ -253,6 +266,23 @@ export default function InventoryPage() {
         <p className="notice" role="alert">
           {actionError}
         </p>
+      )}
+      {!syncingProvisional && items.some((item) => !isCanonicalUuidV7(item.id)) && (
+        <div className="notice" role="status">
+          <p>
+            Algunos artículos cargados desde plantilla necesitan conexión con el servidor para habilitar ajustes de stock y edición.
+          </p>
+          <button
+            type="button"
+            className="btn small-button"
+            onClick={() => {
+              templateSyncAttemptedRef.current = false;
+              void load();
+            }}
+          >
+            Reintentar
+          </button>
+        </div>
       )}
 
       <section className="inv-summary-grid" aria-label="Resumen diario de alertas">
@@ -558,7 +588,10 @@ export default function InventoryPage() {
       <InventoryTemplatesModal
         open={templatesOpen}
         onClose={() => setTemplatesOpen(false)}
-        onApplied={handleMutationDone}
+        onApplied={(msg) => {
+          templateSyncAttemptedRef.current = false;
+          handleMutationDone(msg);
+        }}
       />
 
       <InventoryCatalogSettingsModal

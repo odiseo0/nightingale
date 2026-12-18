@@ -150,6 +150,7 @@ pub struct CatalogScreen {
     pub offers: Vec<CatalogRow<ServiceOfferView, ServiceOfferDraft>>,
     pub professionals: Vec<CatalogRow<ProfessionalView, ProfessionalDraft>>,
     pub can_manage: bool,
+    pub can_manage_prices: bool,
 }
 
 #[derive(Debug, Serialize)]

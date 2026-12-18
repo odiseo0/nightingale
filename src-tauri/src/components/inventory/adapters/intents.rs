@@ -3,8 +3,8 @@
 use super::super::{
     domain::{
         BatchStatus, CatalogStatus, CountingUnit, ExpiryBand, InstrumentStatus, ItemCategory,
-        ItemKind, MovementKind, RestockOrderStatus, StockStatus, classify_expiry_band,
-        compute_stock_status, compute_suggested_reorder_qty,
+        ItemKind, MovementKind, RestockOrderStatus, classify_expiry_band, compute_stock_status,
+        compute_suggested_reorder_qty,
     },
     templates::STARTER_TEMPLATES,
     views::{
@@ -415,6 +415,11 @@ fn apply_template_intent(items: &mut Vec<InventoryItemView>, intent: &IntentRow,
         if !profiles.contains(&p_str) || existing.contains(tpl.template_item_code) {
             continue;
         }
+        let initial_qty = if tpl.item_kind == ItemKind::ReusableInstrument {
+            1
+        } else {
+            0
+        };
         items.push(InventoryItemView {
             id: format!("tpl-{}-{}", intent.operation_id, tpl.template_item_code),
             account_id: account_id.to_owned(),
@@ -427,11 +432,15 @@ fn apply_template_intent(items: &mut Vec<InventoryItemView>, intent: &IntentRow,
             pack_size_note: tpl.pack_size_note.map(str::to_owned),
             location_id: None,
             preferred_supplier_id: None,
-            current_qty: 0,
+            current_qty: initial_qty,
             min_stock: tpl.default_min_stock,
             par_level: tpl.default_par_level,
-            stock_status: StockStatus::OutOfStock,
-            suggested_reorder_qty: tpl.default_par_level,
+            stock_status: compute_stock_status(initial_qty, tpl.default_min_stock),
+            suggested_reorder_qty: compute_suggested_reorder_qty(
+                initial_qty,
+                tpl.default_min_stock,
+                tpl.default_par_level,
+            ),
             instrument_status: (tpl.item_kind == ItemKind::ReusableInstrument)
                 .then_some(InstrumentStatus::Operational),
             maintenance_notes: None,

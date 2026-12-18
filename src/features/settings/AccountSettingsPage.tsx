@@ -9,6 +9,8 @@ import {
 } from "../../shared/api/account";
 import { toggleSpecialtyModule } from "../clinical/record-helpers";
 import { setDisplayHourFormat } from "../appointments/presentation";
+import { syncNow } from "../../shared/api/identity";
+import { showToast } from "../../shared/ui/toast";
 
 /** S12 · Cuenta: datos compartidos (canal remoto) y preferencias del
  * dispositivo (canal local), separados. Solo tema claro implementado. */
@@ -21,8 +23,6 @@ export default function AccountSettingsPage() {
   const [showInactive, setShowInactive] = useState(false);
   const [hourFormat, setHourFormat] = useState<HourFormat>("24");
   const [saving, setSaving] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const savingRef = useRef(false);
   const savedRef = useRef(false);
   const dirtyRef = useRef(false);
@@ -91,19 +91,35 @@ export default function AccountSettingsPage() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  async function handleNonAccepted(status: "conflict" | "rejected" | "retryable_failure") {
+    if (status === "conflict") {
+      await syncNow().catch(() => null);
+      await load({ preserveForm: true });
+      showToast(
+        "Los datos de la cuenta cambiaron en el servidor. Ya actualizamos la versión más reciente; revisa tus cambios y vuelve a guardar.",
+        { tone: "error", durationMs: 6500 },
+      );
+      return;
+    }
+    showToast(resultErrorMessage(status), { tone: "error", durationMs: 6500 });
+    await load({ preserveForm: true });
+  }
+
   async function saveDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!account || savingRef.current) return;
     const cleanGrace = grace.trim();
     if (!/^\d+$/.test(cleanGrace)) {
-      setFormError("Los minutos de tolerancia deben ser un número entero no negativo.");
+      showToast("Los minutos de tolerancia deben ser un número entero mayor o igual a 0.", {
+        tone: "error",
+        durationMs: 6500,
+      });
       return;
     }
     savingRef.current = true;
     setSaving("details");
-    setFormError(null);
-    setNotice(null);
-    const messages: string[] = [];
+    let updatedCount = 0;
+    let refreshFailed = false;
     try {
       let currentVersion = account.version;
       const patch: Record<string, string> = {};
@@ -112,26 +128,23 @@ export default function AccountSettingsPage() {
       }
       if (Object.keys(patch).length > 0) {
         const result = await updateAccountDetails({ expectedVersion: currentVersion, patch });
-        const msg = resultMessage(result.status, result.refreshStatus);
         if (result.status !== "accepted") {
-          setFormError(msg);
-          await load({ preserveForm: true });
+          await handleNonAccepted(result.status);
           return;
         }
-        messages.push(msg);
+        updatedCount += 1;
+        if (result.refreshStatus === "failed") refreshFailed = true;
         if (typeof result.entityVersion === "number") currentVersion = result.entityVersion;
       }
       const newGrace = Number(cleanGrace);
       if (newGrace !== account.policy.noShowGraceMinutes) {
         const result = await updateAccountPolicy({ expectedVersion: currentVersion, noShowGraceMinutes: newGrace });
-        const msg = resultMessage(result.status, result.refreshStatus);
         if (result.status !== "accepted") {
-          if (messages.length > 0) setNotice(messages.join(" "));
-          setFormError(msg);
-          await load({ preserveForm: true });
+          await handleNonAccepted(result.status);
           return;
         }
-        messages.push(msg);
+        updatedCount += 1;
+        if (result.refreshStatus === "failed") refreshFailed = true;
         if (typeof result.entityVersion === "number") currentVersion = result.entityVersion;
       }
       if (modulesDirty) {
@@ -139,24 +152,34 @@ export default function AccountSettingsPage() {
           expectedVersion: currentVersion,
           enabledSpecialtyModules: modules,
         });
-        const msg = resultMessage(result.status, result.refreshStatus);
         if (result.status !== "accepted") {
-          if (messages.length > 0) setNotice(messages.join(" "));
-          setFormError(msg);
-          await load({ preserveForm: true });
+          await handleNonAccepted(result.status);
           return;
         }
-        messages.push(msg);
+        updatedCount += 1;
+        if (result.refreshStatus === "failed") refreshFailed = true;
       }
-      setNotice(messages.length > 0 ? messages.join(" ") : "Sin cambios que guardar.");
+      if (updatedCount === 0) {
+        showToast("Sin cambios que guardar.", { tone: "info" });
+      } else if (refreshFailed) {
+        showToast(
+          "Cambios guardados en el servidor, pero no se pudo actualizar la vista local. Revisa la conexión antes de volver a guardar.",
+          { tone: "error", durationMs: 6500 },
+        );
+      } else {
+        showToast("Datos de la cuenta actualizados.", { tone: "success" });
+      }
       savedRef.current = true;
       await load();
     } catch (error: unknown) {
-      if (messages.length > 0) {
-        setNotice(messages.join(" "));
+      const code = errorCodeOf(error);
+      if (code === "VERSION_CONFLICT") {
+        await syncNow().catch(() => null);
+        await load({ preserveForm: true });
+      } else if (updatedCount > 0) {
         await load({ preserveForm: true });
       }
-      setFormError(errorMessageOf(error));
+      showToast(errorMessageOf(error), { tone: "error", durationMs: 6500 });
     } finally {
       savingRef.current = false;
       setSaving(null);
@@ -167,9 +190,9 @@ export default function AccountSettingsPage() {
     setShowInactive(value);
     try {
       await setPreference({ key: "servicesShowInactive", value });
-      setNotice("Preferencia del dispositivo guardada (no requiere conexión).");
+      showToast("Preferencia guardada en este dispositivo.", { tone: "success" });
     } catch {
-      setNotice("No se pudo guardar la preferencia local.");
+      showToast("No se pudo guardar la preferencia local.", { tone: "error" });
       setShowInactive(!value);
     }
   }
@@ -180,11 +203,11 @@ export default function AccountSettingsPage() {
     setDisplayHourFormat(value);
     try {
       await setPreference({ key: "hourFormat", value });
-      setNotice("Formato de hora guardado en este dispositivo (no requiere conexión).");
+      showToast("Formato de hora actualizado.", { tone: "success" });
     } catch {
       setHourFormat(previous);
       setDisplayHourFormat(previous);
-      setNotice("No se pudo guardar el formato de hora local.");
+      showToast("No se pudo guardar el formato de hora local.", { tone: "error" });
     }
   }
 
@@ -228,27 +251,6 @@ export default function AccountSettingsPage() {
           </p>
         </div>
       </div>
-
-      {notice && (
-        <div className="notice" role="status" aria-live="polite">
-          <p>{notice}</p>
-        </div>
-      )}
-      {formError && (
-        <div className="notice" role="alert">
-          <p>{formError}</p>
-          <button
-            type="button"
-            className="btn small-button"
-            onClick={() => {
-              setFormError(null);
-              void load();
-            }}
-          >
-            Recargar datos del servidor
-          </button>
-        </div>
-      )}
 
       <div className="settings-stack">
         <section className="settings-panel" aria-labelledby={`${baseId}-shared-title`}>
@@ -493,30 +495,29 @@ export default function AccountSettingsPage() {
   );
 }
 
-function resultMessage(
-  status: "accepted" | "conflict" | "rejected" | "retryable_failure",
-  refreshStatus: "requested" | "failed" | "not_requested",
-): string {
-  const base = status === "accepted"
-    ? "Cambio aceptado."
-    : status === "conflict"
-      ? "La cuenta cambió desde otro acceso; vuelve a cargar e inténtalo de nuevo."
-      : status === "rejected"
-        ? "Cambio no aceptado; revisa el permiso de tu acceso."
-        : "Fallo temporal al enviar; el cambio no se guardó. Inténtalo de nuevo.";
-  const refresh = refreshStatus === "failed"
-    ? " La vista no se actualizó; los datos locales se conservan y no se presentan como actualizados."
-    : "";
-  return base + refresh;
+function errorCodeOf(error: unknown): string {
+  return typeof error === "object" && error !== null && "code" in error
+    ? String((error as { code: string }).code)
+    : "TEMPORARY_FAILURE";
+}
+
+function resultErrorMessage(status: "rejected" | "retryable_failure"): string {
+  if (status === "rejected") {
+    return "Cambio no aceptado por el servidor; revisa el permiso de tu acceso.";
+  }
+  return "No se pudo completar el guardado en el servidor por un fallo temporal. Inténtalo de nuevo.";
 }
 
 function errorMessageOf(error: unknown): string {
-  const code = typeof error === "object" && error !== null && "code" in error
-    ? String((error as { code: string }).code)
-    : "TEMPORARY_FAILURE";
-  if (code === "VERSION_CONFLICT") return "La base local cambió; vuelve a cargar e inténtalo de nuevo.";
-  if (code === "PERMISSION_DENIED" || code === "AUTHENTICATION_REQUIRED") {
-    return "Tu acceso no permite esta acción; inicia sesión con una cuenta autorizada.";
+  const code = errorCodeOf(error);
+  if (code === "SERVICE_UNAVAILABLE") {
+    return "No hay conexión configurada con Nightingale API. Abre la aplicación con la conexión local activa e inténtalo de nuevo.";
   }
-  return `No se pudo completar la acción (${code}). Inténtalo de nuevo.`;
+  if (code === "VERSION_CONFLICT") {
+    return "Los datos locales estaban desactualizados respecto al servidor. Sincronizamos la versión reciente; revisa tus cambios e inténtalo de nuevo.";
+  }
+  if (code === "PERMISSION_DENIED" || code === "AUTHENTICATION_REQUIRED") {
+    return "Tu acceso actual no permite modificar la cuenta; inicia sesión con una cuenta autorizada.";
+  }
+  return "No se pudo conectar o completar el guardado en el servidor. Comprueba tu conexión e inténtalo de nuevo.";
 }

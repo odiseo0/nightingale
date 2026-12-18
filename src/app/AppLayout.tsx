@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import CommandPalette from "../features/search/CommandPalette";
 import Modal from "../components/primitives/Modal";
+import ToastHost from "../components/primitives/ToastHost";
 import { getAccountView, type AccountScreen } from "../shared/api/account";
 import { setDisplayHourFormat } from "../features/appointments/presentation";
 import { getCoreStatus, type CoreStatus } from "../shared/api/identity";
@@ -386,6 +387,8 @@ export default function AppLayout() {
           </button>
         </div>
       </Modal>
+
+      <ToastHost />
     </div>
   );
 }

@@ -290,4 +290,59 @@ test("UI/UX upgrades: custom TimePicker, non-resizable booking textarea, fixed-f
   const bookingForm = readFileSync("src/features/appointments/BookingForm.tsx", "utf8");
   assert.match(bookingForm, /InlinePatientRegisterForm/);
   assert.doesNotMatch(bookingForm, /\/pacientes\/nueva/);
+  assert.match(bookingForm, /availabilityFresh/);
+
+  const rescheduleForm = readFileSync("src/features/appointments/RescheduleForm.tsx", "utf8");
+  assert.match(rescheduleForm, /availabilityFresh/);
+
+  const inlineRegister = readFileSync("src/features/appointments/InlinePatientRegisterForm.tsx", "utf8");
+  assert.match(inlineRegister, /onDirtyChange/);
+  assert.match(inlineRegister, /confirmLeaveOrphan/);
+
+  const schedulePage = readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8");
+  assert.match(schedulePage, /parseTimeValue/);
+  assert.match(schedulePage, /<TimePicker[\s\S]*required/);
+
+  const servicesPage = readFileSync("src/features/services/ServicesPage.tsx", "utf8");
+  assert.doesNotMatch(servicesPage, /pendiente de sincronizar/i);
+  assert.match(servicesPage, /min=\{1\}/);
+  assert.match(servicesPage, /canManagePrices/);
+
+  const syncPres = readFileSync("src/features/sync/presentation.ts", "utf8");
+  assert.match(syncPres, /SetServicePrice:/);
+  assert.match(syncPres, /service_price:/);
+
+  for (const file of walkTsx("src/features/inventory")) {
+    const src = readFileSync(file, "utf8");
+    assert.doesNotMatch(src, /type="date"/, `Native date input remains in ${file}`);
+  }
+
+  const bookingFields = readFileSync("src/features/appointments/BookingFields.tsx", "utf8");
+  assert.match(bookingFields, /<TimePicker[\s\S]*id="booking-end"/);
+
+  const templatesModalSrc = readFileSync("src/features/inventory/InventoryTemplatesModal.tsx", "utf8");
+  assert.match(templatesModalSrc, /enabledSpecialtyModules/);
+  assert.match(templatesModalSrc, /syncNow/);
+
+  assert.match(css, /\.week-hour-label:first-child\s*\{/);
+  assert.match(css, /\.week-event--brief\s*\{[^}]*display:\s*flex;/);
+
+  for (const rel of [
+    "src/features/clinical/ClinicalDentalModals.tsx",
+    "src/features/clinical/ClinicalDentalSessionsAndLabPanel.tsx",
+    "src/features/clinical/ClinicalPediatricDentistryPanel.tsx",
+    "src/features/clinical/ClinicalBackgroundModals.tsx",
+    "src/features/clinical/ClinicalCarePlanModals.tsx",
+    "src/features/clinical/ClinicalMedicationModals.tsx",
+    "src/features/clinical/ClinicalRiskModals.tsx",
+    "src/features/clinical/ClinicalSpecialtyModals.tsx",
+  ]) {
+    const clinicalSrc = readFileSync(rel, "utf8");
+    assert.match(clinicalSrc, /<DatePicker\b/, `${rel} must use <DatePicker`);
+    assert.doesNotMatch(
+      clinicalSrc,
+      /placeholder="AAAA(?:-MM(?:-DD)?|, AAAA-MM o AAAA-MM-DD)"/,
+      `${rel} must not use plain ISO date placeholder`,
+    );
+  }
 });

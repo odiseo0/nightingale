@@ -64,6 +64,7 @@ export default function RescheduleForm({
   const [civil, setCivil] = useState(currentCivil);
   const [startClock, setStartClock] = useState("");
   const [availability, setAvailability] = useState<AvailabilityState>({ status: "idle" });
+  const [availabilityKey, setAvailabilityKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -75,8 +76,14 @@ export default function RescheduleForm({
     onDirtyChange?.(civil !== currentCivil || startClock !== "");
   }, [civil, currentCivil, startClock, onDirtyChange]);
 
+  const expectedAvailabilityKey =
+    state && civil && /^\d{4}-\d{2}-\d{2}$/.test(civil) && durationMinutes > 0
+      ? `${state.professionalId}:${state.serviceId}:${civil}:${durationMinutes}`
+      : "";
+
   const loadAvailability = useCallback(async () => {
     if (!state || !civil || !/^\d{4}-\d{2}-\d{2}$/.test(civil) || durationMinutes <= 0) return;
+    const targetKey = `${state.professionalId}:${state.serviceId}:${civil}:${durationMinutes}`;
     const request = ++generation.current;
     setAvailability((prev) => (prev.status === "ready" ? prev : { status: "loading" }));
     try {
@@ -88,8 +95,10 @@ export default function RescheduleForm({
       });
       if (request !== generation.current) return;
       setAvailability({ status: "ready", evaluation });
+      setAvailabilityKey(targetKey);
     } catch (loadError: unknown) {
       if (request !== generation.current) return;
+      setAvailabilityKey("");
       setAvailability({ status: "error", message: errorMessage(loadError) });
     }
   }, [state, civil, zone, durationMinutes]);
@@ -99,6 +108,11 @@ export default function RescheduleForm({
   }, [loadAvailability]);
 
   const excludeCurrentClock = civil === currentCivil ? currentStartClock : null;
+
+  const availabilityFresh =
+    availability.status === "ready" &&
+    expectedAvailabilityKey !== "" &&
+    availabilityKey === expectedAvailabilityKey;
 
   const suggestedTimes = useMemo(() => {
     if (availability.status !== "ready" || durationMinutes <= 0) return [];
@@ -112,7 +126,7 @@ export default function RescheduleForm({
   }, [availability, zone, civil, durationMinutes, excludeCurrentClock]);
 
   const resolvedSlot = useMemo(() => {
-    if (availability.status !== "ready" || !startClock || durationMinutes <= 0) return null;
+    if (!availabilityFresh || availability.status !== "ready" || !startClock || durationMinutes <= 0) return null;
     return resolveSlotForClock(
       zone,
       civil,
@@ -120,7 +134,7 @@ export default function RescheduleForm({
       startClock,
       durationMinutes,
     );
-  }, [availability, startClock, zone, civil, durationMinutes]);
+  }, [availabilityFresh, availability, startClock, zone, civil, durationMinutes]);
 
   if (!state) return null;
 
@@ -149,6 +163,14 @@ export default function RescheduleForm({
     }
     if (sameAsCurrent) {
       setFormError("Elige un horario distinto al actual.");
+      return;
+    }
+    if (!availabilityFresh) {
+      setFormError(
+        availability.status === "error"
+          ? "No se pudo evaluar la disponibilidad local para esta fecha. Reintenta antes de guardar."
+          : "Actualizando disponibilidad para esta fecha. Intenta de nuevo en un momento.",
+      );
       return;
     }
     if (!resolvedSlot) {
@@ -305,16 +327,16 @@ export default function RescheduleForm({
               }}
             />
           </div>
-          <label className="field-label" htmlFor="reschedule-end">
-            <span>Hasta</span>
-            <input
+          <div className="field-label">
+            <label htmlFor="reschedule-end">Hasta</label>
+            <TimePicker
               id="reschedule-end"
-              type="text"
-              className="input-text tabular booking-time-readonly"
-              readOnly
-              value={formatClockLabel(endClock)}
+              disabled
+              allowEndOfDay
+              value={endClock === "24:00" ? "23:59" : endClock}
+              onChange={() => {}}
             />
-          </label>
+          </div>
         </div>
 
         {availability.status === "ready" &&

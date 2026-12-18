@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   recordInventoryRestockIn,
@@ -144,14 +145,14 @@ export default function InventoryQuickRestockModal({
 
             <div className="field">
               <label htmlFor="inv-restock-exp">Fecha de vencimiento</label>
-              <input
+              <DatePicker
                 id="inv-restock-exp"
-                type="date"
+                timeZone="America/Caracas"
                 value={expiresAt}
                 aria-invalid={Boolean(errors.expiresAt)}
                 aria-describedby={errors.expiresAt ? "inv-restock-exp-err" : undefined}
-                onChange={(e) => {
-                  setExpiresAt(e.target.value);
+                onChange={(val) => {
+                  setExpiresAt(val);
                   setErrors((prev) => ({ ...prev, expiresAt: "" }));
                 }}
               />

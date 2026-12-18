@@ -280,5 +280,7 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
             ]
             .iter()
             .all(|action| access.allows_offline(action)),
+        can_manage_prices: access.role == crate::components::identity::domain::AccessRole::Owner
+            && access.allows_offline("SetServicePrice"),
     })
 }

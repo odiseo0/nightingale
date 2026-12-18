@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Plus } from "@phosphor-icons/react";
+import { Check, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import DatePicker from "../../components/primitives/DatePicker";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
   createDentalLabOrder,
@@ -33,6 +34,45 @@ import {
   LAB_ORDER_STATUS_LABELS,
   parseFdiListInput,
 } from "./specialty-helpers";
+
+const ANESTHETIC_PRESETS = ["Lidocaína 2%", "Articaína 4%", "Mepivacaína 3%"] as const;
+const CARPULE_PRESETS = ["0.5", "1", "1.5", "2"] as const;
+const ADHESIVE_PRESETS = ["Universal", "Grabado total", "Autograbante"] as const;
+const RESIN_SHADE_PRESETS = ["A1", "A2", "A3", "A3.5", "B1", "B2"] as const;
+const CANAL_COUNT_PRESETS = ["1", "2", "3", "4"] as const;
+const IRRIGANT_PRESETS = ["NaOCl 2.5%", "NaOCl 5.25%", "EDTA 17%", "CHX 2%"] as const;
+const SUTURE_PRESETS = ["Seda 3-0", "Nylon 4-0", "Vicryl 4-0"] as const;
+
+function QuickPresetChips({
+  label,
+  options,
+  value,
+  onSelect,
+}: {
+  label: string;
+  options: readonly string[];
+  value: string;
+  onSelect: (next: string) => void;
+}) {
+  return (
+    <div className="dental-quick-chips" role="group" aria-label={label}>
+      {options.map((opt) => {
+        const active = value === opt;
+        return (
+          <button
+            key={opt}
+            type="button"
+            className="btn small-button dental-quick-chip"
+            aria-pressed={active}
+            onClick={() => onSelect(active ? "" : opt)}
+          >
+            {opt}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 interface PanelProps {
   patientId: string;
@@ -230,6 +270,27 @@ export function ClinicalDentalSessionsPanel({
     }
   }
 
+  function handleSelectBranch(next: DentalBranch) {
+    setBranch(next);
+    if (next !== "operative") {
+      setAdhesiveSystem("");
+      setResinShade("");
+    }
+    if (next !== "endodontics") {
+      setCanalCount("");
+      setWorkingLengthMm("");
+      setIrrigant("");
+    }
+    if (next !== "surgery_extraction") {
+      setExtractionComplexity("");
+      setSutureMaterial("");
+    }
+    if (next !== "rehabilitation_implants") {
+      setImplantBrand("");
+      setCementType("");
+    }
+  }
+
   return (
     <div className="perio-panel">
       <div className="clinical-history-head">
@@ -263,258 +324,312 @@ export function ClinicalDentalSessionsPanel({
       )}
 
       {editorOpen ? (
-        <form className="clinical-editor-form" onSubmit={handleSubmit}>
-          <div className="clinical-editor-grid">
+        <form className="clinical-editor-form dental-session-form" onSubmit={handleSubmit}>
+          <fieldset className="dental-session-group">
+            <legend className="dental-session-group-title">Procedimiento</legend>
             <div className="field">
-              <label htmlFor={`${formId}-branch`}>Rama clínica</label>
-              <select
-                id={`${formId}-branch`}
-                value={branch}
-                onChange={(e) => {
-                  const next = e.target.value as DentalBranch;
-                  setBranch(next);
-                  if (next !== "operative") {
-                    setAdhesiveSystem("");
-                    setResinShade("");
-                  }
-                  if (next !== "endodontics") {
-                    setCanalCount("");
-                    setWorkingLengthMm("");
-                    setIrrigant("");
-                  }
-                  if (next !== "surgery_extraction") {
-                    setExtractionComplexity("");
-                    setSutureMaterial("");
-                  }
-                  if (next !== "rehabilitation_implants") {
-                    setImplantBrand("");
-                    setCementType("");
-                  }
-                }}
+              <span id={`${formId}-branch-label`}>Rama clínica</span>
+              <div
+                className="dental-branch-pills"
+                role="group"
+                aria-labelledby={`${formId}-branch-label`}
               >
                 {(Object.keys(DENTAL_BRANCH_LABELS) as DentalBranch[]).map((b) => (
-                  <option key={b} value={b}>
+                  <button
+                    key={b}
+                    type="button"
+                    className="btn small-button dental-branch-pill"
+                    aria-pressed={branch === b}
+                    onClick={() => handleSelectBranch(b)}
+                  >
                     {DENTAL_BRANCH_LABELS[b]}
-                  </option>
+                  </button>
                 ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-teeth`}>Piezas FDI (separadas por coma)</label>
-              <input
-                id={`${formId}-teeth`}
-                type="text"
-                className="tabular-nums"
-                value={teethInput}
-                onChange={(e) => setTeethInput(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
-          <div className="clinical-editor-grid">
-            <div className="field">
-              <label htmlFor={`${formId}-drug`}>Anestésico</label>
-              <input
-                id={`${formId}-drug`}
-                type="text"
-                value={anestheticDrug}
-                onChange={(e) => setAnestheticDrug(e.target.value)}
-                placeholder="Ej. Lidocaína 2%"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-carpules`}>Carpules</label>
-              <input
-                id={`${formId}-carpules`}
-                type="text"
-                className="tabular-nums"
-                value={carpules}
-                onChange={(e) => setCarpules(e.target.value)}
-                placeholder="Ej. 1.5"
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-isolation`}>Aislamiento</label>
-              <select
-                id={`${formId}-isolation`}
-                value={isolationKind}
-                onChange={(e) => setIsolationKind(e.target.value as IsolationKind | "")}
-              >
-                <option value="">Sin especificar</option>
-                {(Object.keys(ISOLATION_KIND_LABELS) as IsolationKind[]).map((iso) => (
-                  <option key={iso} value={iso}>
-                    {ISOLATION_KIND_LABELS[iso]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {branch === "operative" && (
-            <div className="clinical-editor-grid">
-              <div className="field">
-                <label htmlFor={`${formId}-adh`}>Sistema adhesivo</label>
-                <input
-                  id={`${formId}-adh`}
-                  type="text"
-                  value={adhesiveSystem}
-                  onChange={(e) => setAdhesiveSystem(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor={`${formId}-shade`}>Color de resina</label>
-                <input
-                  id={`${formId}-shade`}
-                  type="text"
-                  value={resinShade}
-                  onChange={(e) => setResinShade(e.target.value)}
-                />
               </div>
             </div>
-          )}
 
-          {branch === "endodontics" && (
-            <div className="clinical-editor-grid">
+            <div className="dental-session-row-2">
               <div className="field">
-                <label htmlFor={`${formId}-canals`}>Conductos</label>
+                <label htmlFor={`${formId}-teeth`}>Piezas FDI (separadas por coma)</label>
                 <input
-                  id={`${formId}-canals`}
-                  type="number"
-                  min={1}
-                  max={8}
-                  className="tabular-nums"
-                  value={canalCount}
-                  onChange={(e) => setCanalCount(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor={`${formId}-wl`}>Longitud de trabajo (mm)</label>
-                <input
-                  id={`${formId}-wl`}
+                  id={`${formId}-teeth`}
                   type="text"
                   className="tabular-nums"
-                  value={workingLengthMm}
-                  onChange={(e) => setWorkingLengthMm(e.target.value)}
+                  value={teethInput}
+                  onChange={(e) => setTeethInput(e.target.value)}
+                  placeholder="Ej. 16, 26"
+                  required
                 />
               </div>
               <div className="field">
-                <label htmlFor={`${formId}-irr`}>Irrigante</label>
-                <input
-                  id={`${formId}-irr`}
-                  type="text"
-                  value={irrigant}
-                  onChange={(e) => setIrrigant(e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-
-          {branch === "surgery_extraction" && (
-            <div className="clinical-editor-grid">
-              <div className="field">
-                <label htmlFor={`${formId}-ext`}>Complejidad</label>
+                <label htmlFor={`${formId}-isolation`}>Aislamiento</label>
                 <select
-                  id={`${formId}-ext`}
-                  value={extractionComplexity}
-                  onChange={(e) =>
-                    setExtractionComplexity(e.target.value as ExtractionComplexity | "")
-                  }
+                  id={`${formId}-isolation`}
+                  value={isolationKind}
+                  onChange={(e) => setIsolationKind(e.target.value as IsolationKind | "")}
                 >
                   <option value="">Sin especificar</option>
-                  {(Object.keys(EXTRACTION_COMPLEXITY_LABELS) as ExtractionComplexity[]).map(
-                    (c) => (
-                      <option key={c} value={c}>
-                        {EXTRACTION_COMPLEXITY_LABELS[c]}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor={`${formId}-sut`}>Sutura</label>
-                <input
-                  id={`${formId}-sut`}
-                  type="text"
-                  value={sutureMaterial}
-                  onChange={(e) => setSutureMaterial(e.target.value)}
-                />
-              </div>
-            </div>
-          )}
-
-          {branch === "rehabilitation_implants" && (
-            <div className="clinical-editor-grid">
-              <div className="field">
-                <label htmlFor={`${formId}-imp`}>Marca de implante</label>
-                <input
-                  id={`${formId}-imp`}
-                  type="text"
-                  value={implantBrand}
-                  onChange={(e) => setImplantBrand(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor={`${formId}-cem`}>Cementado</label>
-                <select
-                  id={`${formId}-cem`}
-                  value={cementType}
-                  onChange={(e) => setCementType(e.target.value as CementType | "")}
-                >
-                  <option value="">Sin especificar</option>
-                  {(Object.keys(CEMENT_TYPE_LABELS) as CementType[]).map((c) => (
-                    <option key={c} value={c}>
-                      {CEMENT_TYPE_LABELS[c]}
+                  {(Object.keys(ISOLATION_KIND_LABELS) as IsolationKind[]).map((iso) => (
+                    <option key={iso} value={iso}>
+                      {ISOLATION_KIND_LABELS[iso]}
                     </option>
                   ))}
                 </select>
               </div>
             </div>
-          )}
+          </fieldset>
 
-          <div className="group" role="group" aria-label="Indicaciones postoperatorias">
-            <label className="perio-check">
-              <input
-                type="checkbox"
-                checked={postOpBite}
-                onChange={(e) => setPostOpBite(e.target.checked)}
-              />
-              Cuidado de mordida
-            </label>
-            <label className="perio-check">
-              <input
-                type="checkbox"
-                checked={postOpExtraction}
-                onChange={(e) => setPostOpExtraction(e.target.checked)}
-              />
-              Cuidados post-exodoncia
-            </label>
-            <label className="perio-check">
-              <input
-                type="checkbox"
-                checked={postOpWhiteDiet}
-                onChange={(e) => setPostOpWhiteDiet(e.target.checked)}
-              />
-              Dieta blanca
-            </label>
-          </div>
+          <fieldset className="dental-session-group">
+            <legend className="dental-session-group-title">
+              Anestesia y detalles · {DENTAL_BRANCH_LABELS[branch]}
+            </legend>
+            <div className="dental-session-row-2">
+              <div className="field">
+                <label htmlFor={`${formId}-drug`}>Anestésico</label>
+                <input
+                  id={`${formId}-drug`}
+                  type="text"
+                  value={anestheticDrug}
+                  onChange={(e) => setAnestheticDrug(e.target.value)}
+                  placeholder="Ej. Lidocaína 2%"
+                />
+                <QuickPresetChips
+                  label="Anestésicos frecuentes"
+                  options={ANESTHETIC_PRESETS}
+                  value={anestheticDrug}
+                  onSelect={setAnestheticDrug}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-carpules`}>Carpules</label>
+                <input
+                  id={`${formId}-carpules`}
+                  type="text"
+                  inputMode="decimal"
+                  className="tabular-nums"
+                  value={carpules}
+                  onChange={(e) => setCarpules(e.target.value)}
+                  placeholder="Ej. 1.5"
+                />
+                <QuickPresetChips
+                  label="Cantidad rápida de carpules"
+                  options={CARPULE_PRESETS}
+                  value={carpules}
+                  onSelect={setCarpules}
+                />
+              </div>
+            </div>
 
-          <div className="field">
-            <label htmlFor={`${formId}-postop`}>Notas postoperatorias (opcional)</label>
-            <textarea
-              id={`${formId}-postop`}
-              rows={2}
-              value={postOpNotes}
-              onChange={(e) => setPostOpNotes(e.target.value)}
-            />
-          </div>
+            {branch === "operative" && (
+              <div className="dental-session-row-2">
+                <div className="field">
+                  <label htmlFor={`${formId}-adh`}>Sistema adhesivo</label>
+                  <input
+                    id={`${formId}-adh`}
+                    type="text"
+                    value={adhesiveSystem}
+                    onChange={(e) => setAdhesiveSystem(e.target.value)}
+                    placeholder="Ej. Universal"
+                  />
+                  <QuickPresetChips
+                    label="Adhesivos frecuentes"
+                    options={ADHESIVE_PRESETS}
+                    value={adhesiveSystem}
+                    onSelect={setAdhesiveSystem}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${formId}-shade`}>Color de resina</label>
+                  <input
+                    id={`${formId}-shade`}
+                    type="text"
+                    value={resinShade}
+                    onChange={(e) => setResinShade(e.target.value)}
+                    placeholder="Ej. A2"
+                  />
+                  <QuickPresetChips
+                    label="Tonos Vita frecuentes"
+                    options={RESIN_SHADE_PRESETS}
+                    value={resinShade}
+                    onSelect={setResinShade}
+                  />
+                </div>
+              </div>
+            )}
+
+            {branch === "endodontics" && (
+              <div className="dental-session-row-3">
+                <div className="field">
+                  <label htmlFor={`${formId}-canals`}>Conductos</label>
+                  <input
+                    id={`${formId}-canals`}
+                    type="number"
+                    min={1}
+                    max={8}
+                    className="tabular-nums"
+                    value={canalCount}
+                    onChange={(e) => setCanalCount(e.target.value)}
+                    placeholder="Ej. 3"
+                  />
+                  <QuickPresetChips
+                    label="Número de conductos"
+                    options={CANAL_COUNT_PRESETS}
+                    value={canalCount}
+                    onSelect={setCanalCount}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${formId}-wl`}>Longitud de trabajo (mm)</label>
+                  <input
+                    id={`${formId}-wl`}
+                    type="text"
+                    inputMode="decimal"
+                    className="tabular-nums"
+                    value={workingLengthMm}
+                    onChange={(e) => setWorkingLengthMm(e.target.value)}
+                    placeholder="Ej. 21.5"
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${formId}-irr`}>Irrigante</label>
+                  <input
+                    id={`${formId}-irr`}
+                    type="text"
+                    value={irrigant}
+                    onChange={(e) => setIrrigant(e.target.value)}
+                    placeholder="Ej. NaOCl 2.5%"
+                  />
+                  <QuickPresetChips
+                    label="Irrigantes frecuentes"
+                    options={IRRIGANT_PRESETS}
+                    value={irrigant}
+                    onSelect={setIrrigant}
+                  />
+                </div>
+              </div>
+            )}
+
+            {branch === "surgery_extraction" && (
+              <div className="dental-session-row-2">
+                <div className="field">
+                  <label htmlFor={`${formId}-ext`}>Complejidad</label>
+                  <select
+                    id={`${formId}-ext`}
+                    value={extractionComplexity}
+                    onChange={(e) =>
+                      setExtractionComplexity(e.target.value as ExtractionComplexity | "")
+                    }
+                  >
+                    <option value="">Sin especificar</option>
+                    {(Object.keys(EXTRACTION_COMPLEXITY_LABELS) as ExtractionComplexity[]).map(
+                      (c) => (
+                        <option key={c} value={c}>
+                          {EXTRACTION_COMPLEXITY_LABELS[c]}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`${formId}-sut`}>Sutura</label>
+                  <input
+                    id={`${formId}-sut`}
+                    type="text"
+                    value={sutureMaterial}
+                    onChange={(e) => setSutureMaterial(e.target.value)}
+                    placeholder="Ej. Seda 3-0"
+                  />
+                  <QuickPresetChips
+                    label="Suturas frecuentes"
+                    options={SUTURE_PRESETS}
+                    value={sutureMaterial}
+                    onSelect={setSutureMaterial}
+                  />
+                </div>
+              </div>
+            )}
+
+            {branch === "rehabilitation_implants" && (
+              <div className="dental-session-row-2">
+                <div className="field">
+                  <label htmlFor={`${formId}-imp`}>Marca de implante</label>
+                  <input
+                    id={`${formId}-imp`}
+                    type="text"
+                    value={implantBrand}
+                    onChange={(e) => setImplantBrand(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`${formId}-cem`}>Cementado</label>
+                  <select
+                    id={`${formId}-cem`}
+                    value={cementType}
+                    onChange={(e) => setCementType(e.target.value as CementType | "")}
+                  >
+                    <option value="">Sin especificar</option>
+                    {(Object.keys(CEMENT_TYPE_LABELS) as CementType[]).map((c) => (
+                      <option key={c} value={c}>
+                        {CEMENT_TYPE_LABELS[c]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </fieldset>
+
+          <fieldset className="dental-session-group">
+            <legend className="dental-session-group-title">Indicaciones postoperatorias</legend>
+            <div className="dental-toggle-chips" role="group" aria-label="Indicaciones postoperatorias">
+              <button
+                type="button"
+                className="btn small-button dental-toggle-chip"
+                aria-pressed={postOpBite}
+                onClick={() => setPostOpBite((prev) => !prev)}
+              >
+                {postOpBite && <Check size={14} aria-hidden="true" />}
+                Cuidado de mordida
+              </button>
+              <button
+                type="button"
+                className="btn small-button dental-toggle-chip"
+                aria-pressed={postOpExtraction}
+                onClick={() => setPostOpExtraction((prev) => !prev)}
+              >
+                {postOpExtraction && <Check size={14} aria-hidden="true" />}
+                Cuidados post-exodoncia
+              </button>
+              <button
+                type="button"
+                className="btn small-button dental-toggle-chip"
+                aria-pressed={postOpWhiteDiet}
+                onClick={() => setPostOpWhiteDiet((prev) => !prev)}
+              >
+                {postOpWhiteDiet && <Check size={14} aria-hidden="true" />}
+                Dieta blanca
+              </button>
+            </div>
+
+            <div className="field">
+              <label htmlFor={`${formId}-postop`}>Notas postoperatorias (opcional)</label>
+              <textarea
+                id={`${formId}-postop`}
+                className="dental-notes-textarea"
+                rows={2}
+                value={postOpNotes}
+                onChange={(e) => setPostOpNotes(e.target.value)}
+                placeholder="Indicaciones breves para control o egreso"
+              />
+            </div>
+          </fieldset>
 
           <div className="dialog-actions">
             <button type="button" className="btn" onClick={() => setEditorOpen(false)}>
               Cancelar
             </button>
             <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? "Guardando..." : "Guardar nota técnica"}
+              {saving ? "Guardando..." : "Guardar"}
             </button>
           </div>
         </form>
@@ -920,13 +1035,11 @@ export function ClinicalDentalLabPanel({
             </div>
             <div className="field">
               <label htmlFor={`${formId}-promised`}>Fecha comprometida (opcional)</label>
-              <input
+              <DatePicker
                 id={`${formId}-promised`}
-                type="text"
-                className="tabular-nums"
-                placeholder="AAAA-MM-DD"
+                timeZone={zone}
                 value={promisedDate}
-                onChange={(e) => setPromisedDate(e.target.value)}
+                onChange={setPromisedDate}
               />
             </div>
             {visibleAppointments.length > 0 && (

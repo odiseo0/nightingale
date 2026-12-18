@@ -108,6 +108,28 @@ test("filterInventoryItems aplica alertas, filtros combinados y orden determinis
     ],
   });
   const archived = makeItem({ id: "i-arch", name: "Archivado", status: "inactive" });
+  const instrumentOne = makeItem({
+    id: "i-inst-1",
+    name: "Estetoscopio clínico",
+    itemKind: "reusable_instrument",
+    category: "diagnostic_equipment",
+    currentQty: 1,
+    minStock: 1,
+    parLevel: 1,
+    stockStatus: "low_stock",
+    instrumentStatus: "operational",
+  });
+  const instrumentZero = makeItem({
+    id: "i-inst-0",
+    name: "Balanza pesa-bebés",
+    itemKind: "reusable_instrument",
+    category: "diagnostic_equipment",
+    currentQty: 0,
+    minStock: 1,
+    parLevel: 1,
+    stockStatus: "out_of_stock",
+    instrumentStatus: "operational",
+  });
 
   const base = {
     query: "",
@@ -125,8 +147,18 @@ test("filterInventoryItems aplica alertas, filtros combinados y orden determinis
   );
 
   assert.deepEqual(
-    filterInventoryItems([okItem, lowItem, expItem, outItem], { ...base, alert: "out_of_stock" }).map((i) => i.id),
+    filterInventoryItems([okItem, lowItem, expItem, outItem, instrumentOne, instrumentZero], {
+      ...base,
+      alert: "out_of_stock",
+    }).map((i) => i.id),
     ["i-out"],
+  );
+  assert.deepEqual(
+    filterInventoryItems([okItem, lowItem, expItem, outItem, instrumentOne, instrumentZero], {
+      ...base,
+      alert: "low_stock",
+    }).map((i) => i.id),
+    ["i-low"],
   );
   assert.deepEqual(
     filterInventoryItems([okItem, lowItem, expItem, outItem], { ...base, alert: "expiring_30d" }).map((i) => i.id),

@@ -39,4 +39,51 @@ test("all 7 settings routes exist and App.css keeps zero pure white", () => {
   }
   const css = readFileSync("src/App.css", "utf8");
   assert.doesNotMatch(css, /#fff(?:fff)?\b/i);
+  assert.match(css, /transition-behavior:\s*allow-discrete/);
+  assert.match(css, /prefers-reduced-motion:\s*reduce/);
+});
+
+test("toast store caps at 3 items, ignores empty messages, and dismisses cleanly", async () => {
+  const {
+    clearToasts,
+    dismissToast,
+    getToasts,
+    showToast,
+  } = await import("../../src/shared/ui/toast.ts");
+
+  clearToasts();
+  assert.equal(showToast("   "), "");
+  assert.equal(getToasts().length, 0);
+
+  const id1 = showToast("Uno");
+  const id2 = showToast("Dos", { tone: "info" });
+  const id3 = showToast("Tres", { tone: "error" });
+  const id4 = showToast("Cuatro");
+  assert.deepEqual(
+    getToasts().map((item) => item.message),
+    ["Dos", "Tres", "Cuatro"],
+  );
+  assert.notEqual(id1, id4);
+  assert.equal(getToasts()[0].id, id2);
+  assert.equal(getToasts()[1].id, id3);
+
+  dismissToast(id2);
+  assert.deepEqual(
+    getToasts().map((item) => item.message),
+    ["Tres", "Cuatro"],
+  );
+  clearToasts();
+  assert.equal(getToasts().length, 0);
+});
+
+test("AccountSettingsPage uses toast notifications instead of the old top refresh banner", () => {
+  const settingsTsx = readFileSync("src/features/settings/AccountSettingsPage.tsx", "utf8");
+  const toastHostTsx = readFileSync("src/components/primitives/ToastHost.tsx", "utf8");
+  assert.match(settingsTsx, /showToast\(/);
+  assert.match(settingsTsx, /syncNow\(/);
+  assert.doesNotMatch(settingsTsx, /La vista no se actualizó/);
+  assert.doesNotMatch(settingsTsx, /Recargar datos del servidor/);
+  assert.match(toastHostTsx, /popover="manual"/);
+  assert.match(toastHostTsx, /role="region"/);
+  assert.match(toastHostTsx, /ariaNotify/);
 });

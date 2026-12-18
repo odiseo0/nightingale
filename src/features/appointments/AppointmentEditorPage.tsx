@@ -17,11 +17,11 @@ export default function AppointmentEditorPage() {
 
   const dirtyRef = useRef(false);
   const savedRef = useRef(false);
-  const registeringRef = useRef(false);
   const [dirty, setDirty] = useState(false);
+  const [pageTitle, setPageTitle] = useState("Nueva cita");
 
   const blocker = useBlocker(
-    () => dirtyRef.current && !savedRef.current && !registeringRef.current,
+    () => dirtyRef.current && !savedRef.current,
   );
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export default function AppointmentEditorPage() {
     <>
       <div className="page-header">
         <div>
-          <h1 className="page-heading">Nueva cita</h1>
+          <h1 className="page-heading">{pageTitle}</h1>
           <p className="muted">El horario se valida con la disponibilidad local del equipo.</p>
         </div>
         <button type="button" className="btn" onClick={() => navigate("/agenda")}>
@@ -66,9 +66,7 @@ export default function AppointmentEditorPage() {
             dirtyRef.current = next;
             setDirty(next);
           }}
-          onNavigatingToRegister={() => {
-            registeringRef.current = true;
-          }}
+          onTitleChange={setPageTitle}
           onRequestClose={() => navigate("/agenda")}
           onSaved={() => {
             savedRef.current = true;

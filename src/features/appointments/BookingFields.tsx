@@ -13,7 +13,7 @@ import {
 import { formatDisplayTime24or12 } from "../../shared/ui/format";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
 import {
-  computeEndClock,
+  parseClockMinute,
   patientIdentityLine,
   suggestedStartClocks,
 } from "./booking-helpers";
@@ -44,6 +44,8 @@ interface Props {
   onCivilChange: (civil: string) => void;
   startClock: string;
   onStartClockChange: (hhmm: string) => void;
+  endClock: string;
+  onEndClockChange: (hhmm: string) => void;
   slotFitsAvailability: boolean;
   responsibleId: string | null;
   onResponsibleChange: (contactPersonId: string | null) => void;
@@ -55,10 +57,12 @@ interface Props {
   patientQueryRef?: RefObject<HTMLInputElement | null>;
   serviceSelectRef?: RefObject<HTMLSelectElement | null>;
   dateInputRef?: RefObject<HTMLButtonElement | null>;
+  endInputRef?: RefObject<HTMLButtonElement | null>;
   patientError?: boolean;
   serviceError?: boolean;
   dateError?: boolean;
   startError?: boolean;
+  endError?: boolean;
 }
 
 function patientContactSummary(profile: Pick<ProfileState, "phoneCode" | "phone">): string {
@@ -98,6 +102,8 @@ export default function BookingFields({
   onCivilChange,
   startClock,
   onStartClockChange,
+  endClock,
+  onEndClockChange,
   slotFitsAvailability,
   responsibleId,
   onResponsibleChange,
@@ -109,10 +115,12 @@ export default function BookingFields({
   patientQueryRef,
   serviceSelectRef,
   dateInputRef,
+  endInputRef,
   patientError = false,
   serviceError = false,
   dateError = false,
   startError = false,
+  endError = false,
 }: Props) {
   const [query, setQuery] = useState("");
   const [remoteMatches, setRemoteMatches] = useState<ProfileState[] | null>(null);
@@ -168,8 +176,14 @@ export default function BookingFields({
 
   const matches = query.trim() ? (remoteMatches ?? []) : [];
   const shownMatches = matches.slice(0, 5);
-  const durationMinutes = offer?.effectiveDurationMinutes ?? 0;
-  const endClock = computeEndClock(startClock, durationMinutes);
+  const serviceDurationMinutes = offer?.effectiveDurationMinutes ?? 0;
+  const startMin = parseClockMinute(startClock);
+  const endMin = parseClockMinute(endClock);
+  const invalidEndRange = startMin !== null && endMin !== null && endMin <= startMin;
+  const durationMinutes =
+    startMin !== null && endMin !== null && endMin > startMin
+      ? endMin - startMin
+      : serviceDurationMinutes;
   const hourFormat = getDisplayHourFormat();
   const formatClockLabel = (clock: string) => {
     if (!clock) return "—";
@@ -180,8 +194,8 @@ export default function BookingFields({
   };
 
   const suggestedTimes =
-    availability.status === "ready" && durationMinutes > 0
-      ? suggestedStartClocks(zone, civil, availability.evaluation.intervals, durationMinutes)
+    availability.status === "ready" && serviceDurationMinutes > 0
+      ? suggestedStartClocks(zone, civil, availability.evaluation.intervals, serviceDurationMinutes)
       : [];
 
   const responsibleLinks = responsible.links
@@ -518,26 +532,34 @@ export default function BookingFields({
               onChange={onStartClockChange}
             />
           </div>
-          <label className="field-label" htmlFor="booking-end">
-            <span>Hasta</span>
-            <input
+          <div className="field-label">
+            <label htmlFor="booking-end">Hasta</label>
+            <TimePicker
               id="booking-end"
-              type="text"
-              className="input-text tabular booking-time-readonly"
-              readOnly
-              value={formatClockLabel(endClock)}
+              ref={endInputRef}
+              required
+              allowEndOfDay
+              value={endClock}
+              aria-invalid={endError || undefined}
+              onChange={onEndClockChange}
             />
-          </label>
+          </div>
         </div>
 
-        {availability.status === "ready" &&
+        {invalidEndRange ? (
+          <p className="small booking-time-message" role="status">
+            La hora de fin debe ser posterior a la hora de inicio.
+          </p>
+        ) : (
+          availability.status === "ready" &&
           suggestedTimes.length > 0 &&
           startClock &&
           !slotFitsAvailability && (
             <p className="small booking-time-message" role="status">
               No hay {durationMinutes} min libres desde las {formatClockLabel(startClock)}. Elige otra hora.
             </p>
-          )}
+          )
+        )}
       </fieldset>
     </>
   );

@@ -567,26 +567,31 @@ export default function ClinicalPeriodontogramPanel({
             </div>
           </div>
 
-          <div className="clinical-filter" role="group" aria-label="Cuadrante de captura">
-            {PERIODONTAL_QUADRANT_GROUPS.map((g) => (
+          <div className="perio-toolbar">
+            <div className="clinical-filter" role="group" aria-label="Cuadrante de captura">
+              {PERIODONTAL_QUADRANT_GROUPS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  className="btn small-button"
+                  aria-pressed={quadrantFilter === g.id}
+                  onClick={() => setQuadrantFilter(g.id)}
+                >
+                  {g.label}
+                </button>
+              ))}
               <button
-                key={g.id}
                 type="button"
                 className="btn small-button"
-                aria-pressed={quadrantFilter === g.id}
-                onClick={() => setQuadrantFilter(g.id)}
+                aria-pressed={quadrantFilter === "ALL"}
+                onClick={() => setQuadrantFilter("ALL")}
               >
-                {g.label}
+                Arcada completa (32)
               </button>
-            ))}
-            <button
-              type="button"
-              className="btn small-button"
-              aria-pressed={quadrantFilter === "ALL"}
-              onClick={() => setQuadrantFilter("ALL")}
-            >
-              Arcada completa (32)
-            </button>
+            </div>
+            <p className="perio-legend muted">
+              PS: Sondaje (mm) · MG: Margen gingival (mm) · NIC = PS + MG · Bolsa ≥ 4 mm
+            </p>
           </div>
 
           <div
@@ -597,7 +602,7 @@ export default function ClinicalPeriodontogramPanel({
             className="perio-table-wrapper"
           >
             <table className="perio-table">
-              <caption id={`${panelId}-grid-caption`} className="visually-hidden">
+              <caption id={`${panelId}-grid-caption`} className="sr-only">
                 Matriz periodontal de 6 puntos por pieza FDI
               </caption>
               <thead>
@@ -643,13 +648,14 @@ export default function ClinicalPeriodontogramPanel({
                               Implante
                             </label>
                             <div className="perio-grades">
-                              <label>
-                                Mov.
+                              <label className="perio-grade-field">
+                                <span className="perio-mini-label">Mov.</span>
                                 <input
                                   type="number"
                                   min={0}
                                   max={3}
                                   step={1}
+                                  className="tabular-nums"
                                   aria-label={`Movilidad pieza ${tooth.toothFdi}`}
                                   value={tooth.mobilityGrade ?? ""}
                                   onChange={(e) =>
@@ -660,13 +666,14 @@ export default function ClinicalPeriodontogramPanel({
                                   }
                                 />
                               </label>
-                              <label>
-                                Furca
+                              <label className="perio-grade-field">
+                                <span className="perio-mini-label">Furca</span>
                                 <input
                                   type="number"
                                   min={0}
                                   max={3}
                                   step={1}
+                                  className="tabular-nums"
                                   aria-label={`Furca pieza ${tooth.toothFdi}`}
                                   value={tooth.furcationGrade ?? ""}
                                   onChange={(e) =>
@@ -683,7 +690,7 @@ export default function ClinicalPeriodontogramPanel({
                       </div>
                     </td>
                     {tooth.isMissing ? (
-                      <td colSpan={6} className="muted">
+                      <td colSpan={6} className="perio-missing-cell muted">
                         Pieza ausente (sin registro de sitios)
                       </td>
                     ) : (
@@ -696,124 +703,135 @@ export default function ClinicalPeriodontogramPanel({
                             key={siteCode}
                             className={isPocket ? "perio-cell perio-cell-pocket" : "perio-cell"}
                           >
-                            <div className="perio-cell-inputs">
-                              <label>
-                                <span className="visually-hidden">
-                                  Sondaje {tooth.toothFdi} {siteCode} (mm)
-                                </span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={15}
-                                  data-perio-pd={`${tooth.toothFdi}-${siteCode}`}
-                                  className="tabular-nums"
-                                  value={site.probingDepthMm}
-                                  onChange={(e) =>
-                                    handleProbingChange(tooth.toothFdi, siteCode, e.target.value)
-                                  }
-                                  title="Profundidad de sondaje (mm)"
-                                />
-                              </label>
-                              <label>
-                                <span className="visually-hidden">
-                                  Margen gingival {tooth.toothFdi} {siteCode} (mm)
-                                </span>
-                                {(() => {
-                                  const draftKey = `${tooth.toothFdi}-${siteCode}`;
-                                  const displayValue =
-                                    marginDrafts[draftKey] ?? String(site.gingivalMarginMm);
-                                  return (
-                                    <input
-                                      type="text"
-                                      inputMode="numeric"
-                                      className="tabular-nums"
-                                      value={displayValue}
-                                      onChange={(e) => {
-                                        const raw = e.target.value.trim();
-                                        if (raw !== "" && !/^-?\d*$/.test(raw)) return;
-                                        setMarginDrafts((prev) => ({ ...prev, [draftKey]: raw }));
-                                        if (raw !== "" && raw !== "-") {
-                                          const parsed = Number.parseInt(raw, 10);
-                                          if (!Number.isNaN(parsed)) {
-                                            const clamped = Math.max(-10, Math.min(15, parsed));
-                                            updateSiteField(tooth.toothFdi, siteCode, {
-                                              gingivalMarginMm: clamped,
-                                            });
+                            <div className="perio-cell-body">
+                              <div className="perio-cell-inputs">
+                                <label className="perio-num-field">
+                                  <span className="perio-mini-label" aria-hidden="true">
+                                    PS
+                                  </span>
+                                  <span className="sr-only">
+                                    Sondaje {tooth.toothFdi} {siteCode} (mm)
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={15}
+                                    data-perio-pd={`${tooth.toothFdi}-${siteCode}`}
+                                    className="tabular-nums"
+                                    value={site.probingDepthMm}
+                                    onChange={(e) =>
+                                      handleProbingChange(tooth.toothFdi, siteCode, e.target.value)
+                                    }
+                                    title="Profundidad de sondaje (mm)"
+                                  />
+                                </label>
+                                <label className="perio-num-field">
+                                  <span className="perio-mini-label" aria-hidden="true">
+                                    MG
+                                  </span>
+                                  <span className="sr-only">
+                                    Margen gingival {tooth.toothFdi} {siteCode} (mm)
+                                  </span>
+                                  {(() => {
+                                    const draftKey = `${tooth.toothFdi}-${siteCode}`;
+                                    const displayValue =
+                                      marginDrafts[draftKey] ?? String(site.gingivalMarginMm);
+                                    return (
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        className="tabular-nums"
+                                        value={displayValue}
+                                        onChange={(e) => {
+                                          const raw = e.target.value.trim();
+                                          if (raw !== "" && !/^-?\d*$/.test(raw)) return;
+                                          setMarginDrafts((prev) => ({ ...prev, [draftKey]: raw }));
+                                          if (raw !== "" && raw !== "-") {
+                                            const parsed = Number.parseInt(raw, 10);
+                                            if (!Number.isNaN(parsed)) {
+                                              const clamped = Math.max(-10, Math.min(15, parsed));
+                                              updateSiteField(tooth.toothFdi, siteCode, {
+                                                gingivalMarginMm: clamped,
+                                              });
+                                            }
                                           }
-                                        }
-                                      }}
-                                      onBlur={() => {
-                                        if (!(draftKey in marginDrafts)) return;
-                                        const raw = (marginDrafts[draftKey] ?? "").trim();
-                                        const parsed =
-                                          raw === "" || raw === "-" ? 0 : Number.parseInt(raw, 10);
-                                        const clamped = Number.isNaN(parsed)
-                                          ? 0
-                                          : Math.max(-10, Math.min(15, parsed));
-                                        updateSiteField(tooth.toothFdi, siteCode, {
-                                          gingivalMarginMm: clamped,
-                                        });
-                                        setMarginDrafts((prev) => {
-                                          if (!(draftKey in prev)) return prev;
-                                          const next = { ...prev };
-                                          delete next[draftKey];
-                                          return next;
-                                        });
-                                      }}
-                                      title="Margen gingival (mm; positivo en recesión: NIC = PD + MG)"
-                                    />
-                                  );
-                                })()}
-                              </label>
-                            </div>
-                            <div className="perio-cell-meta tabular-nums">
-                              <span>NIC {nic}</span>
-                              {isPocket && (
-                                <span className="badge" data-tone="amber">
-                                  Bolsa
-                                </span>
-                              )}
-                            </div>
-                            <div className="perio-cell-flags">
-                              <button
-                                type="button"
-                                className="btn perio-flag-btn"
-                                aria-pressed={site.bleedingOnProbing}
-                                aria-label={`Sangrado ${tooth.toothFdi} ${siteCode}`}
-                                onClick={() =>
-                                  updateSiteField(tooth.toothFdi, siteCode, {
-                                    bleedingOnProbing: !site.bleedingOnProbing,
-                                  })
-                                }
-                              >
-                                BOP
-                              </button>
-                              <button
-                                type="button"
-                                className="btn perio-flag-btn"
-                                aria-pressed={site.suppuration}
-                                aria-label={`Supuración ${tooth.toothFdi} ${siteCode}`}
-                                onClick={() =>
-                                  updateSiteField(tooth.toothFdi, siteCode, {
-                                    suppuration: !site.suppuration,
-                                  })
-                                }
-                              >
-                                Sup
-                              </button>
-                              <button
-                                type="button"
-                                className="btn perio-flag-btn"
-                                aria-pressed={site.plaque}
-                                aria-label={`Placa ${tooth.toothFdi} ${siteCode}`}
-                                onClick={() =>
-                                  updateSiteField(tooth.toothFdi, siteCode, {
-                                    plaque: !site.plaque,
-                                  })
-                                }
-                              >
-                                Pla
-                              </button>
+                                        }}
+                                        onBlur={() => {
+                                          if (!(draftKey in marginDrafts)) return;
+                                          const raw = (marginDrafts[draftKey] ?? "").trim();
+                                          const parsed =
+                                            raw === "" || raw === "-" ? 0 : Number.parseInt(raw, 10);
+                                          const clamped = Number.isNaN(parsed)
+                                            ? 0
+                                            : Math.max(-10, Math.min(15, parsed));
+                                          updateSiteField(tooth.toothFdi, siteCode, {
+                                            gingivalMarginMm: clamped,
+                                          });
+                                          setMarginDrafts((prev) => {
+                                            if (!(draftKey in prev)) return prev;
+                                            const next = { ...prev };
+                                            delete next[draftKey];
+                                            return next;
+                                          });
+                                        }}
+                                        title="Margen gingival (mm; positivo en recesión: NIC = PD + MG)"
+                                      />
+                                    );
+                                  })()}
+                                </label>
+                              </div>
+                              <div className="perio-cell-meta tabular-nums">
+                                <span>NIC {nic} mm</span>
+                                {isPocket && (
+                                  <span className="badge" data-tone="amber">
+                                    Bolsa
+                                  </span>
+                                )}
+                              </div>
+                              <div className="perio-cell-flags">
+                                <button
+                                  type="button"
+                                  className="btn perio-flag-btn"
+                                  data-flag="bop"
+                                  aria-pressed={site.bleedingOnProbing}
+                                  aria-label={`Sangrado ${tooth.toothFdi} ${siteCode}`}
+                                  onClick={() =>
+                                    updateSiteField(tooth.toothFdi, siteCode, {
+                                      bleedingOnProbing: !site.bleedingOnProbing,
+                                    })
+                                  }
+                                >
+                                  BOP
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn perio-flag-btn"
+                                  data-flag="sup"
+                                  aria-pressed={site.suppuration}
+                                  aria-label={`Supuración ${tooth.toothFdi} ${siteCode}`}
+                                  onClick={() =>
+                                    updateSiteField(tooth.toothFdi, siteCode, {
+                                      suppuration: !site.suppuration,
+                                    })
+                                  }
+                                >
+                                  Sup
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn perio-flag-btn"
+                                  data-flag="pla"
+                                  aria-pressed={site.plaque}
+                                  aria-label={`Placa ${tooth.toothFdi} ${siteCode}`}
+                                  onClick={() =>
+                                    updateSiteField(tooth.toothFdi, siteCode, {
+                                      plaque: !site.plaque,
+                                    })
+                                  }
+                                >
+                                  Pla
+                                </button>
+                              </div>
                             </div>
                           </td>
                         );
@@ -835,7 +853,7 @@ export default function ClinicalPeriodontogramPanel({
               Cancelar
             </button>
             <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? "Guardando..." : "Guardar periodontograma"}
+              {saving ? "Guardando..." : "Guardar"}
             </button>
           </div>
         </form>
@@ -962,7 +980,7 @@ export default function ClinicalPeriodontogramPanel({
               className="perio-table-wrapper"
             >
               <table className="perio-table">
-                <caption id={`${panelId}-view-caption`} className="visually-hidden">
+                <caption id={`${panelId}-view-caption`} className="sr-only">
                   Detalle del periodontograma seleccionado
                 </caption>
                 <thead>
@@ -994,13 +1012,18 @@ export default function ClinicalPeriodontogramPanel({
                               .join(" · ")}
                       </td>
                       {tooth.isMissing ? (
-                        <td colSpan={6} className="muted">
+                        <td colSpan={6} className="perio-missing-cell muted">
                           Pieza ausente
                         </td>
                       ) : (
                         PERIODONTAL_SITE_ORDER.map((code) => {
                           const s = tooth.sites.find((x) => x.siteCode === code);
                           if (!s) return <td key={code}>—</td>;
+                          const signs: Array<{ label: string; tone: string }> = [
+                            ...(s.bleedingOnProbing ? [{ label: "BOP", tone: "red" }] : []),
+                            ...(s.suppuration ? [{ label: "Sup", tone: "amber" }] : []),
+                            ...(s.plaque ? [{ label: "Pla", tone: "neutral" }] : []),
+                          ];
                           return (
                             <td
                               key={code}
@@ -1010,21 +1033,33 @@ export default function ClinicalPeriodontogramPanel({
                                   : "perio-cell tabular-nums"
                               }
                             >
-                              <div>
-                                PS {s.probingDepthMm} · MG {s.gingivalMarginMm}
-                              </div>
-                              <div>
-                                NIC {s.nicMm}
-                                {s.isActivePocket ? " · Bolsa" : ""}
-                              </div>
-                              <div className="muted">
-                                {[
-                                  s.bleedingOnProbing ? "BOP" : null,
-                                  s.suppuration ? "Sup" : null,
-                                  s.plaque ? "Pla" : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ") || "Sin signos"}
+                              <div className="perio-cell-body perio-cell-body--readonly">
+                                <div>
+                                  PS {s.probingDepthMm} · MG {s.gingivalMarginMm}
+                                </div>
+                                <div className="perio-cell-meta">
+                                  <span>NIC {s.nicMm} mm</span>
+                                  {s.isActivePocket && (
+                                    <span className="badge" data-tone="amber">
+                                      Bolsa
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="perio-readonly-signs">
+                                  {signs.length > 0 ? (
+                                    signs.map((sign) => (
+                                      <span
+                                        key={sign.label}
+                                        className="badge"
+                                        data-tone={sign.tone}
+                                      >
+                                        {sign.label}
+                                      </span>
+                                    ))
+                                  ) : (
+                                    <span className="muted">Sin signos</span>
+                                  )}
+                                </div>
                               </div>
                             </td>
                           );

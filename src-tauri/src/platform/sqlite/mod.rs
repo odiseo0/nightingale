@@ -402,9 +402,11 @@ mod tests {
             "account_view",
             "account_preferences",
             "service_catalog_view",
+            "service_price_view",
             "service_offer_view",
             "professional_view",
             "service_local",
+            "service_price_local",
             "service_offer_local",
         ] {
             assert!(connection.table_exists(None, table).unwrap(), "{table}");

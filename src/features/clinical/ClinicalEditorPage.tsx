@@ -1487,6 +1487,7 @@ function LegacyFields({
   value: (name: string, fallback?: string) => string;
   set: (name: string, value: string) => void;
 }) {
+  const legacyId = useId();
   return (
     <>
       {section === "clinicalProfile" && (
@@ -1510,12 +1511,15 @@ function LegacyFields({
       {section === "conditions" && (
         <>
           <LegacyField label="Nombre" name="name" value={value} set={set} required />
-          <LegacyField
-            label="Inicio conocido (YYYY, YYYY-MM o YYYY-MM-DD)"
-            name="onsetDate"
-            value={value}
-            set={set}
-          />
+          <div className="field">
+            <label htmlFor={`${legacyId}-onset-date`}>Inicio conocido</label>
+            <DatePicker
+              id={`${legacyId}-onset-date`}
+              timeZone="America/Caracas"
+              value={value("onsetDate")}
+              onChange={(next) => set("onsetDate", next)}
+            />
+          </div>
         </>
       )}
       {section === "allergies" && (
@@ -1568,7 +1572,16 @@ function LegacyFields({
       {section === "immunizations" && (
         <>
           <LegacyField label="Vacuna" name="vaccineName" value={value} set={set} required />
-          <LegacyField label="Fecha conocida" name="occurrenceDate" value={value} set={set} required />
+          <div className="field">
+            <label htmlFor={`${legacyId}-occurrence-date`}>Fecha conocida</label>
+            <DatePicker
+              id={`${legacyId}-occurrence-date`}
+              timeZone="America/Caracas"
+              value={value("occurrenceDate")}
+              onChange={(next) => set("occurrenceDate", next)}
+              required
+            />
+          </div>
           <LegacySelect
             label="Registro"
             name="recordKind"

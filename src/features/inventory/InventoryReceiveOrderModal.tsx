@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   receiveInventoryRestockOrder,
@@ -177,12 +178,12 @@ export default function InventoryReceiveOrderModal({
 
                     <div className="field">
                       <label htmlFor={`rec-exp-${line.itemId}`}>Fecha de vencimiento</label>
-                      <input
+                      <DatePicker
                         id={`rec-exp-${line.itemId}`}
-                        type="date"
+                        timeZone="America/Caracas"
                         value={line.expiresAt}
                         aria-invalid={Boolean(expErr)}
-                        onChange={(e) => updateDraft(line.itemId, { expiresAt: e.target.value })}
+                        onChange={(val) => updateDraft(line.itemId, { expiresAt: val })}
                       />
                       {expErr && <small className="field-error">{expErr}</small>}
                     </div>

@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   createAllergy,
@@ -56,6 +57,7 @@ export function ClinicalRiskEditorModal({
   const currentAllergy =
     isAllergy && editingRow ? visibleClinical(editingRow as EntityView<AllergyState>) : null;
   const isEditing = Boolean(currentCondition || currentAllergy);
+  const formId = useId();
 
   const [primaryText, setPrimaryText] = useState("");
   const [allergyType, setAllergyType] = useState<AllergyType>("unknown");
@@ -333,31 +335,29 @@ export function ClinicalRiskEditorModal({
         </label>
 
         <div className="field-pair">
-          <label className="field">
-            <span>
+          <div className="field">
+            <label htmlFor={`${formId}-onset`}>
               Inicio conocido <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
+            </label>
+            <DatePicker
+              id={`${formId}-onset`}
+              timeZone="America/Caracas"
               value={onsetDate}
-              onChange={(e) => setOnsetDate(e.target.value)}
-              placeholder="AAAA-MM-DD"
-              maxLength={10}
+              onChange={setOnsetDate}
             />
-          </label>
+          </div>
 
-          <label className="field">
-            <span>
+          <div className="field">
+            <label htmlFor={`${formId}-secondary`}>
               {isAllergy ? "Última ocurrencia" : "Resolución"} <small>(opcional)</small>
-            </span>
-            <input
-              type="text"
+            </label>
+            <DatePicker
+              id={`${formId}-secondary`}
+              timeZone="America/Caracas"
               value={secondaryDate}
-              onChange={(e) => setSecondaryDate(e.target.value)}
-              placeholder="AAAA-MM-DD"
-              maxLength={10}
+              onChange={setSecondaryDate}
             />
-          </label>
+          </div>
         </div>
 
         <p className="small muted">

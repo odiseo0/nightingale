@@ -275,7 +275,9 @@ export default function BookingForm({
 
   const zone = context?.timeZone ?? "UTC";
   const selectedPatient = patients.find((p) => p.patientId === patientId) ?? null;
-  const responsibleRequired = selectedPatient?.identificationBasis === "minor_without_document";
+  const responsibleRequired =
+    selectedPatient?.identificationBasis === "minor_without_document" ||
+    (selectedPatient !== null && !selectedPatient.phone);
 
   const loadContacts = useCallback(async () => {
     if (!patientId || !responsibleRequired) return;
@@ -286,10 +288,17 @@ export default function BookingForm({
       if (request !== contactsGeneration.current) return;
       setContacts(rows);
       setContactsStatus("ready");
-      const firstActive = rows
+      const activeLinks = rows
         .map((r) => r.provisional?.state ?? r.accepted?.state ?? null)
-        .find((v) => v?.relationship.isResponsibleContact && v.relationship.status === "active");
-      setResponsibleId((current) => current ?? firstActive?.relationship.contactPersonId ?? null);
+        .filter(
+          (v): v is RelationshipView =>
+            Boolean(v?.relationship.isResponsibleContact && v.relationship.status === "active"),
+        );
+      setResponsibleId((current) =>
+        current && activeLinks.some((v) => v.relationship.contactPersonId === current)
+          ? current
+          : (activeLinks[0]?.relationship.contactPersonId ?? null),
+      );
     } catch {
       if (request !== contactsGeneration.current) return;
       setContacts([]);
@@ -407,8 +416,12 @@ export default function BookingForm({
     event.preventDefault();
     if (savingRef.current) return;
 
-    if (!selectedPatient || selectedPatient.completionStatus !== "complete") {
-      showValidationError("Elige una ficha de paciente completa.", "patient");
+    if (!selectedPatient) {
+      showValidationError("Elige un paciente.", "patient");
+      return;
+    }
+    if (selectedPatient.status !== "active") {
+      showValidationError("La ficha de este paciente está inactiva.", "patient");
       return;
     }
     if (!offer) {
@@ -431,7 +444,7 @@ export default function BookingForm({
     }
     if (responsibleRequired && (contactsStatus !== "ready" || !responsibleId)) {
       showValidationError(
-        "El menor sin documento requiere un contacto responsable vigente.",
+        "Este paciente requiere un contacto responsable vigente con teléfono.",
         null,
       );
       return;
@@ -600,6 +613,7 @@ export default function BookingForm({
           setFormError(null);
           setErrorField(null);
           setPatientId(next);
+          setResponsibleId(null);
           setExtraPatient(next ? (selectedRecord ?? null) : null);
         }}
         offer={offer}

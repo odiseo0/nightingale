@@ -953,6 +953,34 @@ impl SqliteAppointmentRepository<'_> {
             depends_on.push(operation_id.clone());
         }
 
+        if let Some(selected_contact_id) = &input.responsible_contact_id {
+            if let Some(rel_row) = patient.responsible_contacts.iter().find(|row| {
+                row.visible()
+                    .is_some_and(|v| v.relationship.contact_person_id == *selected_contact_id)
+            }) && let Some(local) = &rel_row.provisional
+                && !depends_on.contains(&local.operation_id)
+            {
+                depends_on.push(local.operation_id.clone());
+            }
+
+            if let Ok(contact_id) =
+                crate::components::patients::domain::ContactPersonId::try_from(
+                    selected_contact_id.clone(),
+                )
+                && let Ok(contact_row) = crate::components::patients::application::PatientRepository::contact(
+                    &mut crate::components::patients::adapters::outbound::SqlitePatientRepository {
+                        connection: &mut *self.connection,
+                    },
+                    access,
+                    &contact_id,
+                )
+                && let Some(local) = &contact_row.provisional
+                && !depends_on.contains(&local.operation_id)
+            {
+                depends_on.push(local.operation_id.clone());
+            }
+        }
+
         self.persist(
             access,
             AppointmentMutation::Create {

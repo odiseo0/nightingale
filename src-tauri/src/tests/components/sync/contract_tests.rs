@@ -70,11 +70,11 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "a3c60fb192df0c560ad876cb34aa3d2f04fd03e8"
+        "bb40f7cab70198a765f8c171c9bee57e17ad3157"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "59e7ef9f0ee28c1abdc44e9eb0420ef8f6b6881badd112b8b3fa80806b8fc143"
+        "491becc4cefee60d390afba4d2a129aaa34fff65e4780b8eb5819b0c01797168"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");

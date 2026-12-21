@@ -1,10 +1,10 @@
 use super::{
     api::{
-        AccountSummary, ActivityStatus, IdentityAPI, NativeLoginAuthenticated, NativeLoginOutcome,
-        NativeLoginRequest, NativeMfaRequest,
+        AccountSummary, ActivityStatus, CreatePracticeRequest, IdentityAPI,
+        NativeLoginAuthenticated, NativeLoginOutcome, NativeLoginRequest, NativeMfaRequest,
     },
     application::{AccountActivation, ActivationFailure},
-    domain::{AccessStatus, IdentityContext},
+    domain::{AccessRole, AccessStatus, IdentityContext},
     repository::{AccessStore, SqliteAccessStore},
 };
 use crate::{
@@ -639,6 +639,79 @@ pub async fn identity_list_accounts(app: AppHandle) -> Result<Vec<AccountSummary
     let credential = credential(&config, &c)?;
 
     accounts(&APITransport::new(config).map_err(failed)?, &credential).await
+}
+
+fn map_create_practice_failure(error: &APIFailure) -> NightingaleError {
+    if error.code == APICode::AlreadyExists || error.status == Some(409) {
+        return NightingaleError::validation(
+            "Este usuario ya tiene una consulta independiente registrada.",
+        );
+    }
+    if error.code == APICode::ValidationError || error.status == Some(422) {
+        return NightingaleError::validation("Revisa los datos de la consulta y la zona horaria.");
+    }
+    if error.code == APICode::AuthenticationRequired || error.status == Some(401) {
+        return NightingaleError::validation("Tu sesión expiró. Inicia sesión nuevamente.");
+    }
+    if error.code == APICode::PermissionDenied || error.status == Some(403) {
+        return NightingaleError::validation(
+            "Tu usuario no está autorizado para crear una consulta.",
+        );
+    }
+    NightingaleError::validation(
+        "No se pudo crear la consulta en el servidor. Comprueba tu conexión e inténtalo de nuevo.",
+    )
+}
+
+#[tauri::command]
+pub async fn identity_create_practice(
+    app: AppHandle,
+    request: CreatePracticeRequest,
+) -> Result<AccountSummary> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+
+    let cleaned = CreatePracticeRequest {
+        display_name: request.display_name.trim().to_owned(),
+        professional_name: request.professional_name.trim().to_owned(),
+        time_zone: request.time_zone.trim().to_owned(),
+        location_name: request.location_name.trim().to_owned(),
+        location_address: request.location_address.trim().to_owned(),
+        location_country: request.location_country.trim().to_uppercase(),
+        location_state: request.location_state.trim().to_owned(),
+        location_city: request.location_city.trim().to_owned(),
+        enabled_specialty_modules: request.enabled_specialty_modules,
+    };
+    if cleaned.display_name.is_empty()
+        || cleaned.professional_name.is_empty()
+        || cleaned.time_zone.is_empty()
+        || cleaned.location_name.is_empty()
+        || cleaned.location_address.is_empty()
+        || cleaned.location_country.is_empty()
+        || cleaned.location_state.is_empty()
+        || cleaned.location_city.is_empty()
+    {
+        return Err(NightingaleError::validation(
+            "Completa todos los datos obligatorios de la consulta.",
+        ));
+    }
+
+    let config = APIConfig::from_environment()?;
+    let c = app.state::<Mutex<Connection>>();
+    let cred = credential(&config, &c)?;
+    let http = APITransport::new(config).map_err(failed)?;
+    let created = IdentityAPI(&http)
+        .create_practice(&cred.token, &cleaned)
+        .await
+        .map_err(|error| map_create_practice_failure(&error))?
+        .value;
+
+    Ok(AccountSummary {
+        id: created.id,
+        display_name: created.display_name,
+        status: created.status,
+        role: AccessRole::Owner,
+    })
 }
 
 #[tauri::command]

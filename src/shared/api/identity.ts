@@ -2,6 +2,17 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ReviewSummary } from "./sync";
 
 export interface AccountChoice { id: string; displayName: string; role: string; status: string }
+export interface CreatePracticeInput {
+  displayName: string;
+  professionalName: string;
+  timeZone: string;
+  locationName: string;
+  locationAddress: string;
+  locationCountry: string;
+  locationState: string;
+  locationCity: string;
+  enabledSpecialtyModules: string[];
+}
 export type LoginOutcome =
   | { status: "authenticated"; displayName: string; accounts: AccountChoice[] }
   | { status: "mfa_required"; methods: string[]; expiresAt: string };
@@ -59,6 +70,8 @@ export const loginWithCredentials = (identifier: string, password: string) =>
 export const completeMfa = (code: string) =>
   invoke<LoginOutcome>("identity_complete_mfa", { code });
 export const listAccounts = () => invoke<AccountChoice[]>("identity_list_accounts");
+export const createPractice = (request: CreatePracticeInput) =>
+  invoke<AccountChoice>("identity_create_practice", { request });
 export const activateAccount = (accountId: string) => invoke<void>("identity_activate_account", { accountId });
 export const logout = () => invoke<void>("identity_logout");
 export const syncNow = () => invoke<unknown>("sync_now");

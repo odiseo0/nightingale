@@ -13,6 +13,7 @@ import { getAccountView } from "../../shared/api/account";
 import { civilToday, formatDateTime, mutationErrorMessage } from "../appointments/presentation";
 import { fromLocalDateTimeInput } from "../clinical/visit-helpers";
 import Select from "../../components/primitives/Select";
+import NoActiveAccountState, { isNoActiveAccountError } from "../settings/NoActiveAccountState";
 
 const weekdayLabel = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 
@@ -45,7 +46,7 @@ export default function ScheduleSettingsPage() {
   const [professionals, setProfessionals] = useState<{ professionalId: string; publicName: string }[]>([]);
   const [professionalId, setProfessionalId] = useState("");
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [phase, setPhase] = useState<"loading" | "ready" | "no-session" | "error">("loading");
   const [editor, setEditor] = useState<"none" | "rule" | "exception" | "block">("none");
   const [ruleDraft, setRuleDraft] = useState({ weekday: "2", start: "09:00", end: "12:00", validFrom: "", validUntil: "" });
   const [exceptionDraft, setExceptionDraft] = useState({ date: "", kind: "closed", start: "09:00", end: "12:00" });
@@ -80,8 +81,10 @@ export default function ScheduleSettingsPage() {
       );
       setAccountId(screen.account?.accountId ?? null);
       setPhase("ready");
-    } catch {
-      if (request === generation.current) setPhase("error");
+    } catch (error: unknown) {
+      if (request === generation.current) {
+        setPhase(isNoActiveAccountError(error) ? "no-session" : "error");
+      }
     }
   }, []);
 
@@ -201,6 +204,10 @@ export default function ScheduleSettingsPage() {
         <p>Cargando los horarios…</p>
       </div>
     );
+  }
+
+  if (phase === "no-session") {
+    return <NoActiveAccountState />;
   }
 
   if (phase === "error") {

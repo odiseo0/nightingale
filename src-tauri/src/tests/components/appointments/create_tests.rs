@@ -199,25 +199,29 @@ fn adult_with_document_declared_or_verified_books() {
 
 #[test]
 fn adult_rules_reject_invalid_states() {
-    // Only an invalidated document.
-    let view = patient(
-        profile_row("own_document", None, true),
-        vec![identifier_row("invalidated")],
-        vec![],
-    );
+    // Only an invalidated document or no document at all, but with own phone: bookable.
+    for identifiers in [vec![identifier_row("invalidated")], vec![]] {
+        let view = patient(profile_row("own_document", None, true), identifiers, vec![]);
+        assert!(
+            validate_new_appointment(&account(), &view, &offer(), &input(None), &ok_evaluation())
+                .is_ok()
+        );
+    }
+
+    // Draft completion with own phone and no document: bookable.
+    let mut view = patient(profile_row("own_document", None, true), vec![], vec![]);
+    view.profile
+        .accepted
+        .as_mut()
+        .unwrap()
+        .state
+        .completion_status = "draft".into();
     assert!(
         validate_new_appointment(&account(), &view, &offer(), &input(None), &ok_evaluation())
-            .is_err()
+            .is_ok()
     );
 
-    // No document at all.
-    let view = patient(profile_row("own_document", None, true), vec![], vec![]);
-    assert!(
-        validate_new_appointment(&account(), &view, &offer(), &input(None), &ok_evaluation())
-            .is_err()
-    );
-
-    // No own phone and no responsible.
+    // No own phone and no responsible: rejected.
     let view = patient(
         profile_row("own_document", None, false),
         vec![identifier_row("declared")],
@@ -228,7 +232,7 @@ fn adult_rules_reject_invalid_states() {
             .is_err()
     );
 
-    // Own phone missing but a valid responsible is selected.
+    // Own phone missing but a valid responsible is selected: bookable.
     let view = patient(
         profile_row("own_document", None, false),
         vec![identifier_row("declared")],
@@ -245,23 +249,7 @@ fn adult_rules_reject_invalid_states() {
         .is_ok()
     );
 
-    // Draft completion or inactive status cannot book.
-    let mut view = patient(
-        profile_row("own_document", None, true),
-        vec![identifier_row("declared")],
-        vec![],
-    );
-    view.profile
-        .accepted
-        .as_mut()
-        .unwrap()
-        .state
-        .completion_status = "draft".into();
-    assert!(
-        validate_new_appointment(&account(), &view, &offer(), &input(None), &ok_evaluation())
-            .is_err()
-    );
-
+    // Inactive status cannot book.
     let mut view = patient(
         profile_row("own_document", None, true),
         vec![identifier_row("declared")],
@@ -309,6 +297,31 @@ fn minor_rules_apply_at_the_local_appointment_date() {
         )
         .is_ok()
     );
+
+    // Draft minor without birth date yet, or with birth date, and valid responsible: bookable.
+    for birth in [None, Some("2015-03-10")] {
+        let mut view = patient(
+            profile_row("minor_without_document", birth, false),
+            vec![],
+            vec![responsible_row("2020-01-01", None, true)],
+        );
+        view.profile
+            .accepted
+            .as_mut()
+            .unwrap()
+            .state
+            .completion_status = "draft".into();
+        assert!(
+            validate_new_appointment(
+                &account(),
+                &view,
+                &offer(),
+                &input(Some(CONTACT)),
+                &ok_evaluation()
+            )
+            .is_ok()
+        );
+    }
 
     // Minor without responsible: rejected.
     let view = patient(
@@ -764,6 +777,166 @@ fn create_with_provisional_patient_declares_dependency() {
         )
         .unwrap();
     assert_eq!(stored, format!("[\"{patient_op}\"]"));
+}
+
+#[test]
+fn responsible_validity_accepts_rfc3339_instants_and_enforces_bounds() {
+    // Caracas midnight on 2026-05-04 is 2026-05-04T04:00:00Z; appointment is 13:00Z.
+    for (valid_from, valid_until, ok) in [
+        ("2026-05-04T04:00:00.000Z", None, true),
+        ("2026-05-04T00:00:00-04:00", Some("2026-05-04T13:00:01Z"), true),
+        ("2026-05-04T13:00:00Z", None, true),
+        ("2026-05-04T13:00:01Z", None, false),
+        ("2026-05-04T04:00:00Z", Some("2026-05-04T13:00:00Z"), false),
+        ("2026-05-04T02:00:00Z", None, true),
+    ] {
+        let mut view = patient(
+            profile_row("minor_without_document", Some("2015-03-10"), false),
+            vec![],
+            vec![responsible_row(valid_from, valid_until, true)],
+        );
+        view.profile
+            .accepted
+            .as_mut()
+            .unwrap()
+            .state
+            .completion_status = "draft".into();
+        let res = validate_new_appointment(
+            &account(),
+            &view,
+            &offer(),
+            &input(Some(CONTACT)),
+            &ok_evaluation(),
+        );
+        assert_eq!(
+            res.is_ok(),
+            ok,
+            "unexpected result for valid_from={valid_from}, valid_until={valid_until:?}: {res:?}"
+        );
+    }
+}
+
+#[test]
+fn provisional_draft_minor_booking_depends_on_patient_contact_and_relationship() {
+    let database = Database::new();
+    let mut connection = crate::platform::sqlite::open(&database.0).unwrap();
+    {
+        let tx = connection.transaction().unwrap();
+        use crate::components::identity::repository::AccessStore as _;
+        crate::components::identity::repository::SqliteAccessStore
+            .save_access(&tx, &access())
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    seed_context(&connection);
+
+    let scope = access().context;
+    let minor_id = "019a1234-0000-7000-8000-000000000044";
+    let contact_id = "019a1234-0000-7000-8000-000000000045";
+    let patient_op = "019a1234-0000-7000-8000-000000000201";
+    let contact_op = "019a1234-0000-7000-8000-000000000202";
+    let rel_op = "019a1234-0000-7000-8000-000000000203";
+
+    let patient_draft = serde_json::json!({
+        "patientId": minor_id,
+        "fullName": "Menor Borrador",
+        "birthDate": null,
+        "phoneCode": null,
+        "phone": null,
+        "identificationBasis": "minor_without_document",
+        "completionStatus": "draft",
+        "status": "active"
+    });
+    let contact_draft = serde_json::json!({
+        "contactPersonId": contact_id,
+        "fullName": "Responsable Nuevo",
+        "phoneCode": "+58",
+        "phone": "4140000000",
+        "issuingCountry": null,
+        "documentType": null,
+        "documentNumber": null,
+        "status": "active"
+    });
+    let rel_draft = serde_json::json!({
+        "patientId": minor_id,
+        "contactPersonId": contact_id,
+        "relationshipKind": "mother",
+        "isResponsibleContact": true,
+        "validFrom": "2026-05-04T04:00:00Z",
+        "validUntil": null,
+        "status": "active"
+    });
+
+    for (op_id, entity_type, p_id, c_id, entity_key, action, draft, depends) in [
+        (
+            patient_op,
+            "patient_profile",
+            Some(minor_id),
+            None,
+            format!("\"{minor_id}\""),
+            "RegisterPatient",
+            patient_draft,
+            "[]".to_string(),
+        ),
+        (
+            contact_op,
+            "contact_person",
+            None,
+            Some(contact_id),
+            format!("\"{contact_id}\""),
+            "CreateContactPerson",
+            contact_draft,
+            "[]".to_string(),
+        ),
+        (
+            rel_op,
+            "patient_contact",
+            Some(minor_id),
+            Some(contact_id),
+            serde_json::json!({"patientId": minor_id, "contactPersonId": contact_id}).to_string(),
+            "CreatePatientContactRelationship",
+            rel_draft,
+            serde_json::json!([patient_op, contact_op]).to_string(),
+        ),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO sync_outbox (operation_id,contract_version,action,entity_type,entity_key,expected_version,payload,occurred_at_local,created_at,account_id,user_id,device_id,permission_epoch,depends_on,semantic_fingerprint,status,attempts,last_error,result,lease_until,next_attempt_at)
+                 VALUES (?1,1,?2,?3,?4,0,'{}','2026-05-04T10:00:00Z',1000,?5,?6,?7,1,?8,NULL,'pending',0,NULL,NULL,NULL,NULL)",
+                params![op_id, action, entity_type, entity_key, scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), depends],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO patient_local (account_id,user_id,device_id,operation_id,entity_type,patient_id,identifier_id,contact_person_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at) VALUES (?1,?2,?3,?4,?5,?6,NULL,?7,?8,0,NULL,?9,'{}',?10,1000)",
+                params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), op_id, entity_type, p_id, c_id, action, depends, draft.to_string()],
+            )
+            .unwrap();
+    }
+
+    let ids = Ids(std::cell::Cell::new(600));
+    let created = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .create_appointment(
+        &access(),
+        CreateAppointmentInput {
+            patient_id: minor_id.into(),
+            professional_id: PROFESSIONAL.into(),
+            service_id: SERVICE.into(),
+            responsible_contact_id: Some(contact_id.into()),
+            booking_reason: None,
+            starts_at: "2026-05-04T13:00:00Z".into(),
+            ends_at: "2026-05-04T13:30:00Z".into(),
+        },
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+
+    assert!(created.depends_on.contains(&patient_op.to_string()));
+    assert!(created.depends_on.contains(&rel_op.to_string()));
+    assert!(created.depends_on.contains(&contact_op.to_string()));
 }
 
 #[test]

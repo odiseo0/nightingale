@@ -24,6 +24,7 @@ import {
 import TeamInvitationsSection from "./TeamInvitationsSection";
 import TeamInventoryPermissionsSection from "./TeamInventoryPermissionsSection";
 import Select from "../../components/primitives/Select";
+import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
 
 const initial: ClinicalPermissions = {
   clinicalProfile: "read_write",
@@ -48,6 +49,7 @@ const initialDocPermissions: ClinicalDocumentPermissions = {
 /** T41 · Equipo, membresías, invitaciones y permisos clínicos por sección (online y exclusivo del propietario). */
 export default function TeamClinicalSettingsPage() {
   const [role, setRole] = useState("assistant");
+  const [noSession, setNoSession] = useState(false);
   const [members, setMembers] = useState<AccountMember[]>([]);
   const [invitations, setInvitations] = useState<AccountInvitation[]>([]);
   const [teamLoading, setTeamLoading] = useState(false);
@@ -86,12 +88,19 @@ export default function TeamClinicalSettingsPage() {
   useEffect(() => {
     getAccountView()
       .then((view) => {
+        setNoSession(false);
         setRole(view.viewerRole);
         if (view.viewerRole === "owner") {
           void loadTeam();
         }
       })
-      .catch((err) => setError(clinicalErrorMessage(err)));
+      .catch((err) => {
+        if (isNoActiveAccountError(err)) {
+          setNoSession(true);
+        } else {
+          setError(clinicalErrorMessage(err));
+        }
+      });
   }, [loadTeam]);
 
   async function selectMemberPermissions(member: AccountMember) {
@@ -213,6 +222,10 @@ export default function TeamClinicalSettingsPage() {
     } finally {
       setCheckingOp(false);
     }
+  }
+
+  if (noSession) {
+    return <NoActiveAccountState />;
   }
 
   return (

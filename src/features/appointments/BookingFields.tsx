@@ -301,7 +301,7 @@ export default function BookingFields({
                       .filter(Boolean)
                       .join(" · ");
                     const summary = (
-                      <>
+                      <span className="booking-patient-identity">
                         <span
                           className={`avatar avatar--tone-${avatarToneFor(person.patientId)}`}
                           aria-hidden="true"
@@ -312,11 +312,12 @@ export default function BookingFields({
                           <strong>{name}</strong>
                           {meta && <span className="small muted">{meta}</span>}
                         </span>
-                      </>
+                      </span>
                     );
+                    const isActive = person.status === "active";
                     return (
                       <li key={person.patientId}>
-                        {person.completionStatus === "complete" ? (
+                        {isActive ? (
                           <button
                             type="button"
                             className="btn btn--subtle booking-patient-match"
@@ -327,11 +328,14 @@ export default function BookingFields({
                             }}
                           >
                             {summary}
+                            {person.completionStatus !== "complete" && (
+                              <span className="badge" data-tone="amber">Por completar</span>
+                            )}
                           </button>
                         ) : (
                           <div className="booking-patient-match">
                             {summary}
-                            <span className="badge" data-tone="amber">Por completar</span>
+                            <span className="badge" data-tone="neutral">Inactivo</span>
                           </div>
                         )}
                       </li>
@@ -351,7 +355,7 @@ export default function BookingFields({
           {selectedPatient && selectedPatient.completionStatus !== "complete" && (
             <div className="notice" role="status">
               <Info size={18} aria-hidden="true" />
-              <p>La ficha de este paciente está por completar; el proceso local puede rechazar la cita.</p>
+              <p>Ficha por completar. Puedes agendar ahora y completar documento o fecha de nacimiento en consulta.</p>
             </div>
           )}
         </div>
@@ -406,7 +410,9 @@ export default function BookingFields({
         <fieldset className="booking-fields">
           <legend>Responsable</legend>
           <p className="small muted">
-            La ficha es de menor sin documento; se requiere un responsable vigente en la fecha de la cita.
+            {selectedPatient?.identificationBasis === "minor_without_document"
+              ? "La ficha es de menor sin documento; se requiere un responsable vigente en la fecha de la cita."
+              : "Esta ficha no tiene teléfono propio; se requiere un responsable vigente con teléfono para la cita."}
           </p>
           {responsible.status === "loading" && (
             <p className="small muted" role="status">

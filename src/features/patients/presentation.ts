@@ -1,3 +1,10 @@
+function isCivilDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 /** UUID v7 mínimo para los ids de identificador exigidos por el contrato
  * de registro (el servidor valida el formato, no la procedencia). */
 export function uuidV7(): string {
@@ -27,3 +34,70 @@ export const documentTypeLabel: Record<string, string> = {
   national_id: "Cédula",
   passport: "Pasaporte",
 };
+
+export function extractContactPersonId(entityKey: unknown): string | null {
+  if (typeof entityKey === "string" && entityKey.trim()) {
+    return entityKey;
+  }
+  if (entityKey && typeof entityKey === "object" && "contactPersonId" in entityKey) {
+    const value = (entityKey as { contactPersonId: unknown }).contactPersonId;
+    return value ? String(value) : null;
+  }
+  return null;
+}
+
+export function validateResponsibleValidity(validFrom: string, validUntil: string): string | null {
+  if (!isCivilDate(validFrom)) {
+    return "Indica una fecha válida de inicio de vigencia para el vínculo responsable.";
+  }
+  if (validUntil.trim()) {
+    if (!isCivilDate(validUntil)) {
+      return "Indica una fecha válida de fin de vigencia para el vínculo responsable.";
+    }
+    if (validUntil <= validFrom) {
+      return "La fecha de fin de vigencia debe ser posterior a la fecha de inicio.";
+    }
+  }
+  return null;
+}
+
+export function normalizeOptionalPhonePair(
+  phoneCode: string,
+  phone: string,
+): { phoneCode: string | null; phone: string | null } {
+  const cleanPhone = phone.trim();
+  if (!cleanPhone) {
+    return { phoneCode: null, phone: null };
+  }
+  return {
+    phoneCode: phoneCode.trim() || "+58",
+    phone: cleanPhone,
+  };
+}
+
+export function patientMeetsFullCompletion(params: {
+  basis: "own_document" | "minor_without_document";
+  fullName: string;
+  birthDate: string;
+  phone: string;
+  hasOwnDocument: boolean;
+  hasActiveResponsibleWithPhone: boolean;
+  validFrom: string;
+  validUntil: string;
+  todayCivil: string;
+}): boolean {
+  if (!params.fullName.trim()) return false;
+  if (params.basis === "own_document") {
+    return (
+      params.hasOwnDocument &&
+      (Boolean(params.phone.trim()) || params.hasActiveResponsibleWithPhone)
+    );
+  }
+  return (
+    Boolean(params.birthDate) &&
+    params.hasActiveResponsibleWithPhone &&
+    isCivilDate(params.validFrom) &&
+    params.validFrom <= params.todayCivil &&
+    (!params.validUntil.trim() || params.validUntil > params.todayCivil)
+  );
+}

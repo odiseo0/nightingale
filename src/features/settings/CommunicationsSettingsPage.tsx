@@ -11,12 +11,14 @@ import {
 import { listAppointments, type AppointmentState } from "../../shared/api/appointments";
 import { formatTime } from "../appointments/presentation";
 import { clinicalErrorMessage } from "../clinical/presentation";
+import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
 
 /** T40 · Comunicaciones: política compartida de recordatorios, vista previa administrativa sin envío y comprobación sin repetir. */
 export default function CommunicationsSettingsPage() {
   const [screen, setScreen] = useState<AccountScreen | null>(null);
   const [sampleVisit, setSampleVisit] = useState<AppointmentState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [noSession, setNoSession] = useState(false);
   const [saving, setSaving] = useState(false);
   const [checkingOp, setCheckingOp] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -29,6 +31,7 @@ export default function CommunicationsSettingsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setNoSession(false);
     try {
       const todayIso = new Date().toISOString();
       const [acc, appts] = await Promise.all([
@@ -57,7 +60,11 @@ export default function CommunicationsSettingsPage() {
           ) ?? null;
       setSampleVisit(firstOpen);
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (isNoActiveAccountError(err)) {
+        setNoSession(true);
+      } else {
+        setError(clinicalErrorMessage(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -118,10 +125,18 @@ export default function CommunicationsSettingsPage() {
         setError(`La operación terminó con estado: ${result.status}.`);
       }
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (isNoActiveAccountError(err)) {
+        setNoSession(true);
+      } else {
+        setError(clinicalErrorMessage(err));
+      }
     } finally {
       setCheckingOp(false);
     }
+  }
+
+  if (noSession) {
+    return <NoActiveAccountState />;
   }
 
   return (

@@ -110,12 +110,20 @@ export const addPatientIdentifier = (request: {
   documentNumber: string;
 }) => invoke<PatientMutationResult>("patients_add_patient_identifier", { request });
 
-export const baseOfPatient = (
-  row: EntityRow<ProfileState>,
-): PatientEditBase =>
+export const baseOfEntity = <T,>(row: EntityRow<T>): PatientEditBase =>
   row.provisional
     ? { operationId: row.provisional.operationId }
     : { acceptedVersion: row.accepted!.version };
+
+export const baseOfPatient = (
+  row: EntityRow<ProfileState>,
+): PatientEditBase => baseOfEntity(row);
+
+export const setPatientCompletion = (request: {
+  patientId: string;
+  base: PatientEditBase;
+  completionStatus: "draft" | "complete";
+}) => invoke<PatientMutationResult>("patients_set_patient_completion", { request });
 
 export const registerPatient = (request: {
   fullName?: string;
@@ -158,5 +166,40 @@ export interface ContactState {
 export const listContacts = (request: { q?: string; status?: string; page?: number; shows?: number }) =>
   invoke<{ items: EntityRow<ContactState>[]; total: number }>("patients_list_contacts", { request });
 
+export const getContact = (contactPersonId: string) =>
+  invoke<EntityRow<ContactState>>("patients_get_contact", { request: { contactPersonId } });
+
+export const updateContactPerson = (request: {
+  contactPersonId: string;
+  base: PatientEditBase;
+  patch: {
+    fullName?: string;
+    phoneCode?: string | null;
+    phone?: string | null;
+    issuingCountry?: string | null;
+    documentType?: string | null;
+    documentNumber?: string | null;
+  };
+}) => invoke<PatientMutationResult>("patients_update_contact_person", { request });
+
 export const listPatientContacts = (request: { patientId: string; status?: string }) =>
   invoke<EntityRow<RelationshipView>[]>("patients_list_patient_contacts", { request });
+
+export const updatePatientContactRelationship = (request: {
+  patientId: string;
+  contactPersonId: string;
+  base: PatientEditBase;
+  patch: {
+    relationshipKind?: string;
+    isResponsibleContact?: boolean;
+    validFrom?: string;
+    validUntil?: string | null;
+  };
+}) => invoke<PatientMutationResult>("patients_update_patient_contact_relationship", { request });
+
+export const setPatientContactRelationshipStatus = (request: {
+  patientId: string;
+  contactPersonId: string;
+  base: PatientEditBase;
+  status: "active" | "inactive";
+}) => invoke<PatientMutationResult>("patients_set_patient_contact_relationship_status", { request });

@@ -44,6 +44,7 @@ pub fn run() {
             components::identity::desktop::identity_login_with_credentials,
             components::identity::desktop::identity_complete_mfa,
             components::identity::desktop::identity_list_accounts,
+            components::identity::desktop::identity_create_practice,
             components::identity::desktop::identity_activate_account,
             components::identity::desktop::identity_logout,
             components::identity::desktop::sync_now,

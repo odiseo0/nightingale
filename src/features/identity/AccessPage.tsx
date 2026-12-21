@@ -30,6 +30,7 @@ import {
 import { getBookingContext, type BookingContext } from "../../shared/api/appointments";
 import { listRules } from "../../shared/api/scheduling";
 import { useOptionalOnboarding } from "../onboarding/OnboardingContext";
+import PracticeSetupForm from "./PracticeSetupForm";
 
 type Phase = "loading" | "ready" | "error";
 
@@ -61,6 +62,7 @@ export default function AccessPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [mfaPending, setMfaPending] = useState<MfaPendingState | null>(null);
   const [mfaCode, setMfaCode] = useState("");
+  const [signedInDisplayName, setSignedInDisplayName] = useState("");
 
   const identifierId = useId();
   const passwordId = useId();
@@ -195,6 +197,7 @@ export default function AccessPage() {
           setMfaPending({ methods: outcome.methods, expiresAt: outcome.expiresAt });
           return;
         }
+        setSignedInDisplayName(outcome.displayName);
         await finishAuthentication(outcome.accounts);
       },
       {
@@ -223,6 +226,7 @@ export default function AccessPage() {
       async () => {
         const outcome = await completeMfa(cleanCode);
         if (outcome.status === "authenticated") {
+          setSignedInDisplayName(outcome.displayName);
           await finishAuthentication(outcome.accounts);
         }
       },
@@ -478,6 +482,7 @@ export default function AccessPage() {
                   setMfaCode("");
                   setPassword("");
                   setShowPassword(false);
+                  setSignedInDisplayName("");
                 })
               }
             >
@@ -485,12 +490,6 @@ export default function AccessPage() {
               {busy === "logout" ? "Cerrando sesión…" : "Cerrar sesión local"}
             </button>
           </div>
-        )}
-
-        {core?.signedIn && !core.accountId && accounts.length === 0 && (
-          <p className="small muted stack-list--mt">
-            No se encontraron cuentas asociadas a este usuario. Verifica tu membresía con la administración de la consulta.
-          </p>
         )}
 
         {accounts.length > 0 && (
@@ -518,6 +517,32 @@ export default function AccessPage() {
           </ul>
         )}
       </section>
+
+      {core?.signedIn && !core.accountId && accounts.length === 0 && (
+        <section className="card card--padded" aria-labelledby="crear-consulta-titulo">
+          <h2 id="crear-consulta-titulo" className="section-heading section-heading--spaced">
+            Crea tu consulta
+          </h2>
+          <p className="muted">
+            Tu usuario todavía no tiene una consulta registrada. Completa estos datos iniciales para empezar a usar Nightingale.
+          </p>
+          <p className="small muted">
+            Si eres asistente y esperas unirte a una consulta existente, pide al titular que te envíe una invitación.
+          </p>
+          <PracticeSetupForm
+            initialProfessionalName={signedInDisplayName}
+            disabled={!!busy}
+            onCreated={async (created) => {
+              setAccounts([created]);
+              await activateAndSync(created.id);
+              onboarding?.requestWelcomeWizard();
+              onboarding?.refreshAccount();
+              await refresh();
+              navigate("/agenda");
+            }}
+          />
+        </section>
+      )}
 
       {/* Preparación */}
       {ready && (

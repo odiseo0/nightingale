@@ -8,6 +8,7 @@ fn main() {
             "identity_login_with_credentials",
             "identity_complete_mfa",
             "identity_list_accounts",
+            "identity_create_practice",
             "identity_activate_account",
             "identity_logout",
             "sync_now",

@@ -10,6 +10,7 @@ import {
 import { getPreferences, setPreference } from "../../shared/api/account";
 import { mutationErrorMessage } from "../appointments/presentation";
 import Select from "../../components/primitives/Select";
+import NoActiveAccountState, { isNoActiveAccountError } from "../settings/NoActiveAccountState";
 
 type Editor =
   | { kind: "none" }
@@ -45,7 +46,7 @@ function formatPriceLabel(row?: CatalogRow<ServicePriceView, ServicePriceDraft>)
 /** S12 · Servicios: catálogo del profesional con duración base y precio al público. */
 export default function ServicesPage() {
   const [screen, setScreen] = useState<CatalogScreen | null>(null);
-  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
+  const [phase, setPhase] = useState<"loading" | "ready" | "no-session" | "error">("loading");
   const [showInactive, setShowInactive] = useState(false);
   const [editor, setEditor] = useState<Editor>({ kind: "none" });
   const [newName, setNewName] = useState("");
@@ -67,8 +68,10 @@ export default function ServicesPage() {
       setScreen(catalog);
       setShowInactive(preferences.servicesShowInactive);
       setPhase("ready");
-    } catch {
-      if (request === generation.current) setPhase("error");
+    } catch (error: unknown) {
+      if (request === generation.current) {
+        setPhase(isNoActiveAccountError(error) ? "no-session" : "error");
+      }
     }
   }, []);
 
@@ -239,6 +242,10 @@ export default function ServicesPage() {
         <p>Cargando el catálogo…</p>
       </div>
     );
+  }
+
+  if (phase === "no-session") {
+    return <NoActiveAccountState />;
   }
 
   if (phase === "error") {

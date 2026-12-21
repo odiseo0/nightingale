@@ -12,12 +12,13 @@ import { setDisplayHourFormat } from "../appointments/presentation";
 import { syncNow } from "../../shared/api/identity";
 import { showToast } from "../../shared/ui/toast";
 import Select from "../../components/primitives/Select";
+import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
 
 /** S12 · Cuenta: datos compartidos (canal remoto) y preferencias del
  * dispositivo (canal local), separados. Solo tema claro implementado. */
 export default function AccountSettingsPage() {
   const [screen, setScreen] = useState<AccountScreen | null>(null);
-  const [phase, setPhase] = useState<"loading" | "ready" | "no-session" | "error">("loading");
+  const [phase, setPhase] = useState<"loading" | "ready" | "syncing" | "no-session" | "error">("loading");
   const [form, setForm] = useState<Record<string, string>>({});
   const [grace, setGrace] = useState("");
   const [modules, setModules] = useState<SpecialtyModule[]>([]);
@@ -51,15 +52,21 @@ export default function AccountSettingsPage() {
       if (!options?.preserveForm) {
         savedRef.current = false;
       }
-      setPhase(view.account ? "ready" : "no-session");
-    } catch {
+      setPhase(view.account ? "ready" : "syncing");
+    } catch (error: unknown) {
       if (!options?.preserveForm) {
-        setPhase("error");
+        setPhase(isNoActiveAccountError(error) ? "no-session" : "error");
       }
     }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (phase !== "syncing") return;
+    const timer = window.setInterval(() => void load(), 3000);
+    return () => window.clearInterval(timer);
+  }, [phase, load]);
 
   const account: AccountView | null = screen?.account ?? null;
   const original = account ? {
@@ -221,13 +228,31 @@ export default function AccountSettingsPage() {
     );
   }
 
-  if (phase === "no-session") {
+  if (phase === "syncing") {
     return (
-      <div className="state-block" role="alert">
-        <p>No hay una cuenta activa en este equipo.</p>
-        <p className="muted">Activa una cuenta para ver y editar su configuración.</p>
+      <div className="state-block" role="status">
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
+        <p>Sincronizando los datos iniciales de la consulta…</p>
+        <button
+          type="button"
+          className="btn"
+          disabled={saving !== null}
+          onClick={() => {
+            setSaving("sync");
+            void syncNow().catch(() => null).finally(() => {
+              setSaving(null);
+              void load();
+            });
+          }}
+        >
+          Sincronizar ahora
+        </button>
       </div>
     );
+  }
+
+  if (phase === "no-session") {
+    return <NoActiveAccountState />;
   }
 
   if (phase === "error" || !account || !screen) {

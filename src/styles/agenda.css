@@ -1352,9 +1352,13 @@ dialog::backdrop {
 .booking-patient-match {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-inline-size: 0;
   text-align: start;
+}
+
+.booking-patient-identity {
+  flex: 1 1 auto;
 }
 
 .booking-patient-summary {
@@ -1366,9 +1370,12 @@ dialog::backdrop {
   list-style: none;
   margin: 0;
   padding: 0;
+  max-block-size: 16rem;
+  overflow-y: auto;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-card);
 }
 
 .booking-match-list li + li {
@@ -1387,17 +1394,30 @@ dialog::backdrop {
 }
 
 .booking-patient-match.btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   inline-size: 100%;
-  justify-content: flex-start;
-  padding-inline: 8px;
+  min-block-size: 52px;
+  padding: 10px 12px;
   border: 0;
   border-radius: 0;
+  background: transparent;
+}
+
+.booking-patient-match.btn:hover {
+  background: var(--color-surface-secondary);
+}
+
+.booking-patient-match .badge {
+  flex: none;
 }
 
 .booking-patient-match:not(.btn) {
-  flex-wrap: wrap;
   justify-content: space-between;
-  padding: 8px;
+  padding: 10px 12px;
+  min-block-size: 52px;
 }
 
 .booking-patient-header {

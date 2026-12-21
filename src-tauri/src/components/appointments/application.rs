@@ -350,9 +350,15 @@ pub fn validate_new_appointment(
     let zone = jiff::tz::TimeZone::get(&account.time_zone).map_err(|_| {
         super::domain::AppointmentsError::validation("zona horaria de la cuenta inválida")
     })?;
-    let local_date = interval.starts_at.timestamp().to_zoned(zone).date();
+    let local_date = interval.starts_at.timestamp().to_zoned(zone.clone()).date();
 
-    validate_patient(patient, input, &local_date)?;
+    validate_patient(
+        patient,
+        input,
+        &local_date,
+        interval.starts_at.timestamp(),
+        &zone,
+    )?;
 
     if offer.professional_id != input.professional_id || offer.service_id != input.service_id {
         return Err(super::domain::AppointmentsError::new(
@@ -413,6 +419,8 @@ fn validate_patient(
     patient: &BookingPatient,
     input: &CreateAppointmentInput,
     local_date: &jiff::civil::Date,
+    starts_at: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
 ) -> AppResult<()> {
     use super::domain::{AppointmentsError, age_on};
 
@@ -423,12 +431,6 @@ fn validate_patient(
     if profile.status != "active" {
         return Err(AppointmentsError::validation(
             "el paciente debe estar activo para reservar",
-        ));
-    }
-
-    if profile.completion_status != "complete" {
-        return Err(AppointmentsError::validation(
-            "la ficha del paciente está incompleta",
         ));
     }
 
@@ -444,24 +446,11 @@ fn validate_patient(
         ));
     }
 
-    let responsible = selected_responsible(patient, input, local_date)?;
+    let responsible = selected_responsible(patient, input, starts_at, zone)?;
 
     match profile.identification_basis.as_deref() {
-        Some("own_document") => {
-            let document_ok = patient.identifiers.iter().any(|row| {
-                row.visible()
-                    .map(|id| {
-                        id.verification_status == "declared" || id.verification_status == "verified"
-                    })
-                    .unwrap_or(false)
-            });
+        Some("own_document") | None => {
             let own_phone = profile.phone_code.is_some() && profile.phone.is_some();
-
-            if !document_ok {
-                return Err(AppointmentsError::validation(
-                    "el paciente requiere un documento declarado o verificado",
-                ));
-            }
 
             if !own_phone && responsible.is_none() {
                 return Err(AppointmentsError::validation(
@@ -470,15 +459,14 @@ fn validate_patient(
             }
         }
         Some("minor_without_document") => {
-            let birth = profile.birth_date.as_deref().ok_or_else(|| {
-                AppointmentsError::validation("el menor requiere fecha de nacimiento")
-            })?;
-            let birth_date = super::domain::parse_local_date(birth)?;
+            if let Some(birth) = profile.birth_date.as_deref() {
+                let birth_date = super::domain::parse_local_date(birth)?;
 
-            if age_on(birth_date, *local_date) >= 18 {
-                return Err(AppointmentsError::validation(
-                    "el paciente es mayor de edad en la fecha local de la cita",
-                ));
+                if age_on(birth_date, *local_date) >= 18 {
+                    return Err(AppointmentsError::validation(
+                        "el paciente es mayor de edad en la fecha local de la cita",
+                    ));
+                }
             }
 
             if responsible.is_none() {
@@ -487,7 +475,7 @@ fn validate_patient(
                 ));
             }
         }
-        _ => {
+        Some(_) => {
             return Err(AppointmentsError::validation(
                 "la base de identificación del paciente no permite reservar",
             ));
@@ -497,13 +485,28 @@ fn validate_patient(
     Ok(())
 }
 
-/// The selected responsible link must be active, marked responsible, valid on
-/// the local appointment date and carry a phone. Representation/tutelage is
+fn parse_validity_bound(value: &str, zone: &jiff::tz::TimeZone) -> AppResult<jiff::Timestamp> {
+    use std::str::FromStr;
+
+    if let Ok(ts) = jiff::Timestamp::from_str(value) {
+        return Ok(ts);
+    }
+
+    let date = super::domain::parse_local_date(value)?;
+    date.at(0, 0, 0, 0)
+        .to_zoned(zone.clone())
+        .map(|zoned| zoned.timestamp())
+        .map_err(|_| super::domain::AppointmentsError::validation("vigencia inválida del responsable"))
+}
+
+/// The selected responsible link must be active, marked responsible, valid at
+/// the appointment start instant and carry a phone. Representation/tutelage is
 /// never inferred or verified here.
 fn selected_responsible<'a>(
     patient: &'a BookingPatient,
     input: &CreateAppointmentInput,
-    local_date: &jiff::civil::Date,
+    starts_at: jiff::Timestamp,
+    zone: &jiff::tz::TimeZone,
 ) -> AppResult<Option<&'a crate::components::patients::application::RelationshipView>> {
     use super::domain::AppointmentsError;
 
@@ -524,18 +527,18 @@ fn selected_responsible<'a>(
         })?;
     let view = row.visible().unwrap();
 
-    let valid_from = super::domain::parse_local_date(&view.relationship.valid_from)?;
+    let valid_from = parse_validity_bound(&view.relationship.valid_from, zone)?;
 
-    if valid_from > *local_date {
+    if valid_from > starts_at {
         return Err(AppointmentsError::validation(
             "el vínculo del responsable no está vigente en la fecha de la cita",
         ));
     }
 
     if let Some(until) = &view.relationship.valid_until {
-        let valid_until = super::domain::parse_local_date(until)?;
+        let valid_until = parse_validity_bound(until, zone)?;
 
-        if valid_until < *local_date {
+        if starts_at >= valid_until {
             return Err(AppointmentsError::validation(
                 "el vínculo del responsable no está vigente en la fecha de la cita",
             ));

@@ -15,6 +15,12 @@ import {
   extractActiveAllergies,
   extractEncounterPreparation,
 } from "../../src/features/appointments/appointment-helpers.ts";
+import {
+  extractContactPersonId,
+  normalizeOptionalPhonePair,
+  patientMeetsFullCompletion,
+  validateResponsibleValidity,
+} from "../../src/features/patients/presentation.ts";
 
 test("booking-helpers: suggestedStartClocks expands 15-min slots and caps at 6", () => {
   const intervals = [
@@ -349,4 +355,65 @@ test("UI/UX upgrades: custom TimePicker, non-resizable booking textarea, fixed-f
       `${rel} must not use plain ISO date placeholder`,
     );
   }
+});
+
+test("Draft patients can be selected/booked and PatientEditorPage loads & saves responsible contacts", () => {
+  const bookingFields = readFileSync("src/features/appointments/BookingFields.tsx", "utf8");
+  assert.match(bookingFields, /const isActive = person\.status === "active";/);
+  assert.match(bookingFields, /booking-patient-identity/);
+  assert.match(bookingFields, /Por completar/);
+
+  const bookingForm = readFileSync("src/features/appointments/BookingForm.tsx", "utf8");
+  assert.doesNotMatch(bookingForm, /Elige una ficha de paciente completa/);
+
+  const editor = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
+  assert.match(editor, /listPatientContacts/);
+  assert.match(editor, /updateContactPerson/);
+  assert.match(editor, /updatePatientContactRelationship/);
+  assert.match(editor, /setPatientCompletion/);
+  assert.match(editor, /patient-profile/);
+  assert.match(editor, /contactLoadFailed/);
+  assert.doesNotMatch(editor, /editor-summary/);
+  assert.doesNotMatch(editor, /as EntityRow<RelationshipView>/);
+
+  const css = readAppCss();
+  assert.match(css, /\.booking-match-list[\s\S]*var\(--shadow-card\)/);
+
+  assert.deepEqual(normalizeOptionalPhonePair("+58", ""), { phoneCode: null, phone: null });
+  assert.deepEqual(normalizeOptionalPhonePair(" +58 ", " 4121234567 "), {
+    phoneCode: "+58",
+    phone: "4121234567",
+  });
+  assert.equal(validateResponsibleValidity("2026-12-20", "2026-12-20") !== null, true);
+  assert.equal(validateResponsibleValidity("2026-12-20", "2026-12-21"), null);
+  assert.equal(extractContactPersonId("abc-123"), "abc-123");
+  assert.equal(extractContactPersonId({ contactPersonId: "def-456" }), "def-456");
+  assert.equal(
+    patientMeetsFullCompletion({
+      basis: "minor_without_document",
+      fullName: "Fernanda María",
+      birthDate: "2026-12-20",
+      phone: "",
+      hasOwnDocument: false,
+      hasActiveResponsibleWithPhone: true,
+      validFrom: "2026-12-20",
+      validUntil: "",
+      todayCivil: "2026-12-20",
+    }),
+    true,
+  );
+  assert.equal(
+    patientMeetsFullCompletion({
+      basis: "minor_without_document",
+      fullName: "Fernanda María",
+      birthDate: "",
+      phone: "",
+      hasOwnDocument: false,
+      hasActiveResponsibleWithPhone: true,
+      validFrom: "2026-12-20",
+      validUntil: "",
+      todayCivil: "2026-12-20",
+    }),
+    false,
+  );
 });

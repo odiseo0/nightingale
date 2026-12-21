@@ -423,3 +423,35 @@ test("correspondencia 1:1 de anclas data-onboarding-target y guardas de accesibi
   assert.match(printCss, /\.onboarding-spotlight-ring/);
   assert.match(printCss, /\.onboarding-popover/);
 });
+
+test("initial practice setup flow and calm no-account settings states", () => {
+  const accessSrc = readFileSync("src/features/identity/AccessPage.tsx", "utf8");
+  assert.match(accessSrc, /<PracticeSetupForm/);
+  assert.match(accessSrc, /accounts\.length === 0/);
+  assert.match(accessSrc, /onboarding\?\.requestWelcomeWizard\(\)/);
+
+  const setupSrc = readFileSync("src/features/identity/PracticeSetupForm.tsx", "utf8");
+  assert.match(setupSrc, /createPractice\(/);
+  assert.match(setupSrc, /className="settings-form"/);
+  assert.match(setupSrc, /className="specialty-modules-clusters"/);
+
+  const buildRs = readFileSync("src-tauri/build.rs", "utf8");
+  assert.match(buildRs, /"identity_create_practice"/);
+  const capJson = readFileSync("src-tauri/capabilities/default.json", "utf8");
+  assert.match(capJson, /"allow-identity-create-practice"/);
+
+  const noAccountSrc = readFileSync("src/features/settings/NoActiveAccountState.tsx", "utf8");
+  assert.match(noAccountSrc, /to="\/acceso"/);
+
+  for (const pagePath of [
+    "src/features/settings/AccountSettingsPage.tsx",
+    "src/features/services/ServicesPage.tsx",
+    "src/features/scheduling/ScheduleSettingsPage.tsx",
+    "src/features/settings/CommunicationsSettingsPage.tsx",
+    "src/features/settings/TeamClinicalSettingsPage.tsx",
+  ]) {
+    const src = readFileSync(pagePath, "utf8");
+    assert.match(src, /NoActiveAccountState/);
+    assert.match(src, /isNoActiveAccountError/);
+  }
+});

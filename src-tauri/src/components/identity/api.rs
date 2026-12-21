@@ -137,6 +137,29 @@ pub struct AccountSummary {
     pub role: AccessRole,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePracticeRequest {
+    pub display_name: String,
+    pub professional_name: String,
+    pub time_zone: String,
+    pub location_name: String,
+    pub location_address: String,
+    pub location_country: String,
+    pub location_state: String,
+    pub location_city: String,
+    #[serde(default)]
+    pub enabled_specialty_modules: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedPractice {
+    pub id: AccountId,
+    pub display_name: String,
+    pub status: ActivityStatus,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Me {
@@ -281,6 +304,31 @@ impl IdentityAPI<'_> {
                 Some(token),
                 None,
             )
+            .await
+    }
+
+    pub async fn create_practice(
+        &self,
+        token: &Secret,
+        request: &CreatePracticeRequest,
+    ) -> APIResult<APIResponse<CreatedPractice>> {
+        if request.display_name.trim().is_empty()
+            || request.professional_name.trim().is_empty()
+            || request.time_zone.trim().is_empty()
+            || request.location_name.trim().is_empty()
+            || request.location_address.trim().is_empty()
+            || request.location_country.trim().is_empty()
+            || request.location_state.trim().is_empty()
+            || request.location_city.trim().is_empty()
+        {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        let body =
+            serde_json::to_vec(request).map_err(|_| APIFailure::local(APICode::ValidationError))?;
+
+        self.0
+            .request(Method::POST, "v1/accounts", Some(token), Some(body))
             .await
     }
 }

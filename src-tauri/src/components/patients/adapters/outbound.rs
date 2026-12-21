@@ -1145,12 +1145,23 @@ impl app::PatientBookingQuery for SqlitePatientRepository<'_> {
             .patient_contacts(access, patient, Some(super::super::domain::Status::Active))?
             .into_iter()
             .filter(|row| {
-                row.visible().is_some()
-                    && chainable(row)
-                    && row
-                        .visible()
-                        .map(|view| view.relationship.is_responsible_contact)
-                        .unwrap_or(false)
+                let Some(view) = row.visible() else {
+                    return false;
+                };
+                if !chainable(row) || !view.relationship.is_responsible_contact {
+                    return false;
+                }
+                let Ok(contact_id) =
+                    super::super::domain::ContactPersonId::try_from(view.relationship.contact_person_id.clone())
+                else {
+                    return false;
+                };
+                self.contact(access, &contact_id).is_ok_and(|contact_row| {
+                    chainable(&contact_row)
+                        && contact_row
+                            .visible()
+                            .is_some_and(|c| c.status == "active")
+                })
             })
             .collect();
 

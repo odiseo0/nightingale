@@ -511,7 +511,6 @@ export default function PatientsPage() {
                   const byResponsible = !directPhone && Boolean(info?.responsiblePhone);
                   const next = info?.nextUpcoming ?? null;
                   const last = info?.latestCompleted ?? null;
-                  const complete = state.completionStatus === "complete";
                   const nextIsToday = next ? civilOfInstant(zone, next.startsAt) === today : false;
 
                   const nextCell = next ? (
@@ -607,7 +606,7 @@ export default function PatientsPage() {
                               >
                                 Abrir ficha
                               </button>
-                              {canBook && complete && (
+                              {canBook && state.status === "active" && (
                                 <button
                                   type="button"
                                   role="menuitem"

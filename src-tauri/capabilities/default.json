@@ -11,6 +11,7 @@
     "allow-identity-login-with-credentials",
     "allow-identity-complete-mfa",
     "allow-identity-list-accounts",
+    "allow-identity-create-practice",
     "allow-identity-activate-account",
     "allow-identity-logout",
     "allow-sync-now",

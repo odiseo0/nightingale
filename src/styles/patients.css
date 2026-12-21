@@ -535,3 +535,35 @@
     min-block-size: 44px;
   }
 }
+
+.profile-editor-form {
+  display: grid;
+  gap: 16px;
+}
+
+.profile-editor-section {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.profile-editor-section h2 {
+  margin: 0;
+  font-size: var(--type-mid);
+}
+
+.profile-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.profile-editor-actions__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}

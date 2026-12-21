@@ -348,7 +348,7 @@ export default function PatientRecordPage() {
                 <PencilSimple size={16} aria-hidden="true" />
                 Editar datos
               </Link>
-              {complete && canBook && (
+              {state.status === "active" && canBook && (
                 <button
                   type="button"
                   className="btn btn--primary"

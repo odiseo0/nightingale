@@ -3,17 +3,25 @@ import { ArrowLeft, CircleNotch, Plus, Trash } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import type { ProfileState as BookingProfileState } from "../../shared/api/appointments";
 import {
+  baseOfPatient,
   createContactPerson,
   createPatientContactRelationship,
   getPatient,
   listContacts,
   registerPatient,
+  setPatientCompletion,
   visibleOf,
   type ContactState,
   type EntityRow,
 } from "../../shared/api/patients";
-import { isStrictCivilDate } from "../../shared/ui/format";
-import { documentTypeLabel, relationshipKindLabel, uuidV7 } from "../patients/presentation";
+import {
+  documentTypeLabel,
+  extractContactPersonId,
+  patientMeetsFullCompletion,
+  relationshipKindLabel,
+  uuidV7,
+  validateResponsibleValidity,
+} from "../patients/presentation";
 import { civilMidnightUtc, civilToday, mutationErrorMessage } from "./presentation";
 import Select from "../../components/primitives/Select";
 
@@ -176,25 +184,13 @@ export default function InlinePatientRegisterForm({
     if (!fullName.trim()) return "Indica el nombre del paciente.";
     if (basis === "own_document") {
       if (!phone.trim()) return "Indica el teléfono del paciente (código y número).";
-      const docs = identifiers.filter((i) => i.documentNumber.trim());
-      if (!docs.length) return "Indica al menos un documento declarado.";
     }
     if (basis === "minor_without_document") {
-      if (!birthDate) return "Indica la fecha de nacimiento del menor.";
       if (contactMode === "new" && !contactName.trim()) return "Indica el nombre del responsable.";
       if (contactMode === "existing" && !selectedContactId) return "Selecciona un contacto existente.";
       if (contactMode === "new" && !contactPhone.trim()) return "Indica el teléfono del responsable.";
-      if (!isStrictCivilDate(validFrom)) {
-        return "Indica una fecha válida de inicio de vigencia para el vínculo responsable.";
-      }
-      if (validUntil.trim()) {
-        if (!isStrictCivilDate(validUntil)) {
-          return "Indica una fecha válida de fin de vigencia para el vínculo responsable.";
-        }
-        if (validUntil < validFrom) {
-          return "La fecha de fin de vigencia no puede ser anterior al inicio.";
-        }
-      }
+      const validityError = validateResponsibleValidity(validFrom, validUntil);
+      if (validityError) return validityError;
     }
     return null;
   }
@@ -258,12 +254,7 @@ export default function InlinePatientRegisterForm({
             phoneCode: contactPhoneCode.trim(),
             phone: contactPhone.trim(),
           });
-          const key = contact.entityKey;
-          let extracted: string | null = null;
-          if (typeof key === "string") extracted = key;
-          else if (key && typeof key === "object" && "contactPersonId" in key) {
-            extracted = String((key as { contactPersonId: unknown }).contactPersonId);
-          }
+          const extracted = extractContactPersonId(contact.entityKey);
           if (!extracted) throw new Error("sin clave de contacto");
           setCreatedContactId(extracted);
           contactPersonId = extracted;
@@ -284,6 +275,37 @@ export default function InlinePatientRegisterForm({
         });
         setRelationshipCreated(true);
         resolvedResponsibleId = contactPersonId;
+      }
+
+      const meetsFullCompletion = patientMeetsFullCompletion({
+        basis,
+        fullName,
+        birthDate,
+        phone,
+        hasOwnDocument: identifiers.some((i) => i.documentNumber.trim() !== ""),
+        hasActiveResponsibleWithPhone:
+          basis === "minor_without_document" &&
+          (contactMode === "new" ? Boolean(contactPhone.trim()) : true),
+        validFrom,
+        validUntil,
+        todayCivil: civilToday(zone),
+      });
+
+      if (meetsFullCompletion) {
+        try {
+          const currentRow = await getPatient(patientId);
+          const currentState = visibleOf(currentRow);
+          if (currentState && currentState.completionStatus !== "complete") {
+            setProgress("Completando ficha del paciente…");
+            await setPatientCompletion({
+              patientId,
+              base: baseOfPatient(currentRow),
+              completionStatus: "complete",
+            });
+          }
+        } catch {
+          /* si aún falta un requisito remoto o vigencia futura, la ficha queda operable como draft */
+        }
       }
 
       let profile: BookingProfileState | null = null;
@@ -314,7 +336,7 @@ export default function InlinePatientRegisterForm({
           phoneCode: basis === "own_document" ? phoneCode.trim() : null,
           phone: basis === "own_document" ? phone.trim() : null,
           identificationBasis: basis,
-          completionStatus: "complete",
+          completionStatus: meetsFullCompletion ? "complete" : "draft",
           status: "active",
         },
         resolvedResponsibleId,
@@ -377,7 +399,7 @@ export default function InlinePatientRegisterForm({
 
           <div className="field-label">
             <label htmlFor={`${fieldId}-birth`}>
-              Fecha de nacimiento{basis === "minor_without_document" ? " (obligatoria)" : ""}
+              Fecha de nacimiento (opcional)
             </label>
             <DatePicker
               id={`${fieldId}-birth`}
@@ -392,7 +414,7 @@ export default function InlinePatientRegisterForm({
 
       {basis === "own_document" && (
         <fieldset className="booking-fields">
-          <legend>Teléfono y documento</legend>
+          <legend>Teléfono y documento (documento opcional)</legend>
           <div className="phone-row">
             <label className="field-label" htmlFor={`${fieldId}-phone-code`}>
               <span>Código</span>

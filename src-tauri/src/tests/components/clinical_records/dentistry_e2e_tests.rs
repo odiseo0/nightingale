@@ -1103,7 +1103,7 @@ fn phase_2_regression_crosscheck_synergy_lab_and_ceiling_fixes() {
     let mut conn = db.open();
     let s = scope();
     conn.execute(
-        "INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Adult Patient','1990-01-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+        "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Adult Patient','1990-01-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
         rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str(), PATIENT_ADULT],
     )
     .unwrap();

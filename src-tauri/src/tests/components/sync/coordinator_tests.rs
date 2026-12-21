@@ -653,7 +653,7 @@ fn manual_t13_cycle_with_development_api() {
                 password,
                 device_name: "Nightingale manual T13".into(),
                 client_version: config.client_version().into(),
-                local_schema_version: 32,
+                local_schema_version: 34,
             })
             .await
             .unwrap()

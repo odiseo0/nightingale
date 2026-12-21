@@ -1,5 +1,7 @@
 use super::super::domain::*;
+use super::super::pediatric_adolescent::PediatricAdolescentAssessment;
 use super::super::pediatric_development::{PediatricDevelopmentAssessment, PediatricScreening};
+use super::super::pediatric_physical_exam::PediatricPhysicalExam;
 use super::outbound::{
     StageThreeIdentity, StageThreeView, remove_stage_three, stage_three_view, upsert_stage_three,
 };
@@ -64,6 +66,17 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 gestational_age_weeks: perinatal(value.gestational_age_weeks)?,
                 gestational_age_days: perinatal(value.gestational_age_days)?,
                 birth_weight_g: perinatal(value.birth_weight_g)?,
+                delivery_mode: convert(value.delivery_mode)?,
+                apgar_1min: perinatal(value.apgar_1min)?,
+                apgar_5min: perinatal(value.apgar_5min)?,
+                birth_length_cm: value.birth_length_cm.clone(),
+                birth_head_circumference_cm: value.birth_head_circumference_cm.clone(),
+                blood_type_rh: convert(value.blood_type_rh)?,
+                prenatal_visits_count: perinatal(value.prenatal_visits_count)?,
+                prenatal_complications_note: value.prenatal_complications_note.clone(),
+                perinatal_complications_note: value.perinatal_complications_note.clone(),
+                nicu_stay_days: perinatal(value.nicu_stay_days)?,
+                neonatal_jaundice: value.neonatal_jaundice,
             };
             Ok(Some((
                 id(&value.patient_id),
@@ -138,6 +151,7 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 substance: value.substance.clone(),
                 kind: convert(value.kind.unwrap_or(remote::AllergyType::Unknown))?,
                 reaction_description: value.reaction_description.clone(),
+                reaction_severity: convert(value.reaction_severity)?,
                 clinical_status: convert(
                     value
                         .clinical_status
@@ -186,6 +200,14 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 findings: value.findings.clone(),
                 assessment: value.assessment.clone(),
                 indications: value.indications.clone(),
+                encounter_kind: convert(value.encounter_kind)?,
+                informant_contact_id: value.informant_contact_id.as_ref().map(id),
+                ice_ideas: value.ice_ideas.clone(),
+                ice_concerns: value.ice_concerns.clone(),
+                ice_expectations: value.ice_expectations.clone(),
+                why_now_note: value.why_now_note.clone(),
+                socrates_summary: value.socrates_summary.clone(),
+                is_adolescent_confidential: value.is_adolescent_confidential,
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
                 version: value.version,
@@ -205,6 +227,7 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 encounter_id: value.encounter_id.as_ref().map(id),
                 body: value.body.clone(),
                 captured_at_local: value.captured_at_local.clone(),
+                is_adolescent_confidential: value.is_adolescent_confidential,
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
                 version: value.version,
@@ -503,6 +526,9 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 regression_notes: value.regression_notes.clone(),
                 summary_notes: value.summary_notes.clone(),
                 red_flag_signal: value.red_flag_signal.clone(),
+                milestones_achieved_codes: value.milestones_achieved_codes.clone(),
+                milestones_pending_codes: value.milestones_pending_codes.clone(),
+                executive_function_notes: value.executive_function_notes.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
                 version: value.version,
@@ -534,6 +560,88 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
             patient_row(
                 "pediatric_screening",
                 state.screening_id.clone(),
+                state.patient_id.clone(),
+                vec![],
+                json(&state)?,
+                value.version,
+            )?
+        }
+        remote::RemoteState::PediatricPhysicalExam(value) => {
+            let state = PediatricPhysicalExam {
+                exam_id: id(&value.exam_id),
+                patient_id: id(&value.patient_id),
+                encounter_id: value.encounter_id.as_ref().map(id),
+                examined_at: value.examined_at.clone(),
+                captured_at_local: value.captured_at_local.clone(),
+                age_stage: value.age_stage,
+                general_appearance_status: value.general_appearance_status,
+                general_appearance_note: value.general_appearance_note.clone(),
+                skin_status: value.skin_status,
+                skin_note: value.skin_note.clone(),
+                head_ent_status: value.head_ent_status,
+                head_ent_note: value.head_ent_note.clone(),
+                cardiopulmonary_status: value.cardiopulmonary_status,
+                cardiopulmonary_note: value.cardiopulmonary_note.clone(),
+                abdomen_status: value.abdomen_status,
+                abdomen_note: value.abdomen_note.clone(),
+                genitourinary_status: value.genitourinary_status,
+                genitourinary_note: value.genitourinary_note.clone(),
+                musculoskeletal_status: value.musculoskeletal_status,
+                musculoskeletal_note: value.musculoskeletal_note.clone(),
+                neurological_status: value.neurological_status,
+                neurological_note: value.neurological_note.clone(),
+                anterior_fontanelle_status: value.anterior_fontanelle_status,
+                ortolani_barlow_status: value.ortolani_barlow_status,
+                meningeal_signs_status: value.meningeal_signs_status,
+                reflex_rooting_status: value.reflex_rooting_status,
+                reflex_sucking_status: value.reflex_sucking_status,
+                reflex_moro_status: value.reflex_moro_status,
+                reflex_palmar_grasp_status: value.reflex_palmar_grasp_status,
+                summary_notes: value.summary_notes.clone(),
+                record_status: record_status(value.record_status)?,
+                correction_reason: value.correction_reason.clone(),
+                version: value.version,
+            };
+            patient_row(
+                "pediatric_physical_exam",
+                state.exam_id.clone(),
+                state.patient_id.clone(),
+                vec![],
+                json(&state)?,
+                value.version,
+            )?
+        }
+        remote::RemoteState::PediatricAdolescentAssessment(value) => {
+            let state = PediatricAdolescentAssessment {
+                assessment_id: id(&value.assessment_id),
+                patient_id: id(&value.patient_id),
+                encounter_id: value.encounter_id.as_ref().map(id),
+                assessed_at: value.assessed_at.clone(),
+                captured_at_local: value.captured_at_local.clone(),
+                is_confidential: value.is_confidential,
+                tanner_breast_genital: value.tanner_breast_genital,
+                tanner_pubic_hair: value.tanner_pubic_hair,
+                tanner_testicular_volume_ml: value.tanner_testicular_volume_ml,
+                thelarche_age_years: value.thelarche_age_years,
+                pubarche_age_years: value.pubarche_age_years,
+                menarche_age_years: value.menarche_age_years,
+                last_menstrual_period_date: date(value.last_menstrual_period_date.clone())?,
+                menstrual_cycle_notes: value.menstrual_cycle_notes.clone(),
+                headsss_home: value.headsss_home.clone(),
+                headsss_education: value.headsss_education.clone(),
+                headsss_activities: value.headsss_activities.clone(),
+                headsss_drugs: value.headsss_drugs.clone(),
+                headsss_sexuality: value.headsss_sexuality.clone(),
+                headsss_suicide_mood: value.headsss_suicide_mood.clone(),
+                headsss_safety: value.headsss_safety.clone(),
+                summary_notes: value.summary_notes.clone(),
+                record_status: record_status(value.record_status)?,
+                correction_reason: value.correction_reason.clone(),
+                version: value.version,
+            };
+            patient_row(
+                "pediatric_adolescent_assessment",
+                state.assessment_id.clone(),
                 state.patient_id.clone(),
                 vec![],
                 json(&state)?,
@@ -591,6 +699,8 @@ impl RemoteProjector for ClinicalProjector {
             "clinical_pediatric_dental_preventive_view",
             "clinical_pediatric_development_view",
             "clinical_pediatric_screening_view",
+            "clinical_pediatric_physical_exam_view",
+            "clinical_pediatric_adolescent_view",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE account_id=?1 AND user_id=?2 AND device_id=?3"),

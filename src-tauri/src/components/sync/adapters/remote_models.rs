@@ -189,8 +189,12 @@ pub struct PatientProfileResponse {
     pub created_at: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub full_name: Option<String>,
+    #[serde(default)]
+    pub home_address: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub identification_basis: Option<PatientProfileResponseIdentificationBasis>,
+    #[serde(default)]
+    pub medical_record_number: Option<String>,
     pub patient_id: ProjectionId,
     #[serde(deserialize_with = "required_nullable")]
     pub phone: Option<String>,
@@ -204,6 +208,18 @@ pub struct PatientProfileResponse {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub enum PatientIdentifierResponseDocumentType {
+    #[serde(rename = "national_id")]
+    NationalId,
+    #[serde(rename = "passport")]
+    Passport,
+    #[serde(rename = "school_id")]
+    SchoolId,
+    #[serde(rename = "birth_certificate")]
+    BirthCertificate,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub enum ContactDocumentType {
     #[serde(rename = "national_id")]
     NationalId,
     #[serde(rename = "passport")]
@@ -245,7 +261,7 @@ pub struct ContactResponse {
     #[serde(deserialize_with = "required_nullable")]
     pub document_number: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
-    pub document_type: Option<PatientIdentifierResponseDocumentType>,
+    pub document_type: Option<ContactDocumentType>,
     pub full_name: String,
     pub id: ProjectionId,
     #[serde(deserialize_with = "required_nullable")]
@@ -563,6 +579,7 @@ pub enum RemoteDocumentType {
     DiagnosticOrder,
     ParentGuidance,
     InformedConsent,
+    VaccinationCertificate,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -582,6 +599,7 @@ pub enum RemoteCopyKind {
     DiagnosticOrder,
     ParentGuidance,
     InformedConsent,
+    VaccinationCertificate,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -650,6 +668,8 @@ pub struct RemotePrescriptionItemResponse {
     pub weight_kg_basis: Option<String>,
     #[serde(default)]
     pub mg_per_kg_basis: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dose_basis_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule_kind: Option<String>,
     #[serde(default)]
@@ -724,6 +744,12 @@ pub struct ClinicalDocumentResponse {
     pub specific_risks: Option<String>,
     #[serde(default)]
     pub alternatives_discussed: Option<String>,
+    #[serde(default)]
+    pub schedule_profile: Option<String>,
+    #[serde(default)]
+    pub guardian_snapshot: Option<serde_json::Value>,
+    #[serde(default)]
+    pub vaccination_snapshot: Option<serde_json::Value>,
     #[serde(default)]
     pub header_snapshot: Option<RemoteAccountHeaderSnapshot>,
     #[serde(default)]
@@ -800,6 +826,8 @@ pub enum RemoteState {
     PediatricDentalPreventiveRecord(PediatricDentalPreventiveResponse),
     PediatricDevelopmentAssessment(PediatricDevelopmentAssessmentResponse),
     PediatricScreening(PediatricScreeningResponse),
+    PediatricPhysicalExam(Box<PediatricPhysicalExamResponse>),
+    PediatricAdolescentAssessment(Box<PediatricAdolescentAssessmentResponse>),
     ClinicalDocument(Box<ClinicalDocumentResponse>),
     InventoryLocation(InventoryLocationResponse),
     InventorySupplier(InventorySupplierResponse),
@@ -857,6 +885,8 @@ impl RemoteState {
             Self::PediatricDentalPreventiveRecord(state) => state.version,
             Self::PediatricDevelopmentAssessment(state) => state.version,
             Self::PediatricScreening(state) => state.version,
+            Self::PediatricPhysicalExam(state) => state.version,
+            Self::PediatricAdolescentAssessment(state) => state.version,
             Self::ClinicalDocument(state) => state.version,
             Self::InventoryLocation(state) => state.version,
             Self::InventorySupplier(state) => state.version,
@@ -922,6 +952,8 @@ impl RemoteState {
             Self::PediatricDentalPreventiveRecord(state) => serde_json::json!(state.record_id),
             Self::PediatricDevelopmentAssessment(state) => serde_json::json!(state.assessment_id),
             Self::PediatricScreening(state) => serde_json::json!(state.screening_id),
+            Self::PediatricPhysicalExam(state) => serde_json::json!(state.exam_id),
+            Self::PediatricAdolescentAssessment(state) => serde_json::json!(state.assessment_id),
             Self::ClinicalDocument(state) => serde_json::json!(state.id),
             Self::InventoryLocation(state) => serde_json::json!(state.id),
             Self::InventorySupplier(state) => serde_json::json!(state.id),

@@ -27,6 +27,46 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
+fn present_decimal_string<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<Value>::deserialize(deserializer)?;
+    match raw {
+        None | Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Err(serde::de::Error::custom("decimal vacío"));
+            }
+            Ok(Some(Some(trimmed.to_owned())))
+        }
+        Some(Value::Number(n)) => Ok(Some(Some(n.to_string()))),
+        Some(_) => Err(serde::de::Error::custom("decimal inválido")),
+    }
+}
+
+fn validate_perinatal_cm(value: Option<&str>, min: f64, max: f64) -> Result<Option<String>> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let parsed: f64 = raw.trim().parse().map_err(|_| ClinicalError::validation())?;
+    if !parsed.is_finite() || parsed < min || parsed > max {
+        return Err(ClinicalError::validation());
+    }
+    Ok(Some(raw.trim().to_owned()))
+}
+
+fn validate_optional_note(value: Option<&str>, max_len: usize) -> Result<()> {
+    validate_present_text(value)?;
+    if value.is_some_and(|text| text.chars().count() > max_len) {
+        return Err(ClinicalError::validation());
+    }
+    Ok(())
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PerinatalProfileInput {
@@ -37,6 +77,28 @@ pub struct PerinatalProfileInput {
     pub gestational_age_days: Option<Option<u8>>,
     #[serde(default, deserialize_with = "present")]
     pub birth_weight_g: Option<Option<u16>>,
+    #[serde(default, deserialize_with = "present")]
+    pub delivery_mode: Option<Option<DeliveryMode>>,
+    #[serde(default, rename = "apgar1min", deserialize_with = "present")]
+    pub apgar_1min: Option<Option<u8>>,
+    #[serde(default, rename = "apgar5min", deserialize_with = "present")]
+    pub apgar_5min: Option<Option<u8>>,
+    #[serde(default, deserialize_with = "present_decimal_string")]
+    pub birth_length_cm: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_decimal_string")]
+    pub birth_head_circumference_cm: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub blood_type_rh: Option<Option<BloodTypeRh>>,
+    #[serde(default, deserialize_with = "present")]
+    pub prenatal_visits_count: Option<Option<u8>>,
+    #[serde(default, deserialize_with = "present")]
+    pub prenatal_complications_note: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub perinatal_complications_note: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub nicu_stay_days: Option<Option<u16>>,
+    #[serde(default, deserialize_with = "present")]
+    pub neonatal_jaundice: Option<Option<bool>>,
     pub source: Option<SourceType>,
     pub as_of: NaiveDate,
 }
@@ -69,6 +131,8 @@ pub struct NewAllergy {
     pub substance: String,
     pub kind: AllergyType,
     pub reaction_description: Option<String>,
+    #[serde(default)]
+    pub reaction_severity: Option<AllergyReactionSeverity>,
     pub clinical_status: AllergyClinicalStatus,
     pub verification_status: AllergyVerificationStatus,
     pub source_type: SourceType,
@@ -169,6 +233,17 @@ impl ClinicalRecords<'_> {
             gestational_age_weeks,
             gestational_age_days,
             birth_weight_g,
+            delivery_mode,
+            apgar_1min,
+            apgar_5min,
+            birth_length_cm,
+            birth_head_circumference_cm,
+            blood_type_rh,
+            prenatal_visits_count,
+            prenatal_complications_note,
+            perinatal_complications_note,
+            nicu_stay_days,
+            neonatal_jaundice,
             source,
             as_of,
         } = input;
@@ -176,6 +251,17 @@ impl ClinicalRecords<'_> {
         if gestational_age_weeks.is_none()
             && gestational_age_days.is_none()
             && birth_weight_g.is_none()
+            && delivery_mode.is_none()
+            && apgar_1min.is_none()
+            && apgar_5min.is_none()
+            && birth_length_cm.is_none()
+            && birth_head_circumference_cm.is_none()
+            && blood_type_rh.is_none()
+            && prenatal_visits_count.is_none()
+            && prenatal_complications_note.is_none()
+            && perinatal_complications_note.is_none()
+            && nicu_stay_days.is_none()
+            && neonatal_jaundice.is_none()
         {
             return Err(ClinicalError::validation());
         }
@@ -184,18 +270,40 @@ impl ClinicalRecords<'_> {
         let version = next_version(current.version, &base)?;
         let source = source.unwrap_or(SourceType::Unknown);
 
-        let next_weeks = match gestational_age_weeks {
-            Some(v) => v,
-            None => current.gestational_age_weeks,
+        let next_weeks = gestational_age_weeks.unwrap_or(current.gestational_age_weeks);
+        let next_days = gestational_age_days.unwrap_or(current.gestational_age_days);
+        let next_birth_weight = birth_weight_g.unwrap_or(current.birth_weight_g);
+        let next_delivery_mode = delivery_mode.unwrap_or(current.delivery_mode);
+        let next_apgar_1 = apgar_1min.unwrap_or(current.apgar_1min);
+        let next_apgar_5 = apgar_5min.unwrap_or(current.apgar_5min);
+        let birth_length_cm = match birth_length_cm {
+            Some(opt) => Some(validate_perinatal_cm(opt.as_deref(), 20.0, 70.0)?),
+            None => None,
         };
-        let next_days = match gestational_age_days {
-            Some(v) => v,
-            None => current.gestational_age_days,
+        let next_birth_length = match &birth_length_cm {
+            Some(v) => v.clone(),
+            None => current.birth_length_cm.clone(),
         };
-        let next_birth_weight = match birth_weight_g {
-            Some(v) => v,
-            None => current.birth_weight_g,
+        let birth_head_circumference_cm = match birth_head_circumference_cm {
+            Some(opt) => Some(validate_perinatal_cm(opt.as_deref(), 15.0, 55.0)?),
+            None => None,
         };
+        let next_birth_hc = match &birth_head_circumference_cm {
+            Some(v) => v.clone(),
+            None => current.birth_head_circumference_cm.clone(),
+        };
+        let next_blood_type = blood_type_rh.unwrap_or(current.blood_type_rh);
+        let next_prenatal_visits = prenatal_visits_count.unwrap_or(current.prenatal_visits_count);
+        let next_prenatal_note = match &prenatal_complications_note {
+            Some(v) => v.clone(),
+            None => current.prenatal_complications_note.clone(),
+        };
+        let next_perinatal_note = match &perinatal_complications_note {
+            Some(v) => v.clone(),
+            None => current.perinatal_complications_note.clone(),
+        };
+        let next_nicu_days = nicu_stay_days.unwrap_or(current.nicu_stay_days);
+        let next_jaundice = neonatal_jaundice.unwrap_or(current.neonatal_jaundice);
 
         if let Some(w) = next_weeks
             && !(22..=44).contains(&w)
@@ -215,14 +323,48 @@ impl ClinicalRecords<'_> {
         if next_days.is_some() && next_weeks.is_none() {
             return Err(ClinicalError::validation());
         }
+        if next_apgar_1.is_some_and(|v| v > 10) || next_apgar_5.is_some_and(|v| v > 10) {
+            return Err(ClinicalError::validation());
+        }
+        if next_prenatal_visits.is_some_and(|v| v > 40) || next_nicu_days.is_some_and(|v| v > 365) {
+            return Err(ClinicalError::validation());
+        }
+        validate_optional_note(next_prenatal_note.as_deref(), 2000)?;
+        validate_optional_note(next_perinatal_note.as_deref(), 2000)?;
+
+        let all_none = next_weeks.is_none()
+            && next_days.is_none()
+            && next_birth_weight.is_none()
+            && next_delivery_mode.is_none()
+            && next_apgar_1.is_none()
+            && next_apgar_5.is_none()
+            && next_birth_length.is_none()
+            && next_birth_hc.is_none()
+            && next_blood_type.is_none()
+            && next_prenatal_visits.is_none()
+            && next_prenatal_note.is_none()
+            && next_perinatal_note.is_none()
+            && next_nicu_days.is_none()
+            && next_jaundice.is_none();
 
         if current.version == 0 {
-            if next_weeks.is_none() && next_days.is_none() && next_birth_weight.is_none() {
+            if all_none {
                 return Ok(MutationOutcome::NoChanges);
             }
         } else if current.gestational_age_weeks == next_weeks
             && current.gestational_age_days == next_days
             && current.birth_weight_g == next_birth_weight
+            && current.delivery_mode == next_delivery_mode
+            && current.apgar_1min == next_apgar_1
+            && current.apgar_5min == next_apgar_5
+            && current.birth_length_cm == next_birth_length
+            && current.birth_head_circumference_cm == next_birth_hc
+            && current.blood_type_rh == next_blood_type
+            && current.prenatal_visits_count == next_prenatal_visits
+            && current.prenatal_complications_note == next_prenatal_note
+            && current.perinatal_complications_note == next_perinatal_note
+            && current.nicu_stay_days == next_nicu_days
+            && current.neonatal_jaundice == next_jaundice
             && current.source_type == Some(source)
         {
             return Ok(MutationOutcome::NoChanges);
@@ -238,6 +380,39 @@ impl ClinicalRecords<'_> {
         if let Some(v) = birth_weight_g {
             payload_map.insert("birthWeightG".into(), json!(v));
         }
+        if let Some(v) = delivery_mode {
+            payload_map.insert("deliveryMode".into(), json!(v));
+        }
+        if let Some(v) = apgar_1min {
+            payload_map.insert("apgar1min".into(), json!(v));
+        }
+        if let Some(v) = apgar_5min {
+            payload_map.insert("apgar5min".into(), json!(v));
+        }
+        if let Some(v) = &birth_length_cm {
+            payload_map.insert("birthLengthCm".into(), json!(v));
+        }
+        if let Some(v) = &birth_head_circumference_cm {
+            payload_map.insert("birthHeadCircumferenceCm".into(), json!(v));
+        }
+        if let Some(v) = blood_type_rh {
+            payload_map.insert("bloodTypeRh".into(), json!(v));
+        }
+        if let Some(v) = prenatal_visits_count {
+            payload_map.insert("prenatalVisitsCount".into(), json!(v));
+        }
+        if let Some(v) = &prenatal_complications_note {
+            payload_map.insert("prenatalComplicationsNote".into(), json!(v));
+        }
+        if let Some(v) = &perinatal_complications_note {
+            payload_map.insert("perinatalComplicationsNote".into(), json!(v));
+        }
+        if let Some(v) = nicu_stay_days {
+            payload_map.insert("nicuStayDays".into(), json!(v));
+        }
+        if let Some(v) = neonatal_jaundice {
+            payload_map.insert("neonatalJaundice".into(), json!(v));
+        }
         payload_map.insert("sourceType".into(), json!(source));
 
         let draft = ClinicalProfile {
@@ -245,6 +420,17 @@ impl ClinicalRecords<'_> {
             gestational_age_weeks: next_weeks,
             gestational_age_days: next_days,
             birth_weight_g: next_birth_weight,
+            delivery_mode: next_delivery_mode,
+            apgar_1min: next_apgar_1,
+            apgar_5min: next_apgar_5,
+            birth_length_cm: next_birth_length,
+            birth_head_circumference_cm: next_birth_hc,
+            blood_type_rh: next_blood_type,
+            prenatal_visits_count: next_prenatal_visits,
+            prenatal_complications_note: next_prenatal_note,
+            perinatal_complications_note: next_perinatal_note,
+            nicu_stay_days: next_nicu_days,
+            neonatal_jaundice: next_jaundice,
             version,
             ..current
         };
@@ -408,6 +594,7 @@ impl ClinicalRecords<'_> {
             substance: input.substance,
             kind: input.kind,
             reaction_description: input.reaction_description,
+            reaction_severity: input.reaction_severity,
             clinical_status: input.clinical_status,
             verification_status: input.verification_status,
             source_type: input.source_type,
@@ -454,6 +641,7 @@ impl ClinicalRecords<'_> {
                 "substance",
                 "type",
                 "reactionDescription",
+                "reactionSeverity",
                 "clinicalStatus",
                 "verificationStatus",
                 "sourceType",
@@ -678,7 +866,7 @@ fn condition_payload(condition: &Condition) -> Result<Value> {
 
 fn allergy_payload(allergy: &Allergy) -> Result<Value> {
     Ok(
-        json!({"patientId":allergy.patient_id,"substance":allergy.substance,"type":allergy.kind,"reactionDescription":allergy.reaction_description,"clinicalStatus":allergy.clinical_status,"verificationStatus":allergy.verification_status,"sourceType":allergy.source_type,"onsetDate":allergy.onset_date,"lastOccurrenceDate":allergy.last_occurrence_date,"correctionReason":allergy.correction_reason}),
+        json!({"patientId":allergy.patient_id,"substance":allergy.substance,"type":allergy.kind,"reactionDescription":allergy.reaction_description,"reactionSeverity":allergy.reaction_severity,"clinicalStatus":allergy.clinical_status,"verificationStatus":allergy.verification_status,"sourceType":allergy.source_type,"onsetDate":allergy.onset_date,"lastOccurrenceDate":allergy.last_occurrence_date,"correctionReason":allergy.correction_reason}),
     )
 }
 

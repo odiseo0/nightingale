@@ -1,6 +1,6 @@
 # P-20261221-01-pediatrics-ve-clinical-record-desktop: Historia Clínica Pediátrica Integral (Venezuela) y UI Pediátrica de Pacientes
 
-**Status:** Approved (bloqueado hasta aceptación de `C04` en `nightingale-api`)
+**Status:** In progress (`T02`)
 **Created:** 2026-12-21
 **Updated:** 2026-12-21
 **Task list:** [todo.md](todo.md)
@@ -11,7 +11,7 @@ Consumir la exportación oficial del contrato `api-v1` de [P-20261221-01-pediatr
 
 El objetivo es que **al activar `pediatrics` en una cuenta, toda la experiencia de pacientes y consulta en Nightingale se adapte de forma coherente a un consultorio pediátrico venezolano** — rápido, visual y local-first —, y que al desactivarlo la UI regrese limpiamente al modo general u odontológico conservando el historial en solo lectura.
 
-**Hard prerequisite:** `nightingale-api/tasks/P-20261221-01-pediatrics-ve-clinical-record-api` **`C04` accepted** y exportación oficial del paquete `api-v1` completada.
+**Hard prerequisite (met 2026-12-21):** `nightingale-api/tasks/P-20261221-01-pediatrics-ve-clinical-record-api` **`C04` accepted** y exportación oficial del paquete `api-v1` completada (`211 paths, 452 HTTP schemas, 174 batch actions`).
 
 ## Source of Truth
 
@@ -65,7 +65,7 @@ T01 (Contrato API + SQLite 0033 + Rust patients/sync VE)
 ## Task List
 
 ### Phase 1: Contrato, Base Rust/SQLite y UI Pediátrica de Pacientes y Cabecera Clínica
-- [ ] T01: Importar paquete oficial `api-v1`, actualizar `sync::contract_tests` y añadir migración SQLite `0033` + Rust `patients`/`sync` (`school_id`, `birth_certificate`, `home_address`, `medical_record_number` nullable offline)
+- [x] T01: Importar paquete oficial `api-v1`, actualizar `sync::contract_tests` y añadir migración SQLite `0033` + Rust `patients`/`sync` (`school_id`, `birth_certificate`, `home_address`, `medical_record_number` nullable offline)
 - [ ] T02: Añadir migración SQLite `0034` + Rust `clinical_records`/`clinical_documents`/`sync` (perinatal, antecedentes VE, alergias/OTC, consulta dual, examen físico, adolescencia, `VAC`, `dose_basis_mode` y tombstone confidencial para asistentes)
 - [ ] T03: Transformar la UI de Pacientes cuando `pediatrics` está activo (`PatientEditorPage.tsx`, `PatientsPage.tsx`, `PatientRecordPage.tsx`) con representante legal LOPNNA `<18` años, edad exacta, etapa etaria, Cédula Escolar/Partida, domicilio y N° de expediente (*"Pendiente de sincronizar"* si offline)
 - [ ] T04: Transformar cabecera y resumen clínico cuando `pediatrics` está activo (`ClinicalRecordHeader.tsx`, `ClinicalOverviewPanel.tsx`) unificando *"Registrar atención"* hacia el flujo pediátrico dual y actualizando `findPediatricEncounters` (nuevo `encounterKind` + lectura legacy `PEDIATRIC_MARKER`)

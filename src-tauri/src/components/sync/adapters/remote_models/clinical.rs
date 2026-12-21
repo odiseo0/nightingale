@@ -74,6 +74,55 @@ pub enum AllergyType {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum AllergyReactionSeverity {
+    Mild,
+    Moderate,
+    Severe,
+    Anaphylaxis,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryMode {
+    Vaginal,
+    Cesarean,
+    Assisted,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BloodTypeRh {
+    #[serde(rename = "A+")]
+    APos,
+    #[serde(rename = "A-")]
+    ANeg,
+    #[serde(rename = "B+")]
+    BPos,
+    #[serde(rename = "B-")]
+    BNeg,
+    #[serde(rename = "AB+")]
+    AbPos,
+    #[serde(rename = "AB-")]
+    AbNeg,
+    #[serde(rename = "O+")]
+    OPos,
+    #[serde(rename = "O-")]
+    ONeg,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EncounterKind {
+    General,
+    WellChild,
+    Morbidity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum RecordStatus {
     Valid,
     #[serde(rename = "entered-in-error")]
@@ -103,6 +152,10 @@ pub enum AntecedentCategory {
     Personal,
     Family,
     Other,
+    Perinatal,
+    FeedingNutrition,
+    SocialBiopsychosocial,
+    GynecoObstetric,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +178,10 @@ pub enum MeasurementKind {
     Height,
     HeadCircumference,
     RespiratoryRate,
+    MidUpperArmCircumference,
+    AbdominalCircumference,
+    ThoracicCircumference,
+    AnteriorFontanelle,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -148,6 +205,28 @@ pub struct ClinicalProfileResponse {
     pub gestational_age_days: Option<i64>,
     #[serde(default)]
     pub birth_weight_g: Option<i64>,
+    #[serde(default)]
+    pub delivery_mode: Option<DeliveryMode>,
+    #[serde(default, rename = "apgar1min")]
+    pub apgar_1min: Option<i64>,
+    #[serde(default, rename = "apgar5min")]
+    pub apgar_5min: Option<i64>,
+    #[serde(default)]
+    pub birth_length_cm: Option<String>,
+    #[serde(default)]
+    pub birth_head_circumference_cm: Option<String>,
+    #[serde(default)]
+    pub blood_type_rh: Option<BloodTypeRh>,
+    #[serde(default)]
+    pub prenatal_visits_count: Option<i64>,
+    #[serde(default)]
+    pub prenatal_complications_note: Option<String>,
+    #[serde(default)]
+    pub perinatal_complications_note: Option<String>,
+    #[serde(default)]
+    pub nicu_stay_days: Option<i64>,
+    #[serde(default)]
+    pub neonatal_jaundice: Option<bool>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -208,6 +287,8 @@ pub struct PatientAllergyIntoleranceResponse {
     #[serde(default)]
     pub reaction_description: Option<String>,
     #[serde(default)]
+    pub reaction_severity: Option<AllergyReactionSeverity>,
+    #[serde(default)]
     pub clinical_status: Option<AllergyClinicalStatus>,
     #[serde(default)]
     pub verification_status: Option<AllergyVerificationStatus>,
@@ -251,6 +332,22 @@ pub struct PatientEncounterResponse {
     pub assessment: Option<String>,
     #[serde(default)]
     pub indications: Option<String>,
+    #[serde(default)]
+    pub encounter_kind: Option<EncounterKind>,
+    #[serde(default)]
+    pub informant_contact_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub ice_ideas: Option<String>,
+    #[serde(default)]
+    pub ice_concerns: Option<String>,
+    #[serde(default)]
+    pub ice_expectations: Option<String>,
+    #[serde(default)]
+    pub why_now_note: Option<String>,
+    #[serde(default)]
+    pub socrates_summary: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,
@@ -269,6 +366,8 @@ pub struct PatientNoteResponse {
     pub body: String,
     #[serde(deserialize_with = "required_nullable")]
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,
@@ -417,6 +516,8 @@ pub enum ScreeningInstrumentCode {
     Audiometry,
     #[serde(rename = "hemoglobin_12m")]
     Hemoglobin12m,
+    RopScreening,
+    Headsss,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,6 +552,12 @@ pub struct PediatricDevelopmentAssessmentResponse {
     pub summary_notes: Option<String>,
     #[serde(default)]
     pub red_flag_signal: Option<String>,
+    #[serde(default)]
+    pub milestones_achieved_codes: Vec<String>,
+    #[serde(default)]
+    pub milestones_pending_codes: Vec<String>,
+    #[serde(default)]
+    pub executive_function_notes: Option<String>,
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,

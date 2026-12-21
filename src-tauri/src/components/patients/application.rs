@@ -54,6 +54,10 @@ pub struct ProfileState {
     pub birth_date: Option<String>,
     pub phone_code: Option<String>,
     pub phone: Option<String>,
+    #[serde(default)]
+    pub home_address: Option<String>,
+    #[serde(default)]
+    pub medical_record_number: Option<String>,
     pub identification_basis: Option<String>,
     pub completion_status: String,
     pub status: String,

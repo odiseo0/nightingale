@@ -32,6 +32,22 @@ pub struct NewEncounter {
     pub findings: Option<String>,
     pub assessment: Option<String>,
     pub indications: Option<String>,
+    #[serde(default)]
+    pub encounter_kind: Option<EncounterKind>,
+    #[serde(default)]
+    pub informant_contact_id: Option<String>,
+    #[serde(default)]
+    pub ice_ideas: Option<String>,
+    #[serde(default)]
+    pub ice_concerns: Option<String>,
+    #[serde(default)]
+    pub ice_expectations: Option<String>,
+    #[serde(default)]
+    pub why_now_note: Option<String>,
+    #[serde(default)]
+    pub socrates_summary: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -41,6 +57,8 @@ pub struct NewNote {
     pub body: String,
     pub encounter: Option<EncounterLink>,
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -70,12 +88,24 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        if input.is_adolescent_confidential {
+            self.require_confidential_owner_access()?;
+        }
+        if let Some(contact_id) = input.informant_contact_id.as_deref() {
+            crate::shared_kernel::id::canonical_uuid_v7(contact_id)
+                .map_err(|_| ClinicalError::validation())?;
+        }
         validate_texts(&[
             input.reason.as_deref(),
             input.history_present_illness.as_deref(),
             input.findings.as_deref(),
             input.assessment.as_deref(),
             input.indications.as_deref(),
+            input.ice_ideas.as_deref(),
+            input.ice_concerns.as_deref(),
+            input.ice_expectations.as_deref(),
+            input.why_now_note.as_deref(),
+            input.socrates_summary.as_deref(),
         ])?;
 
         if let Some(appointment) = &input.appointment_id {
@@ -122,6 +152,14 @@ impl ClinicalRecords<'_> {
             findings: input.findings,
             assessment: input.assessment,
             indications: input.indications,
+            encounter_kind: input.encounter_kind,
+            informant_contact_id: input.informant_contact_id,
+            ice_ideas: input.ice_ideas,
+            ice_concerns: input.ice_concerns,
+            ice_expectations: input.ice_expectations,
+            why_now_note: input.why_now_note,
+            socrates_summary: input.socrates_summary,
+            is_adolescent_confidential: input.is_adolescent_confidential,
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
@@ -169,6 +207,14 @@ impl ClinicalRecords<'_> {
                 "findings",
                 "assessment",
                 "indications",
+                "encounterKind",
+                "informantContactId",
+                "iceIdeas",
+                "iceConcerns",
+                "iceExpectations",
+                "whyNowNote",
+                "socratesSummary",
+                "isAdolescentConfidential",
                 "correctionReason",
             ],
             &["occurredAt", "reasonSourceType"],
@@ -179,6 +225,13 @@ impl ClinicalRecords<'_> {
         }
 
         encounter = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+        if encounter.is_adolescent_confidential {
+            self.require_confidential_owner_access()?;
+        }
+        if let Some(contact_id) = encounter.informant_contact_id.as_deref() {
+            crate::shared_kernel::id::canonical_uuid_v7(contact_id)
+                .map_err(|_| ClinicalError::validation())?;
+        }
         validate_interval(&encounter.occurred_at, encounter.ended_at.as_deref())?;
 
         if let Some(captured) = &encounter.captured_at_local {
@@ -191,6 +244,11 @@ impl ClinicalRecords<'_> {
             encounter.findings.as_deref(),
             encounter.assessment.as_deref(),
             encounter.indications.as_deref(),
+            encounter.ice_ideas.as_deref(),
+            encounter.ice_concerns.as_deref(),
+            encounter.ice_expectations.as_deref(),
+            encounter.why_now_note.as_deref(),
+            encounter.socrates_summary.as_deref(),
         ])?;
         encounter.version = next_version(encounter.version, &Some(base.clone()))?;
 
@@ -266,6 +324,9 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        if input.is_adolescent_confidential {
+            self.require_confidential_owner_access()?;
+        }
         validate_present_text(Some(&input.body))?;
 
         if let Some(captured) = &input.captured_at_local {
@@ -281,6 +342,7 @@ impl ClinicalRecords<'_> {
             encounter_id,
             body: input.body,
             captured_at_local: input.captured_at_local,
+            is_adolescent_confidential: input.is_adolescent_confidential,
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
@@ -314,7 +376,7 @@ impl ClinicalRecords<'_> {
         let payload = apply_patch(
             &mut state,
             &patch,
-            &["body", "capturedAtLocal", "correctionReason"],
+            &["body", "capturedAtLocal", "isAdolescentConfidential", "correctionReason"],
             &["body"],
         )?;
 
@@ -323,6 +385,9 @@ impl ClinicalRecords<'_> {
         }
 
         note = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+        if note.is_adolescent_confidential {
+            self.require_confidential_owner_access()?;
+        }
         validate_present_text(Some(&note.body))?;
 
         if let Some(captured) = &note.captured_at_local {
@@ -631,11 +696,39 @@ fn validate_antecedent(
 }
 
 fn encounter_payload(v: &Encounter) -> Value {
-    json!({"patientId":v.patient_id, "appointmentId":v.appointment_id, "attendingProfessionalId":v.attending_professional_id, "assistantUserId":v.assistant_user_id, "occurredAt":v.occurred_at, "endedAt":v.ended_at,"capturedAtLocal":v.captured_at_local,"reason":v.reason,"reasonSourceType":v.reason_source_type,"historyPresentIllness":v.history_present_illness,"findings":v.findings,"assessment":v.assessment,"indications":v.indications})
+    json!({
+        "patientId": v.patient_id,
+        "appointmentId": v.appointment_id,
+        "attendingProfessionalId": v.attending_professional_id,
+        "assistantUserId": v.assistant_user_id,
+        "occurredAt": v.occurred_at,
+        "endedAt": v.ended_at,
+        "capturedAtLocal": v.captured_at_local,
+        "reason": v.reason,
+        "reasonSourceType": v.reason_source_type,
+        "historyPresentIllness": v.history_present_illness,
+        "findings": v.findings,
+        "assessment": v.assessment,
+        "indications": v.indications,
+        "encounterKind": v.encounter_kind,
+        "informantContactId": v.informant_contact_id,
+        "iceIdeas": v.ice_ideas,
+        "iceConcerns": v.ice_concerns,
+        "iceExpectations": v.ice_expectations,
+        "whyNowNote": v.why_now_note,
+        "socratesSummary": v.socrates_summary,
+        "isAdolescentConfidential": v.is_adolescent_confidential,
+    })
 }
 
 fn note_payload(v: &Note) -> Value {
-    json!({"patientId":v.patient_id, "encounterId":v.encounter_id, "body":v.body, "capturedAtLocal":v.captured_at_local})
+    json!({
+        "patientId": v.patient_id,
+        "encounterId": v.encounter_id,
+        "body": v.body,
+        "capturedAtLocal": v.captured_at_local,
+        "isAdolescentConfidential": v.is_adolescent_confidential,
+    })
 }
 
 fn antecedent_payload(v: &Antecedent) -> Value {

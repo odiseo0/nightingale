@@ -1,6 +1,6 @@
 use super::domain::{ClinicalError, Result, ReviewSection};
 use crate::components::identity::domain::{
-    AccessStatus, AccountAccess, ClinicalLevel, ClinicalSection,
+    AccessRole, AccessStatus, AccountAccess, ClinicalLevel, ClinicalSection,
 };
 use crate::components::sync::{
     adapters::outbound::SqliteOperationStore, application::record_operation, domain::NewOperation,
@@ -151,7 +151,14 @@ impl ClinicalRecords<'_> {
     pub fn read(&self, section: Section, entity_id: &str) -> Result<EntityView> {
         self.authorize(section, ClinicalLevel::Read)?;
 
-        read_entity(self.connection, &self.access.context, section, entity_id)
+        let view = read_entity(self.connection, &self.access.context, section, entity_id)?;
+        if self.is_hidden_confidential(section, &view) {
+            return Err(ClinicalError::new(
+                "NOT_FOUND",
+                "registro clínico no disponible",
+            ));
+        }
+        Ok(view)
     }
 
     pub fn list(&self, section: Section, patient_id: &str) -> Result<Vec<EntityView>> {
@@ -170,6 +177,7 @@ impl ClinicalRecords<'_> {
 
         Ok(views
             .into_iter()
+            .filter(|view| !self.is_hidden_confidential(section, view))
             .filter(|view| {
                 !matches!(section, Section::Conditions | Section::Allergies)
                     || view
@@ -177,6 +185,48 @@ impl ClinicalRecords<'_> {
                         .is_some_and(|state| state["verificationStatus"] != "entered-in-error")
             })
             .collect())
+    }
+
+    pub(crate) fn is_hidden_confidential(&self, section: Section, view: &EntityView) -> bool {
+        matches!(section, Section::Encounters | Section::Notes)
+            && self.access.role != AccessRole::Owner
+            && view
+                .visible()
+                .is_some_and(|state| state["isAdolescentConfidential"] == true)
+    }
+
+    pub(crate) fn require_confidential_owner_access(&self) -> Result<()> {
+        if self.access.role != AccessRole::Owner {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "solo el médico titular puede acceder o registrar datos confidenciales de adolescencia (LOPNNA)",
+            ));
+        }
+        use rusqlite::OptionalExtension;
+        let modules_json: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT enabled_specialty_modules FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+                rusqlite::params![
+                    self.access.context.account_id.as_str(),
+                    self.access.context.user_id.as_str(),
+                    self.access.context.device_id.as_str(),
+                ],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        if let Some(raw) = modules_json {
+            let modules: Vec<String> =
+                serde_json::from_str(&raw).map_err(|_| ClinicalError::validation())?;
+            if !modules.iter().any(|m| m == "adolescent_medicine") {
+                return Err(ClinicalError::new(
+                    "PERMISSION_DENIED",
+                    "active el módulo de medicina del adolescente para registrar datos confidenciales",
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Account-scoped template listing, retired versions included.

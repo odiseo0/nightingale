@@ -16,6 +16,11 @@ pub fn ensure_grantable_document(document_type: DocumentType) -> Result<()> {
             "los consentimientos informados son privados y no pueden compartirse en el Portal del Paciente",
         ));
     }
+    if document_type == DocumentType::VaccinationCertificate {
+        return Err(ClinicalDocumentError::validation(
+            "los certificados de vacunación son privados y no pueden compartirse en el Portal del Paciente",
+        ));
+    }
     Ok(())
 }
 

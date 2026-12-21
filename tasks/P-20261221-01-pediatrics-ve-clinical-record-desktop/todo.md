@@ -1,28 +1,28 @@
 # Task List: P-20261221-01-pediatrics-ve-clinical-record-desktop
 
 **Plan:** [plan.md](plan.md)
-**Plan status:** Approved (bloqueado hasta aceptación de `C04` en `nightingale-api`)
+**Plan status:** In progress (`T02`)
 **Updated:** 2026-12-21
 
-**Hard prerequisite:** `nightingale-api/tasks/P-20261221-01-pediatrics-ve-clinical-record-api` **`C04` accepted** and official `api-v1` bundle exported.
+**Hard prerequisite (met 2026-12-21):** `nightingale-api/tasks/P-20261221-01-pediatrics-ve-clinical-record-api` **`C04` accepted** and official `api-v1` bundle exported (`211 paths, 452 HTTP schemas, 174 batch actions`).
 
 ---
 
 ## T01: Import official `api-v1` contract and add SQLite `0033` + Rust `patients`/`sync` VE fields
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Import the exported `api-v1` bundle from `nightingale-api` without hand-editing generated JSON, update `sync::contract_tests`, and add SQLite migration `0033_patients_ve_legal_fields.sql` plus Rust `patients`/`sync` support for `school_id`, `birth_certificate`, `home_address`, and server-assigned `medical_record_number` (nullable locally until server acceptance).
 
 **Acceptance criteria:**
-- [ ] `docs/contracts/api-v1/` matches upstream manifest byte-for-byte and `sync::contract_tests` passes.
-- [ ] Migration `0033` upgrades cleanly from `user_version = 32` without losing existing patient or identifier records.
-- [ ] Offline `RegisterPatient` saves cleanly with `medical_record_number = None` and populates after sync acceptance.
+- [x] `docs/contracts/api-v1/` matches upstream manifest byte-for-byte and `sync::contract_tests` passes.
+- [x] Migration `0033` upgrades cleanly from `user_version = 32` without losing existing patient or identifier records.
+- [x] Offline `RegisterPatient` saves cleanly with `medical_record_number = None` and populates after sync acceptance.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked sync::contract_tests'`
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked patients'`
-- [ ] Manual check: verify camelCase IPC DTO serialization for `schoolId`, `birthCertificate`, `homeAddress`, and nullable `medicalRecordNumber`
+- [x] Focused tests: `cmd /c 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked sync::contract_tests'` (20 passed)
+- [x] Build or broader check: `cmd /c 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked patients'` (81 passed; updated `appointments::repository_tests` 6 passed, `scheduling::repository_tests` 4 passed, `vademecum::contract_tests` 6 passed, `platform::sqlite` 27 passed)
+- [x] Manual check: verify camelCase IPC DTO serialization for `schoolId`, `birthCertificate`, `homeAddress`, and nullable `medicalRecordNumber` (verified by `ve_legal_fields_school_id_birth_certificate_mrn_and_contact_restriction` & `lopnna_minor_with_own_document_still_requires_active_responsible_contact`)
 
 **Dependencies:** `nightingale-api/P-20261221-01-pediatrics-ve-clinical-record-api` `C04` accepted
 
@@ -39,7 +39,7 @@
 
 ## T02: Add SQLite `0034` + Rust `clinical_records`/`clinical_documents`/`sync` (incl. LOPNNA redaction tombstone)
 
-**Status:** Todo
+**Status:** In progress
 
 **Description:** Add SQLite migration `0034_pediatrics_ve_clinical.sql` and update Rust `clinical_records`, `clinical_documents`, and `sync` models/DAOs/projectors for: extended perinatal fields, new `AntecedentCategory` values, allergy `reaction_severity`, medication `medication_category`, orthogonal `encounter_kind` + `informant_contact_id` + ICE/SOCRATES, `pediatric_physical_exams`, `pediatric_adolescent_assessments` (`tannerTesticularVolumeMl` + 7 `headsss*` fields), `is_adolescent_confidential`, `VAC`, `dose_basis_mode`, and **processing confidential `remove` events from the `owner` sync audience on assistant devices**.
 

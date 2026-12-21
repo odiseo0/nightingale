@@ -81,7 +81,7 @@ fn full_clinical_perms() -> serde_json::Value {
 fn seed_patient(conn: &rusqlite::Connection, birth_date: &str) {
     let sc = scope();
     conn.execute(
-        "INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Ped Patient',?5,NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+        "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Ped Patient',?5,NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
         params![sc.account_id.as_str(), sc.user_id.as_str(), sc.device_id.as_str(), PATIENT, birth_date],
     )
     .unwrap();

@@ -106,6 +106,8 @@ pub struct RegisterPatientRequest {
     #[serde(default, deserialize_with = "change")]
     pub phone: Option<Option<String>>,
     #[serde(default, deserialize_with = "change")]
+    pub home_address: Option<Option<String>>,
+    #[serde(default, deserialize_with = "change")]
     pub identification_basis: Option<Option<String>>,
     #[serde(default)]
     pub identifiers: Option<Vec<IdentifierInputRequest>>,
@@ -126,6 +128,7 @@ pub(crate) fn data(request: &RegisterPatientRequest) -> Result<ProfileData> {
             request.phone_code.clone().flatten(),
             request.phone.clone().flatten(),
         )?,
+        home_address: request.home_address.clone().flatten(),
         identification_basis,
     })
 }
@@ -141,6 +144,8 @@ pub struct PatientPatchRequest {
     pub phone_code: Option<Option<String>>,
     #[serde(default, deserialize_with = "change")]
     pub phone: Option<Option<String>>,
+    #[serde(default, deserialize_with = "change")]
+    pub home_address: Option<Option<String>>,
     #[serde(default, deserialize_with = "change")]
     pub identification_basis: Option<Option<String>>,
 }
@@ -168,6 +173,7 @@ impl TryFrom<PatientPatchRequest> for ProfilePatch {
             birth_date: field(value.birth_date),
             phone_code: field(value.phone_code),
             phone: field(value.phone),
+            home_address: field(value.home_address),
             identification_basis,
         })
     }

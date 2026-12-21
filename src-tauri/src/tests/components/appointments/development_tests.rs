@@ -236,6 +236,7 @@ fn manual_t25_appointments_with_real_api() {
                             "4240000000".into(),
                         )
                         .unwrap()),
+                        home_address: None,
                         identification_basis: Some(
                             crate::components::patients::domain::IdentificationBasis::OwnDocument,
                         ),

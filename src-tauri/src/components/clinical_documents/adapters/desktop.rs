@@ -5,13 +5,14 @@ use super::{
             ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
             ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
             CreateInformedConsentDraftInput, CreateParentGuidanceDraftInput,
-            CreatePrescriptionDraftInput, DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
+            CreatePrescriptionDraftInput, CreateVaccinationCertificateDraftInput,
+            DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
             DocumentGrantIssued, DocumentListFilter, DocumentMutationStatus, DocumentRefreshStatus,
             DownloadedDocumentArtifact, EmitClinicalDocumentInput, OnlineDocumentMutationResult,
             OpenedDocumentArtifact, Result, SupersedeClinicalDocumentInput,
             UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput,
             UpdateParentGuidanceDraftInput, UpdatePrescriptionDraftInput,
-            VoidClinicalDocumentInput,
+            UpdateVaccinationCertificateDraftInput, VoidClinicalDocumentInput,
         },
     },
     online::{OnlineClinicalDocuments, remote_error},
@@ -232,6 +233,42 @@ pub fn update_parent_guidance_draft(
     let mut connection = lock_db(&database)?;
     let access = load_local_access(&connection)?;
     drafts::update_parent_guidance_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        document_id,
+        base,
+        input,
+    )
+}
+
+pub fn create_vaccination_certificate_draft(
+    app: &AppHandle,
+    input: &CreateVaccinationCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::create_vaccination_certificate_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        input,
+    )
+}
+
+pub fn update_vaccination_certificate_draft(
+    app: &AppHandle,
+    document_id: &str,
+    base: &drafts::DraftEditBase,
+    input: &UpdateVaccinationCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::update_vaccination_certificate_draft(
         &mut connection,
         &access,
         &UuidV7Generator,

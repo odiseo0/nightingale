@@ -20,7 +20,7 @@ const PATIENT: &str = "019a1234-0000-7000-8000-000000000011";
 const PROFESSIONAL: &str = "019a1234-0000-7000-8000-000000000012";
 
 fn seed(connection: &Connection) {
-    connection.execute("INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Synthetic patient','2000-02-29',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),PATIENT]).unwrap();
+    connection.execute("INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Synthetic patient','2000-02-29',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",params![scope().account_id.as_str(),scope().user_id.as_str(),scope().device_id.as_str(),PATIENT]).unwrap();
 }
 fn saved(outcome: MutationOutcome) -> String {
     let MutationOutcome::Saved { operation_id } = outcome else {

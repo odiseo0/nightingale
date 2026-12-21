@@ -42,6 +42,8 @@ fn profile() -> ProfileRecord {
         birth_date: Some("2018-02-28".into()),
         phone_code: None,
         phone: None,
+        home_address: None,
+        medical_record_number: None,
         identification_basis: Some("minor_without_document".into()),
         completion_status: "draft".into(),
         status: "active".into(),

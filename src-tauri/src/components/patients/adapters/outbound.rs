@@ -34,6 +34,8 @@ pub struct ProfileRecord {
     pub birth_date: Option<String>,
     pub phone_code: Option<String>,
     pub phone: Option<String>,
+    pub home_address: Option<String>,
+    pub medical_record_number: Option<String>,
     pub identification_basis: Option<String>,
     pub completion_status: String,
     pub status: String,
@@ -46,7 +48,7 @@ pub fn read_profiles(
     connection: &Connection,
     scope: &OperationContext,
 ) -> rusqlite::Result<Vec<ProfileRecord>> {
-    let mut query = connection.prepare("SELECT patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version FROM patient_profile_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY patient_id")?;
+    let mut query = connection.prepare("SELECT patient_id,full_name,birth_date,phone_code,phone,home_address,medical_record_number,identification_basis,completion_status,status,created_at,updated_at,version FROM patient_profile_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY patient_id")?;
     query
         .query_map(
             params![
@@ -61,12 +63,14 @@ pub fn read_profiles(
                     birth_date: row.get(2)?,
                     phone_code: row.get(3)?,
                     phone: row.get(4)?,
-                    identification_basis: row.get(5)?,
-                    completion_status: row.get(6)?,
-                    status: row.get(7)?,
-                    created_at: row.get(8)?,
-                    updated_at: row.get(9)?,
-                    version: row.get(10)?,
+                    home_address: row.get(5)?,
+                    medical_record_number: row.get(6)?,
+                    identification_basis: row.get(7)?,
+                    completion_status: row.get(8)?,
+                    status: row.get(9)?,
+                    created_at: row.get(10)?,
+                    updated_at: row.get(11)?,
+                    version: row.get(12)?,
                 })
             },
         )?
@@ -78,7 +82,7 @@ pub fn save_profiles(
     scope: &OperationContext,
     record: &ProfileRecord,
 ) -> rusqlite::Result<()> {
-    transaction.execute("INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14) ON CONFLICT(account_id,user_id,device_id,patient_id) DO UPDATE SET full_name=excluded.full_name,birth_date=excluded.birth_date,phone_code=excluded.phone_code,phone=excluded.phone,identification_basis=excluded.identification_basis,completion_status=excluded.completion_status,status=excluded.status,created_at=excluded.created_at,updated_at=excluded.updated_at,version=excluded.version WHERE excluded.version > patient_profile_view.version",
+    transaction.execute("INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,home_address,medical_record_number,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16) ON CONFLICT(account_id,user_id,device_id,patient_id) DO UPDATE SET full_name=excluded.full_name,birth_date=excluded.birth_date,phone_code=excluded.phone_code,phone=excluded.phone,home_address=excluded.home_address,medical_record_number=excluded.medical_record_number,identification_basis=excluded.identification_basis,completion_status=excluded.completion_status,status=excluded.status,created_at=excluded.created_at,updated_at=excluded.updated_at,version=excluded.version WHERE excluded.version > patient_profile_view.version",
         params![
             scope.account_id.as_str(),
             scope.user_id.as_str(),
@@ -87,9 +91,13 @@ pub fn save_profiles(
             record.full_name,
             record.birth_date,
             record.phone_code,
-            record.phone, record.identification_basis,
+            record.phone,
+            record.home_address,
+            record.medical_record_number,
+            record.identification_basis,
             record.completion_status,
-            record.status, record.created_at,
+            record.status,
+            record.created_at,
             record.updated_at,
             record.version
         ])?;
@@ -435,6 +443,8 @@ fn new_profile(patient_id: String, data: &ProfileData) -> app::ProfileState {
         birth_date: data.birth_date.clone(),
         phone_code: data.phone.as_ref().map(|p| p.code().into()),
         phone: data.phone.as_ref().map(|p| p.number().into()),
+        home_address: data.home_address.clone(),
+        medical_record_number: None,
         identification_basis: data.identification_basis.map(|v| v.as_str().into()),
         completion_status: "draft".into(),
         status: "active".into(),
@@ -448,6 +458,8 @@ fn profile_state(record: ProfileRecord) -> app::ProfileState {
         birth_date: record.birth_date,
         phone_code: record.phone_code,
         phone: record.phone,
+        home_address: record.home_address,
+        medical_record_number: record.medical_record_number,
         identification_basis: record.identification_basis,
         completion_status: record.completion_status,
         status: record.status,
@@ -512,7 +524,7 @@ fn profile_rows(
     }
 
     for local in intents::profile_changes(c, s)? {
-        let state: app::ProfileState = serde_json::from_str(&local.draft)
+        let mut state: app::ProfileState = serde_json::from_str(&local.draft)
             .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
         let accepted_version = rows
             .get(&state.patient_id)
@@ -524,6 +536,14 @@ fn profile_rows(
                 provisional: None,
                 operations: vec![],
             });
+        if state.medical_record_number.is_none()
+            && let Some(mrn) = row
+                .accepted
+                .as_ref()
+                .and_then(|a| a.state.medical_record_number.clone())
+        {
+            state.medical_record_number = Some(mrn);
+        }
         row.operations.push(operation_view(c, s, &local)?);
         if !intents::confirmed(c, s, accepted_version, &local)? {
             row.provisional = Some(app::Provisional {
@@ -588,6 +608,7 @@ fn profile_data(state: &app::ProfileState) -> app::Result<ProfileData> {
             state.phone_code.clone(),
             state.phone.clone(),
         )?,
+        home_address: state.home_address.clone(),
         identification_basis: state
             .identification_basis
             .as_deref()
@@ -605,6 +626,7 @@ fn patch_payload(patch: &super::super::domain::ProfilePatch) -> Value {
         ("birthDate", &patch.birth_date),
         ("phoneCode", &patch.phone_code),
         ("phone", &patch.phone),
+        ("homeAddress", &patch.home_address),
     ] {
         match change {
             FieldChange::Keep => {}
@@ -664,6 +686,9 @@ fn prepare_change(
             canonical_uuid_v7(&id)?;
             let state = new_profile(id.clone(), profile);
             let mut payload = json!({"fullName":state.full_name,"birthDate":state.birth_date,"phoneCode":state.phone_code,"phone":state.phone,"identificationBasis":state.identification_basis});
+            if let Some(address) = &state.home_address {
+                payload["homeAddress"] = json!(address);
+            }
 
             if !identifiers.is_empty() {
                 let documents: Vec<_>=identifiers.iter().map(|d| { let id=ids.new_id().to_string(); canonical_uuid_v7(&id)?; Ok(json!({"id":id,"issuingCountry":d.issuing_country(),"documentType":d.document_type().as_str(),"documentNumber":d.number()})) }).collect::<app::Result<_>>()?;
@@ -707,6 +732,7 @@ fn prepare_change(
             state.birth_date = profile.birth_date;
             state.phone_code = profile.phone_code;
             state.phone = profile.phone;
+            state.home_address = profile.home_address;
             state.identification_basis = profile.identification_basis;
             patch_payload(&patch)
         }
@@ -819,7 +845,12 @@ impl app::PatientRepository for SqlitePatientRepository<'_> {
                             .completion_status
                             .is_none_or(|v| state.completion_status == v.as_str())
                         && (q.is_empty()
-                            || [&state.full_name, &state.phone_code, &state.phone]
+                            || [
+                                &state.full_name,
+                                &state.phone_code,
+                                &state.phone,
+                                &state.medical_record_number,
+                            ]
                                 .into_iter()
                                 .flatten()
                                 .any(|v| v.to_lowercase().contains(&q))

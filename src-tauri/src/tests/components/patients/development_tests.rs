@@ -246,6 +246,7 @@ fn manual_p17_responsible_contact_flow_with_two_devices() {
                     full_name: Some(format!("development-minor-{}", uuid::Uuid::now_v7())),
                     birth_date: Some("2018-02-28".into()),
                     phone: None,
+                    home_address: None,
                     identification_basis: Some(IdentificationBasis::MinorWithoutDocument),
                 })
                 .unwrap();

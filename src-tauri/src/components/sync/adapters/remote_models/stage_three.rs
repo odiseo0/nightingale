@@ -21,6 +21,15 @@ pub enum MedicationReviewStatus {
     Reviewed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MedicationCategory {
+    Prescription,
+    Otc,
+    HerbalSupplement,
+    Unknown,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeclaredMedicationResponse {
@@ -46,6 +55,8 @@ pub struct DeclaredMedicationResponse {
     pub end_date: Option<String>,
     #[serde(default)]
     pub frequency_description: Option<String>,
+    #[serde(default)]
+    pub medication_category: Option<MedicationCategory>,
     #[serde(default)]
     pub prescriber_name: Option<String>,
     #[serde(default)]
@@ -897,6 +908,216 @@ pub struct PediatricDentalPreventiveResponse {
     pub notes: Option<String>,
     pub record_status: RecordStatus,
     #[serde(default)]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn opt_decimal_f64<'de, D>(deserializer: D) -> std::result::Result<Option<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value: Option<serde_json::Value> = Option::deserialize(deserializer)?;
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Number(n)) => n
+            .as_f64()
+            .ok_or_else(|| serde::de::Error::custom("número inválido"))
+            .map(Some),
+        Some(serde_json::Value::String(s)) => s
+            .trim()
+            .parse::<f64>()
+            .map(Some)
+            .map_err(|_| serde::de::Error::custom("decimal inválido")),
+        Some(_) => Err(serde::de::Error::custom("tipo decimal inválido")),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PhysicalExamAgeStage {
+    #[serde(rename = "newborn_0_2m")]
+    Newborn0_2m,
+    #[serde(rename = "infant_2_24m")]
+    Infant2_24m,
+    #[serde(rename = "preschool_2_5y")]
+    Preschool2_5y,
+    #[serde(rename = "school_6_11y")]
+    School6_11y,
+    #[serde(rename = "adolescent_12_18y")]
+    Adolescent12_18y,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SystemExamStatus {
+    #[default]
+    NotExamined,
+    Normal,
+    Abnormal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnteriorFontanelleStatus {
+    #[default]
+    NotExamined,
+    Normotensive,
+    Bulging,
+    Sunken,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrtolaniBarlowStatus {
+    #[default]
+    NotExamined,
+    Negative,
+    PositiveRight,
+    PositiveLeft,
+    PositiveBilateral,
+    NotApplicable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeningealSignsStatus {
+    #[default]
+    NotExamined,
+    Absent,
+    Present,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrimitiveReflexStatus {
+    #[default]
+    NotExamined,
+    PresentSymmetric,
+    Asymmetric,
+    Absent,
+    NotApplicable,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricPhysicalExamResponse {
+    pub exam_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    pub examined_at: String,
+    #[serde(default)]
+    pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub age_stage: Option<PhysicalExamAgeStage>,
+    #[serde(default)]
+    pub general_appearance_status: SystemExamStatus,
+    #[serde(default)]
+    pub general_appearance_note: Option<String>,
+    #[serde(default)]
+    pub skin_status: SystemExamStatus,
+    #[serde(default)]
+    pub skin_note: Option<String>,
+    #[serde(default)]
+    pub head_ent_status: SystemExamStatus,
+    #[serde(default)]
+    pub head_ent_note: Option<String>,
+    #[serde(default)]
+    pub cardiopulmonary_status: SystemExamStatus,
+    #[serde(default)]
+    pub cardiopulmonary_note: Option<String>,
+    #[serde(default)]
+    pub abdomen_status: SystemExamStatus,
+    #[serde(default)]
+    pub abdomen_note: Option<String>,
+    #[serde(default)]
+    pub genitourinary_status: SystemExamStatus,
+    #[serde(default)]
+    pub genitourinary_note: Option<String>,
+    #[serde(default)]
+    pub musculoskeletal_status: SystemExamStatus,
+    #[serde(default)]
+    pub musculoskeletal_note: Option<String>,
+    #[serde(default)]
+    pub neurological_status: SystemExamStatus,
+    #[serde(default)]
+    pub neurological_note: Option<String>,
+    #[serde(default)]
+    pub anterior_fontanelle_status: AnteriorFontanelleStatus,
+    #[serde(default)]
+    pub ortolani_barlow_status: OrtolaniBarlowStatus,
+    #[serde(default)]
+    pub meningeal_signs_status: MeningealSignsStatus,
+    #[serde(default)]
+    pub reflex_rooting_status: PrimitiveReflexStatus,
+    #[serde(default)]
+    pub reflex_sucking_status: PrimitiveReflexStatus,
+    #[serde(default)]
+    pub reflex_moro_status: PrimitiveReflexStatus,
+    #[serde(default)]
+    pub reflex_palmar_grasp_status: PrimitiveReflexStatus,
+    #[serde(default)]
+    pub summary_notes: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PediatricAdolescentAssessmentResponse {
+    pub assessment_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    pub assessed_at: String,
+    #[serde(default)]
+    pub captured_at_local: Option<String>,
+    #[serde(default = "default_true")]
+    pub is_confidential: bool,
+    #[serde(default)]
+    pub tanner_breast_genital: Option<i64>,
+    #[serde(default)]
+    pub tanner_pubic_hair: Option<i64>,
+    #[serde(default)]
+    pub tanner_testicular_volume_ml: Option<i64>,
+    #[serde(default, deserialize_with = "opt_decimal_f64")]
+    pub thelarche_age_years: Option<f64>,
+    #[serde(default, deserialize_with = "opt_decimal_f64")]
+    pub pubarche_age_years: Option<f64>,
+    #[serde(default, deserialize_with = "opt_decimal_f64")]
+    pub menarche_age_years: Option<f64>,
+    #[serde(default)]
+    pub last_menstrual_period_date: Option<String>,
+    #[serde(default)]
+    pub menstrual_cycle_notes: Option<String>,
+    #[serde(default)]
+    pub headsss_home: Option<String>,
+    #[serde(default)]
+    pub headsss_education: Option<String>,
+    #[serde(default)]
+    pub headsss_activities: Option<String>,
+    #[serde(default)]
+    pub headsss_drugs: Option<String>,
+    #[serde(default)]
+    pub headsss_sexuality: Option<String>,
+    #[serde(default)]
+    pub headsss_suicide_mood: Option<String>,
+    #[serde(default)]
+    pub headsss_safety: Option<String>,
+    #[serde(default)]
+    pub summary_notes: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,
     pub created_at: String,
     pub updated_at: String,

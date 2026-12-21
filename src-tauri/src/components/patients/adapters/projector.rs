@@ -2,7 +2,8 @@
 //! never writes local intentions or performs network work.
 //! https://www.sqlite.org/lang_upsert.html (version guards keep newer rows).
 use super::super::domain::{
-    Document, DocumentType, Phone, RelationshipKind, parse_date, validate_name, validate_validity,
+    Document, DocumentType, Phone, RelationshipKind, parse_date, validate_home_address,
+    validate_name, validate_validity,
 };
 use super::outbound::{
     ContactRecord, IdentifierRecord, ProfileRecord, RelationshipRecord, save_contacts,
@@ -11,7 +12,7 @@ use super::outbound::{
 use crate::{
     components::sync::{
         adapters::remote_models::{
-            AccountResponseStatus, PatientIdentifierResponseDocumentType,
+            AccountResponseStatus, ContactDocumentType, PatientIdentifierResponseDocumentType,
             PatientIdentifierResponseVerificationStatus, PatientProfileResponseIdentificationBasis,
             ProjectionId, RelationshipResponseRelationshipKind,
             RelationshipResponseRepresentationStatus, RemoteState,
@@ -67,6 +68,10 @@ fn profile(
         parse_date(date)?;
     }
 
+    if let Some(address) = &v.home_address {
+        validate_home_address(address)?;
+    }
+
     let phone = Phone::optional(v.phone_code.clone(), v.phone.clone())?;
     let basis = v
         .identification_basis
@@ -85,6 +90,8 @@ fn profile(
         birth_date: v.birth_date.clone(),
         phone_code: phone.as_ref().map(|p| p.code().into()),
         phone: phone.as_ref().map(|p| p.number().into()),
+        home_address: v.home_address.clone(),
+        medical_record_number: v.medical_record_number.clone(),
         identification_basis: basis,
         completion_status: match v.completion_status {
             crate::components::sync::adapters::remote_models::PatientProfileResponseCompletionStatus::Draft => "draft",
@@ -104,6 +111,8 @@ fn identifier(
     let kind = match v.document_type {
         PatientIdentifierResponseDocumentType::NationalId => DocumentType::NationalId,
         PatientIdentifierResponseDocumentType::Passport => DocumentType::Passport,
+        PatientIdentifierResponseDocumentType::SchoolId => DocumentType::SchoolId,
+        PatientIdentifierResponseDocumentType::BirthCertificate => DocumentType::BirthCertificate,
     };
     // Reuse domain rules: country code and non-empty number stay intact.
     Document::new(v.issuing_country.clone(), kind, v.document_number.clone())?;
@@ -134,8 +143,8 @@ fn contact(
     let document = Document::optional(
         v.issuing_country.clone(),
         v.document_type.as_ref().map(|v| match v {
-            PatientIdentifierResponseDocumentType::NationalId => DocumentType::NationalId,
-            PatientIdentifierResponseDocumentType::Passport => DocumentType::Passport,
+            ContactDocumentType::NationalId => DocumentType::NationalId,
+            ContactDocumentType::Passport => DocumentType::Passport,
         }),
         v.document_number.clone(),
     )?;

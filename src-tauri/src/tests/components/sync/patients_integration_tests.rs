@@ -118,6 +118,7 @@ fn offline_register_responsible_cycle_conflict_remove_and_snapshot_over_http() {
                     full_name: Some("Menor offline".into()),
                     birth_date: Some("2018-02-28".into()),
                     phone: None,
+                    home_address: None,
                     identification_basis: Some(
                         crate::components::patients::domain::IdentificationBasis::MinorWithoutDocument,
                     ),

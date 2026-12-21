@@ -34,6 +34,12 @@ pub struct PediatricDevelopmentAssessment {
     pub regression_notes: Option<String>,
     pub summary_notes: Option<String>,
     pub red_flag_signal: Option<String>,
+    #[serde(default)]
+    pub milestones_achieved_codes: Vec<String>,
+    #[serde(default)]
+    pub milestones_pending_codes: Vec<String>,
+    #[serde(default)]
+    pub executive_function_notes: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,
@@ -71,6 +77,12 @@ pub struct NewPediatricDevelopmentAssessment {
     pub regression_detected: bool,
     pub regression_notes: Option<String>,
     pub summary_notes: Option<String>,
+    #[serde(default)]
+    pub milestones_achieved_codes: Vec<String>,
+    #[serde(default)]
+    pub milestones_pending_codes: Vec<String>,
+    #[serde(default)]
+    pub executive_function_notes: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -113,6 +125,34 @@ fn validate_text_len(value: Option<&str>, max_len: usize) -> Result<()> {
     Ok(())
 }
 
+fn validate_milestone_codes(achieved: &[String], pending: &[String]) -> Result<()> {
+    use std::collections::HashSet;
+    if achieved.len() > 200 || pending.len() > 200 {
+        return Err(ClinicalError::validation());
+    }
+    let mut seen_achieved = HashSet::new();
+    for code in achieved {
+        let trimmed = code.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 64 || trimmed != code {
+            return Err(ClinicalError::validation());
+        }
+        if !seen_achieved.insert(trimmed) {
+            return Err(ClinicalError::validation());
+        }
+    }
+    let mut seen_pending = HashSet::new();
+    for code in pending {
+        let trimmed = code.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 64 || trimmed != code {
+            return Err(ClinicalError::validation());
+        }
+        if !seen_pending.insert(trimmed) || seen_achieved.contains(trimmed) {
+            return Err(ClinicalError::validation());
+        }
+    }
+    Ok(())
+}
+
 fn validate_development(assessment: &PediatricDevelopmentAssessment) -> Result<()> {
     validate_instant(&assessment.assessed_at)?;
     if !(0..=240).contains(&assessment.age_months_at_assessment) {
@@ -120,6 +160,11 @@ fn validate_development(assessment: &PediatricDevelopmentAssessment) -> Result<(
     }
     validate_text_len(assessment.regression_notes.as_deref(), 1000)?;
     validate_text_len(assessment.summary_notes.as_deref(), 2000)?;
+    validate_text_len(assessment.executive_function_notes.as_deref(), 2000)?;
+    validate_milestone_codes(
+        &assessment.milestones_achieved_codes,
+        &assessment.milestones_pending_codes,
+    )?;
     validate_text_len(assessment.correction_reason.as_deref(), 500)?;
     Ok(())
 }
@@ -258,6 +303,9 @@ fn development_payload(item: &PediatricDevelopmentAssessment) -> Value {
         "regressionDetected": item.regression_detected,
         "regressionNotes": item.regression_notes,
         "summaryNotes": item.summary_notes,
+        "milestonesAchievedCodes": item.milestones_achieved_codes,
+        "milestonesPendingCodes": item.milestones_pending_codes,
+        "executiveFunctionNotes": item.executive_function_notes,
     })
 }
 
@@ -348,6 +396,9 @@ impl ClinicalRecords<'_> {
             regression_notes: input.regression_notes,
             summary_notes: input.summary_notes,
             red_flag_signal: red_flag_signal(input.regression_detected),
+            milestones_achieved_codes: input.milestones_achieved_codes,
+            milestones_pending_codes: input.milestones_pending_codes,
+            executive_function_notes: input.executive_function_notes,
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
@@ -402,6 +453,9 @@ impl ClinicalRecords<'_> {
                 "regressionDetected",
                 "regressionNotes",
                 "summaryNotes",
+                "milestonesAchievedCodes",
+                "milestonesPendingCodes",
+                "executiveFunctionNotes",
                 "correctionReason",
             ],
             &[
@@ -714,7 +768,7 @@ mod tests {
         let (scope, rw_access) = test_access("read_write");
         let patient = "019a1234-0000-7000-8000-000000000011";
         conn.execute(
-            "INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Child','2024-12-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Child','2024-12-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
             rusqlite::params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), patient],
         )
         .unwrap();

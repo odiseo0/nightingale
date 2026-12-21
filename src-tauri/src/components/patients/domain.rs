@@ -50,7 +50,18 @@ patient_value!(CompletionStatus { Draft => "draft", Complete => "complete" });
 patient_value!(IdentificationBasis {
     OwnDocument => "own_document", MinorWithoutDocument => "minor_without_document"
 });
-patient_value!(DocumentType { NationalId => "national_id", Passport => "passport" });
+patient_value!(DocumentType {
+    NationalId => "national_id",
+    Passport => "passport",
+    SchoolId => "school_id",
+    BirthCertificate => "birth_certificate"
+});
+
+impl DocumentType {
+    pub fn allowed_for_contact(self) -> bool {
+        matches!(self, Self::NationalId | Self::Passport)
+    }
+}
 patient_value!(RelationshipKind {
     Mother => "mother", Father => "father", Guardian => "guardian", Other => "other"
 });
@@ -78,6 +89,16 @@ pub fn validate_name(value: &str) -> Result<()> {
     if value.trim().is_empty() {
         return Err(NightingaleError::validation(
             "el nombre no puede estar vacío",
+        ));
+    }
+
+    Ok(())
+}
+
+pub fn validate_home_address(value: &str) -> Result<()> {
+    if value.trim().is_empty() || value.chars().count() > 500 {
+        return Err(NightingaleError::validation(
+            "el domicilio debe tener entre 1 y 500 caracteres",
         ));
     }
 
@@ -125,7 +146,14 @@ impl Document {
     ) -> Result<Option<Self>> {
         match (country, kind, number) {
             (None, None, None) => Ok(None),
-            (Some(country), Some(kind), Some(number)) => Self::new(country, kind, number).map(Some),
+            (Some(country), Some(kind), Some(number)) => {
+                if !kind.allowed_for_contact() {
+                    return Err(NightingaleError::validation(
+                        "tipo de documento inválido para contacto",
+                    ));
+                }
+                Self::new(country, kind, number).map(Some)
+            }
             _ => Err(NightingaleError::validation(
                 "documento de contacto incompleto",
             )),
@@ -219,6 +247,7 @@ pub struct ProfileData {
     pub full_name: Option<String>,
     pub birth_date: Option<String>,
     pub phone: Option<Phone>,
+    pub home_address: Option<String>,
     pub identification_basis: Option<IdentificationBasis>,
 }
 
@@ -232,7 +261,29 @@ impl ProfileData {
             parse_date(date)?;
         }
 
+        if let Some(address) = &self.home_address {
+            validate_home_address(address)?;
+        }
+
         Ok(())
+    }
+
+    pub fn is_minor_on(&self, day: NaiveDate) -> bool {
+        use chrono::Datelike;
+
+        let Some(birth_str) = self.birth_date.as_deref() else {
+            return false;
+        };
+        let Ok(birth) = parse_date(birth_str) else {
+            return false;
+        };
+        if birth > day {
+            return false;
+        }
+        let age = day.year()
+            - birth.year()
+            - i32::from((day.month(), day.day()) < (birth.month(), birth.day()));
+        age < 18
     }
 
     /// Administrative readiness now. Appointment age rules belong to appointments.
@@ -249,6 +300,20 @@ impl ProfileData {
                 }
                 None => false,
             }
+    }
+
+    /// LOPNNA <18 rule (D48): every minor requires an active responsible contact
+    /// with phone even when holding own_document (national_id, school_id, birth_certificate).
+    pub fn meets_completion_on(
+        &self,
+        day: NaiveDate,
+        has_own_document: bool,
+        has_responsible_phone: bool,
+    ) -> bool {
+        if self.is_minor_on(day) && !has_responsible_phone {
+            return false;
+        }
+        self.meets_completion(has_own_document, has_responsible_phone)
     }
 }
 
@@ -439,6 +504,7 @@ pub struct ProfilePatch {
     pub birth_date: FieldChange<String>,
     pub phone_code: FieldChange<String>,
     pub phone: FieldChange<String>,
+    pub home_address: FieldChange<String>,
     pub identification_basis: FieldChange<IdentificationBasis>,
 }
 
@@ -456,6 +522,7 @@ impl ProfilePatch {
             full_name: self.full_name.apply(&current.full_name),
             birth_date: self.birth_date.apply(&current.birth_date),
             phone: Phone::optional(self.phone_code.apply(&code), self.phone.apply(&number))?,
+            home_address: self.home_address.apply(&current.home_address),
             identification_basis: self
                 .identification_basis
                 .apply(&current.identification_basis),
@@ -572,6 +639,7 @@ mod tests {
             birth_date: Some("2018-02-28".into()),
             identification_basis: Some(IdentificationBasis::MinorWithoutDocument),
             phone: None,
+            home_address: None,
         };
         assert!(minor.validate().is_ok());
         assert!(

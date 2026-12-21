@@ -600,7 +600,7 @@ fn one_time_issuance_is_not_repeated_after_lost_response_or_secret_write_failure
         let registration = DeviceRegistration {
             device_name: "Equipo de prueba".into(),
             client_version: "0.1.0".into(),
-            local_schema_version: 32,
+            local_schema_version: 34,
         };
         let oidc = Secret::new(OIDC_TOKEN.into()).unwrap();
 
@@ -893,7 +893,7 @@ fn manual_c02_activation_and_local_logout() {
                 password,
                 device_name: "Nightingale manual C02".into(),
                 client_version: config.client_version().into(),
-                local_schema_version: 32,
+                local_schema_version: 34,
             })
             .await
             .unwrap()

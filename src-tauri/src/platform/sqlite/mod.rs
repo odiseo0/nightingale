@@ -176,6 +176,16 @@ const MIGRATIONS: &[Migration] = &[
         name: "0032_account_onboarding_preference",
         sql: include_str!("../../../migrations/0032_account_onboarding_preference.sql"),
     },
+    Migration {
+        version: 33,
+        name: "0033_patients_ve_legal_fields",
+        sql: include_str!("../../../migrations/0033_patients_ve_legal_fields.sql"),
+    },
+    Migration {
+        version: 34,
+        name: "0034_pediatrics_ve_clinical",
+        sql: include_str!("../../../migrations/0034_pediatrics_ve_clinical.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -1327,7 +1337,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            32
+            MIGRATIONS.len() as i64
         );
         assert_eq!(
             connection
@@ -1363,6 +1373,225 @@ INVALID SQL;",
                 )
                 .is_err()
         );
+        assert_eq!(
+            connection
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+    }
+
+    #[test]
+    fn patients_ve_legal_fields_migration_upgrades_from_32_preserving_rows() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..32]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version)
+                 VALUES ('a','u','d','p1','Paciente previo','2018-05-01','+58','4120000000','minor_without_document','draft','active',NULL,NULL,1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO patient_identifier_view (account_id,user_id,device_id,identifier_id,patient_id,issuing_country,document_type,document_number,verification_status,created_at,updated_at,version)
+                 VALUES ('a','u','d','i1','p1','VE','national_id','V-001','declared',NULL,NULL,1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO patient_local (account_id,user_id,device_id,operation_id,entity_type,patient_id,identifier_id,contact_person_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at)
+                 VALUES ('a','u','d','op1','patient_profile','p1',NULL,NULL,'RegisterPatient',0,NULL,'[]','{}','{\"patientId\":\"p1\",\"completionStatus\":\"draft\",\"status\":\"active\"}',1)",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            34
+        );
+        let (name, home_address, mrn): (String, Option<String>, Option<String>) = connection
+            .query_row(
+                "SELECT full_name, home_address, medical_record_number FROM patient_profile_view WHERE patient_id='p1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(name, "Paciente previo");
+        assert!(home_address.is_none());
+        assert!(mrn.is_none());
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT count(*) FROM patient_local WHERE operation_id='op1'",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            1
+        );
+        // Existing identifier preserved and new VE document types accepted.
+        assert_eq!(
+            connection
+                .query_row(
+                    "SELECT document_number FROM patient_identifier_view WHERE identifier_id='i1'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            "V-001"
+        );
+        connection
+            .execute(
+                "INSERT INTO patient_identifier_view (account_id,user_id,device_id,identifier_id,patient_id,issuing_country,document_type,document_number,verification_status,created_at,updated_at,version)
+                 VALUES ('a','u','d','i2','p1','VE','school_id','11800123456','declared',NULL,NULL,1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO patient_identifier_view (account_id,user_id,device_id,identifier_id,patient_id,issuing_country,document_type,document_number,verification_status,created_at,updated_at,version)
+                 VALUES ('a','u','d','i3','p1','VE','birth_certificate','EV-25-0001','declared',NULL,NULL,1)",
+                [],
+            )
+            .unwrap();
+        assert!(
+            connection
+                .execute(
+                    "INSERT INTO patient_identifier_view (account_id,user_id,device_id,identifier_id,patient_id,issuing_country,document_type,document_number,verification_status,created_at,updated_at,version)
+                     VALUES ('a','u','d','i4','p1','VE','unknown_doc','X-1','declared',NULL,NULL,1)",
+                    [],
+                )
+                .is_err()
+        );
+        // home_address and medical_record_number constraints.
+        connection
+            .execute(
+                "UPDATE patient_profile_view SET home_address='Av. Francisco de Miranda, Caracas', medical_record_number='HC-000001' WHERE patient_id='p1'",
+                [],
+            )
+            .unwrap();
+        assert!(
+            connection
+                .execute(
+                    "UPDATE patient_profile_view SET home_address='   ' WHERE patient_id='p1'",
+                    [],
+                )
+                .is_err()
+        );
+        let too_long = "x".repeat(501);
+        assert!(
+            connection
+                .execute(
+                    "UPDATE patient_profile_view SET home_address=?1 WHERE patient_id='p1'",
+                    [too_long],
+                )
+                .is_err()
+        );
+        assert!(
+            connection
+                .execute(
+                    "UPDATE patient_profile_view SET medical_record_number='  ' WHERE patient_id='p1'",
+                    [],
+                )
+                .is_err()
+        );
+        assert_eq!(
+            connection
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+    }
+
+    #[test]
+    fn pediatrics_ve_clinical_migration_upgrades_from_33_preserving_rows() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("upgrade-33-34.db");
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..33]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_document_accepted (account_id,user_id,device_id,document_id,patient_id,appointment_id,document_type,status,state,version)
+                 VALUES ('a','u','d','doc1','p1',NULL,'prescription','draft','{\"id\":\"doc1\"}',1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_document_local (account_id,user_id,device_id,operation_id,document_id,patient_id,appointment_id,document_type,action,expected_version,payload,draft_state,created_at)
+                 VALUES ('a','u','d','op-doc1','doc1','p1',NULL,'prescription','CreatePrescriptionDraft',0,'{}','{\"id\":\"doc1\"}',1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_pediatric_development_view (account_id,user_id,device_id,entity_id,patient_id,state,version)
+                 VALUES ('a','u','d','dev1','p1','{\"assessmentId\":\"dev1\"}',1)",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            34
+        );
+        for (sql, expected) in [
+            ("SELECT count(*) FROM clinical_document_accepted WHERE document_id='doc1'", 1),
+            ("SELECT count(*) FROM clinical_document_local WHERE operation_id='op-doc1'", 1),
+            ("SELECT count(*) FROM clinical_pediatric_development_view WHERE entity_id='dev1'", 1),
+        ] {
+            assert_eq!(
+                connection.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap(),
+                expected
+            );
+        }
+        connection
+            .execute(
+                "INSERT INTO clinical_document_accepted (account_id,user_id,device_id,document_id,patient_id,appointment_id,document_type,status,state,version)
+                 VALUES ('a','u','d','doc-vac','p1',NULL,'vaccination_certificate','draft','{\"id\":\"doc-vac\"}',1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_document_local (account_id,user_id,device_id,operation_id,document_id,patient_id,appointment_id,document_type,action,expected_version,payload,draft_state,created_at)
+                 VALUES ('a','u','d','op-vac','doc-vac','p1',NULL,'vaccination_certificate','CreateVaccinationCertificateDraft',0,'{}','{\"id\":\"doc-vac\"}',2)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_document_local (account_id,user_id,device_id,operation_id,document_id,patient_id,appointment_id,document_type,action,expected_version,payload,draft_state,created_at)
+                 VALUES ('a','u','d','op-vac2','doc-vac','p1',NULL,'vaccination_certificate','UpdateVaccinationCertificateDraft',1,'{}','{\"id\":\"doc-vac\"}',3)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_pediatric_physical_exam_view (account_id,user_id,device_id,entity_id,patient_id,state,version)
+                 VALUES ('a','u','d','ex1','p1','{\"examId\":\"ex1\"}',1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_pediatric_adolescent_view (account_id,user_id,device_id,entity_id,patient_id,state,version)
+                 VALUES ('a','u','d','ad1','p1','{\"assessmentId\":\"ad1\"}',1)",
+                [],
+            )
+            .unwrap();
         assert_eq!(
             connection
                 .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))

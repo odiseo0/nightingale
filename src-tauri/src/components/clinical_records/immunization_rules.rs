@@ -733,7 +733,7 @@ mod tests {
         .unwrap();
         let patient = "019a1234-0000-7000-8000-000000000011";
         conn.execute(
-            "INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Ped Patient','2025-06-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Ped Patient','2025-06-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
             rusqlite::params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), patient],
         )
         .unwrap();

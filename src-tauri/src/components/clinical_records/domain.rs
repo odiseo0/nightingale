@@ -103,6 +103,55 @@ pub enum AllergyType {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum AllergyReactionSeverity {
+    Mild,
+    Moderate,
+    Severe,
+    Anaphylaxis,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryMode {
+    Vaginal,
+    Cesarean,
+    Assisted,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BloodTypeRh {
+    #[serde(rename = "A+")]
+    APos,
+    #[serde(rename = "A-")]
+    ANeg,
+    #[serde(rename = "B+")]
+    BPos,
+    #[serde(rename = "B-")]
+    BNeg,
+    #[serde(rename = "AB+")]
+    AbPos,
+    #[serde(rename = "AB-")]
+    AbNeg,
+    #[serde(rename = "O+")]
+    OPos,
+    #[serde(rename = "O-")]
+    ONeg,
+    #[serde(rename = "unknown")]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EncounterKind {
+    General,
+    WellChild,
+    Morbidity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum InformationStatus {
     NotRecorded,
     NotAsked,
@@ -246,6 +295,28 @@ pub struct ClinicalProfile {
     pub gestational_age_days: Option<u8>,
     #[serde(default)]
     pub birth_weight_g: Option<u16>,
+    #[serde(default)]
+    pub delivery_mode: Option<DeliveryMode>,
+    #[serde(default, rename = "apgar1min")]
+    pub apgar_1min: Option<u8>,
+    #[serde(default, rename = "apgar5min")]
+    pub apgar_5min: Option<u8>,
+    #[serde(default)]
+    pub birth_length_cm: Option<String>,
+    #[serde(default)]
+    pub birth_head_circumference_cm: Option<String>,
+    #[serde(default)]
+    pub blood_type_rh: Option<BloodTypeRh>,
+    #[serde(default)]
+    pub prenatal_visits_count: Option<u8>,
+    #[serde(default)]
+    pub prenatal_complications_note: Option<String>,
+    #[serde(default)]
+    pub perinatal_complications_note: Option<String>,
+    #[serde(default)]
+    pub nicu_stay_days: Option<u16>,
+    #[serde(default)]
+    pub neonatal_jaundice: Option<bool>,
 }
 
 impl ClinicalProfile {
@@ -262,6 +333,17 @@ impl ClinicalProfile {
             gestational_age_weeks: None,
             gestational_age_days: None,
             birth_weight_g: None,
+            delivery_mode: None,
+            apgar_1min: None,
+            apgar_5min: None,
+            birth_length_cm: None,
+            birth_head_circumference_cm: None,
+            blood_type_rh: None,
+            prenatal_visits_count: None,
+            prenatal_complications_note: None,
+            perinatal_complications_note: None,
+            nicu_stay_days: None,
+            neonatal_jaundice: None,
         }
     }
 }
@@ -290,6 +372,8 @@ pub struct Allergy {
     #[serde(rename = "type")]
     pub kind: AllergyType,
     pub reaction_description: Option<String>,
+    #[serde(default)]
+    pub reaction_severity: Option<AllergyReactionSeverity>,
     pub clinical_status: AllergyClinicalStatus,
     pub verification_status: AllergyVerificationStatus,
     pub source_type: SourceType,
@@ -324,6 +408,10 @@ pub enum MeasurementKind {
     Height,
     HeadCircumference,
     RespiratoryRate,
+    MidUpperArmCircumference,
+    AbdominalCircumference,
+    ThoracicCircumference,
+    AnteriorFontanelle,
 }
 
 pub fn validate_measurement(
@@ -339,9 +427,13 @@ pub fn validate_measurement(
         MeasurementKind::OxygenSaturation => "%",
         MeasurementKind::HeartRate => "/min",
         MeasurementKind::BloodPressure => "mm[Hg]",
-        MeasurementKind::Length | MeasurementKind::Height | MeasurementKind::HeadCircumference => {
-            "cm"
-        }
+        MeasurementKind::Length
+        | MeasurementKind::Height
+        | MeasurementKind::HeadCircumference
+        | MeasurementKind::MidUpperArmCircumference
+        | MeasurementKind::AbdominalCircumference
+        | MeasurementKind::ThoracicCircumference
+        | MeasurementKind::AnteriorFontanelle => "cm",
         MeasurementKind::RespiratoryRate => "/min",
     };
 
@@ -377,6 +469,10 @@ pub fn validate_measurement(
                     MeasurementKind::Height => 45.0..=250.0,
                     MeasurementKind::HeadCircumference => 15.0..=80.0,
                     MeasurementKind::RespiratoryRate => 4.0..=120.0,
+                    MeasurementKind::MidUpperArmCircumference => 5.0..=60.0,
+                    MeasurementKind::AbdominalCircumference => 15.0..=200.0,
+                    MeasurementKind::ThoracicCircumference => 15.0..=180.0,
+                    MeasurementKind::AnteriorFontanelle => 0.0..=10.0,
                     MeasurementKind::BloodPressure => unreachable!(),
                 })
                 .contains(&v)
@@ -407,6 +503,22 @@ pub struct Encounter {
     pub findings: Option<String>,
     pub assessment: Option<String>,
     pub indications: Option<String>,
+    #[serde(default)]
+    pub encounter_kind: Option<EncounterKind>,
+    #[serde(default)]
+    pub informant_contact_id: Option<String>,
+    #[serde(default)]
+    pub ice_ideas: Option<String>,
+    #[serde(default)]
+    pub ice_concerns: Option<String>,
+    #[serde(default)]
+    pub ice_expectations: Option<String>,
+    #[serde(default)]
+    pub why_now_note: Option<String>,
+    #[serde(default)]
+    pub socrates_summary: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,
@@ -420,6 +532,8 @@ pub struct Note {
     pub encounter_id: Option<String>,
     pub body: String,
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,
@@ -431,6 +545,10 @@ pub enum AntecedentCategory {
     Personal,
     Family,
     Other,
+    Perinatal,
+    FeedingNutrition,
+    SocialBiopsychosocial,
+    GynecoObstetric,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -446,6 +564,8 @@ pub struct Antecedent {
     pub source_type: SourceType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,
@@ -513,6 +633,8 @@ pub struct Immunization {
     pub contraindication_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,

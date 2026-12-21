@@ -70,17 +70,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "bee848c84fb984715e4023d1766538057675f0ca"
+        "d2f38ebfce2ea903d9537492d0ca7138b40d0428"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "02c5746049684a39a27ace910d65f4859b4370c5161e5a51cd6945cc2d277abf"
+        "464a43b1a8da8979483c86d9ed5e564d79dc418e6a08ef50c4540be352d7b653"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        166
+        174
     );
 
     for action in administrative_actions {
@@ -1622,6 +1622,16 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "ReceiveInventoryRestockOrder",
         "CancelInventoryRestockOrder",
     ];
+    let pediatrics_ve = [
+        "RecordPediatricPhysicalExam",
+        "UpdatePediatricPhysicalExam",
+        "InvalidatePediatricPhysicalExam",
+        "CreateVaccinationCertificateDraft",
+        "UpdateVaccinationCertificateDraft",
+        "RecordPediatricAdolescentAssessment",
+        "UpdatePediatricAdolescentAssessment",
+        "InvalidatePediatricAdolescentAssessment",
+    ];
     for action in administrative
         .into_iter()
         .chain(previous_clinical)
@@ -1632,6 +1642,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         .chain(dentistry_fase3)
         .chain(pediatric_dentistry_fase4)
         .chain(practice_inventory)
+        .chain(pediatrics_ve)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1641,7 +1652,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 + 8 actions"
     );
 }
 
@@ -2511,4 +2522,239 @@ fn inventory_paths_actions_and_schemas_match_fixed_bundle() {
         .unwrap(),
         json!("in_sterilization")
     );
+}
+
+#[test]
+fn pediatrics_ve_paths_actions_and_schemas_match_fixed_bundle() {
+    let root = contract();
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let ops_schema: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/accepted-operations.schema.json"
+    ))
+    .unwrap();
+    let public_models: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/public-models.schema.json"
+    ))
+    .unwrap();
+
+    for path in [
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-physical-exams",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-physical-exams/{exam_id}/history",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-adolescent",
+        "/v1/accounts/{account_id}/patients/{patient_id}/pediatric-adolescent/{assessment_id}/history",
+    ] {
+        assert!(
+            root["paths"][path]["get"].is_object(),
+            "missing pediatrics VE GET path {path}"
+        );
+    }
+
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let catalog = capabilities["operationCatalog"].as_array().unwrap();
+    let online_only = capabilities["onlineOnlyActions"].as_array().unwrap();
+    let sample_actions = [
+        (
+            "RecordPediatricPhysicalExam",
+            0,
+            json!({
+                "patientId": patient,
+                "examinedAt": "2026-12-21T12:00:00Z"
+            }),
+        ),
+        (
+            "UpdatePediatricPhysicalExam",
+            1,
+            json!({
+                "summaryNotes": "Actualización sintética"
+            }),
+        ),
+        (
+            "InvalidatePediatricPhysicalExam",
+            1,
+            json!({
+                "correctionReason": "Corrección sintética"
+            }),
+        ),
+        (
+            "CreateVaccinationCertificateDraft",
+            0,
+            json!({
+                "patientId": patient,
+                "scheduleProfile": "ve_pai_svpp"
+            }),
+        ),
+        (
+            "UpdateVaccinationCertificateDraft",
+            1,
+            json!({
+                "generalInstructions": "Presentar carné en consulta"
+            }),
+        ),
+        (
+            "RecordPediatricAdolescentAssessment",
+            0,
+            json!({
+                "patientId": patient,
+                "assessedAt": "2026-12-21T12:00:00Z",
+                "isConfidential": true,
+                "tannerBreastGenital": 3
+            }),
+        ),
+        (
+            "UpdatePediatricAdolescentAssessment",
+            1,
+            json!({
+                "tannerPubicHair": 3
+            }),
+        ),
+        (
+            "InvalidatePediatricAdolescentAssessment",
+            1,
+            json!({
+                "correctionReason": "Corrección sintética"
+            }),
+        ),
+    ];
+
+    for (index, (action, expected_version, payload)) in sample_actions.into_iter().enumerate() {
+        assert!(catalog.contains(&json!(action)), "missing {action}");
+        assert!(
+            !online_only.contains(&json!(action)),
+            "{action} must stay offline-capable"
+        );
+        let operation = json!({
+            "operationId": format!("019a1234-0000-7000-8000-{:012}", index + 900),
+            "contractVersion": 1,
+            "action": action,
+            "entityKey": patient,
+            "expectedVersion": expected_version,
+            "payload": payload,
+            "dependsOn": []
+        });
+        check(&ops_schema, &ops_schema, &operation, action).unwrap();
+        let envelope: OperationEnvelope = serde_json::from_value(operation.clone()).unwrap();
+        assert_eq!(serde_json::to_value(envelope).unwrap(), operation);
+    }
+
+    assert_eq!(
+        public_models["$defs"]["PatientDocumentType"]["enum"],
+        json!(["national_id", "passport", "school_id", "birth_certificate"])
+    );
+    let profile_props = public_models["$defs"]["PatientProfileResponse"]["properties"]
+        .as_object()
+        .unwrap();
+    assert!(profile_props.contains_key("homeAddress"));
+    assert!(profile_props.contains_key("medicalRecordNumber"));
+
+    // RegisterPatient and UpdatePatientProfile with homeAddress and VE identifiers.
+    let register = json!({
+        "operationId": "019a1234-0000-7000-8000-000000000950",
+        "contractVersion": 1,
+        "action": "RegisterPatient",
+        "entityKey": patient,
+        "expectedVersion": 0,
+        "payload": {
+            "fullName": "Menor VE Sintético",
+            "birthDate": "2018-05-10",
+            "homeAddress": "Urb. Los Palos Grandes, Caracas",
+            "identificationBasis": "own_document",
+            "identifiers": [
+                {
+                    "id": "019a1234-0000-7000-8000-000000000951",
+                    "issuingCountry": "VE",
+                    "documentType": "school_id",
+                    "documentNumber": "11800123456"
+                },
+                {
+                    "id": "019a1234-0000-7000-8000-000000000952",
+                    "issuingCountry": "VE",
+                    "documentType": "birth_certificate",
+                    "documentNumber": "EV-25-0001"
+                }
+            ]
+        },
+        "dependsOn": []
+    });
+    check(&ops_schema, &ops_schema, &register, "RegisterPatient").unwrap();
+    let patch = json!({
+        "operationId": "019a1234-0000-7000-8000-000000000953",
+        "contractVersion": 1,
+        "action": "UpdatePatientProfile",
+        "entityKey": patient,
+        "expectedVersion": 1,
+        "payload": {
+            "homeAddress": "Av. Principal, Valencia"
+        },
+        "dependsOn": []
+    });
+    check(&ops_schema, &ops_schema, &patch, "UpdatePatientProfile").unwrap();
+
+    // RemoteState round-trip for VE PatientProfileResponse and PatientIdentifierResponse.
+    let profile_state = json!({
+        "accountId": "019a1234-0000-7000-8000-000000000001",
+        "patientId": patient,
+        "fullName": "Menor VE Sintético",
+        "birthDate": "2018-05-10",
+        "phoneCode": null,
+        "phone": null,
+        "homeAddress": "Urb. Los Palos Grandes, Caracas",
+        "medicalRecordNumber": "HC-000001",
+        "identificationBasis": "own_document",
+        "completionStatus": "complete",
+        "status": "active",
+        "createdAt": "2026-12-21T12:00:00Z",
+        "updatedAt": "2026-12-21T12:00:00Z",
+        "version": 1
+    });
+    check(
+        &root,
+        &root["components"]["schemas"]["PatientProfileResponse"],
+        &profile_state,
+        "PatientProfileResponse",
+    )
+    .unwrap();
+    let parsed_profile: RemoteState =
+        serde_json::from_value(json!({"entityType": "patient_profile", "state": profile_state}))
+            .unwrap();
+    assert_eq!(parsed_profile.version(), 1);
+    if let RemoteState::PatientProfile(profile) = parsed_profile {
+        assert_eq!(
+            profile.home_address.as_deref(),
+            Some("Urb. Los Palos Grandes, Caracas")
+        );
+        assert_eq!(profile.medical_record_number.as_deref(), Some("HC-000001"));
+    } else {
+        panic!("expected patient_profile");
+    }
+
+    for (doc_type, doc_num) in [
+        ("school_id", "11800123456"),
+        ("birth_certificate", "EV-25-0001"),
+    ] {
+        let id_state = json!({
+            "id": "019a1234-0000-7000-8000-000000000954",
+            "patientId": patient,
+            "issuingCountry": "VE",
+            "documentType": doc_type,
+            "documentNumber": doc_num,
+            "verificationStatus": "declared",
+            "createdAt": "2026-12-21T12:00:00Z",
+            "updatedAt": "2026-12-21T12:00:00Z",
+            "version": 1
+        });
+        check(
+            &root,
+            &root["components"]["schemas"]["PatientIdentifierResponse"],
+            &id_state,
+            "PatientIdentifierResponse",
+        )
+        .unwrap();
+        let parsed: RemoteState =
+            serde_json::from_value(json!({"entityType": "patient_identifier", "state": id_state}))
+                .unwrap();
+        assert_eq!(parsed.version(), 1);
+    }
 }

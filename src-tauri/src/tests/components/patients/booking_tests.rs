@@ -142,6 +142,7 @@ fn provisional_patient_resolves_with_operation_reference() {
                         full_name: Some("Menor Sintético".into()),
                         birth_date: Some("2015-03-10".into()),
                         phone: None,
+                        home_address: None,
                         identification_basis: Some(
                             crate::components::patients::domain::IdentificationBasis::MinorWithoutDocument,
                         ),
@@ -191,6 +192,7 @@ fn conflicted_provisional_is_excluded_from_booking() {
                         full_name: Some("Paciente en conflicto".into()),
                         birth_date: None,
                         phone: None,
+                        home_address: None,
                         identification_basis: None,
                     },
                     identifiers: vec![],

@@ -661,3 +661,140 @@ pub fn clinical_invalidate_pediatric_screening(
         )
     })
 }
+
+#[tauri::command]
+pub fn clinical_list_pediatric_physical_exams(
+    connection: State<Mutex<Connection>>,
+    request: PediatricListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_pediatric_physical_exams(&request.patient_id, request.include_invalidated)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_pediatric_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    with(&connection, |records| {
+        let entity_id = request
+            .entity_id
+            .as_deref()
+            .ok_or_else(ClinicalError::validation)?;
+        records.pediatric_physical_exam_view(entity_id)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_record_pediatric_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let input = parse(request.input)?;
+    with(&connection, |records| {
+        records.record_pediatric_physical_exam(input, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_pediatric_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_pediatric_physical_exam(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_pediatric_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_pediatric_physical_exam(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_list_pediatric_adolescent_assessments(
+    connection: State<Mutex<Connection>>,
+    request: PediatricListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_pediatric_adolescent_assessments(
+            &request.patient_id,
+            request.include_invalidated,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_pediatric_adolescent_assessment(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    with(&connection, |records| {
+        let entity_id = request
+            .entity_id
+            .as_deref()
+            .ok_or_else(ClinicalError::validation)?;
+        records.pediatric_adolescent_view(entity_id)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_record_pediatric_adolescent_assessment(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let input = parse(request.input)?;
+    with(&connection, |records| {
+        records.record_pediatric_adolescent_assessment(input, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_pediatric_adolescent_assessment(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_pediatric_adolescent_assessment(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_pediatric_adolescent_assessment(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_pediatric_adolescent_assessment(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}

@@ -14,6 +14,7 @@ fn complete_minor<R: PatientRepository, I: IdGenerator, C: Clock>(
             full_name: Some(name.into()),
             birth_date: Some("2018-02-28".into()),
             phone: None,
+            home_address: None,
             identification_basis: Some(IdentificationBasis::MinorWithoutDocument),
         })
         .unwrap();
@@ -219,6 +220,7 @@ fn relationship_changes_protect_complete_profiles_and_drafts_unblock_them() {
                         .unwrap(),
                     ),
                     identification_basis: Some(IdentificationBasis::OwnDocument),
+                    home_address: None,
                 },
                 vec![Document::new("VE".into(), DocumentType::NationalId, "V-1".into()).unwrap()],
             )
@@ -307,6 +309,7 @@ fn a_minor_with_two_responsibles_only_conflicts_when_the_last_phone_is_removed()
                 full_name: Some("Menor con dos responsables".into()),
                 birth_date: Some("2018-02-28".into()),
                 phone: None,
+                home_address: None,
                 identification_basis: Some(IdentificationBasis::MinorWithoutDocument),
             })
             .unwrap();
@@ -493,5 +496,70 @@ fn a_profile_edit_after_the_draft_move_keeps_the_completion_dependency() {
             .unwrap_err();
         assert_eq!(error.code, "COMPLETENESS_CONFLICT");
         assert_eq!(error.affected_patient_ids, vec![minor.as_str().to_owned()]);
+    });
+}
+
+#[test]
+fn lopnna_minor_with_own_document_still_requires_active_responsible_contact() {
+    let mut c = database();
+    let a = access();
+    let ids = Ids::default();
+    run(&mut c, &a, &ids, |cases| {
+        let minor = cases
+            .register_patient_with_identifiers(
+                ProfileData {
+                    full_name: Some("Adolescente con cédula".into()),
+                    birth_date: Some("2012-06-15".into()),
+                    phone: Some(
+                        crate::components::patients::domain::Phone::new(
+                            "+58".into(),
+                            "4140000099".into(),
+                        )
+                        .unwrap(),
+                    ),
+                    home_address: Some("Urb. La Castellana, Caracas".into()),
+                    identification_basis: Some(IdentificationBasis::OwnDocument),
+                },
+                vec![
+                    Document::new("VE".into(), DocumentType::SchoolId, "11200123456".into())
+                        .unwrap(),
+                ],
+            )
+            .unwrap();
+        let minor_id: PatientId = minor
+            .entity_key
+            .as_str()
+            .unwrap()
+            .to_owned()
+            .try_into()
+            .unwrap();
+
+        // Even with own_document + school_id + own phone, <18 cannot complete without guardian.
+        let err = cases
+            .set_patient_completion(
+                minor_id.clone(),
+                local_op(&minor.operation_id),
+                CompletionStatus::Complete,
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "VALIDATION_ERROR");
+
+        // Linking an active responsible contact with phone satisfies LOPNNA.
+        let guardian = contact_with_phone(cases, Some("4120000077"));
+        cases
+            .create_patient_contact_relationship(
+                minor_id.clone(),
+                guardian,
+                RelationshipData::new(RelationshipKind::Mother, true, FROM.into(), None).unwrap(),
+            )
+            .unwrap();
+        let completed = cases
+            .set_patient_completion(
+                minor_id,
+                local_op(&minor.operation_id),
+                CompletionStatus::Complete,
+            )
+            .unwrap();
+        assert_eq!(completed.provisional["completionStatus"], "complete");
     });
 }

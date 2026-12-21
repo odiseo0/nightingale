@@ -440,6 +440,16 @@ pub fn stage_three_view(entity_type: &str) -> Option<StageThreeView> {
             entity_type: "pediatric_screening",
             parents: &[],
         },
+        "pediatric_physical_exam" => StageThreeView {
+            table: "clinical_pediatric_physical_exam_view",
+            entity_type: "pediatric_physical_exam",
+            parents: &[],
+        },
+        "pediatric_adolescent_assessment" => StageThreeView {
+            table: "clinical_pediatric_adolescent_view",
+            entity_type: "pediatric_adolescent_assessment",
+            parents: &[],
+        },
         _ => return None,
     };
 

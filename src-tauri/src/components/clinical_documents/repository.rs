@@ -40,6 +40,7 @@ fn parse_doc_type(raw: &str) -> Result<DocumentType> {
         "diagnostic_order" => Ok(DocumentType::DiagnosticOrder),
         "parent_guidance" => Ok(DocumentType::ParentGuidance),
         "informed_consent" => Ok(DocumentType::InformedConsent),
+        "vaccination_certificate" => Ok(DocumentType::VaccinationCertificate),
         _ => Err(ClinicalDocumentError::internal(
             "tipo de documento almacenado inválido",
         )),

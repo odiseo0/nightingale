@@ -45,6 +45,8 @@ fn profile_row(basis: &str, birth: Option<&str>, phone: bool) -> EntityRow<Profi
                 birth_date: birth.map(str::to_owned),
                 phone_code: phone.then(|| "58".into()),
                 phone: phone.then(|| "4120000000".into()),
+                home_address: None,
+                medical_record_number: None,
                 identification_basis: Some(basis.into()),
                 completion_status: "complete".into(),
                 status: "active".into(),

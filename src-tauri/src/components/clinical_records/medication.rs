@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use crate::components::sync::adapters::remote_models::{
+    MedicationCategory as DeclaredMedicationCategory,
     MedicationReviewStatus as DeclaredMedicationReviewStatus,
     MedicationSourceType as DeclaredMedicationSource,
 };
@@ -32,6 +33,8 @@ pub struct DeclaredMedication {
     pub frequency_description: Option<String>,
     pub route_description: Option<String>,
     pub prescriber_name: Option<String>,
+    #[serde(default)]
+    pub medication_category: Option<DeclaredMedicationCategory>,
     pub start_date: Option<ClinicalDate>,
     pub end_date: Option<ClinicalDate>,
     pub captured_at_local: Option<String>,
@@ -53,6 +56,8 @@ pub struct NewDeclaredMedication {
     pub frequency_description: Option<String>,
     pub route_description: Option<String>,
     pub prescriber_name: Option<String>,
+    #[serde(default)]
+    pub medication_category: Option<DeclaredMedicationCategory>,
     pub start_date: Option<ClinicalDate>,
     pub end_date: Option<ClinicalDate>,
     pub captured_at_local: Option<String>,
@@ -82,6 +87,7 @@ impl ClinicalRecords<'_> {
             frequency_description: input.frequency_description,
             route_description: input.route_description,
             prescriber_name: input.prescriber_name,
+            medication_category: input.medication_category,
             start_date: input.start_date,
             end_date: input.end_date,
             captured_at_local: input.captured_at_local,
@@ -139,6 +145,7 @@ impl ClinicalRecords<'_> {
                 "frequencyDescription",
                 "routeDescription",
                 "prescriberName",
+                "medicationCategory",
                 "startDate",
                 "endDate",
                 "capturedAtLocal",
@@ -313,6 +320,7 @@ fn medication_payload(medication: &DeclaredMedication) -> Result<Value> {
         "frequencyDescription": medication.frequency_description,
         "routeDescription": medication.route_description,
         "prescriberName": medication.prescriber_name,
+        "medicationCategory": medication.medication_category,
         "startDate": medication.start_date,
         "endDate": medication.end_date,
         "capturedAtLocal": medication.captured_at_local,

@@ -279,8 +279,11 @@ pub(super) fn responsible_impact(
         let state = profile
             .visible()
             .ok_or_else(|| app::PatientsError::new("INTERNAL_ERROR", "ficha sin estado visible"))?;
-        let needs_responsible = state.identification_basis.as_deref()
-            == Some("minor_without_document")
+        let minor = profile_data(state)
+            .ok()
+            .is_some_and(|p| p.is_minor_on(at.date_naive()));
+        let needs_responsible = minor
+            || state.identification_basis.as_deref() == Some("minor_without_document")
             || (state.phone_code.is_none() && state.phone.is_none());
 
         if !needs_responsible {
@@ -377,15 +380,16 @@ pub(super) fn completion_support(
     }
 
     let mut has_responsible_phone = false;
+    let at = chrono::DateTime::from_timestamp_millis(now)
+        .ok_or_else(|| app::PatientsError::new("VALIDATION_ERROR", "instante fuera de rango"))?;
+    let day = at.date_naive();
 
-    if profile.identification_basis == Some(IdentificationBasis::MinorWithoutDocument)
+    if profile.is_minor_on(day)
+        || profile.identification_basis == Some(IdentificationBasis::MinorWithoutDocument)
         || profile.phone.is_none()
     {
         // Compare an injected instant, never the device's current time zone.
         // https://docs.rs/chrono/0.4.45/chrono/struct.DateTime.html#method.from_timestamp_millis
-        let at = chrono::DateTime::from_timestamp_millis(now).ok_or_else(|| {
-            app::PatientsError::new("VALIDATION_ERROR", "instante fuera de rango")
-        })?;
         let contacts = contacts::rows(c, s)?;
 
         for relationship in relationships::rows(c, s)?.into_iter().filter(|r| {
@@ -447,7 +451,7 @@ pub(super) fn completion_support(
     }
 
     Ok((
-        profile.meets_completion(has_document, has_responsible_phone),
+        profile.meets_completion_on(day, has_document, has_responsible_phone),
         dependencies,
     ))
 }

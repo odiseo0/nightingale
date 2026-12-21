@@ -6,15 +6,15 @@ Nightingale API posee la fuente editable: `src.application:app`, los esquemas Py
 
 | Campo | Valor |
 |---|---|
-| Corte | 2026-12-18 |
+| Corte | 2026-12-21 |
 | Contrato / revisión | `1` / `api-v1.3` |
-| API HEAD / árbol | `a3c60fb192df0c560ad876cb34aa3d2f04fd03e8` (+ cambios locales verificados en `sourceSha256`) |
-| `sourceHead` | `a3c60fb192df0c560ad876cb34aa3d2f04fd03e8` |
-| `sourceSha256` | `59e7ef9f0ee28c1abdc44e9eb0420ef8f6b6881badd112b8b3fa80806b8fc143` |
-| Rutas / esquemas / acciones | 207 / 423 / 166 (17 online-only) |
-| Permisos clínicos / documentos / inventario / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos + 3 permisos de inventario / 57 proyecciones |
+| API HEAD / árbol | `d2f38ebfce2ea903d9537492d0ca7138b40d0428` (+ cambios locales verificados en `sourceSha256`, `alembic head: 20261221_08`) |
+| `sourceHead` | `d2f38ebfce2ea903d9537492d0ca7138b40d0428` |
+| `sourceSha256` | `464a43b1a8da8979483c86d9ed5e564d79dc418e6a08ef50c4540be352d7b653` |
+| Rutas / esquemas / acciones | 211 / 452 / 174 (17 online-only) |
+| Permisos clínicos / documentos / inventario / proyecciones | 12 permisos clínicos + 2 permisos de documentos clínicos + 3 permisos de inventario / 59 proyecciones |
 
-Este corte procede de la exportación oficial completa generada en `nightingale-api/contracts/api-v1/` tras aceptar `C04` de `P-20261218-01-authentik-native-login-api` (`sourceSha256=59e7ef9f0ee28c1abdc44e9eb0420ef8f6b6881badd112b8b3fa80806b8fc143`, validada con `scripts/export_contracts.py --check`). Incorpora el reemplazo de Keycloak por **Authentik** y el flujo de login nativo con MFA TOTP (`D45`): nuevas rutas `POST /v1/auth/login` (`loginWithCredentials`, `201` `NativeLoginAuthenticated` / `202` `NativeLoginMfaRequired`), `POST /v1/auth/login/mfa` (`completeLoginMfa`, `201`), `POST /v1/operator/login` (`loginOperator`) y `POST /v1/operator/login/mfa` (`completeOperatorLoginMfa`), ampliación de `AuthConfigResponse` con `authenticationMode` y `mfaSupported`, y esquemas `NativeLoginRequest`, `NativeMfaRequest`, `NativeLoginAuthenticated`, `NativeLoginMfaRequired` y `OperatorLogin*`. El corte anterior (`2026-12-16`, `e2afc2998f6a31c528c3716d701b52f3beafa9d5ec528cff26accda36c57a0cf`, 203 / 415 / 166) y los precedentes quedan como referencia histórica.
+Este corte procede de la exportación oficial completa generada en `nightingale-api/contracts/api-v1/` tras aceptar `C04` de `P-20261221-01-pediatrics-ve-clinical-record-api` (`sourceSha256=464a43b1a8da8979483c86d9ed5e564d79dc418e6a08ef50c4540be352d7b653`, `alembic head: 20261221_08`, validada con `scripts/export_contracts.py --check`). Incorpora el bloque normativo venezolano de Historia Clínica Pediátrica Integral (`D48`–`D52`): `school_id`, `birth_certificate`, `home_address` y `medical_record_number` (`HC-000001`), perfil perinatal ampliado, categorías de `antecedents`, `reaction_severity`, `medication_category`, consulta dual ortogonal (`encounter_kind` + `is_adolescent_confidential`), 4 nuevas rutas GET (`pediatric-physical-exams`, `pediatric-physical-exams/{exam_id}/history`, `pediatric-adolescent`, `pediatric-adolescent/{assessment_id}/history`), 8 nuevas acciones por lote (`Record/Update/InvalidatePediatricPhysicalExam`, `Create/UpdateVaccinationCertificateDraft`, `Record/Update/InvalidatePediatricAdolescentAssessment`), esquema vacunal `ve_pai_svpp`, certificado privado `VAC`, `dose_basis_mode`, bandas de referencia OMS/INTERGROWTH-21st Preterm, 4 nuevas mediciones en `cm` y PA/PAM `<3a`. El corte anterior (`2026-12-18`, `59e7ef9f0ee28c1abdc44e9eb0420ef8f6b6881badd112b8b3fa80806b8fc143`, 207 / 423 / 166, Authentik/login nativo `D45`) y los precedentes (`2026-12-16`, `e2afc2998f6a31c528c3716d701b52f3beafa9d5ec528cff26accda36c57a0cf`, 203 / 415 / 166) quedan como referencia histórica.
 
 ## Propiedad de los archivos
 

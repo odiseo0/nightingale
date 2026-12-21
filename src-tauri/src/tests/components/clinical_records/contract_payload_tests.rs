@@ -24,7 +24,7 @@ fn schema() -> Value {
 fn seed(connection: &rusqlite::Connection) {
     connection
         .execute(
-            "INSERT INTO patient_profile_view VALUES (?1,?2,?3,?4,'Synthetic patient','2000-02-29',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Synthetic patient','2000-02-29',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
             rusqlite::params![
                 scope().account_id.as_str(),
                 scope().user_id.as_str(),

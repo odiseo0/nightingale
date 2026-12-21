@@ -16,6 +16,7 @@ fn minor(
             full_name: Some("Menor ficticio".into()),
             birth_date: Some("2018-02-28".into()),
             phone: None,
+            home_address: None,
             identification_basis: Some(IdentificationBasis::MinorWithoutDocument),
         })
         .unwrap()

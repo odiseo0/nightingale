@@ -441,11 +441,11 @@ fn vademecum_has_fixed_provenance_and_no_sync_or_batch_presence() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "bee848c84fb984715e4023d1766538057675f0ca"
+        "d2f38ebfce2ea903d9537492d0ca7138b40d0428"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "02c5746049684a39a27ace910d65f4859b4370c5161e5a51cd6945cc2d277abf"
+        "464a43b1a8da8979483c86d9ed5e564d79dc418e6a08ef50c4540be352d7b653"
     );
 
     // Vademecum is an online read: no batch action, sync projection or

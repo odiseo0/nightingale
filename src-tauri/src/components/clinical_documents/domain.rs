@@ -24,6 +24,7 @@ pub enum DocumentType {
     DiagnosticOrder,
     ParentGuidance,
     InformedConsent,
+    VaccinationCertificate,
 }
 
 impl DocumentType {
@@ -33,6 +34,7 @@ impl DocumentType {
             Self::DiagnosticOrder => "diagnostic_order",
             Self::ParentGuidance => "parent_guidance",
             Self::InformedConsent => "informed_consent",
+            Self::VaccinationCertificate => "vaccination_certificate",
         }
     }
 }
@@ -65,6 +67,7 @@ pub enum CopyKind {
     DiagnosticOrder,
     ParentGuidance,
     InformedConsent,
+    VaccinationCertificate,
 }
 
 impl CopyKind {
@@ -75,6 +78,7 @@ impl CopyKind {
             Self::DiagnosticOrder => "diagnostic_order",
             Self::ParentGuidance => "parent_guidance",
             Self::InformedConsent => "informed_consent",
+            Self::VaccinationCertificate => "vaccination_certificate",
         }
     }
 }
@@ -151,6 +155,82 @@ pub enum PrescriptionScheduleKind {
     Conditional,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DoseBasisMode {
+    #[default]
+    PerDay,
+    PerDose,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScheduleProfile {
+    #[default]
+    VePaiSvpp,
+    CdcCdsi,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardianSnapshot {
+    pub contact_person_id: String,
+    pub full_name: String,
+    pub relationship_kind: String,
+    #[serde(default)]
+    pub document_label: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaccinationDoseSnapshot {
+    pub immunization_id: String,
+    pub vaccine_name: String,
+    pub occurrence_date: String,
+    pub record_kind: String,
+    pub source_type: String,
+    #[serde(default)]
+    pub cvx_code: Option<String>,
+    #[serde(default)]
+    pub lot_number: Option<String>,
+    #[serde(default)]
+    pub manufacturer: Option<String>,
+    #[serde(default)]
+    pub expiration_date: Option<String>,
+    #[serde(default)]
+    pub route: Option<String>,
+    #[serde(default)]
+    pub body_site: Option<String>,
+    #[serde(default)]
+    pub funding_source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaccinationSeriesSummarySnapshot {
+    pub antigen: String,
+    pub label: String,
+    pub program_tier: String,
+    pub valid_doses_recorded: i64,
+    pub target_doses: i64,
+    pub status: String,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaccinationSnapshot {
+    pub schedule_profile: ScheduleProfile,
+    pub schedule_version: String,
+    pub evaluated_on: String,
+    #[serde(default)]
+    pub doses: Vec<VaccinationDoseSnapshot>,
+    #[serde(default)]
+    pub vaccination_summary: Vec<VaccinationSeriesSummarySnapshot>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PrescriptionItemInput {
@@ -174,6 +254,8 @@ pub struct PrescriptionItemInput {
     pub weight_kg_basis: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mg_per_kg_basis: Option<String>,
+    #[serde(default, deserialize_with = "default_if_null")]
+    pub dose_basis_mode: DoseBasisMode,
     #[serde(default, deserialize_with = "default_if_null")]
     pub schedule_kind: PrescriptionScheduleKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -200,6 +282,8 @@ pub struct PrescriptionItemResponse {
     pub weight_kg_basis: Option<String>,
     #[serde(default)]
     pub mg_per_kg_basis: Option<String>,
+    #[serde(default, deserialize_with = "default_if_null")]
+    pub dose_basis_mode: DoseBasisMode,
     #[serde(default, deserialize_with = "default_if_null")]
     pub schedule_kind: PrescriptionScheduleKind,
     #[serde(default)]
@@ -268,6 +352,12 @@ pub struct ClinicalDocumentState {
     pub specific_risks: Option<String>,
     #[serde(default)]
     pub alternatives_discussed: Option<String>,
+    #[serde(default)]
+    pub schedule_profile: Option<ScheduleProfile>,
+    #[serde(default)]
+    pub guardian_snapshot: Option<GuardianSnapshot>,
+    #[serde(default)]
+    pub vaccination_snapshot: Option<VaccinationSnapshot>,
     pub header_snapshot: Option<AccountHeaderSnapshot>,
     pub professional_snapshot: Option<ProfessionalSnapshot>,
     pub patient_snapshot: Option<PatientSnapshot>,
@@ -453,6 +543,45 @@ pub struct CreateParentGuidanceDraftInput {
     pub anticipatory_guidance_notes: Option<String>,
     #[serde(default)]
     pub general_instructions: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateVaccinationCertificateDraftInput {
+    pub patient_id: String,
+    #[serde(default)]
+    pub appointment_id: Option<String>,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_profile: Option<ScheduleProfile>,
+    #[serde(default)]
+    pub general_instructions: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateVaccinationCertificateDraftInput {
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub appointment_id: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub encounter_id: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_profile: Option<ScheduleProfile>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub general_instructions: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -865,6 +994,7 @@ impl PrescriptionItemInput {
                 None,
                 "La dosis ponderal (mg/kg)",
             )?,
+            dose_basis_mode: self.dose_basis_mode,
             schedule_kind: self.schedule_kind,
             condition_text,
             bottles_count: self.bottles_count,
@@ -1242,6 +1372,56 @@ impl UpdateParentGuidanceDraftInput {
     }
 }
 
+impl CreateVaccinationCertificateDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        let patient_id = validate_uuid_v7(&self.patient_id, "El paciente")?;
+        let appointment_id = validate_optional_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let general_instructions = nonblank_optional(
+            &self.general_instructions,
+            1000,
+            "Las indicaciones generales",
+        )?;
+        Ok(Self {
+            patient_id,
+            appointment_id,
+            encounter_id,
+            schedule_profile: self.schedule_profile,
+            general_instructions,
+        })
+    }
+}
+
+impl UpdateVaccinationCertificateDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        if self.appointment_id.is_none()
+            && self.encounter_id.is_none()
+            && self.schedule_profile.is_none()
+            && self.general_instructions.is_none()
+        {
+            return Err(ClinicalDocumentError::validation(
+                "La actualización del borrador requiere al menos un campo",
+            ));
+        }
+        let appointment_id = validate_double_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_double_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let general_instructions = match &self.general_instructions {
+            None => None,
+            Some(inner) => Some(nonblank_optional(
+                inner,
+                1000,
+                "Las indicaciones generales",
+            )?),
+        };
+        Ok(Self {
+            appointment_id,
+            encounter_id,
+            schedule_profile: self.schedule_profile,
+            general_instructions,
+        })
+    }
+}
+
 #[cfg(test)]
 mod pediatrics_2d_tests {
     use super::*;
@@ -1263,6 +1443,7 @@ mod pediatrics_2d_tests {
             item_notes: None,
             weight_kg_basis: Some("16.0".into()),
             mg_per_kg_basis: Some("50".into()),
+            dose_basis_mode: DoseBasisMode::PerDay,
             schedule_kind: PrescriptionScheduleKind::Fixed,
             condition_text: None,
             bottles_count: Some(2),

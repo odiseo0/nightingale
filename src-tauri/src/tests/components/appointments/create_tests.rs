@@ -784,7 +784,11 @@ fn responsible_validity_accepts_rfc3339_instants_and_enforces_bounds() {
     // Caracas midnight on 2026-05-04 is 2026-05-04T04:00:00Z; appointment is 13:00Z.
     for (valid_from, valid_until, ok) in [
         ("2026-05-04T04:00:00.000Z", None, true),
-        ("2026-05-04T00:00:00-04:00", Some("2026-05-04T13:00:01Z"), true),
+        (
+            "2026-05-04T00:00:00-04:00",
+            Some("2026-05-04T13:00:01Z"),
+            true,
+        ),
         ("2026-05-04T13:00:00Z", None, true),
         ("2026-05-04T13:00:01Z", None, false),
         ("2026-05-04T04:00:00Z", Some("2026-05-04T13:00:00Z"), false),

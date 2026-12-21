@@ -8,6 +8,8 @@ import {
   createPatientContactRelationship,
   getPatient,
   listContacts,
+  listPatientContacts,
+  listPatientIdentifiers,
   registerPatient,
   setPatientCompletion,
   visibleOf,
@@ -16,13 +18,13 @@ import {
 } from "../../shared/api/patients";
 import {
   documentTypeLabel,
+  evaluatePatientCompletionFromRows,
   extractContactPersonId,
-  patientMeetsFullCompletion,
   relationshipKindLabel,
   uuidV7,
   validateResponsibleValidity,
 } from "../patients/presentation";
-import { civilMidnightUtc, civilToday, mutationErrorMessage } from "./presentation";
+import { civilMidnightUtc, civilOfInstant, civilToday, mutationErrorMessage } from "./presentation";
 import Select from "../../components/primitives/Select";
 
 interface IdentifierDraft {
@@ -251,7 +253,7 @@ export default function InlinePatientRegisterForm({
           setProgress("Guardando el contacto responsable…");
           const contact = await createContactPerson({
             fullName: contactName.trim(),
-            phoneCode: contactPhoneCode.trim(),
+            phoneCode: contactPhoneCode.trim() || "+58",
             phone: contactPhone.trim(),
           });
           const extracted = extractContactPersonId(contact.entityKey);
@@ -262,50 +264,82 @@ export default function InlinePatientRegisterForm({
 
         setProgress("Guardando el vínculo responsable…");
         const [fromY, fromM, fromD] = validFrom.split("-").map(Number);
-        const [untilY, untilM, untilD] = validUntil.split("-").map(Number);
+        const cleanUntil = validUntil.trim();
+        const untilPayload = cleanUntil
+          ? (() => {
+              const [untilY, untilM, untilD] = cleanUntil.split("-").map(Number);
+              return {
+                validUntil: new Date(
+                  civilMidnightUtc(zone, untilY, untilM, untilD),
+                ).toISOString(),
+              };
+            })()
+          : {};
         await createPatientContactRelationship({
           patientId,
           contactPersonId,
           relationshipKind,
           isResponsibleContact: true,
           validFrom: new Date(civilMidnightUtc(zone, fromY, fromM, fromD)).toISOString(),
-          ...(validUntil
-            ? { validUntil: new Date(civilMidnightUtc(zone, untilY, untilM, untilD)).toISOString() }
-            : {}),
+          ...untilPayload,
         });
         setRelationshipCreated(true);
         resolvedResponsibleId = contactPersonId;
       }
 
-      const meetsFullCompletion = patientMeetsFullCompletion({
-        basis,
-        fullName,
-        birthDate,
-        phone,
-        hasOwnDocument: identifiers.some((i) => i.documentNumber.trim() !== ""),
-        hasActiveResponsibleWithPhone:
-          basis === "minor_without_document" &&
-          (contactMode === "new" ? Boolean(contactPhone.trim()) : true),
-        validFrom,
-        validUntil,
-        todayCivil: civilToday(zone),
-      });
-
-      if (meetsFullCompletion) {
-        try {
-          const currentRow = await getPatient(patientId);
-          const currentState = visibleOf(currentRow);
-          if (currentState && currentState.completionStatus !== "complete") {
+      let promotedComplete = false;
+      try {
+        const [currentRow, currentIds, currentRels] = await Promise.all([
+          getPatient(patientId),
+          listPatientIdentifiers(patientId),
+          listPatientContacts({ patientId }),
+        ]);
+        const currentState = visibleOf(currentRow);
+        if (currentState?.completionStatus === "complete") {
+          promotedComplete = true;
+        } else if (currentState) {
+          const identifiersForCheck = currentIds
+            .map((row) => visibleOf(row))
+            .filter((d): d is NonNullable<typeof d> => d !== null)
+            .map((d) => ({ verificationStatus: d.verificationStatus }));
+          const relationshipsForCheck = currentRels
+            .map((row) => visibleOf(row))
+            .filter((v): v is NonNullable<typeof v> => v !== null)
+            .map((v) => ({
+              status: v.relationship.status,
+              isResponsibleContact: v.relationship.isResponsibleContact,
+              validFromCivil: civilOfInstant(zone, v.relationship.validFrom),
+              validUntilCivil: v.relationship.validUntil
+                ? civilOfInstant(zone, v.relationship.validUntil)
+                : "",
+              contactPhone: v.contactPhone,
+              contactPhoneCode: v.contactPhoneCode,
+            }));
+          const meetsFullCompletion = evaluatePatientCompletionFromRows({
+            profile: {
+              fullName: currentState.fullName,
+              birthDate: currentState.birthDate,
+              phoneCode: currentState.phoneCode,
+              phone: currentState.phone,
+              identificationBasis: currentState.identificationBasis,
+              status: currentState.status,
+            },
+            identifiers: identifiersForCheck,
+            relationships: relationshipsForCheck,
+            todayCivil: civilToday(zone),
+          });
+          if (meetsFullCompletion) {
             setProgress("Completando ficha del paciente…");
             await setPatientCompletion({
               patientId,
               base: baseOfPatient(currentRow),
               completionStatus: "complete",
             });
+            promotedComplete = true;
           }
-        } catch {
-          /* si aún falta un requisito remoto o vigencia futura, la ficha queda operable como draft */
         }
+      } catch {
+        /* si aún falta un requisito remoto o vigencia futura, la ficha queda operable como draft */
       }
 
       let profile: BookingProfileState | null = null;
@@ -336,7 +370,7 @@ export default function InlinePatientRegisterForm({
           phoneCode: basis === "own_document" ? phoneCode.trim() : null,
           phone: basis === "own_document" ? phone.trim() : null,
           identificationBasis: basis,
-          completionStatus: meetsFullCompletion ? "complete" : "draft",
+          completionStatus: promotedComplete ? "complete" : "draft",
           status: "active",
         },
         resolvedResponsibleId,
@@ -506,6 +540,7 @@ export default function InlinePatientRegisterForm({
                 checked={contactMode === "new"}
                 onChange={() => {
                   setContactMode("new");
+                  setCreatedContactId(null);
                   setSelectedContactId(null);
                 }}
               />
@@ -516,7 +551,10 @@ export default function InlinePatientRegisterForm({
                 type="radio"
                 name="inline-contact-mode"
                 checked={contactMode === "existing"}
-                onChange={() => setContactMode("existing")}
+                onChange={() => {
+                  setContactMode("existing");
+                  setCreatedContactId(null);
+                }}
               />
               Contacto existente
             </label>
@@ -530,7 +568,10 @@ export default function InlinePatientRegisterForm({
                   type="text"
                   className="input-text"
                   value={contactName}
-                  onChange={(event) => setContactName(event.target.value)}
+                  onChange={(event) => {
+                    setCreatedContactId(null);
+                    setContactName(event.target.value);
+                  }}
                 />
               </label>
               <div className="phone-row">
@@ -540,7 +581,10 @@ export default function InlinePatientRegisterForm({
                     type="text"
                     className="input-text tabular"
                     value={contactPhoneCode}
-                    onChange={(event) => setContactPhoneCode(event.target.value)}
+                    onChange={(event) => {
+                      setCreatedContactId(null);
+                      setContactPhoneCode(event.target.value);
+                    }}
                   />
                 </label>
                 <label className="field-label">
@@ -549,7 +593,10 @@ export default function InlinePatientRegisterForm({
                     type="tel"
                     className="input-text tabular"
                     value={contactPhone}
-                    onChange={(event) => setContactPhone(event.target.value)}
+                    onChange={(event) => {
+                      setCreatedContactId(null);
+                      setContactPhone(event.target.value);
+                    }}
                   />
                 </label>
               </div>

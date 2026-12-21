@@ -255,8 +255,8 @@
 - [x] `pnpm test:ui`, `pnpm build`, `cargo test --workspace --locked` y `pnpm build:desktop` completan con éxito (`cargo clippy`/`rustfmt` limpios en `inventory`; existen advertencias preexistentes en módulos previos no relacionados).
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && pnpm quality'`
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && pnpm build:desktop'`
+- [x] Focused tests: `cmd /c 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && pnpm quality'` *(OK: `pnpm build`, `pnpm test:ui` 211/211, `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --locked`)*
+- [x] Build or broader check: `cmd /c 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && pnpm build:desktop'` *(OK: `target/debug/nightingale.exe`)*
 - [ ] Manual check: Revisión final `git diff --check` y recorrido completo del flujo diario en escritorio.
 
 **Dependencies:** T07, T08

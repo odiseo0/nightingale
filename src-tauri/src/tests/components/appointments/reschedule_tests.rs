@@ -289,3 +289,153 @@ fn seed_access(connection: &mut rusqlite::Connection) {
 
 #[allow(dead_code)]
 fn _signature(_: AppointmentInterval) {}
+
+#[test]
+fn reschedule_revalidates_minor_age_responsible_validity_and_allows_draft_patient() {
+    let mut connection = database();
+    seed_access(&mut connection);
+    super::create_tests::seed_context(&connection);
+    let ids = Ids::default();
+    let scope = access().context;
+
+    // 1. Draft patient with own phone and no document can reschedule cleanly.
+    let draft_patient_id = "019a1234-0000-7000-8000-000000000090";
+    connection
+        .execute(
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,version) VALUES (?1,?2,?3,?4,'Draft Reschedule',NULL,'58','4120000000','own_document','draft','active',1)",
+            params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), draft_patient_id],
+        )
+        .unwrap();
+    let mut draft_data = new_appointment();
+    draft_data.patient_id = draft_patient_id.into();
+    draft_data.interval = interval("2026-05-04T13:00:00Z", "2026-05-04T13:30:00Z");
+    let draft_created = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .persist(
+        &access(),
+        AppointmentMutation::Create {
+            data: Box::new(draft_data),
+            depends_on: vec![],
+        },
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+    let draft_appt = appointment_id(&draft_created.entity_key);
+    SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .reschedule_appointment(
+        &access(),
+        draft_appt,
+        EditBase::local(draft_created.operation_id),
+        interval("2026-05-04T14:00:00Z", "2026-05-04T14:30:00Z"),
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+
+    // 2. Minor turning 18 on the target reschedule date is rejected locally.
+    let minor_id = "019a1234-0000-7000-8000-000000000091";
+    let contact_id = "019a1234-0000-7000-8000-000000000092";
+    connection
+        .execute(
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,version) VALUES (?1,?2,?3,?4,'Menor Casi 18','2008-05-11',NULL,NULL,'minor_without_document','draft','active',1)",
+            params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), minor_id],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO contact_person_view (account_id,user_id,device_id,contact_person_id,full_name,phone_code,phone,issuing_country,document_type,document_number,status,version) VALUES (?1,?2,?3,?4,'Madre Demo','58','4140000000',NULL,NULL,NULL,'active',1)",
+            params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), contact_id],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO patient_contact_view (account_id,user_id,device_id,patient_id,contact_person_id,relationship_kind,is_responsible_contact,representation_status,valid_from,valid_until,status,version) VALUES (?1,?2,?3,?4,?5,'mother',1,'unverified','2026-01-01','2026-05-17','active',1)",
+            params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), minor_id, contact_id],
+        )
+        .unwrap();
+    let mut minor_data = new_appointment();
+    minor_data.patient_id = minor_id.into();
+    minor_data.responsible_contact_id = Some(contact_id.into());
+    minor_data.interval = interval("2026-05-04T15:00:00Z", "2026-05-04T15:30:00Z");
+    let minor_created = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .persist(
+        &access(),
+        AppointmentMutation::Create {
+            data: Box::new(minor_data),
+            depends_on: vec![],
+        },
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+    let minor_appt = appointment_id(&minor_created.entity_key);
+
+    // Move to 2026-05-11 (turns 18): rejected with VALIDATION_ERROR.
+    let age_err = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .reschedule_appointment(
+        &access(),
+        minor_appt.clone(),
+        EditBase::local(minor_created.operation_id.clone()),
+        interval("2026-05-11T15:00:00Z", "2026-05-11T15:30:00Z"),
+        &ids,
+        &FixedClock,
+    )
+    .unwrap_err();
+    assert_eq!(age_err.code, "VALIDATION_ERROR");
+
+    // 3. Adult without own phone whose responsible link expires before target date is rejected.
+    let adult_no_phone_id = "019a1234-0000-7000-8000-000000000093";
+    connection
+        .execute(
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,version) VALUES (?1,?2,?3,?4,'Adulto Resp',NULL,NULL,NULL,'own_document','draft','active',1)",
+            params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), adult_no_phone_id],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO patient_contact_view (account_id,user_id,device_id,patient_id,contact_person_id,relationship_kind,is_responsible_contact,representation_status,valid_from,valid_until,status,version) VALUES (?1,?2,?3,?4,?5,'other',1,'unverified','2026-01-01','2026-05-17','active',1)",
+            params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), adult_no_phone_id, contact_id],
+        )
+        .unwrap();
+    let mut adult_data = new_appointment();
+    adult_data.patient_id = adult_no_phone_id.into();
+    adult_data.responsible_contact_id = Some(contact_id.into());
+    adult_data.interval = interval("2026-05-04T15:30:00Z", "2026-05-04T16:00:00Z");
+    let adult_created = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .persist(
+        &access(),
+        AppointmentMutation::Create {
+            data: Box::new(adult_data),
+            depends_on: vec![],
+        },
+        &ids,
+        &FixedClock,
+    )
+    .unwrap();
+    let adult_appt = appointment_id(&adult_created.entity_key);
+
+    // Move to 2026-05-18T13:00Z (past valid_until 2026-05-17): rejected with VALIDATION_ERROR.
+    let exp_err = SqliteAppointmentRepository {
+        connection: &mut connection,
+    }
+    .reschedule_appointment(
+        &access(),
+        adult_appt,
+        EditBase::local(adult_created.operation_id),
+        interval("2026-05-18T13:00:00Z", "2026-05-18T13:30:00Z"),
+        &ids,
+        &FixedClock,
+    )
+    .unwrap_err();
+    assert_eq!(exp_err.code, "VALIDATION_ERROR");
+}

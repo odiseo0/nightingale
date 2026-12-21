@@ -570,9 +570,7 @@ export default function BookingForm({
           setInlineDirty(false);
           setExtraPatient(registered);
           setPatientId(registered.patientId);
-          if (createdResponsibleId) {
-            setResponsibleId(createdResponsibleId);
-          }
+          setResponsibleId(createdResponsibleId ?? null);
           setPatientRegisteredNotice("Paciente registrado y seleccionado.");
           setFormError(null);
           setErrorField(null);

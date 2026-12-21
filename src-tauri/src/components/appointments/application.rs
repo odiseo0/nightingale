@@ -354,7 +354,7 @@ pub fn validate_new_appointment(
 
     validate_patient(
         patient,
-        input,
+        input.responsible_contact_id.as_deref(),
         &local_date,
         interval.starts_at.timestamp(),
         &zone,
@@ -415,9 +415,38 @@ pub fn validate_new_appointment(
     })
 }
 
+pub fn validate_reschedule_patient(
+    account: &AccountView,
+    patient: &BookingPatient,
+    responsible_contact_id: Option<&str>,
+    interval: &AppointmentInterval,
+) -> AppResult<()> {
+    use crate::components::account::domain::AccountStatus;
+
+    if account.status != AccountStatus::Active {
+        return Err(super::domain::AppointmentsError::new(
+            "PERMISSION_DENIED",
+            "la cuenta no está activa",
+        ));
+    }
+
+    let zone = jiff::tz::TimeZone::get(&account.time_zone).map_err(|_| {
+        super::domain::AppointmentsError::validation("zona horaria de la cuenta inválida")
+    })?;
+    let local_date = interval.starts_at.timestamp().to_zoned(zone.clone()).date();
+
+    validate_patient(
+        patient,
+        responsible_contact_id,
+        &local_date,
+        interval.starts_at.timestamp(),
+        &zone,
+    )
+}
+
 fn validate_patient(
     patient: &BookingPatient,
-    input: &CreateAppointmentInput,
+    responsible_contact_id: Option<&str>,
     local_date: &jiff::civil::Date,
     starts_at: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
@@ -446,7 +475,7 @@ fn validate_patient(
         ));
     }
 
-    let responsible = selected_responsible(patient, input, starts_at, zone)?;
+    let responsible = selected_responsible(patient, responsible_contact_id, starts_at, zone)?;
 
     match profile.identification_basis.as_deref() {
         Some("own_document") | None => {
@@ -496,7 +525,9 @@ fn parse_validity_bound(value: &str, zone: &jiff::tz::TimeZone) -> AppResult<jif
     date.at(0, 0, 0, 0)
         .to_zoned(zone.clone())
         .map(|zoned| zoned.timestamp())
-        .map_err(|_| super::domain::AppointmentsError::validation("vigencia inválida del responsable"))
+        .map_err(|_| {
+            super::domain::AppointmentsError::validation("vigencia inválida del responsable")
+        })
 }
 
 /// The selected responsible link must be active, marked responsible, valid at
@@ -504,13 +535,13 @@ fn parse_validity_bound(value: &str, zone: &jiff::tz::TimeZone) -> AppResult<jif
 /// never inferred or verified here.
 fn selected_responsible<'a>(
     patient: &'a BookingPatient,
-    input: &CreateAppointmentInput,
+    responsible_contact_id: Option<&str>,
     starts_at: jiff::Timestamp,
     zone: &jiff::tz::TimeZone,
 ) -> AppResult<Option<&'a crate::components::patients::application::RelationshipView>> {
     use super::domain::AppointmentsError;
 
-    let Some(selected) = &input.responsible_contact_id else {
+    let Some(selected) = responsible_contact_id else {
         return Ok(None);
     };
 

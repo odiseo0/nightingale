@@ -16,6 +16,7 @@ import {
   extractEncounterPreparation,
 } from "../../src/features/appointments/appointment-helpers.ts";
 import {
+  evaluatePatientCompletionFromRows,
   extractContactPersonId,
   normalizeOptionalPhonePair,
   patientMeetsFullCompletion,
@@ -412,6 +413,150 @@ test("Draft patients can be selected/booked and PatientEditorPage loads & saves 
       hasActiveResponsibleWithPhone: true,
       validFrom: "2026-12-20",
       validUntil: "",
+      todayCivil: "2026-12-20",
+    }),
+    false,
+  );
+  assert.equal(
+    patientMeetsFullCompletion({
+      basis: "minor_without_document",
+      fullName: "Carlos Mayor",
+      birthDate: "2008-12-20",
+      phone: "",
+      hasOwnDocument: false,
+      hasActiveResponsibleWithPhone: true,
+      validFrom: "2026-12-20",
+      validUntil: "",
+      todayCivil: "2026-12-20",
+    }),
+    false,
+  );
+  assert.equal(
+    patientMeetsFullCompletion({
+      basis: "minor_without_document",
+      fullName: "Carlos Menor",
+      birthDate: "2008-12-21",
+      phone: "",
+      hasOwnDocument: false,
+      hasActiveResponsibleWithPhone: true,
+      validFrom: "2026-12-20",
+      validUntil: "",
+      todayCivil: "2026-12-20",
+    }),
+    true,
+  );
+  assert.equal(
+    evaluatePatientCompletionFromRows({
+      profile: {
+        fullName: "Ana Invalidada",
+        birthDate: "1990-01-01",
+        phoneCode: "+58",
+        phone: "4121234567",
+        identificationBasis: "own_document",
+        status: "active",
+      },
+      identifiers: [{ verificationStatus: "invalidated" }],
+      relationships: [],
+      todayCivil: "2026-12-20",
+    }),
+    false,
+  );
+  assert.equal(
+    evaluatePatientCompletionFromRows({
+      profile: {
+        fullName: "Ana Sin Teléfono",
+        birthDate: "1990-01-01",
+        phoneCode: null,
+        phone: null,
+        identificationBasis: "own_document",
+        status: "active",
+      },
+      identifiers: [{ verificationStatus: "declared" }],
+      relationships: [
+        {
+          status: "active",
+          isResponsibleContact: true,
+          validFromCivil: "2026-12-20",
+          validUntilCivil: "",
+          contactPhoneCode: "+58",
+          contactPhone: "4140000000",
+        },
+      ],
+      todayCivil: "2026-12-20",
+    }),
+    true,
+  );
+  assert.equal(
+    evaluatePatientCompletionFromRows({
+      profile: {
+        fullName: "Menor Vigencia",
+        birthDate: "2018-05-01",
+        phoneCode: null,
+        phone: null,
+        identificationBasis: "minor_without_document",
+        status: "active",
+      },
+      identifiers: [],
+      relationships: [
+        {
+          status: "active",
+          isResponsibleContact: true,
+          validFromCivil: "2026-12-20",
+          validUntilCivil: "",
+          contactPhoneCode: "+58",
+          contactPhone: "4140000000",
+        },
+      ],
+      todayCivil: "2026-12-20",
+    }),
+    true,
+  );
+  assert.equal(
+    evaluatePatientCompletionFromRows({
+      profile: {
+        fullName: "Menor Vigencia Futura",
+        birthDate: "2018-05-01",
+        phoneCode: null,
+        phone: null,
+        identificationBasis: "minor_without_document",
+        status: "active",
+      },
+      identifiers: [],
+      relationships: [
+        {
+          status: "active",
+          isResponsibleContact: true,
+          validFromCivil: "2026-12-21",
+          validUntilCivil: "",
+          contactPhoneCode: "+58",
+          contactPhone: "4140000000",
+        },
+      ],
+      todayCivil: "2026-12-20",
+    }),
+    false,
+  );
+  assert.equal(
+    evaluatePatientCompletionFromRows({
+      profile: {
+        fullName: "Menor Sin Teléfono Responsable",
+        birthDate: "2018-05-01",
+        phoneCode: null,
+        phone: null,
+        identificationBasis: "minor_without_document",
+        status: "active",
+      },
+      identifiers: [],
+      relationships: [
+        {
+          status: "active",
+          isResponsibleContact: true,
+          validFromCivil: "2026-12-20",
+          validUntilCivil: "",
+          contactPhoneCode: null,
+          contactPhone: null,
+        },
+      ],
       todayCivil: "2026-12-20",
     }),
     false,

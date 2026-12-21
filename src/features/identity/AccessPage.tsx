@@ -532,9 +532,24 @@ export default function AccessPage() {
           <PracticeSetupForm
             initialProfessionalName={signedInDisplayName}
             disabled={!!busy}
+            onBusyChange={(active) => {
+              busyRef.current = active;
+            }}
             onCreated={async (created) => {
+              try {
+                await activateAccount(created.id);
+              } catch (err: unknown) {
+                setAccounts([created]);
+                setErrorMessage(
+                  extractIdentityErrorMessage(
+                    err,
+                    "La consulta se creó, pero no se pudo activar en este equipo. Selecciónala arriba para reintentar.",
+                  ),
+                );
+                return;
+              }
               setAccounts([created]);
-              await activateAndSync(created.id);
+              await syncNow().catch(() => null);
               onboarding?.requestWelcomeWizard();
               onboarding?.refreshAccount();
               await refresh();

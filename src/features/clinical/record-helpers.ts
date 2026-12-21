@@ -277,6 +277,27 @@ export function isPediatricDentistryComposed(
   );
 }
 
+export const SPECIALTY_CLUSTERS: {
+  id: SpecialtyModule;
+  label: string;
+  parent: SpecialtyModule | null;
+  parentLabel: string | null;
+}[][] = [
+  [
+    { id: "pediatrics", label: "Pediatría", parent: null, parentLabel: null },
+    { id: "neonatology", label: "Neonatología", parent: "pediatrics", parentLabel: "Pediatría" },
+    { id: "adolescent_medicine", label: "Medicina del Adolescente", parent: "pediatrics", parentLabel: "Pediatría" },
+  ],
+  [
+    { id: "dentistry", label: "Odontología", parent: null, parentLabel: null },
+    { id: "orthodontics", label: "Ortodoncia", parent: "dentistry", parentLabel: "Odontología" },
+    { id: "endodontics", label: "Endodoncia", parent: "dentistry", parentLabel: "Odontología" },
+  ],
+  [
+    { id: "pediatric_dentistry", label: "Odontopediatría · Activa Pediatría y Odontología", parent: null, parentLabel: null },
+  ],
+];
+
 export function toggleSpecialtyModule(
   current: readonly SpecialtyModule[],
   module: SpecialtyModule,

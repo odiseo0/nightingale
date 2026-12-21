@@ -455,3 +455,54 @@ test("initial practice setup flow and calm no-account settings states", () => {
     assert.match(src, /isNoActiveAccountError/);
   }
 });
+
+test("isNoActiveAccountError distinguishes missing session from real permission denials", async () => {
+  const ts = await import("typescript");
+  const source = readFileSync("src/features/settings/NoActiveAccountState.tsx", "utf8");
+  const compiled = ts.default.transpileModule(source, {
+    compilerOptions: {
+      module: ts.default.ModuleKind.ESNext,
+      target: ts.default.ScriptTarget.ES2022,
+      jsx: ts.default.JsxEmit.ReactJSX,
+    },
+  }).outputText;
+  const runnable = compiled
+    .replace(/^import .*$/gm, "")
+    .replace(/export default function NoActiveAccountState[\s\S]*$/m, "");
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(runnable).toString("base64")}`);
+  const { isNoActiveAccountError } = mod;
+
+  assert.equal(isNoActiveAccountError({ code: "AUTHENTICATION_REQUIRED" }), true);
+  assert.equal(
+    isNoActiveAccountError({ code: "PERMISSION_DENIED", message: "la cuenta no tiene acceso activo" }),
+    true,
+  );
+  assert.equal(
+    isNoActiveAccountError({ code: "PERMISSION_DENIED", message: "el acceso a la cuenta no está activo" }),
+    true,
+  );
+  assert.equal(
+    isNoActiveAccountError({ code: "PERMISSION_DENIED", message: "la cuenta no está activa" }),
+    true,
+  );
+  assert.equal(
+    isNoActiveAccountError(JSON.stringify({ code: "PERMISSION_DENIED", message: "la cuenta no está activa" })),
+    true,
+  );
+  assert.equal(
+    isNoActiveAccountError({ code: "PERMISSION_DENIED" }),
+    true,
+  );
+  assert.equal(
+    isNoActiveAccountError({ code: "PERMISSION_DENIED", message: "la acción requiere permiso de propietario" }),
+    false,
+  );
+  assert.equal(
+    isNoActiveAccountError({ code: "PERMISSION_DENIED", message: "la acción no tiene permiso local" }),
+    false,
+  );
+  assert.equal(
+    isNoActiveAccountError({ code: "PERMISSION_DENIED", message: "no tiene permiso local para esta acción clínica" }),
+    false,
+  );
+});

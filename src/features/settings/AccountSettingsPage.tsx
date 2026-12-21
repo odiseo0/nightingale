@@ -7,7 +7,7 @@ import {
   updateAccountSpecialtyModules,
   type AccountScreen, type AccountView, type HourFormat, type SpecialtyModule,
 } from "../../shared/api/account";
-import { toggleSpecialtyModule } from "../clinical/record-helpers";
+import { SPECIALTY_CLUSTERS, toggleSpecialtyModule } from "../clinical/record-helpers";
 import { setDisplayHourFormat } from "../appointments/presentation";
 import { syncNow } from "../../shared/api/identity";
 import { showToast } from "../../shared/ui/toast";
@@ -384,23 +384,7 @@ export default function AccountSettingsPage() {
                   Activa solo los módulos que usa tu consulta. Desactivar un módulo oculta la captura activa y conserva los registros históricos en solo lectura.
                 </p>
                 <div className="specialty-modules-clusters">
-                  {(
-                    [
-                      [
-                        { id: "pediatrics", label: "Pediatría", parent: null, parentLabel: null },
-                        { id: "neonatology", label: "Neonatología", parent: "pediatrics", parentLabel: "Pediatría" },
-                        { id: "adolescent_medicine", label: "Medicina del Adolescente", parent: "pediatrics", parentLabel: "Pediatría" },
-                      ],
-                      [
-                        { id: "dentistry", label: "Odontología", parent: null, parentLabel: null },
-                        { id: "orthodontics", label: "Ortodoncia", parent: "dentistry", parentLabel: "Odontología" },
-                        { id: "endodontics", label: "Endodoncia", parent: "dentistry", parentLabel: "Odontología" },
-                      ],
-                      [
-                        { id: "pediatric_dentistry", label: "Odontopediatría · Activa Pediatría y Odontología", parent: null, parentLabel: null },
-                      ],
-                    ] as { id: SpecialtyModule; label: string; parent: SpecialtyModule | null; parentLabel: string | null }[][]
-                  ).map((cluster, clusterIdx) => (
+                  {SPECIALTY_CLUSTERS.map((cluster, clusterIdx) => (
                     <div
                       key={clusterIdx}
                       className={`specialty-module-cluster${cluster.length === 1 ? " specialty-module-cluster--wide" : ""}`}

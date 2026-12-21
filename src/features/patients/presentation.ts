@@ -75,6 +75,13 @@ export function normalizeOptionalPhonePair(
   };
 }
 
+export function ageOnCivilDate(birthDate: string, todayCivil: string): number | null {
+  if (!isCivilDate(birthDate) || !isCivilDate(todayCivil)) return null;
+  const [by, bm, bd] = birthDate.split("-").map(Number);
+  const [ty, tm, td] = todayCivil.split("-").map(Number);
+  return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
+}
+
 export function patientMeetsFullCompletion(params: {
   basis: "own_document" | "minor_without_document";
   fullName: string;
@@ -93,11 +100,63 @@ export function patientMeetsFullCompletion(params: {
       (Boolean(params.phone.trim()) || params.hasActiveResponsibleWithPhone)
     );
   }
+  const age = ageOnCivilDate(params.birthDate, params.todayCivil);
   return (
-    Boolean(params.birthDate) &&
+    age !== null &&
+    age >= 0 &&
+    age < 18 &&
     params.hasActiveResponsibleWithPhone &&
     isCivilDate(params.validFrom) &&
     params.validFrom <= params.todayCivil &&
     (!params.validUntil.trim() || params.validUntil > params.todayCivil)
   );
+}
+
+export function evaluatePatientCompletionFromRows(params: {
+  profile: {
+    fullName: string | null;
+    birthDate: string | null;
+    phoneCode: string | null;
+    phone: string | null;
+    identificationBasis: string | null;
+    status: string;
+  };
+  identifiers: readonly { verificationStatus: string }[];
+  relationships: readonly {
+    status: string;
+    isResponsibleContact: boolean;
+    validFromCivil: string;
+    validUntilCivil: string;
+    contactPhone: string | null;
+    contactPhoneCode: string | null;
+  }[];
+  todayCivil: string;
+}): boolean {
+  const { profile, identifiers, relationships, todayCivil } = params;
+  if (profile.status !== "active" || !profile.fullName?.trim()) return false;
+
+  const hasOwnDocument = identifiers.some(
+    (id) => id.verificationStatus === "declared" || id.verificationStatus === "verified",
+  );
+  const hasValidResponsibleNow = relationships.some(
+    (r) =>
+      r.status === "active" &&
+      r.isResponsibleContact &&
+      Boolean(r.contactPhoneCode?.trim()) &&
+      Boolean(r.contactPhone?.trim()) &&
+      isCivilDate(r.validFromCivil) &&
+      r.validFromCivil <= todayCivil &&
+      (!r.validUntilCivil.trim() || r.validUntilCivil > todayCivil),
+  );
+
+  if (profile.identificationBasis === "own_document") {
+    const hasOwnPhone =
+      Boolean(profile.phoneCode?.trim()) && Boolean(profile.phone?.trim());
+    return hasOwnDocument && (hasOwnPhone || hasValidResponsibleNow);
+  }
+  if (profile.identificationBasis === "minor_without_document") {
+    const age = ageOnCivilDate(profile.birthDate ?? "", todayCivil);
+    return age !== null && age >= 0 && age < 18 && hasValidResponsibleNow;
+  }
+  return false;
 }

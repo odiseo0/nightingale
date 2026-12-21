@@ -658,7 +658,7 @@ fn map_create_practice_failure(error: &APIFailure) -> NightingaleError {
             "Tu usuario no está autorizado para crear una consulta.",
         );
     }
-    NightingaleError::validation(
+    NightingaleError::temporary(
         "No se pudo crear la consulta en el servidor. Comprueba tu conexión e inténtalo de nuevo.",
     )
 }

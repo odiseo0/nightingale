@@ -963,11 +963,10 @@ impl SqliteAppointmentRepository<'_> {
                 depends_on.push(local.operation_id.clone());
             }
 
-            if let Ok(contact_id) =
-                crate::components::patients::domain::ContactPersonId::try_from(
-                    selected_contact_id.clone(),
-                )
-                && let Ok(contact_row) = crate::components::patients::application::PatientRepository::contact(
+            if let Ok(contact_id) = crate::components::patients::domain::ContactPersonId::try_from(
+                selected_contact_id.clone(),
+            ) && let Ok(contact_row) =
+                crate::components::patients::application::PatientRepository::contact(
                     &mut crate::components::patients::adapters::outbound::SqlitePatientRepository {
                         connection: &mut *self.connection,
                     },
@@ -1030,6 +1029,61 @@ impl SqliteAppointmentRepository<'_> {
             Some(current.status()?),
         )?;
         let _ = next; // the prepared draft recomputes the same transition
+
+        let current_starts = jiff::Timestamp::from_str(&current.starts_at).map_err(|_| {
+            super::super::domain::AppointmentsError::internal("inicio actual inválido")
+        })?;
+        let current_ends = jiff::Timestamp::from_str(&current.ends_at).map_err(|_| {
+            super::super::domain::AppointmentsError::internal("fin actual inválido")
+        })?;
+        let current_duration = current_starts
+            .until(current_ends)
+            .map_or(0, |d| d.get_seconds() / 60);
+        if interval.duration_minutes() != current_duration {
+            return Err(super::super::domain::AppointmentsError::validation(
+                "la reprogramación conserva la duración real de la cita",
+            ));
+        }
+        if interval.starts_at.timestamp() == current_starts
+            && interval.ends_at.timestamp() == current_ends
+        {
+            return Err(super::super::domain::AppointmentsError::new(
+                "NO_CHANGES",
+                "el cambio no modifica el horario vigente",
+            ));
+        }
+
+        // Revalidate patient and responsible eligibility on the new interval.
+        let account = crate::components::account::adapters::outbound::SqliteAccountRepository {
+            connection: &mut *self.connection,
+            clock: &crate::shared_kernel::SystemClock,
+        }
+        .account_view(&scope)
+        .map_err(|error| super::super::domain::AppointmentsError::new(&error.code, &error.message))?
+        .ok_or_else(|| {
+            super::super::domain::AppointmentsError::new("NOT_FOUND", "cuenta no disponible")
+        })?;
+        let patient_id: crate::components::patients::domain::PatientId =
+            current.patient_id.clone().try_into().map_err(|_| {
+                super::super::domain::AppointmentsError::validation("patientId inválido")
+            })?;
+        let patient = crate::components::patients::adapters::outbound::SqlitePatientRepository {
+            connection: &mut *self.connection,
+        }
+        .booking_patient(access, &patient_id)
+        .map_err(|error| super::super::domain::AppointmentsError::new(&error.code, &error.message))?
+        .ok_or_else(|| {
+            super::super::domain::AppointmentsError::new(
+                "NOT_FOUND",
+                "paciente no disponible para reservar",
+            )
+        })?;
+        app::validate_reschedule_patient(
+            &account,
+            &patient,
+            current.responsible_contact_id.as_deref(),
+            &interval,
+        )?;
 
         // Local availability excluding the appointment being moved.
         let request = crate::components::scheduling::application::AvailabilityRequest {
@@ -1205,6 +1259,34 @@ impl SqliteAppointmentRepository<'_> {
                 "el cambio no modifica el horario vigente",
             ));
         }
+
+        // Revalidate patient and responsible eligibility on the new interval.
+        let account = crate::components::account::adapters::outbound::SqliteAccountRepository {
+            connection: &mut *self.connection,
+            clock: &crate::shared_kernel::SystemClock,
+        }
+        .account_view(&scope)
+        .map_err(|error| AppointmentsError::new(&error.code, &error.message))?
+        .ok_or_else(|| AppointmentsError::new("NOT_FOUND", "cuenta no disponible"))?;
+        let patient_id: crate::components::patients::domain::PatientId = accepted
+            .patient_id
+            .clone()
+            .try_into()
+            .map_err(|_| AppointmentsError::validation("patientId inválido"))?;
+        let patient = crate::components::patients::adapters::outbound::SqlitePatientRepository {
+            connection: &mut *self.connection,
+        }
+        .booking_patient(access, &patient_id)
+        .map_err(|error| AppointmentsError::new(&error.code, &error.message))?
+        .ok_or_else(|| {
+            AppointmentsError::new("NOT_FOUND", "paciente no disponible para reservar")
+        })?;
+        app::validate_reschedule_patient(
+            &account,
+            &patient,
+            accepted.responsible_contact_id.as_deref(),
+            &interval,
+        )?;
 
         // Check local availability before opening the write transaction.
         let request = crate::components::scheduling::application::AvailabilityRequest {

@@ -40,13 +40,14 @@ import {
 } from "../appointments/presentation";
 import {
   documentTypeLabel,
+  evaluatePatientCompletionFromRows,
   extractContactPersonId,
   normalizeOptionalPhonePair,
-  patientMeetsFullCompletion,
   relationshipKindLabel,
   uuidV7,
   validateResponsibleValidity,
 } from "./presentation";
+import { isNoActiveAccountError } from "../settings/NoActiveAccountState";
 
 const MESSAGE_KEY = "pacientes:mensaje";
 
@@ -145,6 +146,17 @@ export default function PatientEditorPage() {
     let cancelled = false;
     setPhase("loading");
     setLoadError(null);
+    setSelectedContactId(null);
+    setCreatedPatientId(null);
+    setCreatedContactId(null);
+    setRelationshipCreated(false);
+    setStatusConfirm(false);
+    setStatusMessage(null);
+    setFormError(null);
+    setContactQuery("");
+    setContactResults([]);
+    setContactResultsState("idle");
+    savedRef.current = false;
 
     async function loadScreen() {
       try {
@@ -305,11 +317,7 @@ export default function PatientEditorPage() {
         setPhase("ready");
       } catch (error: unknown) {
         if (cancelled) return;
-        const code =
-          typeof error === "object" && error !== null && "code" in error
-            ? String((error as { code: string }).code)
-            : "";
-        if (code === "AUTHENTICATION_REQUIRED" || code === "PERMISSION_DENIED") {
+        if (isNoActiveAccountError(error)) {
           setPhase("no-session");
         } else if (editPatientId) {
           setLoadError(mutationErrorMessage(error) || "No se pudo cargar la ficha para editar.");
@@ -447,36 +455,55 @@ export default function PatientEditorPage() {
   }
 
   async function maybePromoteCompletion(targetPatientId: string) {
-    const hasOwnDocument = identifiers.some((i) => i.documentNumber.trim() !== "");
-    const hasMinorResponsible =
-      loadedResponsibleRow !== null ||
-      (contactMode === "new" && Boolean(contactName.trim()) && Boolean(contactPhone.trim())) ||
-      (contactMode === "existing" && Boolean(selectedContactId));
-    const meetsFullCompletion = patientMeetsFullCompletion({
-      basis,
-      fullName,
-      birthDate,
-      phone,
-      hasOwnDocument,
-      hasActiveResponsibleWithPhone: basis === "minor_without_document" && hasMinorResponsible,
-      validFrom,
-      validUntil,
-      todayCivil,
-    });
-
-    if (!meetsFullCompletion) return;
-
     try {
-      const freshRow = await getPatient(targetPatientId);
+      const [freshRow, freshIds, freshRels] = await Promise.all([
+        getPatient(targetPatientId),
+        listPatientIdentifiers(targetPatientId),
+        listPatientContacts({ patientId: targetPatientId }),
+      ]);
       const freshState = visibleOf(freshRow);
-      if (freshState && freshState.completionStatus !== "complete") {
-        setProgress("Completando ficha del paciente…");
-        await setPatientCompletion({
-          patientId: targetPatientId,
-          base: baseOfPatient(freshRow),
-          completionStatus: "complete",
-        });
-      }
+      if (!freshState || freshState.completionStatus === "complete") return;
+
+      const identifiersForCheck = freshIds
+        .map((row) => visibleOf(row))
+        .filter((d): d is NonNullable<typeof d> => d !== null)
+        .map((d) => ({ verificationStatus: d.verificationStatus }));
+      const relationshipsForCheck = freshRels
+        .map((row) => visibleOf(row))
+        .filter((v): v is NonNullable<typeof v> => v !== null)
+        .map((v) => ({
+          status: v.relationship.status,
+          isResponsibleContact: v.relationship.isResponsibleContact,
+          validFromCivil: civilOfInstant(zone, v.relationship.validFrom),
+          validUntilCivil: v.relationship.validUntil
+            ? civilOfInstant(zone, v.relationship.validUntil)
+            : "",
+          contactPhone: v.contactPhone,
+          contactPhoneCode: v.contactPhoneCode,
+        }));
+
+      const meetsFullCompletion = evaluatePatientCompletionFromRows({
+        profile: {
+          fullName: freshState.fullName,
+          birthDate: freshState.birthDate,
+          phoneCode: freshState.phoneCode,
+          phone: freshState.phone,
+          identificationBasis: freshState.identificationBasis,
+          status: freshState.status,
+        },
+        identifiers: identifiersForCheck,
+        relationships: relationshipsForCheck,
+        todayCivil,
+      });
+
+      if (!meetsFullCompletion) return;
+
+      setProgress("Completando ficha del paciente…");
+      await setPatientCompletion({
+        patientId: targetPatientId,
+        base: baseOfPatient(freshRow),
+        completionStatus: "complete",
+      });
     } catch {
       /* Si falta algún dato remoto o vigencia futura, la ficha permanece operable como Por completar. */
     }
@@ -657,7 +684,7 @@ export default function PatientEditorPage() {
               setProgress("Guardando el contacto responsable…");
               const contact = await createContactPerson({
                 fullName: contactName.trim(),
-                phoneCode: contactPhoneCode.trim(),
+                phoneCode: contactPhoneCode.trim() || "+58",
                 phone: contactPhone.trim(),
               });
               const extracted = extractContactPersonId(contact.entityKey);
@@ -670,7 +697,20 @@ export default function PatientEditorPage() {
               ? visibleOf(loadedResponsibleRow)?.relationship.contactPersonId
               : undefined;
 
-            if (newContactId !== prevContactId) {
+            if (newContactId === prevContactId && loadedResponsibleRow) {
+              const loadedRel = visibleOf(loadedResponsibleRow)!;
+              const relPatch = buildRelationshipPatch(loadedRel.relationship);
+              if (Object.keys(relPatch).length > 0) {
+                setProgress("Actualizando vínculo responsable…");
+                await updatePatientContactRelationship({
+                  patientId: editPatientId,
+                  contactPersonId: newContactId,
+                  base: baseOfEntity(loadedResponsibleRow),
+                  patch: relPatch,
+                });
+                await refreshRelationships(editPatientId);
+              }
+            } else if (newContactId !== prevContactId) {
               let existingLinkRow =
                 loadedRelationships.find(
                   (r) => visibleOf(r)?.relationship.contactPersonId === newContactId,
@@ -708,20 +748,24 @@ export default function PatientEditorPage() {
               } else {
                 setProgress("Guardando el vínculo responsable…");
                 const [fromY, fromM, fromD] = validFrom.split("-").map(Number);
-                const [untilY, untilM, untilD] = validUntil.split("-").map(Number);
+                const cleanUntil = validUntil.trim();
+                const untilPayload = cleanUntil
+                  ? (() => {
+                      const [untilY, untilM, untilD] = cleanUntil.split("-").map(Number);
+                      return {
+                        validUntil: new Date(
+                          civilMidnightUtc(zone, untilY, untilM, untilD),
+                        ).toISOString(),
+                      };
+                    })()
+                  : {};
                 await createPatientContactRelationship({
                   patientId: editPatientId,
                   contactPersonId: newContactId,
                   relationshipKind,
                   isResponsibleContact: true,
                   validFrom: new Date(civilMidnightUtc(zone, fromY, fromM, fromD)).toISOString(),
-                  ...(validUntil
-                    ? {
-                        validUntil: new Date(
-                          civilMidnightUtc(zone, untilY, untilM, untilD),
-                        ).toISOString(),
-                      }
-                    : {}),
+                  ...untilPayload,
                 });
               }
 
@@ -793,7 +837,7 @@ export default function PatientEditorPage() {
           setProgress("Guardando el contacto responsable…");
           const contact = await createContactPerson({
             fullName: contactName.trim(),
-            phoneCode: contactPhoneCode.trim(),
+            phoneCode: contactPhoneCode.trim() || "+58",
             phone: contactPhone.trim(),
           });
           const extracted = extractContactPersonId(contact.entityKey);
@@ -803,16 +847,24 @@ export default function PatientEditorPage() {
         }
         setProgress("Guardando el vínculo responsable…");
         const [fromY, fromM, fromD] = validFrom.split("-").map(Number);
-        const [untilY, untilM, untilD] = validUntil.split("-").map(Number);
+        const cleanUntil = validUntil.trim();
+        const untilPayload = cleanUntil
+          ? (() => {
+              const [untilY, untilM, untilD] = cleanUntil.split("-").map(Number);
+              return {
+                validUntil: new Date(
+                  civilMidnightUtc(zone, untilY, untilM, untilD),
+                ).toISOString(),
+              };
+            })()
+          : {};
         await createPatientContactRelationship({
           patientId,
           contactPersonId,
           relationshipKind,
           isResponsibleContact: true,
           validFrom: new Date(civilMidnightUtc(zone, fromY, fromM, fromD)).toISOString(),
-          ...(validUntil
-            ? { validUntil: new Date(civilMidnightUtc(zone, untilY, untilM, untilD)).toISOString() }
-            : {}),
+          ...untilPayload,
         });
         setRelationshipCreated(true);
       }
@@ -1103,6 +1155,7 @@ export default function PatientEditorPage() {
                         const relView = visibleOf(loadedResponsibleRow);
                         const contactState = loadedContactRow ? visibleOf(loadedContactRow) : null;
                         setContactMode("current");
+                        setCreatedContactId(null);
                         setSelectedContactId(null);
                         if (relView) {
                           setContactName(contactState?.fullName ?? relView.contactFullName);
@@ -1128,6 +1181,7 @@ export default function PatientEditorPage() {
                     checked={contactMode === "new"}
                     onChange={() => {
                       setContactMode("new");
+                      setCreatedContactId(null);
                       setSelectedContactId(null);
                       if (loadedResponsibleRow) {
                         setContactName("");
@@ -1143,7 +1197,10 @@ export default function PatientEditorPage() {
                     type="radio"
                     name="contact-mode"
                     checked={contactMode === "existing"}
-                    onChange={() => setContactMode("existing")}
+                    onChange={() => {
+                      setContactMode("existing");
+                      setCreatedContactId(null);
+                    }}
                   />
                   Contacto existente
                 </label>
@@ -1167,7 +1224,10 @@ export default function PatientEditorPage() {
                       className="input-text"
                       disabled={currentContactDisabled}
                       value={contactName}
-                      onChange={(event) => setContactName(event.target.value)}
+                      onChange={(event) => {
+                        setCreatedContactId(null);
+                        setContactName(event.target.value);
+                      }}
                     />
                   </label>
                   <div className="phone-row">
@@ -1178,7 +1238,10 @@ export default function PatientEditorPage() {
                         className="input-text tabular"
                         disabled={currentContactDisabled}
                         value={contactPhoneCode}
-                        onChange={(event) => setContactPhoneCode(event.target.value)}
+                        onChange={(event) => {
+                          setCreatedContactId(null);
+                          setContactPhoneCode(event.target.value);
+                        }}
                       />
                     </label>
                     <label className="field-label">
@@ -1188,7 +1251,10 @@ export default function PatientEditorPage() {
                         className="input-text tabular"
                         disabled={currentContactDisabled}
                         value={contactPhone}
-                        onChange={(event) => setContactPhone(event.target.value)}
+                        onChange={(event) => {
+                          setCreatedContactId(null);
+                          setContactPhone(event.target.value);
+                        }}
                       />
                     </label>
                   </div>

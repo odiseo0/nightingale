@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { CircleNotch, PlusCircle, Warning } from "@phosphor-icons/react";
 import Select from "../../components/primitives/Select";
 import type { SpecialtyModule } from "../../shared/api/account";
@@ -7,11 +7,12 @@ import {
   extractIdentityErrorMessage,
   type AccountChoice,
 } from "../../shared/api/identity";
-import { toggleSpecialtyModule } from "../clinical/record-helpers";
+import { SPECIALTY_CLUSTERS, toggleSpecialtyModule } from "../clinical/record-helpers";
 
 interface PracticeSetupFormProps {
   initialProfessionalName?: string;
   disabled?: boolean;
+  onBusyChange?: (busy: boolean) => void;
   onCreated: (account: AccountChoice) => Promise<void>;
 }
 
@@ -27,27 +28,6 @@ const COUNTRY_OPTIONS = [
   { value: "US", label: "Estados Unidos (US)" },
 ];
 
-const SPECIALTY_CLUSTERS: {
-  id: SpecialtyModule;
-  label: string;
-  parent: SpecialtyModule | null;
-  parentLabel: string | null;
-}[][] = [
-  [
-    { id: "pediatrics", label: "Pediatría", parent: null, parentLabel: null },
-    { id: "neonatology", label: "Neonatología", parent: "pediatrics", parentLabel: "Pediatría" },
-    { id: "adolescent_medicine", label: "Medicina del Adolescente", parent: "pediatrics", parentLabel: "Pediatría" },
-  ],
-  [
-    { id: "dentistry", label: "Odontología", parent: null, parentLabel: null },
-    { id: "orthodontics", label: "Ortodoncia", parent: "dentistry", parentLabel: "Odontología" },
-    { id: "endodontics", label: "Endodoncia", parent: "dentistry", parentLabel: "Odontología" },
-  ],
-  [
-    { id: "pediatric_dentistry", label: "Odontopediatría · Activa Pediatría y Odontología", parent: null, parentLabel: null },
-  ],
-];
-
 function defaultTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Caracas";
@@ -59,11 +39,19 @@ function defaultTimeZone(): string {
 export default function PracticeSetupForm({
   initialProfessionalName = "",
   disabled = false,
+  onBusyChange,
   onCreated,
 }: PracticeSetupFormProps) {
   const baseId = useId();
   const [displayName, setDisplayName] = useState("");
   const [professionalName, setProfessionalName] = useState(initialProfessionalName);
+  const professionalNameTouchedRef = useRef(false);
+
+  useEffect(() => {
+    if (!professionalNameTouchedRef.current && initialProfessionalName && !professionalName.trim()) {
+      setProfessionalName(initialProfessionalName);
+    }
+  }, [initialProfessionalName, professionalName]);
   const [locationName, setLocationName] = useState("");
   const [locationAddress, setLocationAddress] = useState("");
   const [locationCity, setLocationCity] = useState("");
@@ -105,6 +93,7 @@ export default function PracticeSetupForm({
     }
 
     setSubmitting(true);
+    onBusyChange?.(true);
     setErrorMessage(null);
     try {
       const created = await createPractice(payload);
@@ -117,6 +106,7 @@ export default function PracticeSetupForm({
         ),
       );
     } finally {
+      onBusyChange?.(false);
       setSubmitting(false);
     }
   }
@@ -159,7 +149,10 @@ export default function PracticeSetupForm({
                 placeholder="Ej. Dra. Ana Pérez"
                 required
                 value={professionalName}
-                onChange={(e) => setProfessionalName(e.target.value)}
+                onChange={(e) => {
+                  professionalNameTouchedRef.current = true;
+                  setProfessionalName(e.target.value);
+                }}
               />
             </div>
           </div>

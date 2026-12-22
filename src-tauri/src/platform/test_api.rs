@@ -14,6 +14,16 @@ pub(crate) struct TestApi {
 
 impl TestApi {
     pub fn new(count: usize, mut reply: impl FnMut(&str) -> (u16, Value) + Send + 'static) -> Self {
+        Self::new_with_headers(count, move |request| {
+            let (status, body) = reply(request);
+            (status, Vec::new(), body)
+        })
+    }
+
+    pub fn new_with_headers(
+        count: usize,
+        mut reply: impl FnMut(&str) -> (u16, Vec<(String, String)>, Value) + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
@@ -72,12 +82,16 @@ impl TestApi {
                 }
 
                 let request = String::from_utf8(bytes).unwrap();
-                let (status, body) = reply(&request);
+                let (status, headers, body) = reply(&request);
 
                 if status != 0 {
                     let body = body.to_string();
+                    let extra_headers = headers
+                        .into_iter()
+                        .map(|(k, v)| format!("{k}: {v}\r\n"))
+                        .collect::<String>();
                     let response = format!(
-                        "HTTP/1.1 {status} Test\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        "HTTP/1.1 {status} Test\r\nConnection: close\r\n{extra_headers}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
                         body.len()
                     );
                     stream.write_all(response.as_bytes()).unwrap();

@@ -49,6 +49,7 @@ typed_id!(AccountId);
 typed_id!(UserId);
 typed_id!(DeviceId);
 typed_id!(OperationId);
+typed_id!(InvitationId);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

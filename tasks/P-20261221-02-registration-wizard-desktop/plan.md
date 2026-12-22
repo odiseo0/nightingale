@@ -88,40 +88,40 @@ T01 (Importar docs/contracts/api-v1 + actualizar sync/contract_tests.rs y vademe
 
 ### Phase 1: Contrato API y Capa Nativa Rust (Escritorio + Móvil)
 - [x] T01: Importar el paquete oficial `docs/contracts/api-v1/` desde `nightingale-api` y actualizar `sourceHead`/`sourceSha256` en `sync/contract_tests.rs` y `vademecum/contract_tests.rs`
-- [ ] T02: Implementar `register_with_credentials`, `list_own_invitations` y `accept_invitation` en `identity/api.rs` + `identity/desktop.rs` y exponer `userId` en `DesktopView`
-- [ ] T03: Registrar los 3 nuevos comandos en `lib.rs`, `build.rs` y `capabilities/default.json`, actualizar `src/shared/api/identity.ts` y añadir pruebas unitarias Rust
+- [x] T02: Implementar `register_with_credentials`, `list_own_invitations` y `accept_invitation` en `identity/api.rs` + `identity/desktop.rs` y exponer `userId` en `DesktopView`
+- [x] T03: Registrar los 3 nuevos comandos en `lib.rs`, `build.rs` y `capabilities/default.json`, actualizar `src/shared/api/identity.ts` y añadir pruebas unitarias Rust
 
 ### C01: Revisión de contrato, capa Rust y ACL Tauri 2
-- [ ] `sync/contract_tests.rs`, `vademecum/contract_tests.rs` y pruebas Rust de `identity` en verde (incluyendo `409`, `422`, `429`, `503` y `save_issued` antes de `GET /v1/me`)
-- [ ] Los 3 comandos nuevos están declarados en `lib.rs`, `build.rs` y `capabilities/default.json`
-- [ ] Revisión del usuario completada
+- [x] `sync/contract_tests.rs`, `vademecum/contract_tests.rs` y pruebas Rust de `identity` en verde (incluyendo `409`, `422`, `429`, `503` y `save_issued` antes de `GET /v1/me`)
+- [x] Los 3 comandos nuevos están declarados en `lib.rs`, `build.rs` y `capabilities/default.json`
+- [x] Revisión del usuario completada
 
 ### Phase 2: `AuthGate`, `AuthShell` Inmersivo y Estilos Responsivos
-- [ ] T04: Implementar `AuthGate` y `AuthShell` inmersivo en `src/features/identity/` y conectarlo en `src/App.tsx` / `src/app/AppLayout.tsx` eliminando `signedIn = true` inicial
-- [ ] T05: Crear `src/styles/auth-wizard.css`, importarlo en `src/App.css` antes de `responsive.css`/`print.css`, añadir reglas de impresión en `src/styles/print.css`, actualizar `imports.length === 17` en `ui-hardening.test.mjs` y refinar `AccessPage.tsx` inmersivo
+- [x] T04: Implementar `AuthGate` y `AuthShell` inmersivo en `src/features/identity/` y conectarlo en `src/App.tsx` / `src/app/AppLayout.tsx` eliminando `signedIn = true` inicial
+- [x] T05: Crear `src/styles/auth-wizard.css`, importarlo en `src/App.css` antes de `responsive.css`/`print.css`, añadir reglas de impresión en `src/styles/print.css`, actualizar `imports.length === 17` en `ui-hardening.test.mjs` y refinar `AccessPage.tsx` inmersivo
 
 ### C02: Revisión del shell inmersivo, arranque offline y recuperación
-- [ ] Sin sesión o sin cuenta activa no se muestra sidebar, topbar, `Ctrl+K`, tabbar móvil ni errores de Agenda/Pacientes
-- [ ] Arranque offline con sesión+cuenta en SQLite entra directo a `AppLayout`; `/diagnostico`, `/desarrollo` (`DEV`), `revoked`/`inactive` y `/registro` respetan las reglas de `AuthGate`
-- [ ] Revisión del usuario completada
+- [x] Sin sesión o sin cuenta activa no se muestra sidebar, topbar, `Ctrl+K`, tabbar móvil ni errores de Agenda/Pacientes
+- [x] Arranque offline con sesión+cuenta en SQLite entra directo a `AppLayout`; `/diagnostico`, `/desarrollo` (`DEV`), `revoked`/`inactive` y `/registro` respetan las reglas de `AuthGate`
+- [x] Revisión del usuario completada
 
 ### Phase 3: Wizard Paso a Paso (Titular y Asistente, Escritorio y Móvil)
-- [ ] T06: Implementar Paso 1 (`StepRoleAndAccount`) con elección de rol y creación de cuenta, y `AssistantInvitationsStep` con UUID copiable, `accountDisplayName` y aceptación de invitación
-- [ ] T07: Implementar Pasos 2–3 (`StepPracticeLocation` y `StepSpecialties`) reutilizando `SPECIALTY_CLUSTERS` y ejecutando `createPractice` → `activateAccount` → `syncNow`
-- [ ] T08: Implementar Paso 4 (`StepInitialSetup`, opcional/saltable con recuperación si falta `professionalId`) y Paso 5 (`StepSummary`, marcando `welcomeStatus: "completed"` en `onboardingState`)
-- [ ] T09: Ensamblar `RegistrationWizard.tsx`, conectar ruta `/registro` y unificar el ingreso de usuarios existentes con 0 cuentas desde `AccessPage.tsx`
+- [x] T06: Implementar Paso 1 (`StepRoleAndAccount`) con elección de rol y creación de cuenta, y `AssistantInvitationsStep` con UUID copiable, `accountDisplayName` y aceptación de invitación
+- [x] T07: Implementar Pasos 2–3 (`StepPracticeLocation` y `StepSpecialties`) reutilizando `SPECIALTY_CLUSTERS` y ejecutando `createPractice` → `activateAccount` → `syncNow`
+- [x] T08: Implementar Paso 4 (`StepInitialSetup`, opcional/saltable con recuperación si falta `professionalId`) y Paso 5 (`StepSummary`, marcando `welcomeStatus: "completed"` en `onboardingState`)
+- [x] T09: Ensamblar `RegistrationWizard.tsx`, conectar ruta `/registro` y unificar el ingreso de usuarios existentes con 0 cuentas desde `AccessPage.tsx`
 
 ### C03: Revisión UX y funcional del wizard completo (escritorio y móvil)
-- [ ] Flujo completo de Médico titular (Pasos 1→5) y Asistente (Paso 1→Invitaciones→Agenda) funciona sin colisión con `WelcomeWizardModal`
-- [ ] Reanudación tras cierre en Paso 2 y vista móvil (`360px`–`704px`) con barra sticky superior, acciones sticky inferiores, `safe-area-inset` y targets `>= 44px`
-- [ ] Revisión del usuario completada
+- [x] Flujo completo de Médico titular (Pasos 1→5) y Asistente (Paso 1→Invitaciones→Agenda) funciona sin colisión con `WelcomeWizardModal`
+- [x] Reanudación tras cierre en Paso 2 y vista móvil (`360px`–`704px`) con barra sticky superior, acciones sticky inferiores, `safe-area-inset` y targets `>= 44px`
+- [x] Revisión del usuario completada
 
 ### Phase 4: Pruebas, Auditoría UX y Compuerta Completa
-- [ ] T10: Crear `tests/ui/registration-wizard.test.mjs` y actualizar aserciones en `tests/ui/onboarding.test.mjs` y `tests/ui/navigation.test.mjs`
-- [ ] T11: Ejecutar verificación E2E contra `nightingale-api` + Authentik vivos y pasar la compuerta completa (`pnpm build`, `pnpm test:ui`, `cargo fmt`, `cargo clippy`, `cargo test --workspace --locked`)
+- [x] T10: Crear `tests/ui/registration-wizard.test.mjs` y actualizar aserciones en `tests/ui/onboarding.test.mjs` y `tests/ui/navigation.test.mjs`
+- [x] T11: Ejecutar verificación E2E contra `nightingale-api` + Authentik vivos y pasar la compuerta completa (`pnpm build`, `pnpm test:ui`, `cargo fmt`, `cargo clippy`, `cargo test --workspace --locked`)
 
 ### C04: Aceptación final Escritorio y Móvil
-- [ ] Compuerta automatizada completa en verde y verificación E2E documentada
+- [x] Compuerta automatizada completa en verde y verificación E2E documentada
 - [ ] Revisión visual interactiva en escritorio y móvil completada por el usuario
 - [ ] Aceptación final del usuario completada
 

@@ -28,11 +28,16 @@
   .onboarding-banner,
   .onboarding-spotlight-ring,
   .onboarding-popover,
+  .auth-shell__header,
+  .auth-wizard__progress,
+  .auth-wizard__actions,
+  .auth-access-switch,
   .no-print {
     display: none !important;
   }
 
-  .app-content {
+  .app-content,
+  .auth-shell__main {
     max-inline-size: none;
     padding: 0;
   }
@@ -74,7 +79,8 @@
 
   .detail-panel,
   .table-scroll,
-  .vad-table-wrapper {
+  .vad-table-wrapper,
+  .auth-card {
     box-shadow: none;
     border-color: var(--color-text-secondary);
   }

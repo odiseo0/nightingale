@@ -13,5 +13,6 @@
 @import "./styles/inventory.css";
 @import "./styles/settings.css";
 @import "./styles/onboarding.css";
+@import "./styles/auth-wizard.css";
 @import "./styles/responsive.css";
 @import "./styles/print.css";

@@ -13,6 +13,32 @@ export interface CreatePracticeInput {
   locationCity: string;
   enabledSpecialtyModules: string[];
 }
+export interface RegisterInput {
+  fullName: string;
+  email: string;
+  username: string;
+  password: string;
+}
+export interface OwnInvitation {
+  id: string;
+  accountId: string;
+  accountDisplayName: string | null;
+  inviteeUserId: string;
+  createdByUserId: string;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  createdAt: string | null;
+  updatedAt: string | null;
+  expiresAt: string;
+  acceptedAt: string | null;
+  version: number;
+}
+export interface InvitationAcceptanceResult {
+  operationId: string;
+  status: "accepted" | "duplicate";
+  invitationId: string;
+  accountId: string;
+  membershipVersion: number;
+}
 export type LoginOutcome =
   | { status: "authenticated"; displayName: string; accounts: AccountChoice[] }
   | { status: "mfa_required"; methods: string[]; expiresAt: string };
@@ -22,6 +48,7 @@ export interface CoreStatus {
   reviews: ReviewSummary[];
   configured: boolean;
   signedIn: boolean;
+  userId: string | null;
   accountId: string | null;
   access: "active" | "inactive" | "revoked" | "registration_required" | null;
   outcome: "complete" | "offline" | "retry_waiting" | "access_denied" | "recovery_required" | "failed" | null;
@@ -69,9 +96,27 @@ export const loginWithCredentials = (identifier: string, password: string) =>
   invoke<LoginOutcome>("identity_login_with_credentials", { identifier, password });
 export const completeMfa = (code: string) =>
   invoke<LoginOutcome>("identity_complete_mfa", { code });
+export const registerWithCredentials = (request: RegisterInput) =>
+  invoke<LoginOutcome>("identity_register_with_credentials", { request });
+export const listOwnInvitations = () =>
+  invoke<OwnInvitation[]>("identity_list_own_invitations");
+export const acceptInvitation = (invitationId: string) =>
+  invoke<InvitationAcceptanceResult>("identity_accept_invitation", { invitationId });
 export const listAccounts = () => invoke<AccountChoice[]>("identity_list_accounts");
 export const createPractice = (request: CreatePracticeInput) =>
   invoke<AccountChoice>("identity_create_practice", { request });
 export const activateAccount = (accountId: string) => invoke<void>("identity_activate_account", { accountId });
 export const logout = () => invoke<void>("identity_logout");
-export const syncNow = () => invoke<unknown>("sync_now");
+export interface SyncCycleReport {
+  outcome?: CoreStatus["outcome"];
+}
+
+export function isSyncCycleComplete(report: unknown): boolean {
+  return (
+    typeof report === "object" &&
+    report !== null &&
+    (report as { outcome?: unknown }).outcome === "complete"
+  );
+}
+
+export const syncNow = () => invoke<SyncCycleReport>("sync_now");

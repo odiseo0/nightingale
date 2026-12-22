@@ -426,14 +426,19 @@ test("correspondencia 1:1 de anclas data-onboarding-target y guardas de accesibi
 
 test("initial practice setup flow and calm no-account settings states", () => {
   const accessSrc = readFileSync("src/features/identity/AccessPage.tsx", "utf8");
-  assert.match(accessSrc, /<PracticeSetupForm/);
   assert.match(accessSrc, /accounts\.length === 0/);
-  assert.match(accessSrc, /onboarding\?\.requestWelcomeWizard\(\)/);
+  assert.match(accessSrc, /to="\/registro"/);
 
-  const setupSrc = readFileSync("src/features/identity/PracticeSetupForm.tsx", "utf8");
-  assert.match(setupSrc, /createPractice\(/);
-  assert.match(setupSrc, /className="settings-form"/);
-  assert.match(setupSrc, /className="specialty-modules-clusters"/);
+  const locationSrc = readFileSync("src/features/identity/wizard/StepPracticeLocation.tsx", "utf8");
+  assert.match(locationSrc, /className="settings-fieldset"/);
+  assert.match(locationSrc, /<Select/);
+
+  const specialtiesSrc = readFileSync("src/features/identity/wizard/StepSpecialties.tsx", "utf8");
+  assert.match(specialtiesSrc, /createPractice\(/);
+  assert.match(specialtiesSrc, /className="specialty-modules-clusters"/);
+
+  const summarySrc = readFileSync("src/features/identity/wizard/StepSummary.tsx", "utf8");
+  assert.match(summarySrc, /welcomeStatus:\s*"completed"/);
 
   const buildRs = readFileSync("src-tauri/build.rs", "utf8");
   assert.match(buildRs, /"identity_create_practice"/);

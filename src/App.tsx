@@ -1,7 +1,7 @@
 import { lazy, useEffect } from "react";
 import { createHashRouter, Navigate, RouterProvider } from "react-router-dom";
 import { installUserInvalidAriaSync } from "./shared/ui/syncUserInvalidAria";
-import AppLayout from "./app/AppLayout";
+import AuthGate from "./features/identity/AuthGate";
 import { RouteErrorBoundary } from "./app/ErrorBoundary";
 import "./App.css";
 
@@ -11,6 +11,7 @@ const AppointmentEditorPage = lazy(() => import("./features/appointments/Appoint
 const ReschedulePage = lazy(() => import("./features/appointments/ReschedulePage"));
 const SyncReviewPage = lazy(() => import("./features/sync/SyncReviewPage"));
 const AccessPage = lazy(() => import("./features/identity/AccessPage"));
+const RegistrationWizard = lazy(() => import("./features/identity/RegistrationWizard"));
 const DiagnosticsPage = lazy(() => import("./features/diagnostics/DiagnosticsPage"));
 const SettingsLayout = lazy(() => import("./features/settings/SettingsLayout"));
 const AccountSettingsPage = lazy(() => import("./features/settings/AccountSettingsPage"));
@@ -41,7 +42,7 @@ const DevelopmentPage = import.meta.env.DEV
 // https://reactrouter.com/api/routers/createHashRouter
 const router = createHashRouter([
   {
-    element: <AppLayout />,
+    element: <AuthGate />,
     errorElement: <RouteErrorBoundary />,
     children: [
       {
@@ -68,6 +69,7 @@ const router = createHashRouter([
           { path: "/inventario/articulo/:itemId", element: <InventoryItemDetailPage /> },
           { path: "/cambios", element: <SyncReviewPage /> },
           { path: "/acceso", element: <AccessPage /> },
+          { path: "/registro", element: <RegistrationWizard /> },
           { path: "/diagnostico", element: <DiagnosticsPage /> },
           {
             path: "/configuracion",

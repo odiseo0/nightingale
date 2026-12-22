@@ -28,6 +28,7 @@ test("activeWorkArea conserva el área activa en rutas hijas y excluye soporte",
   assert.equal(activeWorkArea("/configuracion/permisos-clinicos"), "configuracion");
   assert.equal(activeWorkArea("/cambios"), null);
   assert.equal(activeWorkArea("/acceso"), null);
+  assert.equal(activeWorkArea("/registro"), null);
   assert.equal(activeWorkArea("/diagnostico"), null);
   assert.equal(activeWorkArea("/desarrollo"), null);
 });
@@ -66,6 +67,7 @@ test("breadcrumbFor devuelve la jerarquía esperada de Consulta", () => {
   assert.deepEqual(breadcrumbFor("/configuracion/cuenta"), { current: "Configuración" });
   assert.deepEqual(breadcrumbFor("/cambios"), { current: "Por revisar" });
   assert.deepEqual(breadcrumbFor("/acceso"), { current: "Acceso y preparación" });
+  assert.deepEqual(breadcrumbFor("/registro"), { current: "Crear cuenta" });
   assert.deepEqual(breadcrumbFor("/diagnostico"), { current: "Diagnóstico" });
   assert.deepEqual(breadcrumbFor("/desarrollo"), { current: "Desarrollo" });
 });

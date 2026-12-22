@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getDiagnostics, type Diagnostics } from "../shared/api/diagnostics";
 import { getStorageStatus, type StorageStatus } from "../shared/api/storage";
 import { getPendingOperations, type PendingOperations } from "../shared/api/sync";
+import { useOptionalAuthGate } from "../features/identity/AuthGate";
 import CorePanel from "../CorePanel";
 import SettingsPanel from "../features/settings/SettingsPanel";
 import ServicesPanel from "../features/services/ServicesPanel";
@@ -22,6 +23,8 @@ type DiagnosticState =
 /** Esqueleto técnico original: acceso, sincronización y diagnóstico.
  *  Se conserva completo en /desarrollo fuera del trabajo diario. */
 export default function DevelopmentPage() {
+  const authGate = useOptionalAuthGate();
+  const hasActiveAccount = Boolean(authGate?.core?.signedIn && authGate.core.accountId);
   const [diagnostic, setDiagnostic] = useState<DiagnosticState>({ status: "idle" });
 
   async function loadDiagnostics() {
@@ -42,7 +45,9 @@ export default function DevelopmentPage() {
   return (
     <div className="dev-panel dev-panel--narrow">
       <p className="dev-panel-back">
-        <Link className="btn" to="/agenda">Volver a la agenda</Link>
+        <Link className="btn" to={hasActiveAccount ? "/agenda" : "/acceso"}>
+          {hasActiveAccount ? "Volver a la agenda" : "Volver a acceso"}
+        </Link>
       </p>
       <section aria-labelledby="diagnostics-heading" className="space-y-4">
         <h2 id="diagnostics-heading" className="section-heading">

@@ -32,16 +32,21 @@ import { getInventoryAccess } from "../shared/api/inventory";
 import { listCatalog } from "../shared/api/services";
 import { activeWorkArea, breadcrumbFor, identitySummary } from "./navigation";
 
-export default function AppLayout() {
+interface AppLayoutProps {
+  initialCore?: CoreStatus | null;
+  onAuthChanged?: () => void;
+}
+
+export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayoutProps = {}) {
   const location = useLocation();
   const [accountScreen, setAccountScreen] = useState<AccountScreen | null>(null);
   const account = accountScreen?.account ?? null;
   /* Por revisar solo cuenta asuntos que exigen una decisión: conflicto,
    * rechazo o revisión requerida. El proceso normal sigue invisible. */
   const [attentionCount, setAttentionCount] = useState(0);
-  const [signedIn, setSignedIn] = useState(true);
-  const [accessStatus, setAccessStatus] = useState<CoreStatus["access"]>(null);
-  const [coreAccountId, setCoreAccountId] = useState<string | null>(null);
+  const [signedIn, setSignedIn] = useState(initialCore?.signedIn ?? false);
+  const [accessStatus, setAccessStatus] = useState<CoreStatus["access"]>(initialCore?.access ?? null);
+  const [coreAccountId, setCoreAccountId] = useState<string | null>(initialCore?.accountId ?? null);
   const [accountRefreshTick, setAccountRefreshTick] = useState(0);
   const [canReadInventory, setCanReadInventory] = useState(false);
   const [canManageInventory, setCanManageInventory] = useState(false);
@@ -130,6 +135,13 @@ export default function AppLayout() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [paletteOpen, phoneMenu]);
 
+  useEffect(() => {
+    if (!initialCore) return;
+    setSignedIn(initialCore.signedIn);
+    setAccessStatus(initialCore.access);
+    setCoreAccountId(initialCore.accountId ?? null);
+  }, [initialCore]);
+
   /* Enlace condicional a Por revisar: solo hay contador cuando existe algo
    * que requiera intervención; pendiente/enviando/desconocido no se muestran. */
   useEffect(() => {
@@ -140,6 +152,9 @@ export default function AppLayout() {
         setSignedIn(status.signedIn);
         setAccessStatus(status.access);
         setCoreAccountId(status.accountId ?? null);
+        if (!status.signedIn || !status.accountId) {
+          onAuthChanged?.();
+        }
         const outbox = status.sync?.outbox;
         setAttentionCount(outbox ? outbox.conflicts + outbox.rejected + outbox.reviewRequired : 0);
       })
@@ -147,7 +162,7 @@ export default function AppLayout() {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 15_000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [location.pathname, accountRefreshTick]);
+  }, [location.pathname, accountRefreshTick, onAuthChanged]);
 
   const refreshAccountView = useCallback(() => {
     setAccountRefreshTick((n) => n + 1);

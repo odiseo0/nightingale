@@ -72,6 +72,7 @@ export function breadcrumbFor(pathname: string): Breadcrumb {
   if (/^\/configuracion(\/|$)/.test(pathname)) return { current: "Configuración" };
   if (/^\/cambios(\/|$)/.test(pathname)) return { current: "Por revisar" };
   if (/^\/acceso(\/|$)/.test(pathname)) return { current: "Acceso y preparación" };
+  if (/^\/registro(\/|$)/.test(pathname)) return { current: "Crear cuenta" };
   if (/^\/diagnostico(\/|$)/.test(pathname)) return { current: "Diagnóstico" };
   if (/^\/desarrollo(\/|$)/.test(pathname)) return { current: "Desarrollo" };
   return { current: "Agenda" };

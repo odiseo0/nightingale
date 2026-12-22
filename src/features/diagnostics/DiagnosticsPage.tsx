@@ -58,6 +58,8 @@ export default function DiagnosticsPage() {
     );
   }
 
+  const hasActiveAccount = Boolean(core?.signedIn && core.accountId);
+
   return (
     <>
       <div className="page-header">
@@ -67,7 +69,9 @@ export default function DiagnosticsPage() {
         </div>
         <div className="group">
           <button type="button" className="btn" onClick={() => void load()}>Actualizar</button>
-          <Link className="btn" to="/agenda">Volver a la agenda</Link>
+          <Link className="btn" to={hasActiveAccount ? "/agenda" : "/acceso"}>
+            {hasActiveAccount ? "Volver a la agenda" : "Volver a acceso"}
+          </Link>
         </div>
       </div>
 

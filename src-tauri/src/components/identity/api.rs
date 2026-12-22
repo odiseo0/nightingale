@@ -4,7 +4,7 @@ use super::domain::{
 };
 use crate::platform::http::{APICode, APIFailure, APIResponse, APIResult, APITransport};
 use crate::platform::secrets::Secret;
-use crate::shared_kernel::id::{AccountId, DeviceId, OperationId, UserId, canonical_uuid_v7};
+use crate::shared_kernel::id::{AccountId, DeviceId, InvitationId, OperationId, UserId};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 
@@ -99,15 +99,17 @@ pub enum InvitationStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvitationSummary {
-    pub id: String,
+    pub id: InvitationId,
     pub account_id: AccountId,
     #[serde(default)]
     pub account_display_name: Option<String>,
     pub invitee_user_id: UserId,
     pub created_by_user_id: UserId,
     pub status: InvitationStatus,
-    pub created_at: String,
-    pub updated_at: String,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
     pub expires_at: String,
     #[serde(default)]
     pub accepted_at: Option<String>,
@@ -132,13 +134,15 @@ pub enum InvitationAcceptanceStatus {
 pub struct InvitationAcceptanceResult {
     pub operation_id: OperationId,
     pub status: InvitationAcceptanceStatus,
-    pub invitation_id: String,
+    pub invitation_id: InvitationId,
     pub account_id: AccountId,
     pub membership_version: i64,
 }
 
 pub(crate) fn has_control_chars(value: &str) -> bool {
-    value.chars().any(|ch| (ch as u32) < 32 || (ch as u32) == 127)
+    value
+        .chars()
+        .any(|ch| (ch as u32) < 32 || (ch as u32) == 127)
 }
 
 pub(crate) fn is_valid_registration_email(normalized: &str) -> bool {
@@ -166,9 +170,7 @@ pub(crate) fn is_valid_registration_email(normalized: &str) -> bool {
         return false;
     }
     if !local.bytes().all(|b| {
-        b.is_ascii_lowercase()
-            || b.is_ascii_digit()
-            || b".!#$%&'*+/=?^_`{|}~-".contains(&b)
+        b.is_ascii_lowercase() || b.is_ascii_digit() || b".!#$%&'*+/=?^_`{|}~-".contains(&b)
     }) {
         return false;
     }
@@ -434,7 +436,7 @@ impl IdentityAPI<'_> {
             || has_control_chars(device_name)
             || !(1..=64).contains(&client_version_len)
             || has_control_chars(client_version)
-            || request.local_schema_version < 1
+            || !(1..=i32::MAX as i64).contains(&request.local_schema_version)
         {
             return Err(APIFailure::local(APICode::ValidationError));
         }
@@ -487,19 +489,16 @@ impl IdentityAPI<'_> {
     pub async fn accept_invitation(
         &self,
         token: &Secret,
-        invitation_id: &str,
+        invitation_id: &InvitationId,
         operation_id: &OperationId,
     ) -> APIResult<APIResponse<InvitationAcceptanceResult>> {
-        canonical_uuid_v7(invitation_id)
-            .map_err(|_| APIFailure::local(APICode::ValidationError))?;
-
         let body = serde_json::to_vec(&InvitationAcceptWire { operation_id })
             .map_err(|_| APIFailure::local(APICode::ValidationError))?;
 
         self.0
             .request(
                 Method::POST,
-                &format!("v1/me/invitations/{invitation_id}/accept"),
+                &format!("v1/me/invitations/{}/accept", invitation_id.as_str()),
                 Some(token),
                 Some(body),
             )

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ShieldWarning } from "@phosphor-icons/react";
+import { Lock, ShieldWarning } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
@@ -39,6 +39,7 @@ interface NoteModalProps {
   identityLine?: string;
   zone: string;
   canReadEncounters: boolean;
+  canMarkConfidential?: boolean;
   encounters: EntityView<EncounterState>[];
   editingRow: EntityView<NoteState> | null;
   onClose: () => void;
@@ -51,6 +52,7 @@ export function ClinicalNoteModal({
   patientId,
   zone,
   canReadEncounters,
+  canMarkConfidential = false,
   encounters,
   editingRow,
   onClose,
@@ -64,6 +66,7 @@ export function ClinicalNoteModal({
 
   const [encounterId, setEncounterId] = useState("");
   const [body, setBody] = useState("");
+  const [isAdolescentConfidential, setIsAdolescentConfidential] = useState(false);
   const [correctionReason, setCorrectionReason] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -91,10 +94,12 @@ export function ClinicalNoteModal({
     if (item) {
       setEncounterId(item.encounterId ?? "");
       setBody(item.body);
+      setIsAdolescentConfidential(Boolean(item.isAdolescentConfidential));
       setCorrectionReason("");
     } else {
       setEncounterId("");
       setBody("");
+      setIsAdolescentConfidential(false);
       setCorrectionReason("");
     }
   }, [open, editingNoteId]);
@@ -102,8 +107,10 @@ export function ClinicalNoteModal({
   const noteDirty =
     open &&
     (isEditing && current
-      ? body !== current.body || correctionReason.trim() !== ""
-      : encounterId !== "" || body !== "");
+      ? body !== current.body ||
+        isAdolescentConfidential !== Boolean(current.isAdolescentConfidential) ||
+        correctionReason.trim() !== ""
+      : encounterId !== "" || body !== "" || isAdolescentConfidential);
 
   function requestNoteClose() {
     if (saving) return;
@@ -132,9 +139,18 @@ export function ClinicalNoteModal({
         return;
       }
       const diff = buildCorrectionDiff(
-        { body: current.body },
-        { body: cleanBody },
-        [{ key: "body", label: "Nota clínica" }],
+        {
+          body: current.body,
+          isAdolescentConfidential: current.isAdolescentConfidential ? "true" : "false",
+        },
+        {
+          body: cleanBody,
+          isAdolescentConfidential: isAdolescentConfidential ? "true" : "false",
+        },
+        [
+          { key: "body", label: "Nota clínica" },
+          { key: "isAdolescentConfidential", label: "Confidencial LOPNNA" },
+        ],
       );
       if (diff.length === 0) {
         setError("Cambia al menos un dato del registro antes de continuar.");
@@ -150,10 +166,14 @@ export function ClinicalNoteModal({
       setSaving(true);
       setError(null);
       try {
-        await updateNote(current.noteId, base, {
+        const patch: Record<string, unknown> = {
           body: cleanBody,
           correctionReason: cleanReason,
-        });
+        };
+        if (isAdolescentConfidential !== Boolean(current.isAdolescentConfidential)) {
+          patch.isAdolescentConfidential = isAdolescentConfidential;
+        }
+        await updateNote(current.noteId, base, patch);
         onClose();
         await onSaved(current.noteId);
       } catch (err: unknown) {
@@ -177,6 +197,9 @@ export function ClinicalNoteModal({
         body: cleanBody,
         encounter: encounterLinkFromRow(matched),
         capturedAtLocal: new Date().toISOString(),
+        ...(canMarkConfidential && isAdolescentConfidential
+          ? { isAdolescentConfidential: true }
+          : {}),
       });
       onClose();
       await onSaved();
@@ -226,6 +249,22 @@ export function ClinicalNoteModal({
             required
           />
         </label>
+
+        {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
+          <div className="notice small" role="status">
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={isAdolescentConfidential}
+                disabled={!canMarkConfidential}
+                onChange={(e) => setIsAdolescentConfidential(e.target.checked)}
+              />
+              <span>
+                <Lock size={14} aria-hidden="true" /> Nota confidencial adolescente (LOPNNA) — visible solo para el titular
+              </span>
+            </label>
+          </div>
+        )}
 
         {isEditing && (
           <label className="field">
@@ -294,6 +333,7 @@ interface EncounterModalProps {
   identityLine?: string;
   zone: string;
   canReadAllergies: boolean;
+  canMarkConfidential?: boolean;
   allergies: EntityView<AllergyState>[];
   appointments: AppointmentRow<AppointmentState>[];
   editingRow: EntityView<EncounterState> | null;
@@ -307,6 +347,7 @@ export function ClinicalEncounterModal({
   patientId,
   zone,
   canReadAllergies,
+  canMarkConfidential = false,
   allergies,
   appointments,
   editingRow,
@@ -331,10 +372,10 @@ export function ClinicalEncounterModal({
   const [reason, setReason] = useState("");
   const [reasonSourceType, setReasonSourceType] = useState<SourceType>("professional");
   const [historyPresentIllness, setHistoryPresentIllness] = useState("");
-  const [hpiOpen, setHpiOpen] = useState(false);
   const [findings, setFindings] = useState("");
   const [assessment, setAssessment] = useState("");
   const [generalIndications, setGeneralIndications] = useState("");
+  const [isAdolescentConfidential, setIsAdolescentConfidential] = useState(false);
   const [correctionReason, setCorrectionReason] = useState("");
   const [initialSnapshot, setInitialSnapshot] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -409,10 +450,10 @@ export function ClinicalEncounterModal({
       setReason(item.reason ?? "");
       setReasonSourceType(item.reasonSourceType);
       setHistoryPresentIllness(initHpi);
-      setHpiOpen(Boolean(initHpi));
       setFindings(item.findings ?? "");
       setAssessment(item.assessment ?? "");
       setGeneralIndications(parsed.generalIndications);
+      setIsAdolescentConfidential(Boolean(item.isAdolescentConfidential));
       setCorrectionReason("");
       setInitialSnapshot(
         JSON.stringify({
@@ -422,6 +463,7 @@ export function ClinicalEncounterModal({
           findings: item.findings ?? "",
           assessment: item.assessment ?? "",
           generalIndications: parsed.generalIndications,
+          isAdolescentConfidential: Boolean(item.isAdolescentConfidential),
           occurredAtLocal: initOcc,
           endedAtLocal: initEnd,
           correctionReason: "",
@@ -437,10 +479,10 @@ export function ClinicalEncounterModal({
       setReason("");
       setReasonSourceType("professional");
       setHistoryPresentIllness("");
-      setHpiOpen(false);
       setFindings("");
       setAssessment("");
       setGeneralIndications("");
+      setIsAdolescentConfidential(false);
       setCorrectionReason("");
       setInitialSnapshot(
         JSON.stringify({
@@ -450,6 +492,7 @@ export function ClinicalEncounterModal({
           findings: "",
           assessment: "",
           generalIndications: "",
+          isAdolescentConfidential: false,
           occurredAtLocal: initOcc,
           endedAtLocal: "",
           correctionReason: "",
@@ -467,6 +510,7 @@ export function ClinicalEncounterModal({
       findings,
       assessment,
       generalIndications,
+      isAdolescentConfidential,
       occurredAtLocal,
       endedAtLocal,
       correctionReason,
@@ -534,6 +578,7 @@ export function ClinicalEncounterModal({
         findings: findings.trim(),
         assessment: assessment.trim(),
         generalIndications: cleanGeneralIndications,
+        isAdolescentConfidential: isAdolescentConfidential ? "true" : "false",
       };
       const origMap: Record<string, string> = {
         occurredAt: current.occurredAt,
@@ -544,6 +589,7 @@ export function ClinicalEncounterModal({
         findings: current.findings ?? "",
         assessment: current.assessment ?? "",
         generalIndications: parsedOrig.generalIndications,
+        isAdolescentConfidential: current.isAdolescentConfidential ? "true" : "false",
       };
       const diff = buildCorrectionDiff(origMap, nextMap, [
         { key: "occurredAt", label: "Fecha y hora", format: (v) => formatClinicalKnownDate(v, zone) },
@@ -558,6 +604,7 @@ export function ClinicalEncounterModal({
         { key: "findings", label: "Hallazgos" },
         { key: "assessment", label: "Valoración" },
         { key: "generalIndications", label: "Indicaciones" },
+        { key: "isAdolescentConfidential", label: "Confidencial LOPNNA" },
       ]);
       if (diff.length === 0) {
         setError("Cambia al menos un dato del registro antes de continuar.");
@@ -572,7 +619,11 @@ export function ClinicalEncounterModal({
       const patch: Record<string, unknown> = { correctionReason: cleanCorrectionReason };
       for (const item of diff) {
         if (item.key === "generalIndications") continue;
-        patch[item.key] = nextMap[item.key] || null;
+        if (item.key === "isAdolescentConfidential") {
+          patch.isAdolescentConfidential = isAdolescentConfidential;
+        } else {
+          patch[item.key] = nextMap[item.key] || null;
+        }
       }
       if (combinedIndicationsNext !== origCombinedIndications) {
         patch.indications = combinedIndicationsNext || null;
@@ -615,6 +666,9 @@ export function ClinicalEncounterModal({
         findings: findings.trim() || null,
         assessment: assessment.trim() || null,
         indications: generalIndications.trim() || null,
+        ...(canMarkConfidential && isAdolescentConfidential
+          ? { isAdolescentConfidential: true }
+          : {}),
       });
       onClose();
       await onSaved();
@@ -718,6 +772,22 @@ export function ClinicalEncounterModal({
             </label>
           )}
 
+          {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
+            <div className="notice small" role="status">
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={isAdolescentConfidential}
+                  disabled={!canMarkConfidential}
+                  onChange={(e) => setIsAdolescentConfidential(e.target.checked)}
+                />
+                <span>
+                  <Lock size={14} aria-hidden="true" /> Atención confidencial adolescente (LOPNNA) — oculta a asistentes
+                </span>
+              </label>
+            </div>
+          )}
+
           {isEditing && (
             <div className="field">
               <span id={endedLabelId} className="field-label">
@@ -763,6 +833,19 @@ export function ClinicalEncounterModal({
             </label>
           </div>
 
+          <label className="field">
+            <span>
+              Historia actual <small>(opcional)</small>
+            </span>
+            <textarea
+              rows={3}
+              maxLength={4000}
+              value={historyPresentIllness}
+              onChange={(e) => setHistoryPresentIllness(e.target.value)}
+              placeholder="Relato cronológico de la enfermedad actual"
+            />
+          </label>
+
           <div className="field-pair">
             <label className="field">
               <span>
@@ -800,26 +883,23 @@ export function ClinicalEncounterModal({
               onChange={(e) => setGeneralIndications(e.target.value)}
             />
           </label>
-
-          <details
-            className="medication-form-details"
-            open={hpiOpen}
-            onToggle={(e) => setHpiOpen(e.currentTarget.open)}
-          >
-            <summary>Historia actual (opcional)</summary>
-            <div className="fields">
-              <label className="field">
-                <span>Relato de enfermedad actual</span>
-                <textarea
-                  rows={3}
-                  maxLength={4000}
-                  value={historyPresentIllness}
-                  onChange={(e) => setHistoryPresentIllness(e.target.value)}
-                />
-              </label>
-            </div>
-          </details>
         </fieldset>
+
+        {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
+          <div className="notice small" role="status">
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={isAdolescentConfidential}
+                disabled={!canMarkConfidential}
+                onChange={(e) => setIsAdolescentConfidential(e.target.checked)}
+              />
+              <span>
+                <Lock size={14} aria-hidden="true" /> Nota confidencial adolescente (LOPNNA) — visible solo para el titular
+              </span>
+            </label>
+          </div>
+        )}
 
         {isEditing && (
           <label className="field">

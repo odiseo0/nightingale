@@ -4,10 +4,13 @@
  * todos los valores y conserva plena autoridad de edición.
  */
 
+export type DoseBasisMode = "per_day" | "per_dose";
+
 export interface PediatricDosingInput {
   medicationName?: string;
   weightKg: string;
   mgPerKgPerDay: string;
+  doseBasisMode?: DoseBasisMode;
   dosesPerDay: string;
   concentrationMg: string;
   concentrationMl: string;
@@ -15,6 +18,63 @@ export interface PediatricDosingInput {
   bottleVolumeMl?: string;
   adultMaxDailyMg?: string;
   patientAgeMonths?: number | null;
+}
+
+export interface LatestWeightSnapshot {
+  valueKg: string;
+  measuredAt: string;
+}
+
+export function extractLatestValidWeight(
+  measurements: ReadonlyArray<{
+    accepted?: { state?: { kind?: string; recordStatus?: string; value?: number | string | null; measuredAt?: string | null } | null } | null;
+    provisional?: { state?: { kind?: string; recordStatus?: string; value?: number | string | null; measuredAt?: string | null } | null } | null;
+  }>,
+): LatestWeightSnapshot | null {
+  let best: LatestWeightSnapshot | null = null;
+  for (const row of measurements) {
+    const state = row.provisional?.state ?? row.accepted?.state ?? null;
+    if (
+      !state ||
+      state.recordStatus === "entered-in-error" ||
+      state.kind !== "weight" ||
+      !state.measuredAt
+    ) {
+      continue;
+    }
+    const rawVal = state.value;
+    if (rawVal === null || rawVal === undefined) continue;
+    const num = Number(String(rawVal).replace(",", "."));
+    if (!Number.isFinite(num) || num <= 0 || num > 300) continue;
+    if (!best || state.measuredAt > best.measuredAt) {
+      best = { valueKg: String(num), measuredAt: state.measuredAt };
+    }
+  }
+  return best;
+}
+
+export function weightStalenessNotice(
+  measuredAtIso: string,
+  todayIso: string,
+  ageMonths: number | null | undefined,
+): string | null {
+  const mDay = measuredAtIso.slice(0, 10);
+  const tDay = todayIso.slice(0, 10);
+  const m = parseStrictDate(mDay);
+  const t = parseStrictDate(tDay);
+  if (!m || !t) return null;
+  const diffMs =
+    Date.UTC(t[0], t[1] - 1, t[2]) - Date.UTC(m[0], m[1] - 1, m[2]);
+  const days = Math.floor(diffMs / 86_400_000);
+  if (days < 0) return null;
+  const threshold =
+    ageMonths !== null && ageMonths !== undefined && ageMonths < 12
+      ? 30
+      : ageMonths !== null && ageMonths !== undefined && ageMonths < 60
+        ? 90
+        : 180;
+  if (days <= threshold) return null;
+  return `Peso registrado hace ${days} días (umbral sugerido: ${threshold} días). Confirma el peso actual antes de dosificar.`;
 }
 
 export interface PediatricDosingResult {
@@ -82,9 +142,16 @@ export function computePediatricDosing(
   if (weightKg === null || weightKg > 300) {
     return { ok: false, error: "Indica un peso válido (> 0 y <= 300 kg)." };
   }
+  const mode: DoseBasisMode = input.doseBasisMode === "per_dose" ? "per_dose" : "per_day";
   const mgPerKg = posNum(input.mgPerKgPerDay);
   if (mgPerKg === null) {
-    return { ok: false, error: "Indica la dosis ponderal en mg/kg/día (> 0)." };
+    return {
+      ok: false,
+      error:
+        mode === "per_dose"
+          ? "Indica la dosis ponderal en mg/kg/dosis (> 0)."
+          : "Indica la dosis ponderal en mg/kg/día (> 0).",
+    };
   }
   const dosesPerDay = posNum(input.dosesPerDay);
   if (dosesPerDay === null || !Number.isInteger(dosesPerDay) || dosesPerDay > 24) {
@@ -120,8 +187,11 @@ export function computePediatricDosing(
     };
   }
 
-  // Step 1: Daily and per-dose mg
-  const rawDaily = weightKg * mgPerKg;
+  // Step 1: Daily and per-dose mg (supports mg/kg/día and mg/kg/dosis)
+  const rawDaily =
+    mode === "per_dose"
+      ? weightKg * mgPerKg * dosesPerDay
+      : weightKg * mgPerKg;
   const dailyMg = Number(rawDaily.toFixed(2));
   if (!Number.isFinite(rawDaily) || !Number.isFinite(dailyMg)) {
     return { ok: false, error: "Los valores ingresados exceden el rango calculable." };
@@ -133,7 +203,10 @@ export function computePediatricDosing(
   const effectiveDailyMg = adultCeilingExceeded
     ? adultMaxDailyMg
     : dailyMg;
-  const rawPerDose = effectiveDailyMg / dosesPerDay;
+  const rawPerDose =
+    mode === "per_dose" && !adultCeilingExceeded
+      ? weightKg * mgPerKg
+      : effectiveDailyMg / dosesPerDay;
   const doseMg = Number(rawPerDose.toFixed(2));
   if (!Number.isFinite(rawPerDose) || !Number.isFinite(doseMg)) {
     return { ok: false, error: "Los valores ingresados exceden el rango calculable." };

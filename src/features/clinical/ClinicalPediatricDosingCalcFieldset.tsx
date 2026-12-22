@@ -1,13 +1,17 @@
 import { Warning } from "@phosphor-icons/react";
+import Select from "../../components/primitives/Select";
 import {
   computePediatricDosing,
   formatPediatricDosageInstructions,
+  type DoseBasisMode,
 } from "./pediatric-dosing-helpers";
+import { formatClinicalKnownDate } from "./record-helpers";
 
 export interface PediatricDosingCalcRow {
   medicationName: string;
   weightKgBasis: string;
   mgPerKgBasis: string;
+  doseBasisMode: DoseBasisMode;
   calcDosesPerDay: string;
   calcConcMg: string;
   calcConcMl: string;
@@ -18,11 +22,19 @@ export interface PediatricDosingCalcRow {
   quantity: string;
 }
 
+export interface LatestWeightInfo {
+  valueKg: string;
+  measuredAt: string;
+  stalenessNotice: string | null;
+}
+
 interface ClinicalPediatricDosingCalcFieldsetProps {
   formId: string;
   idx: number;
   row: PediatricDosingCalcRow;
   patientAgeMonths: number | null;
+  latestWeight?: LatestWeightInfo | null;
+  zone?: string;
   onUpdate: (patch: Partial<PediatricDosingCalcRow & {
     dosageInstructions: string;
     strength: string;
@@ -35,12 +47,15 @@ export function ClinicalPediatricDosingCalcFieldset({
   idx,
   row,
   patientAgeMonths,
+  latestWeight = null,
+  zone = "America/Caracas",
   onUpdate,
 }: ClinicalPediatricDosingCalcFieldsetProps) {
   const calc = computePediatricDosing({
     medicationName: row.medicationName,
     weightKg: row.weightKgBasis,
     mgPerKgPerDay: row.mgPerKgBasis,
+    doseBasisMode: row.doseBasisMode,
     dosesPerDay: row.calcDosesPerDay,
     concentrationMg: row.calcConcMg,
     concentrationMl: row.calcConcMl,
@@ -50,9 +65,40 @@ export function ClinicalPediatricDosingCalcFieldset({
     patientAgeMonths,
   });
 
+  const doseLabel =
+    row.doseBasisMode === "per_dose"
+      ? "Dosis (mg/kg/dosis)"
+      : "Dosis (mg/kg/día)";
+
   return (
     <fieldset className="cd-dosing-calc">
       <legend>Cálculo aritmético ponderal (editable por el profesional)</legend>
+      {latestWeight && (
+        <div className="od-stack">
+          <p className="small muted tabular-nums">
+            Último peso registrado: <strong>{latestWeight.valueKg} kg</strong>{" "}
+            ({formatClinicalKnownDate(latestWeight.measuredAt, zone)})
+            {row.weightKgBasis !== latestWeight.valueKg && (
+              <>
+                {" · "}
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={() => onUpdate({ weightKgBasis: latestWeight.valueKg })}
+                >
+                  Usar peso registrado
+                </button>
+              </>
+            )}
+          </p>
+          {latestWeight.stalenessNotice && (
+            <p className="notice small" role="status">
+              <Warning size={14} aria-hidden="true" />
+              <span>{latestWeight.stalenessNotice}</span>
+            </p>
+          )}
+        </div>
+      )}
       <div className="cd-item-row-grid">
         <div className="field">
           <label htmlFor={`${formId}-w-${idx}`}>Peso (kg)</label>
@@ -66,7 +112,20 @@ export function ClinicalPediatricDosingCalcFieldset({
           />
         </div>
         <div className="field">
-          <label htmlFor={`${formId}-mgkg-${idx}`}>Dosis (mg/kg/día)</label>
+          <label htmlFor={`${formId}-mode-${idx}`}>Base de cálculo</label>
+          <Select
+            id={`${formId}-mode-${idx}`}
+            value={row.doseBasisMode}
+            onChange={(e) =>
+              onUpdate({ doseBasisMode: e.target.value as DoseBasisMode })
+            }
+          >
+            <option value="per_day">mg/kg/día</option>
+            <option value="per_dose">mg/kg/dosis</option>
+          </Select>
+        </div>
+        <div className="field">
+          <label htmlFor={`${formId}-mgkg-${idx}`}>{doseLabel}</label>
           <input
             id={`${formId}-mgkg-${idx}`}
             type="text"

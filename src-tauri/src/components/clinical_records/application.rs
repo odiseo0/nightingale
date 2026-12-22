@@ -195,13 +195,17 @@ impl ClinicalRecords<'_> {
                 .is_some_and(|state| state["isAdolescentConfidential"] == true)
     }
 
-    pub(crate) fn require_confidential_owner_access(&self) -> Result<()> {
+    pub(crate) fn require_owner_role(&self) -> Result<()> {
         if self.access.role != AccessRole::Owner {
             return Err(ClinicalError::new(
                 "PERMISSION_DENIED",
                 "solo el médico titular puede acceder o registrar datos confidenciales de adolescencia (LOPNNA)",
             ));
         }
+        Ok(())
+    }
+
+    pub(crate) fn require_adolescent_medicine_enabled(&self) -> Result<()> {
         use rusqlite::OptionalExtension;
         let modules_json: Option<String> = self
             .connection
@@ -216,17 +220,26 @@ impl ClinicalRecords<'_> {
             )
             .optional()
             .map_err(storage_error)?;
-        if let Some(raw) = modules_json {
-            let modules: Vec<String> =
-                serde_json::from_str(&raw).map_err(|_| ClinicalError::validation())?;
-            if !modules.iter().any(|m| m == "adolescent_medicine") {
-                return Err(ClinicalError::new(
-                    "PERMISSION_DENIED",
-                    "active el módulo de medicina del adolescente para registrar datos confidenciales",
-                ));
-            }
+        let Some(raw) = modules_json else {
+            return Err(ClinicalError::new(
+                "SPECIALTY_MODULE_DISABLED",
+                "active el módulo de medicina del adolescente para registrar datos de adolescencia o confidenciales",
+            ));
+        };
+        let modules: Vec<String> =
+            serde_json::from_str(&raw).map_err(|_| ClinicalError::validation())?;
+        if !modules.iter().any(|m| m == "adolescent_medicine") {
+            return Err(ClinicalError::new(
+                "SPECIALTY_MODULE_DISABLED",
+                "active el módulo de medicina del adolescente para registrar datos de adolescencia o confidenciales",
+            ));
         }
         Ok(())
+    }
+
+    pub(crate) fn require_confidential_owner_access(&self) -> Result<()> {
+        self.require_owner_role()?;
+        self.require_adolescent_medicine_enabled()
     }
 
     /// Account-scoped template listing, retired versions included.

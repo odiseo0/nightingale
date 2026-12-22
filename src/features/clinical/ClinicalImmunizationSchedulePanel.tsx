@@ -1,22 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CheckCircle,
   CircleNotch,
   Clock,
   Info,
+  Plus,
   Syringe,
   Warning,
 } from "@phosphor-icons/react";
+import DatePicker from "../../components/primitives/DatePicker";
+import Modal from "../../components/primitives/Modal";
+import Select from "../../components/primitives/Select";
 import {
   evaluateImmunizationSchedule,
   evaluateLocalImmunizationSchedule,
+  recordImmunization,
+  type AntigenSeriesEvaluation,
+  type EncounterState,
+  type EntityView,
+  type ImmunizationProgramTier,
   type ImmunizationScheduleEvaluationResponse,
+  type ImmunizationScheduleProfile,
   type ImmunizationSeriesStatus,
 } from "../../shared/api/clinical";
+import { isStrictCivilDate } from "../../shared/ui/format";
 import { clinicalErrorMessage } from "./presentation";
+import { formatClinicalKnownDate } from "./record-helpers";
+import { encounterLinkFromRow } from "./visit-helpers";
 
 interface Props {
   patientId: string;
+  birthDate?: string | null;
+  zone?: string;
+  canWriteImmunizations?: boolean;
+  moduleInactive?: boolean;
+  encounters?: EntityView<EncounterState>[];
+  onChanged?: () => Promise<void> | void;
 }
 
 const SERIES_STATUS_META: Record<
@@ -31,14 +50,69 @@ const SERIES_STATUS_META: Record<
   contraindicated: { label: "Contraindicada", tone: "amber", kind: "warn" },
 };
 
+const PROGRAM_TIER_META: Partial<Record<ImmunizationProgramTier, { label: string }>> = {
+  pai_mpps: { label: "PAI MPPS" },
+  svpp_complementary: { label: "SVPP" },
+};
+
+const ANTIGEN_DEFAULTS: Record<string, { vaccineName: string; cvxCode: string; route: string }> = {
+  bcg: { vaccineName: "BCG", cvxCode: "19", route: "ID" },
+  hepb: { vaccineName: "Hepatitis B", cvxCode: "08", route: "IM" },
+  polio: { vaccineName: "Antipoliomielítica (IPV)", cvxCode: "10", route: "IM" },
+  dtap_hib: { vaccineName: "Pentavalente (DTwP-HepB-Hib)", cvxCode: "198", route: "IM" },
+  dtap_hib_polio: { vaccineName: "Hexavalente (DTaP-IPV-HepB-Hib)", cvxCode: "146", route: "IM" },
+  rotavirus: { vaccineName: "Rotavirus oral", cvxCode: "119", route: "VO" },
+  pcv: { vaccineName: "Neumococo conjugada (PCV13)", cvxCode: "133", route: "IM" },
+  mmr: { vaccineName: "Triple Viral (SRP / MMR)", cvxCode: "03", route: "SC" },
+  yellow_fever: { vaccineName: "Fiebre Amarilla", cvxCode: "37", route: "SC" },
+  influenza: { vaccineName: "Influenza estacional", cvxCode: "140", route: "IM" },
+  tdap: { vaccineName: "Tdap adolescente", cvxCode: "115", route: "IM" },
+  hepa: { vaccineName: "Hepatitis A", cvxCode: "83", route: "IM" },
+  varicella: { vaccineName: "Varicela", cvxCode: "21", route: "SC" },
+  meningococcal: { vaccineName: "Meningococo conjugada (MenACWY)", cvxCode: "114", route: "IM" },
+  hpv: { vaccineName: "VPH", cvxCode: "165", route: "IM" },
+};
+
+function isAuthOrPermissionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { code?: unknown; status?: unknown };
+  if (record.status === 401 || record.status === 403) return true;
+  if (typeof record.code === "string") {
+    const c = record.code.toUpperCase();
+    return (
+      c === "PERMISSION_DENIED" ||
+      c === "ACCESS_DENIED" ||
+      c === "UNAUTHORIZED" ||
+      c === "FORBIDDEN"
+    );
+  }
+  return false;
+}
+
+function localTodayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
 function SeriesIcon({ kind }: { kind: "done" | "warn" | "wait" }) {
   if (kind === "done") return <CheckCircle size={14} aria-hidden="true" />;
   if (kind === "warn") return <Warning size={14} aria-hidden="true" />;
   return <Clock size={14} aria-hidden="true" />;
 }
 
-/** Evaluación orientativa del esquema pediátrico de vacunación (CDC CDSi en línea/offline). */
-export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) {
+/** Evaluación orientativa del esquema pediátrico de vacunación (PAI Venezuela + SVPP / CDC CDSi). */
+export default function ClinicalImmunizationSchedulePanel({
+  patientId,
+  birthDate = null,
+  zone = "America/Caracas",
+  canWriteImmunizations = false,
+  moduleInactive = false,
+  encounters = [],
+  onChanged,
+}: Props) {
+  const formId = useId();
+  const [scheduleProfile, setScheduleProfile] =
+    useState<ImmunizationScheduleProfile>("ve_pai_svpp");
   const [loading, setLoading] = useState(true);
   const [offlineFallback, setOfflineFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,19 +120,51 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
     useState<ImmunizationScheduleEvaluationResponse | null>(null);
   const generationRef = useRef(0);
 
+  const [activeSeries, setActiveSeries] = useState<AntigenSeriesEvaluation | null>(null);
+  const [vaccineName, setVaccineName] = useState("");
+  const [cvxCode, setCvxCode] = useState("");
+  const [occurrenceDate, setOccurrenceDate] = useState(localTodayIso());
+  const [fundingSource, setFundingSource] = useState<"public" | "private" | "unknown">("public");
+  const [recordKind, setRecordKind] = useState<"reported" | "administered_here">("reported");
+  const [encounterId, setEncounterId] = useState("");
+  const [lotNumber, setLotNumber] = useState("");
+  const [manufacturer, setManufacturer] = useState("");
+  const [route, setRoute] = useState("");
+  const [bodySite, setBodySite] = useState("");
+  const [doseError, setDoseError] = useState<string | null>(null);
+  const [doseSaving, setDoseSaving] = useState(false);
+  const [doseNotice, setDoseNotice] = useState<string | null>(null);
+
+  const activeEncounters = useMemo(
+    () =>
+      encounters.filter((row) => {
+        const s = row.provisional?.state ?? row.accepted?.state;
+        return Boolean(s && s.recordStatus !== "entered-in-error");
+      }),
+    [encounters],
+  );
+
   const loadSchedule = useCallback(async () => {
     const gen = ++generationRef.current;
     setLoading(true);
     setError(null);
     setOfflineFallback(false);
     try {
-      const res = await evaluateImmunizationSchedule(patientId);
+      const res = await evaluateImmunizationSchedule(patientId, scheduleProfile);
       if (gen !== generationRef.current) return;
       setData(res);
     } catch (onlineErr: unknown) {
       if (gen !== generationRef.current) return;
+      if (isAuthOrPermissionError(onlineErr)) {
+        setData(null);
+        setError(clinicalErrorMessage(onlineErr));
+        return;
+      }
       try {
-        const localRes = await evaluateLocalImmunizationSchedule(patientId);
+        const localRes = await evaluateLocalImmunizationSchedule(
+          patientId,
+          scheduleProfile,
+        );
         if (gen !== generationRef.current) return;
         setData(localRes);
         setOfflineFallback(true);
@@ -72,7 +178,7 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
         setLoading(false);
       }
     }
-  }, [patientId]);
+  }, [patientId, scheduleProfile]);
 
   useEffect(() => {
     void loadSchedule();
@@ -80,6 +186,112 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
       generationRef.current += 1;
     };
   }, [loadSchedule]);
+
+  useEffect(() => {
+    setActiveSeries(null);
+    setDoseError(null);
+    setDoseNotice(null);
+  }, [patientId]);
+
+  const canQuickRecord = canWriteImmunizations && !moduleInactive;
+
+  function openQuickDoseModal(item: AntigenSeriesEvaluation) {
+    const preset = ANTIGEN_DEFAULTS[item.antigen];
+    setActiveSeries(item);
+    setVaccineName(preset?.vaccineName ?? item.label);
+    setCvxCode(preset?.cvxCode ?? "");
+    setOccurrenceDate(localTodayIso());
+    setFundingSource(
+      item.programTier === "pai_mpps"
+        ? "public"
+        : item.programTier === "svpp_complementary"
+          ? "private"
+          : "unknown",
+    );
+    setRecordKind("reported");
+    setEncounterId("");
+    setLotNumber("");
+    setManufacturer("");
+    setRoute(preset?.route ?? "");
+    setBodySite("");
+    setDoseError(null);
+    setDoseNotice(null);
+  }
+
+  function closeQuickDoseModal() {
+    if (doseSaving) return;
+    setActiveSeries(null);
+    setDoseError(null);
+  }
+
+  async function handleSaveDose(event: FormEvent) {
+    event.preventDefault();
+    if (!activeSeries || doseSaving) return;
+    const cleanName = vaccineName.trim();
+    const cleanDate = occurrenceDate.trim();
+    const todayIso = localTodayIso();
+
+    if (!cleanName) {
+      setDoseError("Indique el nombre de la vacuna.");
+      return;
+    }
+    if (!isStrictCivilDate(cleanDate)) {
+      setDoseError("Indique una fecha válida (AAAA-MM-DD).");
+      return;
+    }
+    if (birthDate && cleanDate < birthDate) {
+      setDoseError("La fecha de aplicación no puede ser anterior al nacimiento.");
+      return;
+    }
+    if (cleanDate > todayIso) {
+      setDoseError("La fecha de aplicación no puede ser futura.");
+      return;
+    }
+    if (recordKind === "administered_here" && !encounterId) {
+      setDoseError("Para marcar una dosis como administrada aquí, seleccione una atención vinculada.");
+      return;
+    }
+
+    const linkedRow = encounterId
+      ? activeEncounters.find((row) => {
+          const s = row.provisional?.state ?? row.accepted?.state;
+          return s?.encounterId === encounterId;
+        }) ?? null
+      : null;
+
+    setDoseSaving(true);
+    setDoseError(null);
+    try {
+      await recordImmunization({
+        patientId,
+        vaccineName: cleanName,
+        occurrenceDate: cleanDate,
+        encounter: encounterLinkFromRow(linkedRow),
+        recordKind,
+        sourceType: recordKind === "administered_here" ? "observed" : "patient_reported",
+        lotNumber: lotNumber.trim() || null,
+        manufacturer: manufacturer.trim() || null,
+        cvxCode: cvxCode.trim() || null,
+        route: route.trim() || null,
+        bodySite: bodySite.trim() || null,
+        fundingSource,
+        capturedAtLocal: new Date().toISOString(),
+      });
+      setActiveSeries(null);
+      setDoseNotice(`Dosis de ${cleanName} registrada en local (pendiente de sincronización si está offline).`);
+      await loadSchedule();
+      await onChanged?.();
+    } catch (err: unknown) {
+      setDoseError(clinicalErrorMessage(err));
+    } finally {
+      setDoseSaving(false);
+    }
+  }
+
+  const profileLabel =
+    scheduleProfile === "ve_pai_svpp"
+      ? "PAI Venezuela + SVPP (2026)"
+      : "CDC CDSi (2026)";
 
   return (
     <section
@@ -90,21 +302,42 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
       <div className="pediatric-growth-header">
         <div>
           <h3 id="pediatric-immunization-schedule-title" tabIndex={-1}>
-            <Syringe size={16} aria-hidden="true" /> Esquema de vacunación (CDC CDSi)
+            <Syringe size={16} aria-hidden="true" /> Esquema de vacunación ({profileLabel})
           </h3>
           <p className="muted">
             {offlineFallback
-              ? "Evaluación local offline con reglas CDC CDSi (sin reinicio de esquemas, separación de vivas atenuadas y ventana de rotavirus)."
-              : "Evaluación orientativa de dosis pendientes y alertas de farmacovigilancia."}
+              ? "Evaluación local offline con reglas actualizadas (series Polio y Pentavalente separadas en VE, influenza anual móvil, sin reinicio y separación de vivas)."
+              : "Evaluación orientativa de dosis pendientes, cobertura por programa y alertas de farmacovigilancia."}
           </p>
         </div>
-        {offlineFallback && (
-          <span className="badge" data-tone="neutral">
-            <Info size={14} aria-hidden="true" />
-            Evaluación local offline
-          </span>
-        )}
+        <div className="group">
+          <label className="field">
+            <span className="sr-only">Perfil del esquema de vacunación</span>
+            <Select
+              value={scheduleProfile}
+              onChange={(e) =>
+                setScheduleProfile(e.target.value as ImmunizationScheduleProfile)
+              }
+              aria-label="Perfil del esquema de vacunación"
+            >
+              <option value="ve_pai_svpp">PAI Venezuela + SVPP (2026)</option>
+              <option value="cdc_cdsi">CDC CDSi (2026)</option>
+            </Select>
+          </label>
+          {offlineFallback && (
+            <span className="badge" data-tone="neutral">
+              <Info size={14} aria-hidden="true" />
+              Evaluación local offline
+            </span>
+          )}
+        </div>
       </div>
+
+      {doseNotice && (
+        <p className="notice small" role="status" aria-live="polite">
+          {doseNotice}
+        </p>
+      )}
 
       {loading ? (
         <p className="muted">
@@ -152,9 +385,11 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
               <thead>
                 <tr>
                   <th scope="col">Antígeno</th>
+                  <th scope="col">Programa</th>
                   <th scope="col">Dosis</th>
                   <th scope="col">Estado</th>
                   <th scope="col">Orientación</th>
+                  {canQuickRecord && <th scope="col">Acción</th>}
                 </tr>
               </thead>
               <tbody>
@@ -164,9 +399,21 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
                     tone: "neutral" as const,
                     kind: "wait" as const,
                   };
+                  const tierMeta = item.programTier
+                    ? PROGRAM_TIER_META[item.programTier]
+                    : undefined;
                   return (
                     <tr key={item.antigen}>
                       <th scope="row">{item.label}</th>
+                      <td data-label="Programa">
+                        {tierMeta ? (
+                          <span className="badge" data-tone="neutral">
+                            {tierMeta.label}
+                          </span>
+                        ) : (
+                          <span className="muted">Estándar</span>
+                        )}
+                      </td>
                       <td className="tabular-nums" data-label="Dosis">
                         {item.validDosesRecorded}/{item.targetDoses}
                       </td>
@@ -177,6 +424,22 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
                         </span>
                       </td>
                       <td data-label="Orientación">{item.note}</td>
+                      {canQuickRecord && (
+                        <td data-label="Acción">
+                          {item.status !== "aged_out" ? (
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              onClick={() => openQuickDoseModal(item)}
+                            >
+                              <Plus size={14} aria-hidden="true" />
+                              Registrar dosis
+                            </button>
+                          ) : (
+                            <span className="small muted">Sin acción</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -185,6 +448,185 @@ export default function ClinicalImmunizationSchedulePanel({ patientId }: Props) 
           </div>
         </>
       )}
+
+      <Modal
+        open={activeSeries !== null}
+        title={activeSeries ? `Registrar dosis · ${activeSeries.label}` : "Registrar dosis"}
+        onClose={closeQuickDoseModal}
+        maxWidth={580}
+      >
+        {activeSeries && (
+          <form className="clinical-editor-form" onSubmit={(e) => void handleSaveDose(e)} noValidate>
+            {doseError && (
+              <p className="notice small" role="alert">
+                <Warning size={14} aria-hidden="true" /> {doseError}
+              </p>
+            )}
+
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-vaccine`}>Vacuna</label>
+                <input
+                  id={`${formId}-vaccine`}
+                  type="text"
+                  maxLength={200}
+                  value={vaccineName}
+                  onChange={(e) => setVaccineName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-cvx`}>Código CVX (opcional)</label>
+                <input
+                  id={`${formId}-cvx`}
+                  className="tabular-nums"
+                  type="text"
+                  maxLength={32}
+                  value={cvxCode}
+                  onChange={(e) => setCvxCode(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-date`}>Fecha de aplicación</label>
+                <DatePicker
+                  id={`${formId}-date`}
+                  className="tabular-nums"
+                  value={occurrenceDate}
+                  max={localTodayIso()}
+                  onChange={setOccurrenceDate}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-funding`}>Financiamiento</label>
+                <Select
+                  id={`${formId}-funding`}
+                  value={fundingSource}
+                  onChange={(e) =>
+                    setFundingSource(e.target.value as "public" | "private" | "unknown")
+                  }
+                >
+                  <option value="public">Público (PAI MPPS)</option>
+                  <option value="private">Privado (SVPP / consulta)</option>
+                  <option value="unknown">Sin especificar</option>
+                </Select>
+              </div>
+            </div>
+
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-kind`}>Tipo de registro</label>
+                <Select
+                  id={`${formId}-kind`}
+                  value={recordKind}
+                  onChange={(e) =>
+                    setRecordKind(e.target.value as "reported" | "administered_here")
+                  }
+                >
+                  <option value="reported">Declarada / tarjeta previa</option>
+                  <option value="administered_here" disabled={activeEncounters.length === 0}>
+                    Administrada en esta consulta
+                  </option>
+                </Select>
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-encounter`}>Atención vinculada</label>
+                <Select
+                  id={`${formId}-encounter`}
+                  value={encounterId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setEncounterId(nextId);
+                    if (!nextId && recordKind === "administered_here") {
+                      setRecordKind("reported");
+                    }
+                  }}
+                >
+                  <option value="">Sin atención asociada</option>
+                  {activeEncounters.map((row) => {
+                    const s = row.provisional?.state ?? row.accepted?.state;
+                    if (!s) return null;
+                    return (
+                      <option key={s.encounterId} value={s.encounterId}>
+                        {formatClinicalKnownDate(s.occurredAt, zone)} · {s.reason || "Atención"}
+                      </option>
+                    );
+                  })}
+                </Select>
+              </div>
+            </div>
+
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-lot`}>Lote (opcional)</label>
+                <input
+                  id={`${formId}-lot`}
+                  type="text"
+                  maxLength={100}
+                  value={lotNumber}
+                  onChange={(e) => setLotNumber(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-mfg`}>Fabricante (opcional)</label>
+                <input
+                  id={`${formId}-mfg`}
+                  type="text"
+                  maxLength={150}
+                  value={manufacturer}
+                  onChange={(e) => setManufacturer(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-route`}>Vía (opcional)</label>
+                <input
+                  id={`${formId}-route`}
+                  type="text"
+                  maxLength={60}
+                  value={route}
+                  onChange={(e) => setRoute(e.target.value)}
+                  placeholder="IM, SC, ID, VO"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-site`}>Sitio anatómico (opcional)</label>
+                <input
+                  id={`${formId}-site`}
+                  type="text"
+                  maxLength={100}
+                  value={bodySite}
+                  onChange={(e) => setBodySite(e.target.value)}
+                  placeholder="Ej. Muslo izquierdo"
+                />
+              </div>
+            </div>
+
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={doseSaving}
+                onClick={closeQuickDoseModal}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="btn btn--primary"
+                disabled={doseSaving}
+              >
+                {doseSaving ? "Guardando…" : "Guardar dosis"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </section>
   );
 }

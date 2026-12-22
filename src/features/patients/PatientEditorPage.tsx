@@ -39,9 +39,16 @@ import {
   mutationErrorMessage,
 } from "../appointments/presentation";
 import {
+  formatMedicalRecordNumber,
+  pediatricAgeStageOf,
+  PEDIATRIC_AGE_STAGE_LABELS,
+  formatAdministrativeExactAge,
+} from "./directory-helpers";
+import {
   documentTypeLabel,
   evaluatePatientCompletionFromRows,
   extractContactPersonId,
+  isMinorOnCivilDate,
   normalizeOptionalPhonePair,
   relationshipKindLabel,
   uuidV7,
@@ -72,6 +79,7 @@ export default function PatientEditorPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [zone, setZone] = useState("UTC");
+  const [pediatricsActive, setPediatricsActive] = useState(false);
   const [canReadClinical, setCanReadClinical] = useState(false);
   const dateFieldId = useId();
   const [profileRow, setProfileRow] = useState<EntityRow<ProfileState> | null>(null);
@@ -87,6 +95,7 @@ export default function PatientEditorPage() {
   const [birthDate, setBirthDate] = useState("");
   const [phoneCode, setPhoneCode] = useState("+58");
   const [phone, setPhone] = useState("");
+  const [homeAddress, setHomeAddress] = useState("");
   const [identifiers, setIdentifiers] = useState<IdentifierDraft[]>([
     { id: uuidV7(), issuingCountry: "VE", documentType: "national_id", documentNumber: "" },
   ]);
@@ -121,6 +130,7 @@ export default function PatientEditorPage() {
       "",
       "",
       "+58",
+      "",
       "",
       [["VE", "national_id", ""]],
       "own_document",
@@ -167,7 +177,10 @@ export default function PatientEditorPage() {
         if (cancelled) return;
 
         const resolvedZone = screen.account?.timeZone ?? "UTC";
+        const isPediatrics =
+          screen.account?.enabledSpecialtyModules?.includes("pediatrics") ?? false;
         setZone(resolvedZone);
+        setPediatricsActive(isPediatrics);
 
         if (clinical) {
           const hasAnyDocRead =
@@ -182,14 +195,24 @@ export default function PatientEditorPage() {
           await listContacts({ shows: 1 });
           if (cancelled) return;
           const nextToday = civilToday(resolvedZone);
+          const defaultBasis: "own_document" | "minor_without_document" = isPediatrics
+            ? "minor_without_document"
+            : "own_document";
+          const defaultDocType = defaultBasis === "minor_without_document" ? "school_id" : "national_id";
+          setBasis(defaultBasis);
+          setHomeAddress("");
+          setIdentifiers([
+            { id: uuidV7(), issuingCountry: "VE", documentType: defaultDocType, documentNumber: "" },
+          ]);
           setValidFrom(nextToday);
           baselineRef.current = JSON.stringify([
             "",
             "",
             "+58",
             "",
-            [["VE", "national_id", ""]],
-            "own_document",
+            "",
+            [["VE", defaultDocType, ""]],
+            defaultBasis,
             "new",
             "",
             "+58",
@@ -222,11 +245,13 @@ export default function PatientEditorPage() {
         const nextBirthDate = state?.birthDate ?? "";
         const nextPhoneCode = state?.phoneCode ?? "+58";
         const nextPhone = state?.phone ?? "";
+        const nextHomeAddress = state?.homeAddress ?? "";
 
         setFullName(nextFullName);
         setBirthDate(nextBirthDate);
         setPhoneCode(nextPhoneCode);
         setPhone(nextPhone);
+        setHomeAddress(nextHomeAddress);
         setBasis(resolvedBasis);
 
         const existingDocs = idRows
@@ -303,6 +328,7 @@ export default function PatientEditorPage() {
           nextBirthDate,
           nextPhoneCode,
           nextPhone,
+          nextHomeAddress,
           nextIdentifiers.map((i) => [i.issuingCountry, i.documentType, i.documentNumber]),
           resolvedBasis,
           nextContactMode,
@@ -368,6 +394,7 @@ export default function PatientEditorPage() {
     birthDate,
     phoneCode,
     phone,
+    homeAddress,
     identifiers.map((i) => [i.issuingCountry, i.documentType, i.documentNumber]),
     basis,
     contactMode,
@@ -424,14 +451,21 @@ export default function PatientEditorPage() {
     setIdentifiers((current) => current.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   }
 
+  const isMinorPatient = isMinorOnCivilDate(birthDate, todayCivil);
+  const requiresGuardian = basis === "minor_without_document" || isMinorPatient;
+
   function validate(): string | null {
     if (!fullName.trim()) return "Indica el nombre del paciente.";
-    if (basis === "own_document" && !editMode) {
+    if (homeAddress.trim().length > 500) {
+      return "La dirección de domicilio no puede exceder 500 caracteres.";
+    }
+    if (basis === "own_document" && !editMode && !isMinorPatient) {
       if (!phone.trim()) return "Indica el teléfono del paciente (código y número).";
     }
     const validateResponsible =
-      basis === "minor_without_document" &&
+      requiresGuardian &&
       (!editMode ||
+        isMinorPatient ||
         loadedResponsibleRow !== null ||
         contactMode === "existing" ||
         contactName.trim() !== "" ||
@@ -440,10 +474,10 @@ export default function PatientEditorPage() {
       const canValidateContactFields =
         contactMode === "new" || (contactMode === "current" && !contactLoadFailed);
       if (canValidateContactFields && !contactName.trim()) {
-        return "Indica el nombre del responsable.";
+        return "Indica el nombre del representante legal.";
       }
       if (canValidateContactFields && !contactPhone.trim()) {
-        return "Indica el teléfono del responsable.";
+        return "Indica el teléfono del representante legal.";
       }
       if (contactMode === "existing" && !selectedContactId) {
         return "Selecciona un contacto existente.";
@@ -580,12 +614,17 @@ export default function PatientEditorPage() {
           birthDate?: string | null;
           phoneCode?: string | null;
           phone?: string | null;
+          homeAddress?: string | null;
         } = {};
         if (original && fullName.trim() !== (original.fullName ?? "")) {
           patch.fullName = fullName.trim() || null;
         }
         const newBirth = birthDate || null;
         if (newBirth !== (original?.birthDate ?? null)) patch.birthDate = newBirth;
+        const newHomeAddress = homeAddress.trim() || null;
+        if (newHomeAddress !== (original?.homeAddress ?? null)) {
+          patch.homeAddress = newHomeAddress;
+        }
         if (basis === "own_document") {
           const normalized = normalizeOptionalPhonePair(phoneCode, phone);
           if (
@@ -624,7 +663,7 @@ export default function PatientEditorPage() {
           setLoadedIdentifiers((prev) => (prev.includes(key) ? prev : [...prev, key]));
         }
 
-        if (basis === "minor_without_document") {
+        if (requiresGuardian) {
           if (contactMode === "current" && loadedResponsibleRow) {
             const loadedRel = visibleOf(loadedResponsibleRow)!;
             const loadedContact = loadedContactRow ? visibleOf(loadedContactRow) : null;
@@ -801,22 +840,26 @@ export default function PatientEditorPage() {
       let patientId = createdPatientId;
       if (!patientId) {
         setProgress("Guardando la ficha del paciente…");
+        const cleanHomeAddress = homeAddress.trim();
+        const nonEmptyIdentifiers = identifiers
+          .filter((i) => i.documentNumber.trim())
+          .map((i) => ({
+            id: i.id,
+            issuingCountry: i.issuingCountry.trim() || "VE",
+            documentType: i.documentType,
+            documentNumber: i.documentNumber.trim(),
+          }));
         const result = await registerPatient({
           fullName: fullName.trim(),
           ...(birthDate ? { birthDate } : {}),
+          ...(cleanHomeAddress ? { homeAddress: cleanHomeAddress } : {}),
+          ...(nonEmptyIdentifiers.length > 0 ? { identifiers: nonEmptyIdentifiers } : {}),
           ...(basis === "own_document"
             ? {
-                phoneCode: phoneCode.trim(),
-                phone: phone.trim(),
+                ...(phone.trim()
+                  ? { phoneCode: phoneCode.trim() || "+58", phone: phone.trim() }
+                  : {}),
                 identificationBasis: "own_document",
-                identifiers: identifiers
-                  .filter((i) => i.documentNumber.trim())
-                  .map((i) => ({
-                    id: i.id,
-                    issuingCountry: i.issuingCountry.trim() || "VE",
-                    documentType: i.documentType,
-                    documentNumber: i.documentNumber.trim(),
-                  })),
               }
             : { identificationBasis: "minor_without_document" }),
         });
@@ -826,7 +869,7 @@ export default function PatientEditorPage() {
         setCreatedPatientId(patientId);
       }
 
-      if (basis === "minor_without_document" && !relationshipCreated) {
+      if (requiresGuardian && !relationshipCreated) {
         let contactPersonId: string;
         if (contactMode === "existing") {
           if (!selectedContactId) throw new Error("sin contacto seleccionado");
@@ -939,6 +982,427 @@ export default function PatientEditorPage() {
   const patientDisplayName = formatPatientDisplayName(fullName.trim() || profileState?.fullName);
   const isComplete = profileState?.completionStatus === "complete";
   const currentContactDisabled = contactMode === "current" && contactLoadFailed;
+  const mrnInfo = profileState ? formatMedicalRecordNumber(profileState.medicalRecordNumber) : null;
+  const ageStage = pediatricAgeStageOf(birthDate, todayCivil);
+  const ageExact = formatAdministrativeExactAge(birthDate, todayCivil);
+  const guardianFirst = pediatricsActive && !editMode;
+  const responsibleHeading = pediatricsActive || isMinorPatient ? "Representante legal" : "Responsable";
+
+  const profileSection = (
+    <section key="profile" className="panel profile-editor-section" aria-labelledby="editor-perfil-titulo">
+      <h2 id="editor-perfil-titulo">Datos del paciente</h2>
+      {editMode && mrnInfo && (
+        <div className="field-label">
+          <span>N° de expediente</span>
+          <div className="toolbar" id={`${dateFieldId}-mrn`}>
+            <span className="tabular">{mrnInfo.text}</span>
+            {mrnInfo.pending && (
+              <span className="badge" data-tone="amber">
+                Pendiente de sincronizar
+              </span>
+            )}
+          </div>
+          <p className="small quiet-text">Asignado automáticamente por el servidor al sincronizar.</p>
+        </div>
+      )}
+      <label className="field-label" htmlFor={`${dateFieldId}-fullname`}>
+        Nombre completo
+        <input
+          id={`${dateFieldId}-fullname`}
+          type="text"
+          className="input-text"
+          value={fullName}
+          onChange={(event) => setFullName(event.target.value)}
+          autoComplete="name"
+        />
+      </label>
+      <label className="field-label" htmlFor={`${dateFieldId}-basis`}>
+        Base de identificación
+        <Select
+          id={`${dateFieldId}-basis`}
+          className="select"
+          value={basis}
+          disabled={editMode}
+          onChange={(event) => setBasis(event.target.value as typeof basis)}
+        >
+          <option value="own_document">Persona con documento propio</option>
+          <option value="minor_without_document">Menor sin documento</option>
+        </Select>
+      </label>
+      <div className="field-label">
+        <label htmlFor={`${dateFieldId}-birth`}>
+          Fecha de nacimiento
+          {basis === "minor_without_document" || pediatricsActive
+            ? " (para completar ficha)"
+            : " (opcional)"}
+        </label>
+        <DatePicker
+          id={`${dateFieldId}-birth`}
+          timeZone={zone}
+          value={birthDate}
+          max={todayCivil}
+          onChange={setBirthDate}
+        />
+        {pediatricsActive && !editMode && basis === "own_document" && !birthDate && (
+          <p className="small muted">
+            Indica la fecha de nacimiento para verificar si aplica representante legal (LOPNNA &lt;18 años).
+          </p>
+        )}
+        {pediatricsActive && birthDate && (
+          <p className="small muted tabular">
+            {ageExact} · {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
+          </p>
+        )}
+      </div>
+
+      {basis === "own_document" && (
+        <div className="phone-row">
+          <label className="field-label" htmlFor={`${dateFieldId}-phone-code`}>
+            Código
+            <input
+              id={`${dateFieldId}-phone-code`}
+              type="text"
+              className="input-text tabular"
+              value={phoneCode}
+              onChange={(event) => setPhoneCode(event.target.value)}
+            />
+          </label>
+          <label className="field-label" htmlFor={`${dateFieldId}-phone`}>
+            Teléfono propio{isMinorPatient ? " (opcional)" : ""}
+            <input
+              id={`${dateFieldId}-phone`}
+              type="tel"
+              className="input-text tabular"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              autoComplete="tel-national"
+            />
+          </label>
+        </div>
+      )}
+
+      <div className="field-label">
+        <label htmlFor={`${dateFieldId}-home-address`}>
+          Dirección de domicilio (opcional)
+        </label>
+        <textarea
+          id={`${dateFieldId}-home-address`}
+          className="input-text"
+          rows={2}
+          maxLength={500}
+          autoComplete="street-address"
+          aria-describedby={`${dateFieldId}-home-address-hint`}
+          value={homeAddress}
+          onChange={(event) => setHomeAddress(event.target.value)}
+        />
+        <p id={`${dateFieldId}-home-address-hint`} className="small quiet-text">
+          Opcional, hasta 500 caracteres.
+        </p>
+      </div>
+    </section>
+  );
+
+  const showMinorOptionalDocs =
+    basis === "minor_without_document" && (pediatricsActive || loadedIdentifiers.length > 0);
+  const showDocumentsSection = basis === "own_document" || showMinorOptionalDocs;
+
+  const documentsSection = (
+    <section key="documents" className="panel profile-editor-section" aria-labelledby="editor-docs-titulo">
+      <h2 id="editor-docs-titulo">
+        {basis === "minor_without_document"
+          ? "Documentos del menor (opcional)"
+          : "Documentos declarados"}
+      </h2>
+      {identifiers.map((identifier, index) => (
+        <div className="doc-row" key={identifier.id}>
+          <label className="field-label" htmlFor={`${dateFieldId}-doc-type-${index}`}>
+            Tipo
+            <Select
+              id={`${dateFieldId}-doc-type-${index}`}
+              className="select"
+              value={identifier.documentType}
+              onChange={(event) => updateIdentifier(index, { documentType: event.target.value })}
+            >
+              {Object.entries(documentTypeLabel).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="field-label" htmlFor={`${dateFieldId}-doc-num-${index}`}>
+            Número de documento
+            <input
+              id={`${dateFieldId}-doc-num-${index}`}
+              type="text"
+              className="input-text tabular"
+              value={identifier.documentNumber}
+              onChange={(event) => updateIdentifier(index, { documentNumber: event.target.value })}
+            />
+          </label>
+          {identifiers.length > 1 && (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Quitar documento"
+              onClick={() => setIdentifiers((current) => current.filter((_, i) => i !== index))}
+            >
+              <Trash size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      ))}
+      <div>
+        <button
+          type="button"
+          className="btn btn--subtle"
+          onClick={() =>
+            setIdentifiers((current) => [
+              ...current,
+              { id: uuidV7(), issuingCountry: "VE", documentType: basis === "minor_without_document" ? "school_id" : "national_id", documentNumber: "" },
+            ])
+          }
+        >
+          <Plus size={16} aria-hidden="true" />
+          Añadir documento
+        </button>
+      </div>
+    </section>
+  );
+
+  const responsibleSection = (
+    <section key="responsible" className="panel profile-editor-section" aria-labelledby="editor-resp-titulo">
+      <h2 id="editor-resp-titulo">{responsibleHeading}</h2>
+      {basis === "own_document" && isMinorPatient && (
+        <div className="notice" role="status">
+          <p className="small">
+            Paciente menor de 18 años (LOPNNA): se requiere un representante legal activo con
+            teléfono aunque posea documento propio.
+          </p>
+        </div>
+      )}
+      <div className="toolbar" role="radiogroup" aria-label="Origen del responsable">
+        {loadedResponsibleRow && (
+          <label className="badge badge--interactive">
+            <input
+              type="radio"
+              name="contact-mode"
+              checked={contactMode === "current"}
+              onChange={() => {
+                const relView = visibleOf(loadedResponsibleRow);
+                const contactState = loadedContactRow ? visibleOf(loadedContactRow) : null;
+                setContactMode("current");
+                setCreatedContactId(null);
+                setSelectedContactId(null);
+                if (relView) {
+                  setContactName(contactState?.fullName ?? relView.contactFullName);
+                  setContactPhoneCode(contactState?.phoneCode ?? relView.contactPhoneCode ?? "+58");
+                  setContactPhone(contactState?.phone ?? relView.contactPhone ?? "");
+                  setRelationshipKind(relView.relationship.relationshipKind);
+                  setValidFrom(civilOfInstant(zone, relView.relationship.validFrom));
+                  setValidUntil(
+                    relView.relationship.validUntil
+                      ? civilOfInstant(zone, relView.relationship.validUntil)
+                      : "",
+                  );
+                }
+              }}
+            />
+            Responsable actual
+          </label>
+        )}
+        <label className="badge badge--interactive">
+          <input
+            type="radio"
+            name="contact-mode"
+            checked={contactMode === "new"}
+            onChange={() => {
+              setContactMode("new");
+              setCreatedContactId(null);
+              setSelectedContactId(null);
+              if (loadedResponsibleRow) {
+                setContactName("");
+                setContactPhoneCode("+58");
+                setContactPhone("");
+              }
+            }}
+          />
+          Nuevo contacto
+        </label>
+        <label className="badge badge--interactive">
+          <input
+            type="radio"
+            name="contact-mode"
+            checked={contactMode === "existing"}
+            onChange={() => {
+              setContactMode("existing");
+              setCreatedContactId(null);
+            }}
+          />
+          Contacto existente
+        </label>
+      </div>
+
+      {currentContactDisabled && (
+        <div className="notice" role="status">
+          <p>
+            No se pudieron cargar los datos completos del contacto responsable. Puedes
+            editar las fechas del vínculo o elegir otro contacto.
+          </p>
+        </div>
+      )}
+
+      {contactMode !== "existing" ? (
+        <>
+          <label className="field-label" htmlFor={`${dateFieldId}-contact-name`}>
+            Nombre del representante
+            <input
+              id={`${dateFieldId}-contact-name`}
+              type="text"
+              className="input-text"
+              disabled={currentContactDisabled}
+              value={contactName}
+              onChange={(event) => {
+                setCreatedContactId(null);
+                setContactName(event.target.value);
+              }}
+            />
+          </label>
+          <div className="phone-row">
+            <label className="field-label" htmlFor={`${dateFieldId}-contact-code`}>
+              Código
+              <input
+                id={`${dateFieldId}-contact-code`}
+                type="text"
+                className="input-text tabular"
+                disabled={currentContactDisabled}
+                value={contactPhoneCode}
+                onChange={(event) => {
+                  setCreatedContactId(null);
+                  setContactPhoneCode(event.target.value);
+                }}
+              />
+            </label>
+            <label className="field-label" htmlFor={`${dateFieldId}-contact-phone`}>
+              Teléfono del representante
+              <input
+                id={`${dateFieldId}-contact-phone`}
+                type="tel"
+                className="input-text tabular"
+                disabled={currentContactDisabled}
+                value={contactPhone}
+                onChange={(event) => {
+                  setCreatedContactId(null);
+                  setContactPhone(event.target.value);
+                }}
+              />
+            </label>
+          </div>
+        </>
+      ) : (
+        <div className="od-stack">
+          <label className="field-label" htmlFor={`${dateFieldId}-contact-query`}>
+            Buscar contacto
+            <input
+              id={`${dateFieldId}-contact-query`}
+              type="search"
+              className="input-text"
+              placeholder="Nombre del contacto"
+              value={contactQuery}
+              onChange={(event) => setContactQuery(event.target.value)}
+            />
+          </label>
+          {contactResultsState === "loading" && (
+            <p className="muted" role="status">
+              Buscando contactos…
+            </p>
+          )}
+          {contactResultsState === "error" && (
+            <p className="notice" role="alert">
+              No se pudieron buscar contactos en este equipo.
+            </p>
+          )}
+          {contactResultsState === "ready" && contactResults.length === 0 && (
+            <p className="muted">Sin coincidencias en datos locales.</p>
+          )}
+          {contactResultsState === "ready" && contactResults.length > 0 && (
+            <ul className="choice-list">
+              {contactResults.map((row) => {
+                const contact = visibleOf(row);
+                if (!contact) return null;
+                const label = `${contact.fullName}${contact.phone ? ` · ${contact.phoneCode ?? ""} ${contact.phone}` : ""}`;
+                return (
+                  <li key={contact.contactPersonId}>
+                    <label className="choice-list-item">
+                      <input
+                        type="radio"
+                        name="existing-contact"
+                        checked={selectedContactId === contact.contactPersonId}
+                        onChange={() => setSelectedContactId(contact.contactPersonId)}
+                      />
+                      {label}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="validity-row">
+        <label className="field-label" htmlFor={`${dateFieldId}-rel-kind`}>
+          Relación
+          <Select
+            id={`${dateFieldId}-rel-kind`}
+            className="select"
+            value={relationshipKind}
+            onChange={(event) => setRelationshipKind(event.target.value)}
+          >
+            {Object.entries(relationshipKindLabel).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <div className="field-label">
+          <label htmlFor={`${dateFieldId}-valid-from`}>Válido desde</label>
+          <DatePicker
+            id={`${dateFieldId}-valid-from`}
+            timeZone={zone}
+            required
+            value={validFrom}
+            onChange={setValidFrom}
+          />
+        </div>
+        <div className="field-label">
+          <label htmlFor={`${dateFieldId}-valid-until`}>Válido hasta (opcional)</label>
+          <DatePicker
+            id={`${dateFieldId}-valid-until`}
+            timeZone={zone}
+            value={validUntil}
+            onChange={setValidUntil}
+          />
+        </div>
+      </div>
+      <p className="small muted">
+        El vínculo se marca como responsable; la vigencia a la fecha de cada cita la comprueba el sistema.
+      </p>
+    </section>
+  );
+
+  const orderedSections = guardianFirst
+    ? [
+        ...(requiresGuardian ? [responsibleSection] : []),
+        profileSection,
+        ...(showDocumentsSection ? [documentsSection] : []),
+      ]
+    : [
+        profileSection,
+        ...(showDocumentsSection ? [documentsSection] : []),
+        ...(requiresGuardian ? [responsibleSection] : []),
+      ];
 
   return (
     <article className="patient-profile" aria-labelledby="page-title">
@@ -960,6 +1424,14 @@ export default function PatientEditorPage() {
                   <span className="badge" data-tone="neutral">
                     Editando datos
                   </span>
+                  {mrnInfo && (
+                    <span
+                      className="badge tabular"
+                      data-tone={mrnInfo.pending ? "amber" : "neutral"}
+                    >
+                      {mrnInfo.pending ? "Expediente pendiente de sincronizar" : mrnInfo.text}
+                    </span>
+                  )}
                   {profileState && !isComplete && (
                     <span className="badge" data-tone="amber">
                       Ficha por completar
@@ -1022,334 +1494,7 @@ export default function PatientEditorPage() {
       )}
 
       <form className="profile-editor-form" onSubmit={(event) => void save(event)}>
-        <div className="profile-grid">
-          <section className="panel profile-editor-section" aria-labelledby="editor-perfil-titulo">
-            <h2 id="editor-perfil-titulo">Datos del paciente</h2>
-            <label className="field-label">
-              Nombre completo
-              <input
-                type="text"
-                className="input-text"
-                value={fullName}
-                onChange={(event) => setFullName(event.target.value)}
-                autoComplete="name"
-              />
-            </label>
-            <label className="field-label">
-              Base de identificación
-              <Select
-                className="select"
-                value={basis}
-                disabled={editMode}
-                onChange={(event) => setBasis(event.target.value as typeof basis)}
-              >
-                <option value="own_document">Persona con documento propio</option>
-                <option value="minor_without_document">Menor sin documento</option>
-              </Select>
-            </label>
-            <div className="field-label">
-              <label htmlFor={`${dateFieldId}-birth`}>
-                Fecha de nacimiento{basis === "minor_without_document" ? " (para completar ficha)" : " (opcional)"}
-              </label>
-              <DatePicker
-                id={`${dateFieldId}-birth`}
-                timeZone={zone}
-                value={birthDate}
-                max={todayCivil}
-                onChange={setBirthDate}
-              />
-            </div>
-
-            {basis === "own_document" && (
-              <div className="phone-row">
-                <label className="field-label">
-                  Código
-                  <input
-                    type="text"
-                    className="input-text tabular"
-                    value={phoneCode}
-                    onChange={(event) => setPhoneCode(event.target.value)}
-                  />
-                </label>
-                <label className="field-label">
-                  Teléfono propio
-                  <input
-                    type="tel"
-                    className="input-text tabular"
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    autoComplete="tel-national"
-                  />
-                </label>
-              </div>
-            )}
-          </section>
-
-          {basis === "own_document" ? (
-            <section className="panel profile-editor-section" aria-labelledby="editor-docs-titulo">
-              <h2 id="editor-docs-titulo">Documentos declarados</h2>
-              {identifiers.map((identifier, index) => (
-                <div className="doc-row" key={identifier.id}>
-                  <label className="field-label">
-                    Tipo
-                    <Select
-                      className="select"
-                      value={identifier.documentType}
-                      onChange={(event) => updateIdentifier(index, { documentType: event.target.value })}
-                    >
-                      {Object.entries(documentTypeLabel).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <label className="field-label">
-                    Número de documento
-                    <input
-                      type="text"
-                      className="input-text tabular"
-                      value={identifier.documentNumber}
-                      onChange={(event) => updateIdentifier(index, { documentNumber: event.target.value })}
-                    />
-                  </label>
-                  {identifiers.length > 1 && (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label="Quitar documento"
-                      onClick={() => setIdentifiers((current) => current.filter((_, i) => i !== index))}
-                    >
-                      <Trash size={16} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-              <div>
-                <button
-                  type="button"
-                  className="btn btn--subtle"
-                  onClick={() =>
-                    setIdentifiers((current) => [
-                      ...current,
-                      { id: uuidV7(), issuingCountry: "VE", documentType: "national_id", documentNumber: "" },
-                    ])
-                  }
-                >
-                  <Plus size={16} aria-hidden="true" />
-                  Añadir documento
-                </button>
-              </div>
-            </section>
-          ) : (
-            <section className="panel profile-editor-section" aria-labelledby="editor-resp-titulo">
-              <h2 id="editor-resp-titulo">Responsable</h2>
-              <div className="toolbar" role="radiogroup" aria-label="Origen del responsable">
-                {loadedResponsibleRow && (
-                  <label className="badge badge--interactive">
-                    <input
-                      type="radio"
-                      name="contact-mode"
-                      checked={contactMode === "current"}
-                      onChange={() => {
-                        const relView = visibleOf(loadedResponsibleRow);
-                        const contactState = loadedContactRow ? visibleOf(loadedContactRow) : null;
-                        setContactMode("current");
-                        setCreatedContactId(null);
-                        setSelectedContactId(null);
-                        if (relView) {
-                          setContactName(contactState?.fullName ?? relView.contactFullName);
-                          setContactPhoneCode(contactState?.phoneCode ?? relView.contactPhoneCode ?? "+58");
-                          setContactPhone(contactState?.phone ?? relView.contactPhone ?? "");
-                          setRelationshipKind(relView.relationship.relationshipKind);
-                          setValidFrom(civilOfInstant(zone, relView.relationship.validFrom));
-                          setValidUntil(
-                            relView.relationship.validUntil
-                              ? civilOfInstant(zone, relView.relationship.validUntil)
-                              : "",
-                          );
-                        }
-                      }}
-                    />
-                    Responsable actual
-                  </label>
-                )}
-                <label className="badge badge--interactive">
-                  <input
-                    type="radio"
-                    name="contact-mode"
-                    checked={contactMode === "new"}
-                    onChange={() => {
-                      setContactMode("new");
-                      setCreatedContactId(null);
-                      setSelectedContactId(null);
-                      if (loadedResponsibleRow) {
-                        setContactName("");
-                        setContactPhoneCode("+58");
-                        setContactPhone("");
-                      }
-                    }}
-                  />
-                  Nuevo contacto
-                </label>
-                <label className="badge badge--interactive">
-                  <input
-                    type="radio"
-                    name="contact-mode"
-                    checked={contactMode === "existing"}
-                    onChange={() => {
-                      setContactMode("existing");
-                      setCreatedContactId(null);
-                    }}
-                  />
-                  Contacto existente
-                </label>
-              </div>
-
-              {currentContactDisabled && (
-                <div className="notice" role="status">
-                  <p>
-                    No se pudieron cargar los datos completos del contacto responsable. Puedes
-                    editar las fechas del vínculo o elegir otro contacto.
-                  </p>
-                </div>
-              )}
-
-              {contactMode !== "existing" ? (
-                <>
-                  <label className="field-label">
-                    Nombre del responsable
-                    <input
-                      type="text"
-                      className="input-text"
-                      disabled={currentContactDisabled}
-                      value={contactName}
-                      onChange={(event) => {
-                        setCreatedContactId(null);
-                        setContactName(event.target.value);
-                      }}
-                    />
-                  </label>
-                  <div className="phone-row">
-                    <label className="field-label">
-                      Código
-                      <input
-                        type="text"
-                        className="input-text tabular"
-                        disabled={currentContactDisabled}
-                        value={contactPhoneCode}
-                        onChange={(event) => {
-                          setCreatedContactId(null);
-                          setContactPhoneCode(event.target.value);
-                        }}
-                      />
-                    </label>
-                    <label className="field-label">
-                      Teléfono del responsable
-                      <input
-                        type="tel"
-                        className="input-text tabular"
-                        disabled={currentContactDisabled}
-                        value={contactPhone}
-                        onChange={(event) => {
-                          setCreatedContactId(null);
-                          setContactPhone(event.target.value);
-                        }}
-                      />
-                    </label>
-                  </div>
-                </>
-              ) : (
-                <div className="od-stack">
-                  <label className="field-label">
-                    Buscar contacto
-                    <input
-                      type="search"
-                      className="input-text"
-                      placeholder="Nombre del contacto"
-                      value={contactQuery}
-                      onChange={(event) => setContactQuery(event.target.value)}
-                    />
-                  </label>
-                  {contactResultsState === "loading" && (
-                    <p className="muted" role="status">
-                      Buscando contactos…
-                    </p>
-                  )}
-                  {contactResultsState === "error" && (
-                    <p className="notice" role="alert">
-                      No se pudieron buscar contactos en este equipo.
-                    </p>
-                  )}
-                  {contactResultsState === "ready" && contactResults.length === 0 && (
-                    <p className="muted">Sin coincidencias en datos locales.</p>
-                  )}
-                  {contactResultsState === "ready" && contactResults.length > 0 && (
-                    <ul className="choice-list">
-                      {contactResults.map((row) => {
-                        const contact = visibleOf(row);
-                        if (!contact) return null;
-                        const label = `${contact.fullName}${contact.phone ? ` · ${contact.phoneCode ?? ""} ${contact.phone}` : ""}`;
-                        return (
-                          <li key={contact.contactPersonId}>
-                            <label className="choice-list-item">
-                              <input
-                                type="radio"
-                                name="existing-contact"
-                                checked={selectedContactId === contact.contactPersonId}
-                                onChange={() => setSelectedContactId(contact.contactPersonId)}
-                              />
-                              {label}
-                            </label>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )}
-
-              <div className="validity-row">
-                <label className="field-label">
-                  Relación
-                  <Select
-                    className="select"
-                    value={relationshipKind}
-                    onChange={(event) => setRelationshipKind(event.target.value)}
-                  >
-                    {Object.entries(relationshipKindLabel).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <div className="field-label">
-                  <label htmlFor={`${dateFieldId}-valid-from`}>Válido desde</label>
-                  <DatePicker
-                    id={`${dateFieldId}-valid-from`}
-                    timeZone={zone}
-                    required
-                    value={validFrom}
-                    onChange={setValidFrom}
-                  />
-                </div>
-                <div className="field-label">
-                  <label htmlFor={`${dateFieldId}-valid-until`}>Válido hasta (opcional)</label>
-                  <DatePicker
-                    id={`${dateFieldId}-valid-until`}
-                    timeZone={zone}
-                    value={validUntil}
-                    onChange={setValidUntil}
-                  />
-                </div>
-              </div>
-              <p className="small muted">
-                El vínculo se marca como responsable; la vigencia a la fecha de cada cita la comprueba el sistema.
-              </p>
-            </section>
-          )}
-        </div>
+        <div className="profile-grid">{orderedSections}</div>
 
         {progress && (
           <p className="muted" role="status">

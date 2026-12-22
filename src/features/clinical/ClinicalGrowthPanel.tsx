@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, CircleNotch, Info } from "@phosphor-icons/react";
+import Select from "../../components/primitives/Select";
 import {
   computeLocalGrowth,
   getGrowth,
   type GrowthIndicator,
   type GrowthPoint,
+  type GrowthReferenceCode,
   type GrowthResponse,
 } from "../../shared/api/clinical";
 import { clinicalErrorMessage } from "./presentation";
@@ -12,6 +14,7 @@ import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 import {
   buildGrowthChartGeometry,
   GROWTH_INDICATORS,
+  selectPlotPointsForReference,
 } from "./pediatric-helpers";
 
 interface Props {
@@ -37,7 +40,13 @@ function isAuthOrPermissionError(error: unknown): boolean {
   return false;
 }
 
-/** Vistas de los cinco indicadores de crecimiento (en línea con respaldo local OMS SHA-256). */
+const REFERENCE_LABELS: Record<GrowthReferenceCode, string> = {
+  who2006: "OMS 2006 (0–5 años)",
+  who2007: "OMS 2007 (5–19 años)",
+  intergrowth21_preterm: "INTERGROWTH-21st Preterm (27–64 sem PMA)",
+};
+
+/** Vistas de los cinco indicadores de crecimiento con bandas P3–P97 (en línea con respaldo local OMS / INTERGROWTH-21st SHA-256). */
 export default function ClinicalGrowthPanel({
   patientId,
   zone,
@@ -45,6 +54,7 @@ export default function ClinicalGrowthPanel({
   onJumpToRecord,
 }: Props) {
   const [indicator, setIndicator] = useState<GrowthIndicator>("weight_for_age");
+  const [referenceFilter, setReferenceFilter] = useState<"" | GrowthReferenceCode>("");
   const [loading, setLoading] = useState(true);
   const [offlineFallback, setOfflineFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,12 +63,16 @@ export default function ClinicalGrowthPanel({
 
   const loadGrowth = useCallback(async () => {
     const gen = ++generationRef.current;
+    const opts = {
+      includeReferenceBands: true,
+      referenceCode: referenceFilter || null,
+    };
     setLoading(true);
     setData(null);
     setError(null);
     setOfflineFallback(false);
     try {
-      const res = await getGrowth(patientId, indicator);
+      const res = await getGrowth(patientId, indicator, opts);
       if (gen !== generationRef.current) return;
       setData(res);
     } catch (onlineErr: unknown) {
@@ -69,7 +83,7 @@ export default function ClinicalGrowthPanel({
         return;
       }
       try {
-        const localRes = await computeLocalGrowth(patientId, indicator);
+        const localRes = await computeLocalGrowth(patientId, indicator, opts);
         if (gen !== generationRef.current) return;
         setData(localRes);
         setOfflineFallback(true);
@@ -83,7 +97,7 @@ export default function ClinicalGrowthPanel({
         setLoading(false);
       }
     }
-  }, [patientId, indicator]);
+  }, [patientId, indicator, referenceFilter]);
 
   useEffect(() => {
     void loadGrowth();
@@ -96,13 +110,37 @@ export default function ClinicalGrowthPanel({
     GROWTH_INDICATORS.find((item) => item.id === indicator) ??
     GROWTH_INDICATORS[0];
   const points = data?.points ?? [];
-  const geometry = buildGrowthChartGeometry(points);
+  const referenceBands = data?.referenceBands ?? [];
+  const { plotPoints, plotReferenceCode, mixedReferences } =
+    selectPlotPointsForReference(points, data?.referenceCode ?? null);
+  const geometry = buildGrowthChartGeometry(plotPoints, 720, 240, referenceBands);
   const latestPoint = points.length > 0 ? points[points.length - 1] : null;
-  const xUnitLabel = indicator === "weight_for_length" ? "cm" : "días";
-  const formatPointAge = (pt: GrowthPoint) =>
-    pt.correctedAgeDays !== null
-      ? `${pt.ageDays} d (corregida: ${pt.correctedAgeDays} d)`
-      : `${pt.ageDays} d`;
+  const usesPma =
+    plotReferenceCode === "intergrowth21_preterm" ||
+    referenceFilter === "intergrowth21_preterm";
+  const hasPmaWeeks = points.some((pt) => Boolean(pt.postmenstrualWeeks));
+  const xUnitLabel =
+    indicator === "weight_for_length" ? "cm" : usesPma ? "días PMA" : "días";
+  const axisLabel =
+    usesPma && indicator !== "weight_for_length"
+      ? "Edad postmenstrual (días PMA / 27–64 sem)"
+      : meta.axis;
+  const refBadgeLabel =
+    plotReferenceCode === "intergrowth21_preterm"
+      ? "INTERGROWTH-21st SHA-256 verificada"
+      : "OMS SHA-256 verificada";
+  const noBandsForSelectedPreterm =
+    referenceFilter === "intergrowth21_preterm" &&
+    !loading &&
+    !error &&
+    referenceBands.length === 0;
+  const formatPointAge = (pt: GrowthPoint) => {
+    const base =
+      pt.correctedAgeDays !== null
+        ? `${pt.ageDays} d (corregida: ${pt.correctedAgeDays} d)`
+        : `${pt.ageDays} d`;
+    return pt.postmenstrualWeeks ? `${base} · PMA ${pt.postmenstrualWeeks} sem` : base;
+  };
 
   return (
     <section
@@ -131,36 +169,56 @@ export default function ClinicalGrowthPanel({
         </button>
       </div>
 
-      <div
-        className="clinical-filter pediatric-tabs"
-        role="group"
-        aria-label="Indicador de crecimiento"
-      >
-        {GROWTH_INDICATORS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="btn small-button"
-            aria-pressed={item.id === indicator}
-            onClick={() => setIndicator(item.id)}
+      <div className="growth-ref-controls">
+        <div
+          className="clinical-filter pediatric-tabs"
+          role="group"
+          aria-label="Indicador de crecimiento"
+        >
+          {GROWTH_INDICATORS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="btn small-button"
+              aria-pressed={item.id === indicator}
+              onClick={() => setIndicator(item.id)}
+            >
+              {item.tab}
+            </button>
+          ))}
+        </div>
+        <label className="field">
+          <span>Referencia</span>
+          <Select
+            value={referenceFilter}
+            onChange={(e) =>
+              setReferenceFilter(e.target.value as "" | GrowthReferenceCode)
+            }
           >
-            {item.tab}
-          </button>
-        ))}
+            <option value="">Automático</option>
+            <option value="intergrowth21_preterm">
+              INTERGROWTH-21st Preterm (27–64 sem)
+            </option>
+            <option value="who2006">OMS 2006 (0–5 años)</option>
+            <option value="who2007">OMS 2007 (5–19 años)</option>
+          </Select>
+        </label>
       </div>
 
       <div className="pediatric-growth-heading">
         <div>
           <h4>{meta.title}</h4>
           <p className="muted">
-            {data?.referenceVersion
-              ? `Referencia ${data.referenceVersion}`
-              : "Sin versión de referencia devuelta"}
+            {data?.referenceCode
+              ? `${REFERENCE_LABELS[data.referenceCode]} · ${data.referenceVersion ?? ""}`
+              : data?.referenceVersion
+                ? `Referencia ${data.referenceVersion}`
+                : "Sin versión de referencia devuelta"}
           </p>
           {(offlineFallback || data?.usesCorrectedAge || data?.velocityGPerDay) && (
             <div className="pediatric-growth-badges">
               {offlineFallback && (
-                <span className="badge">Cálculo local offline · OMS SHA-256 verificada</span>
+                <span className="badge">Cálculo local offline · {refBadgeLabel}</span>
               )}
               {data?.usesCorrectedAge && (
                 <span className="badge">Edad gestacional corregida aplicada</span>
@@ -189,6 +247,18 @@ export default function ClinicalGrowthPanel({
       {!birthDate && (
         <p className="notice">
           Falta la fecha de nacimiento en el perfil del paciente para calcular la edad exacta en la comparación de crecimiento.
+        </p>
+      )}
+
+      {noBandsForSelectedPreterm && (
+        <p className="notice" role="status">
+          INTERGROWTH-21st Preterm aplica únicamente a nacidos prematuros (&lt;37 semanas) en Peso, Longitud y Perímetro cefálico.
+        </p>
+      )}
+
+      {mixedReferences && plotReferenceCode && (
+        <p className="notice" role="status">
+          El gráfico muestra solo las tomas de {REFERENCE_LABELS[plotReferenceCode]} para no mezclar días PMA con edad corregida. Todas las tomas permanecen en la tabla.
         </p>
       )}
 
@@ -235,7 +305,7 @@ export default function ClinicalGrowthPanel({
               className="pediatric-figure"
               aria-label={
                 offlineFallback
-                  ? `${meta.title}: puntos evaluados localmente (OMS LMS)`
+                  ? `${meta.title}: puntos evaluados localmente (${refBadgeLabel})`
                   : `${meta.title}: puntos devueltos por Nightingale API`
               }
             >
@@ -253,6 +323,13 @@ export default function ClinicalGrowthPanel({
                   <line className="growth-grid" x1={52} x2={696} y1={16} y2={16} />
                   <line className="growth-grid" x1={52} x2={696} y1={112} y2={112} />
                   <line className="growth-grid" x1={52} x2={696} y1={208} y2={208} />
+                  {geometry.bandLines.map((band) => (
+                    <polyline
+                      key={band.key}
+                      className={`growth-band growth-band--${band.key}`}
+                      points={band.points}
+                    />
+                  ))}
                   {geometry.plotted.length > 1 && (
                     <polyline className="growth-trend" points={geometry.polyline} />
                   )}
@@ -275,14 +352,34 @@ export default function ClinicalGrowthPanel({
                   </span>
                 </div>
               </div>
+              {geometry.bandLines.length > 0 && (
+                <div className="growth-band-legend" role="list" aria-label="Leyenda de curvas de referencia">
+                  <span className="growth-band-legend__item" role="listitem">
+                    <span className="growth-band-swatch growth-band-swatch--patient" aria-hidden="true" />
+                    Paciente
+                  </span>
+                  <span className="growth-band-legend__item" role="listitem">
+                    <span className="growth-band-swatch growth-band-swatch--p50" aria-hidden="true" />
+                    P50 (mediana continua)
+                  </span>
+                  <span className="growth-band-legend__item" role="listitem">
+                    <span className="growth-band-swatch growth-band-swatch--inner" aria-hidden="true" />
+                    P15 / P85 (guiones)
+                  </span>
+                  <span className="growth-band-legend__item" role="listitem">
+                    <span className="growth-band-swatch growth-band-swatch--outer" aria-hidden="true" />
+                    P3 / P97 (punteada)
+                  </span>
+                </div>
+              )}
               <figcaption>
                 <span>
-                  {meta.axis} · Unidad: {meta.unit}
+                  {axisLabel} · Unidad: {meta.unit}
                 </span>
                 <span>
                   {points.length}{" "}
                   {offlineFallback
-                    ? "tomas evaluadas localmente (OMS LMS)"
+                    ? "tomas evaluadas localmente (OMS / INTERGROWTH-21st LMS)"
                     : "tomas devueltas por la API"}
                 </span>
               </figcaption>
@@ -306,7 +403,7 @@ export default function ClinicalGrowthPanel({
                 <thead>
                   <tr>
                     <th scope="col">Fecha de toma</th>
-                    <th scope="col">Edad</th>
+                    <th scope="col">{hasPmaWeeks ? "Edad / PMA" : "Edad"}</th>
                     {indicator === "weight_for_length" && (
                       <th scope="col">Longitud / talla (cm)</th>
                     )}
@@ -318,12 +415,12 @@ export default function ClinicalGrowthPanel({
                 <tbody>
                   {points.map((pt) => (
                     <tr key={`${pt.sourceMeasurementId}-${pt.sourceVersion}`}>
-                      <th scope="row">{formatClinicalKnownDate(pt.measuredAt, zone)}</th>
-                      <td data-label="Edad">{formatPointAge(pt)}</td>
+                      <th scope="row" className="tabular-nums">{formatClinicalKnownDate(pt.measuredAt, zone)}</th>
+                      <td data-label={hasPmaWeeks ? "Edad / PMA" : "Edad"} className="tabular-nums">{formatPointAge(pt)}</td>
                       {indicator === "weight_for_length" && (
-                        <td data-label="Longitud / talla (cm)">{pt.xValue} cm</td>
+                        <td data-label="Longitud / talla (cm)" className="tabular-nums">{pt.xValue} cm</td>
                       )}
-                      <td data-label={`Valor (${meta.unit})`}>
+                      <td data-label={`Valor (${meta.unit})`} className="tabular-nums">
                         <span>
                           {pt.value} {meta.unit}
                           {pt.lengthHeightAdjustmentCm && (

@@ -204,6 +204,7 @@ pub(super) async fn listen(
                                 status: Some(403),
                                 code: APICode::PermissionDenied,
                                 correlation_id: None,
+                                retry_after_seconds: None,
                             },
                         )
                         .map_err(|_| NightingaleError::temporary("denegación SSE no disponible"))?;
@@ -263,7 +264,7 @@ mod tests {
                 let handle = std::thread::spawn(move || {
                     let mut change_reads = 0;
 
-                    for n in 0..if status == 200 { 9 } else { 1 } {
+                    for n in 0..if status == 200 { 5 } else { 1 } {
                         let (mut stream, _) = listener.accept().unwrap();
                         stream
                             .set_read_timeout(Some(std::time::Duration::from_secs(5)))

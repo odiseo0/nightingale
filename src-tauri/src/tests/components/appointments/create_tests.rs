@@ -89,6 +89,7 @@ fn responsible_row(
                     contact_person_id: CONTACT.into(),
                     relationship_kind: "mother".into(),
                     is_responsible_contact: true,
+                    representation_status: "unverified".into(),
                     valid_from: valid_from.into(),
                     valid_until: valid_until.map(str::to_owned),
                     status: "active".into(),

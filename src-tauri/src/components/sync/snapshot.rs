@@ -295,6 +295,30 @@ impl SnapshotRecovery<'_> {
         self.rebuild_scoped(
             credential,
             scope,
+            None,
+            clock,
+            mode,
+            projector,
+            SnapshotRequest {
+                include_clinical: true,
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn rebuild_with_access(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        preauthorized: Option<&crate::components::identity::domain::AccountAccess>,
+        clock: &impl Clock,
+        mode: SnapshotMode,
+        projector: &impl RemoteProjector,
+    ) -> Result<SnapshotOutcome, DispatchFailure> {
+        self.rebuild_scoped(
+            credential,
+            scope,
+            preauthorized,
             clock,
             mode,
             projector,
@@ -309,6 +333,7 @@ impl SnapshotRecovery<'_> {
         &self,
         credential: &DeviceCredential,
         scope: &OperationContext,
+        preauthorized: Option<&crate::components::identity::domain::AccountAccess>,
         clock: &impl Clock,
         mode: SnapshotMode,
         projector: &impl RemoteProjector,
@@ -319,10 +344,12 @@ impl SnapshotRecovery<'_> {
             database: self.database,
         };
 
-        match auth.authorize(credential, scope, clock).await {
-            Err(DispatchFailure::AccessChanged) => return Ok(SnapshotOutcome::RecoveryRequired),
-            result => {
-                result?;
+        if !preauthorized.is_some_and(|cached| cached.context == *scope) {
+            match auth.authorize(credential, scope, clock).await {
+                Err(DispatchFailure::AccessChanged) => return Ok(SnapshotOutcome::RecoveryRequired),
+                result => {
+                    result?;
+                }
             }
         }
 

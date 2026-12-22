@@ -9,6 +9,7 @@ import type {
   DeclaredMedicationState,
   EntityView,
   GoalEvaluationStatus,
+  MedicationCategory,
   MedicationReviewStatus,
   MedicationSourceType,
   TreatmentPhase,
@@ -25,6 +26,13 @@ export const MEDICATION_SOURCE_LABELS: Record<MedicationSourceType, string> = {
 export const MEDICATION_REVIEW_LABELS: Record<MedicationReviewStatus, string> = {
   declared: "Pendiente de revisión",
   reviewed: "Revisado",
+};
+
+export const MEDICATION_CATEGORY_LABELS: Record<MedicationCategory, string> = {
+  prescription: "Recetado",
+  otc: "Venta libre (OTC)",
+  herbal_supplement: "Herbal / suplemento",
+  unknown: "Sin especificar",
 };
 
 export function validateMedicationDates(

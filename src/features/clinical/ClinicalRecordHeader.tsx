@@ -22,7 +22,9 @@ import {
 } from "@phosphor-icons/react";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
 import { useOptionalOnboarding } from "../onboarding/OnboardingContext";
-import type { ChartGlyph, ChartSectionId } from "./record-helpers";
+import type { MeasurementState } from "../../shared/api/clinical";
+import { formatCorrectedAgeBadge, formatExactClinicalAge } from "./pediatric-helpers";
+import { formatClinicalKnownDate, localTodayIso, type ChartGlyph, type ChartSectionId } from "./record-helpers";
 
 export function renderSectionGlyph(glyph: ChartGlyph) {
   const props = { size: 16, "aria-hidden": true as const };
@@ -71,6 +73,15 @@ interface ClinicalRecordHeaderProps {
   canReadConditions: boolean;
   conditionChipText: string;
   conditionChipTitle: string;
+  pediatricsModuleActive?: boolean;
+  showPediatricStrip?: boolean;
+  birthDate?: string | null;
+  gestationalAgeWeeks?: number | null;
+  gestationalAgeDays?: number | null;
+  latestWeight?: MeasurementState | null;
+  canReadMeasurements?: boolean;
+  zone?: string;
+  legalGuardianSummary?: string | null;
   onOpenNewNote: () => void;
   onOpenNewEncounter: () => void;
   onSelectSection: (section: ChartSectionId) => void;
@@ -91,10 +102,27 @@ export function ClinicalRecordHeader({
   canReadConditions,
   conditionChipText,
   conditionChipTitle,
+  pediatricsModuleActive = false,
+  showPediatricStrip = false,
+  birthDate = null,
+  gestationalAgeWeeks = null,
+  gestationalAgeDays = null,
+  latestWeight = null,
+  canReadMeasurements = false,
+  zone = "UTC",
+  legalGuardianSummary = null,
   onOpenNewNote,
   onOpenNewEncounter,
   onSelectSection,
 }: ClinicalRecordHeaderProps) {
+  const todayIso = localTodayIso();
+  const pediatricExactAge = showPediatricStrip
+    ? formatExactClinicalAge(birthDate, todayIso)
+    : null;
+  const correctedAgeBadge = showPediatricStrip
+    ? formatCorrectedAgeBadge(birthDate, gestationalAgeWeeks, todayIso, gestationalAgeDays)
+    : null;
+  const renderSafetyStrip = showSafetyStrip || showPediatricStrip;
   const onboarding = useOptionalOnboarding();
   const clinicalTour = onboarding?.availableTours.find((tour) => tour.id === "clinical");
   const canStartClinicalTour = Boolean(
@@ -106,7 +134,7 @@ export function ClinicalRecordHeader({
   return (
     <div
       className="clinical-patient-bar"
-      data-onboarding-target={!showSafetyStrip ? "clinical-safety-strip" : undefined}
+      data-onboarding-target={!renderSafetyStrip ? "clinical-safety-strip" : undefined}
     >
       <header className="profile-header">
         <div className="profile-identity">
@@ -165,19 +193,53 @@ export function ClinicalRecordHeader({
         </div>
       </header>
 
-      {showSafetyStrip && (
+      {renderSafetyStrip && (
         <div
           className="clinical-safety-strip"
-          aria-label="Resumen rápido de seguridad clínica"
+          aria-label={
+            pediatricsModuleActive
+              ? "Resumen rápido de seguridad clínica pediátrica"
+              : "Resumen rápido de seguridad clínica"
+          }
           data-onboarding-target="clinical-safety-strip"
         >
-          {safetySexLabel && (
+          {showPediatricStrip && pediatricExactAge && (
+            <span className="clinical-safety-chip tabular">
+              <Baby size={14} aria-hidden="true" />
+              <span>{pediatricExactAge}</span>
+            </span>
+          )}
+          {showPediatricStrip && correctedAgeBadge && (
+            <span className="badge" data-tone="amber">
+              {correctedAgeBadge}
+            </span>
+          )}
+          {showPediatricStrip && canReadMeasurements && latestWeight && latestWeight.value !== null && (
+            <button
+              type="button"
+              className="clinical-safety-chip clinical-safety-chip--btn tabular"
+              onClick={() => onSelectSection("measurements")}
+            >
+              <Pulse size={14} aria-hidden="true" />
+              <span>
+                Peso: {latestWeight.value} {latestWeight.unit} ·{" "}
+                {formatClinicalKnownDate(latestWeight.measuredAt, zone)}
+              </span>
+            </button>
+          )}
+          {showPediatricStrip && legalGuardianSummary && (
+            <span className="clinical-safety-chip">
+              <UserCircle size={14} aria-hidden="true" />
+              <span>Representante: {legalGuardianSummary}</span>
+            </span>
+          )}
+          {showSafetyStrip && safetySexLabel && (
             <span className="clinical-safety-chip">
               <UserCircle size={14} aria-hidden="true" />
               <span>{safetySexLabel}</span>
             </span>
           )}
-          {canReadAllergies && (
+          {showSafetyStrip && canReadAllergies && (
             <button
               type="button"
               className={`clinical-safety-chip clinical-safety-chip--btn${activeAllergyCount > 0 ? " is-alert" : ""}`}
@@ -188,7 +250,7 @@ export function ClinicalRecordHeader({
               <span>{allergyChipText}</span>
             </button>
           )}
-          {canReadConditions && (
+          {showSafetyStrip && canReadConditions && (
             <button
               type="button"
               className="clinical-safety-chip clinical-safety-chip--btn"

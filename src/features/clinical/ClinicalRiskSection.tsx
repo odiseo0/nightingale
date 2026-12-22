@@ -18,6 +18,7 @@ import { clinicalErrorMessage } from "./presentation";
 import {
   activeAllergiesOf,
   ALLERGY_CLINICAL_STATUS_LABELS,
+  ALLERGY_REACTION_SEVERITY_LABELS,
   ALLERGY_TYPE_LABELS,
   ALLERGY_VERIFICATION_STATUS_LABELS,
   baseOfClinical,
@@ -318,6 +319,25 @@ export default function ClinicalRiskSection({
                 <dd>{ALLERGY_TYPE_LABELS[selectedState.type]}</dd>
               </div>
             )}
+            {isAllergyState(selectedState) && selectedState.reactionSeverity && (
+              <div>
+                <dt>Gravedad de reacción</dt>
+                <dd>
+                  <span
+                    className="badge"
+                    data-tone={
+                      selectedState.reactionSeverity === "severe" ||
+                      selectedState.reactionSeverity === "anaphylaxis"
+                        ? "amber"
+                        : "neutral"
+                    }
+                  >
+                    <ShieldWarning size={14} aria-hidden="true" />
+                    {ALLERGY_REACTION_SEVERITY_LABELS[selectedState.reactionSeverity]}
+                  </span>
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Estado clínico</dt>
               <dd>
@@ -431,6 +451,9 @@ export default function ClinicalRiskSection({
             const metaParts = [
               clinicalLabel,
               verificationLabel,
+              isAllergyState(state) && state.reactionSeverity && state.reactionSeverity !== "unknown"
+                ? `Gravedad: ${ALLERGY_REACTION_SEVERITY_LABELS[state.reactionSeverity]}`
+                : "",
               `Fuente: ${SOURCE_TYPE_LABELS[state.sourceType]}`,
               state.onsetDate ? formatClinicalKnownDate(state.onsetDate, zone) : "",
             ].filter(Boolean);

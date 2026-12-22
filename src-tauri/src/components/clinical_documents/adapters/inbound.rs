@@ -5,12 +5,14 @@ use super::super::{
         ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
         ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
         CreateInformedConsentDraftInput, CreateParentGuidanceDraftInput,
-        CreatePrescriptionDraftInput, DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
+        CreatePrescriptionDraftInput, CreateVaccinationCertificateDraftInput,
+        DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
         DocumentGrantIssued, DocumentListFilter, DownloadedDocumentArtifact,
         EmitClinicalDocumentInput, OnlineDocumentMutationResult, OpenedDocumentArtifact, Result,
         SupersedeClinicalDocumentInput, UpdateDiagnosticOrderDraftInput,
         UpdateInformedConsentDraftInput, UpdateParentGuidanceDraftInput,
-        UpdatePrescriptionDraftInput, VoidClinicalDocumentInput,
+        UpdatePrescriptionDraftInput, UpdateVaccinationCertificateDraftInput,
+        VoidClinicalDocumentInput,
     },
 };
 use super::desktop::{self, LifecycleAction};
@@ -79,6 +81,14 @@ pub struct UpdateParentGuidanceDraftRequest {
     pub document_id: String,
     pub base: DraftBaseInput,
     pub patch: UpdateParentGuidanceDraftInput,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateVaccinationCertificateDraftRequest {
+    pub document_id: String,
+    pub base: DraftBaseInput,
+    pub patch: UpdateVaccinationCertificateDraftInput,
 }
 
 #[derive(Debug, Deserialize)]
@@ -238,6 +248,23 @@ pub fn clinical_documents_update_parent_guidance_draft(
 ) -> Result<DocumentDraftSaved> {
     let base = request.base.to_domain()?;
     desktop::update_parent_guidance_draft(&app, &request.document_id, &base, &request.patch)
+}
+
+#[tauri::command]
+pub fn clinical_documents_create_vaccination_certificate_draft(
+    app: AppHandle,
+    request: CreateVaccinationCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    desktop::create_vaccination_certificate_draft(&app, &request)
+}
+
+#[tauri::command]
+pub fn clinical_documents_update_vaccination_certificate_draft(
+    app: AppHandle,
+    request: UpdateVaccinationCertificateDraftRequest,
+) -> Result<DocumentDraftSaved> {
+    let base = request.base.to_domain()?;
+    desktop::update_vaccination_certificate_draft(&app, &request.document_id, &base, &request.patch)
 }
 
 #[tauri::command]

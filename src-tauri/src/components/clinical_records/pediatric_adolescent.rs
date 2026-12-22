@@ -281,8 +281,9 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_adolescent_medicine_enabled()?;
         if input.is_confidential {
-            self.require_confidential_owner_access()?;
+            self.require_owner_role()?;
         }
         let assessed_at = input
             .assessed_at
@@ -350,6 +351,7 @@ impl ClinicalRecords<'_> {
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
         }
+        let was_confidential = current.is_confidential;
         let before = draft(&current)?;
         let mut state = before.clone();
         let payload = apply_patch(
@@ -383,8 +385,10 @@ impl ClinicalRecords<'_> {
             return Ok(MutationOutcome::NoChanges);
         }
         current = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
-        if current.is_confidential {
+        if !was_confidential && current.is_confidential {
             self.require_confidential_owner_access()?;
+        } else if was_confidential || current.is_confidential {
+            self.require_owner_role()?;
         }
         validate_assessment(&current)?;
         current.version = next_version(current.version, &Some(base.clone()))?;
@@ -416,7 +420,7 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         let mut current = self.visible_adolescent(assessment_id)?;
         if current.is_confidential {
-            self.require_confidential_owner_access()?;
+            self.require_owner_role()?;
         }
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());

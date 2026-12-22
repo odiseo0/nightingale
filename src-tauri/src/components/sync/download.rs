@@ -54,7 +54,7 @@ impl ChangeDownloader<'_> {
         clock: &impl Clock,
         projector: &impl RemoteProjector,
     ) -> Result<DownloadOutcome, DispatchFailure> {
-        self.download_scoped(credential, scope, clock, projector, true)
+        self.download_scoped(credential, scope, None, clock, projector, true)
             .await
     }
 
@@ -66,7 +66,19 @@ impl ChangeDownloader<'_> {
         clock: &impl Clock,
         projector: &impl RemoteProjector,
     ) -> Result<DownloadOutcome, DispatchFailure> {
-        self.download_scoped(credential, scope, clock, projector, true)
+        self.download_scoped(credential, scope, None, clock, projector, true)
+            .await
+    }
+
+    pub(super) async fn download_with_access(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        preauthorized: Option<&crate::components::identity::domain::AccountAccess>,
+        clock: &impl Clock,
+        projector: &impl RemoteProjector,
+    ) -> Result<DownloadOutcome, DispatchFailure> {
+        self.download_scoped(credential, scope, preauthorized, clock, projector, true)
             .await
     }
 
@@ -74,6 +86,7 @@ impl ChangeDownloader<'_> {
         &self,
         credential: &DeviceCredential,
         scope: &OperationContext,
+        preauthorized: Option<&crate::components::identity::domain::AccountAccess>,
         clock: &impl Clock,
         projector: &impl RemoteProjector,
         allow_clinical: bool,
@@ -85,15 +98,6 @@ impl ChangeDownloader<'_> {
         let mut pages = 0;
 
         loop {
-            match access.authorize(credential, scope, clock).await {
-                Err(DispatchFailure::AccessChanged) => {
-                    return Ok(DownloadOutcome::RecoveryRequired);
-                }
-                result => {
-                    result?;
-                }
-            }
-
             let Some(cursor) = self.local(|c| {
                 SqliteSyncControlStore
                     .cursor(c, scope)
@@ -102,6 +106,19 @@ impl ChangeDownloader<'_> {
             else {
                 return Ok(DownloadOutcome::RecoveryRequired);
             };
+
+            let reuse_access =
+                pages == 0 && preauthorized.is_some_and(|cached| cached.context == *scope);
+            if !reuse_access {
+                match access.authorize(credential, scope, clock).await {
+                    Err(DispatchFailure::AccessChanged) => {
+                        return Ok(DownloadOutcome::RecoveryRequired);
+                    }
+                    result => {
+                        result?;
+                    }
+                }
+            }
 
             let include = cursor
                 .window

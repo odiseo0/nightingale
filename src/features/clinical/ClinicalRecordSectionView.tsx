@@ -63,6 +63,7 @@ interface ClinicalRecordSectionViewProps {
   initialAppointmentId: string | null;
   initialCreateType: DocumentType | null;
   pediatricsModuleActive: boolean;
+  adolescentModuleActive?: boolean;
   dentistryModuleActive: boolean;
   pediatricDentistryActive: boolean;
   hasPediatricHistory: boolean;
@@ -72,6 +73,7 @@ interface ClinicalRecordSectionViewProps {
   onLoadClinicalRecord: () => Promise<void>;
   onOpenNoteModal: (row: api.EntityView<api.NoteState> | null) => void;
   onOpenEncounterModal: (row: api.EntityView<api.EncounterState> | null) => void;
+  onOpenPediatricVisit?: (kind: "well_child" | "morbidity") => void;
 }
 
 export function ClinicalRecordSectionView({
@@ -115,6 +117,7 @@ export function ClinicalRecordSectionView({
   initialAppointmentId,
   initialCreateType,
   pediatricsModuleActive,
+  adolescentModuleActive = false,
   dentistryModuleActive,
   pediatricDentistryActive,
   hasPediatricHistory,
@@ -124,6 +127,7 @@ export function ClinicalRecordSectionView({
   onLoadClinicalRecord,
   onOpenNoteModal,
   onOpenEncounterModal,
+  onOpenPediatricVisit,
 }: ClinicalRecordSectionViewProps) {
   if (sectionDenied) {
     return (
@@ -156,8 +160,11 @@ export function ClinicalRecordSectionView({
         dentalFindingsCount={dentalFindings.length}
         pediatricsModuleActive={pediatricsModuleActive}
         hasPediatricHistory={hasPediatricHistory}
+        birthDate={birthDate}
+        immunizations={immunizations}
         onSelectSection={(sec, recId) => onSelectSection(sec, recId)}
         onEditEncounter={(row) => onOpenEncounterModal(row)}
+        onOpenPediatricVisit={onOpenPediatricVisit}
       />
     );
   }
@@ -344,6 +351,7 @@ export function ClinicalRecordSectionView({
         identifiers={identifiers}
         appointments={appointments}
         encounters={encounters}
+        measurements={measurements}
         error={sectionErrors.clinicalDocuments ?? null}
         selectedId={selectedRecordId}
         initialAppointmentId={initialAppointmentId}
@@ -399,12 +407,15 @@ export function ClinicalRecordSectionView({
           pediatricsModuleActive && canWriteChartSection(permissions, "immunizations")
         }
         moduleInactive={!pediatricsModuleActive}
+        adolescentModuleActive={adolescentModuleActive}
+        role={role}
         encounters={encounters}
         conditions={conditions}
         allergies={allergies}
         immunizations={immunizations}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId || undefined)}
         onChanged={onLoadClinicalRecord}
+        onOpenPediatricVisit={onOpenPediatricVisit}
       />
     );
   }

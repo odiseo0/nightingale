@@ -107,14 +107,23 @@ export default function AccessPage() {
     }
   }, []);
 
+  const ready = core?.signedIn && core.accountId && core.access === "active";
+  const initialSyncing = Boolean(
+    ready &&
+      !accountLabel &&
+      (!core?.sync?.cursorReady ||
+        core?.sync?.snapshotPending ||
+        (core?.sync && core.sync.phase !== "idle")),
+  );
+
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
+    const timer = window.setInterval(() => void refresh(), initialSyncing ? 1500 : 5000);
     return () => {
       generation.current += 1;
       window.clearInterval(timer);
     };
-  }, [refresh]);
+  }, [refresh, initialSyncing]);
 
   useEffect(() => {
     if (mfaPending) {
@@ -124,7 +133,6 @@ export default function AccessPage() {
 
   async function activateAndSync(accountId: string) {
     await activateAccount(accountId);
-    await syncNow().catch(() => null);
   }
 
   async function finishAuthentication(choices: AccountChoice[]) {
@@ -273,7 +281,7 @@ export default function AccessPage() {
     );
   }
 
-  const ready = core?.signedIn && core.accountId && core.access === "active";
+  const accountReady = ready;
 
   return (
     <>
@@ -281,7 +289,7 @@ export default function AccessPage() {
         <div>
           <h1 className="page-heading">Acceso y preparación</h1>
           <p className="muted">
-            {ready
+            {accountReady
               ? `Acceso activo${accountLabel ? ` · ${accountLabel}` : ""}. Los datos locales y los pendientes se conservan.`
               : "Inicia sesión y activa una cuenta autorizada para trabajar con esta consulta."}
           </p>
@@ -549,7 +557,7 @@ export default function AccessPage() {
                 return;
               }
               setAccounts([created]);
-              await syncNow().catch(() => null);
+              void syncNow().catch(() => null);
               onboarding?.requestWelcomeWizard();
               onboarding?.refreshAccount();
               await refresh();
@@ -563,28 +571,38 @@ export default function AccessPage() {
       {ready && (
         <section className="card card--padded" aria-labelledby="preparacion-titulo">
           <h2 id="preparacion-titulo" className="section-heading section-heading--spaced">Preparación de la consulta</h2>
-          <ul className="stack-list stack-list--compact">
-            <PreparationStep
-              ok={Boolean(accountLabel)}
-              title={`Cuenta y zona${context ? ` (${context.timeZone})` : ""}`}
-              detail={accountLabel ? `Cuenta activa: ${accountLabel}` : "Sin datos de cuenta descargados."}
-            />
-            <PreparationStep
-              ok={(context?.professionals.length ?? 0) > 0}
-              title="Perfil profesional"
-              detail={`${context?.professionals.length ?? 0} profesional(es) en el contexto local.`}
-            />
-            <PreparationStep
-              ok={(context?.offers.length ?? 0) > 0}
-              title="Servicios y ofertas"
-              detail={`${context?.offers.length ?? 0} oferta(s) de servicio disponibles.`}
-            />
-            <PreparationStep
-              ok={(ruleCount ?? 0) > 0}
-              title="Horario semanal"
-              detail={ruleCount === null ? "Sin datos de horario descargados." : `${ruleCount} regla(s) de horario activas.`}
-            />
-          </ul>
+          {initialSyncing ? (
+            <div className="prep-step" role="status">
+              <CircleNotch size={18} className="spin" aria-hidden="true" />
+              <div>
+                <p className="text-strong">Descargando datos iniciales de la consulta…</p>
+                <p className="small muted">Puedes entrar a la agenda en cualquier momento mientras termina la descarga.</p>
+              </div>
+            </div>
+          ) : (
+            <ul className="stack-list stack-list--compact">
+              <PreparationStep
+                ok={Boolean(accountLabel)}
+                title={`Cuenta y zona${context ? ` (${context.timeZone})` : ""}`}
+                detail={accountLabel ? `Cuenta activa: ${accountLabel}` : "Sin datos de cuenta descargados."}
+              />
+              <PreparationStep
+                ok={(context?.professionals.length ?? 0) > 0}
+                title="Perfil profesional"
+                detail={`${context?.professionals.length ?? 0} profesional(es) en el contexto local.`}
+              />
+              <PreparationStep
+                ok={(context?.offers.length ?? 0) > 0}
+                title="Servicios y ofertas"
+                detail={`${context?.offers.length ?? 0} oferta(s) de servicio disponibles.`}
+              />
+              <PreparationStep
+                ok={(ruleCount ?? 0) > 0}
+                title="Horario semanal"
+                detail={ruleCount === null ? "Sin datos de horario descargados." : `${ruleCount} regla(s) de horario activas.`}
+              />
+            </ul>
+          )}
           <p className="small muted card-footnote">
             La gestión detallada de cuenta, servicios y horarios vive en{" "}
             <Link to="/configuracion">Configuración</Link>

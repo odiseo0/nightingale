@@ -1513,8 +1513,8 @@ INVALID SQL;",
 
     #[test]
     fn pediatrics_ve_clinical_migration_upgrades_from_33_preserving_rows() {
-        let dir = tempdir().unwrap();
-        let path = dir.path().join("upgrade-33-34.db");
+        let fixture = Fixture::new();
+        let path = fixture.database();
         let mut connection = Connection::open(&path).unwrap();
         migrate(&mut connection, &MIGRATIONS[..33]).unwrap();
         connection

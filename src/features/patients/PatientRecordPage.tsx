@@ -44,11 +44,15 @@ import {
 import { badgeToneForAppointment } from "../appointments/schedule-view";
 import {
   buildAgendaReturnState,
+  formatAdministrativeExactAge,
+  formatMedicalRecordNumber,
   formatPatientPhone,
   pagerChoices,
   partitionPatientAppointments,
+  PEDIATRIC_AGE_STAGE_LABELS,
+  pediatricAgeStageOf,
 } from "./directory-helpers";
-import { relationshipKindLabel } from "./presentation";
+import { documentTypeLabel, relationshipKindLabel } from "./presentation";
 import { safeFormatDateTime, safeTimeZone } from "../../shared/ui/format";
 
 function formatValidity(zone: string, from: string, until: string | null): string {
@@ -85,6 +89,7 @@ export default function PatientRecordPage() {
   const { patientId } = useParams<{ patientId: string }>();
   const navigate = useNavigate();
   const [zone, setZone] = useState("UTC");
+  const [pediatricsActive, setPediatricsActive] = useState(false);
   const [canBook, setCanBook] = useState(false);
   const [canReadClinical, setCanReadClinical] = useState(false);
   const [profile, setProfile] = useState<EntityRow<ProfileState> | null>(null);
@@ -109,7 +114,12 @@ export default function PatientRecordPage() {
       getClinicalAccess().catch(() => null),
     ]).then(([screen, booking, clinical]) => {
       if (cancelled) return;
-      if (screen?.account) setZone(screen.account.timeZone);
+      if (screen?.account) {
+        setZone(screen.account.timeZone);
+        setPediatricsActive(
+          screen.account.enabledSpecialtyModules?.includes("pediatrics") ?? false,
+        );
+      }
       if (booking) {
         setZone(booking.timeZone);
         const hasProf = booking.professionals.some((p) => (p.accepted ?? p.provisional) !== null);
@@ -258,6 +268,9 @@ export default function PatientRecordPage() {
     .map((row) => visibleOf(row))
     .filter((rel): rel is RelationshipView => rel !== null && rel.relationship.status === "active");
   const directPhone = state ? formatPatientPhone(state) : "";
+  const mrnInfo = state ? formatMedicalRecordNumber(state.medicalRecordNumber) : null;
+  const ageStage = pediatricAgeStageOf(state?.birthDate, today);
+  const exactAge = formatAdministrativeExactAge(state?.birthDate, today);
 
   function renderVisitRow(visit: AppointmentState) {
     const tone = badgeToneForAppointment(visit.status, false);
@@ -322,8 +335,26 @@ export default function PatientRecordPage() {
                 <h1 id="page-title" tabIndex={-1}>
                   {patientName}
                 </h1>
-                {(!complete || state.status !== "active") && (
+                {(!complete || state.status !== "active" || pediatricsActive || mrnInfo) && (
                   <div className="profile-badges">
+                    {pediatricsActive && (
+                      <>
+                        <span className="badge tabular" data-tone="neutral">
+                          {exactAge}
+                        </span>
+                        <span className="badge" data-tone="neutral">
+                          {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
+                        </span>
+                      </>
+                    )}
+                    {mrnInfo && (
+                      <span
+                        className="badge tabular"
+                        data-tone={mrnInfo.pending ? "amber" : "neutral"}
+                      >
+                        {mrnInfo.pending ? "Expediente pendiente de sincronizar" : mrnInfo.text}
+                      </span>
+                    )}
                     {!complete && (
                       <span className="badge" data-tone="amber">
                         Ficha por completar
@@ -368,6 +399,14 @@ export default function PatientRecordPage() {
             {canReadClinical && (
               <Link className="record-tab" to={`/paciente/${patientId}/clinica`}>
                 Registro clínico
+              </Link>
+            )}
+            {canReadClinical && pediatricsActive && (
+              <Link
+                className="record-tab"
+                to={`/paciente/${patientId}/clinica?seccion=pediatric`}
+              >
+                Abrir historia pediátrica
               </Link>
             )}
           </div>
@@ -441,6 +480,22 @@ export default function PatientRecordPage() {
             >
               <h2 id="profile-contact-title">Datos y contacto</h2>
               <dl className="facts">
+                {mrnInfo && (
+                  <div>
+                    <dt>N° de expediente</dt>
+                    <dd className="tabular">
+                      {mrnInfo.text}
+                      {mrnInfo.pending && (
+                        <>
+                          {" "}
+                          <span className="badge" data-tone="amber">
+                            Pendiente de sincronizar
+                          </span>
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt>
                     <Phone size={14} aria-hidden="true" />
@@ -453,7 +508,10 @@ export default function PatientRecordPage() {
                 </div>
                 <div>
                   <dt>Fecha de nacimiento</dt>
-                  <dd className="tabular">{formatBirthDate(state.birthDate)}</dd>
+                  <dd className="tabular">
+                    {formatBirthDate(state.birthDate)}
+                    {pediatricsActive && state.birthDate ? ` · ${exactAge}` : ""}
+                  </dd>
                 </div>
                 <div>
                   <dt>Documento</dt>
@@ -461,9 +519,18 @@ export default function PatientRecordPage() {
                     {identifiersState === "loading"
                       ? "Cargando…"
                       : validDocs.length > 0
-                        ? validDocs.map((d) => `${d.documentNumber} (${d.issuingCountry})`).join(", ")
+                        ? validDocs
+                            .map((d) => {
+                              const typeText = documentTypeLabel[d.documentType] ?? d.documentType;
+                              return `${typeText}: ${d.documentNumber} (${d.issuingCountry})`;
+                            })
+                            .join(", ")
                         : "Sin documento"}
                   </dd>
+                </div>
+                <div>
+                  <dt>Domicilio</dt>
+                  <dd>{state.homeAddress?.trim() || "No registrado"}</dd>
                 </div>
               </dl>
 
@@ -471,26 +538,37 @@ export default function PatientRecordPage() {
                 <div className="profile-responsibles">
                   <h3>Responsables</h3>
                   {activeContacts.map((rel) => {
-                    const relPhone = rel.contactPhone
-                      ? `${rel.contactPhoneCode ? `${rel.contactPhoneCode} ` : ""}${rel.contactPhone}`
-                      : "Sin teléfono";
-                    const kind =
-                      relationshipKindLabel[rel.relationship.relationshipKind] ??
-                      rel.relationship.relationshipKind;
-                    return (
-                      <div key={rel.relationship.contactPersonId} className="profile-responsible od-field">
-                        <strong>{rel.contactFullName}</strong>
-                        <p className="small muted">
-                          {kind} · {relPhone} ·{" "}
-                          {formatValidity(
-                            zone,
-                            rel.relationship.validFrom,
-                            rel.relationship.validUntil,
-                          )}
-                        </p>
-                      </div>
-                    );
-                  })}
+                      const relPhone = rel.contactPhone
+                        ? `${rel.contactPhoneCode ? `${rel.contactPhoneCode} ` : ""}${rel.contactPhone}`
+                        : "Sin teléfono";
+                      const kind =
+                        relationshipKindLabel[rel.relationship.relationshipKind] ??
+                        rel.relationship.relationshipKind;
+                      const verified = rel.relationship.representationStatus === "verified";
+                      return (
+                        <div key={rel.relationship.contactPersonId} className="profile-responsible od-field">
+                          <div className="toolbar">
+                            <strong>{rel.contactFullName}</strong>
+                            {rel.relationship.isResponsibleContact && (
+                              <span className="badge" data-tone="neutral">
+                                Representante legal
+                              </span>
+                            )}
+                            <span className="badge" data-tone={verified ? "green" : "amber"}>
+                              {verified ? "Verificado" : "Por verificar"}
+                            </span>
+                          </div>
+                          <p className="small muted tabular">
+                            {kind} · {relPhone} ·{" "}
+                            {formatValidity(
+                              zone,
+                              rel.relationship.validFrom,
+                              rel.relationship.validUntil,
+                            )}
+                          </p>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
             </section>

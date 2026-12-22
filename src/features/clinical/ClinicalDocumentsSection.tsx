@@ -12,11 +12,16 @@ import {
   Plus,
   Prohibit,
   ShieldCheck,
+  Syringe,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
-import type { EncounterState, EntityView as ClinicalEntityView } from "../../shared/api/clinical";
+import type {
+  EncounterState,
+  EntityView as ClinicalEntityView,
+  MeasurementState,
+} from "../../shared/api/clinical";
 import type {
   ClinicalDocumentState,
   ClinicalDocumentView,
@@ -39,6 +44,7 @@ import ClinicalDocumentPreview from "./ClinicalDocumentPreview";
 import ClinicalInformedConsentEditorModal from "./ClinicalInformedConsentEditorModal";
 import ClinicalParentGuidanceEditorModal from "./ClinicalParentGuidanceEditorModal";
 import ClinicalPrescriptionEditorModal from "./ClinicalPrescriptionEditorModal";
+import ClinicalVaccinationCertificateEditorModal from "./ClinicalVaccinationCertificateEditorModal";
 import {
   canShareDocumentInHub,
   DOCUMENT_STATUS_META,
@@ -65,6 +71,7 @@ interface Props {
   identifiers: IdentifierState[];
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  measurements?: ClinicalEntityView<MeasurementState>[];
   error: string | null;
   selectedId: string | null;
   initialAppointmentId?: string | null;
@@ -106,6 +113,7 @@ export default function ClinicalDocumentsSection({
   identifiers,
   appointments,
   encounters,
+  measurements = [],
   error,
   selectedId,
   initialAppointmentId,
@@ -141,6 +149,11 @@ export default function ClinicalDocumentsSection({
     mode: "create" | "edit";
     prefillFrom: ClinicalDocumentState | null;
   }>({ open: false, mode: "create", prefillFrom: null });
+  const [vacEditor, setVacEditor] = useState<{
+    open: boolean;
+    mode: "create" | "edit";
+    prefillFrom: ClinicalDocumentState | null;
+  }>({ open: false, mode: "create", prefillFrom: null });
 
   const [emitOpen, setEmitOpen] = useState(false);
   const [supersedeOpen, setSupersedeOpen] = useState(false);
@@ -168,6 +181,8 @@ export default function ClinicalDocumentsSection({
       setConsentEditor({ open: true, mode: "create", prefillFrom: null });
     } else if (initialCreateType === "parent_guidance" && pediatricsModuleActive) {
       setGuidanceEditor({ open: true, mode: "create", prefillFrom: null });
+    } else if (initialCreateType === "vaccination_certificate" && pediatricsModuleActive) {
+      setVacEditor({ open: true, mode: "create", prefillFrom: null });
     }
   }, [canDraft, initialCreateType, pediatricsModuleActive]);
 
@@ -179,6 +194,7 @@ export default function ClinicalDocumentsSection({
     setOrderEditor({ open: false, mode: "create", prefillFrom: null });
     setConsentEditor({ open: false, mode: "create", prefillFrom: null });
     setGuidanceEditor({ open: false, mode: "create", prefillFrom: null });
+    setVacEditor({ open: false, mode: "create", prefillFrom: null });
     onClearCreateIntent?.();
     await onChanged();
     onSelectId(saved.documentId);
@@ -195,7 +211,12 @@ export default function ClinicalDocumentsSection({
 
   function handleCreateReplacementDraft(original: ClinicalDocumentState) {
     if (!canDraft) return;
-    if (original.documentType === "parent_guidance" && !pediatricsModuleActive) return;
+    if (
+      (original.documentType === "parent_guidance" ||
+        original.documentType === "vaccination_certificate") &&
+      !pediatricsModuleActive
+    )
+      return;
     setSupersedeOpen(false);
     if (original.documentType === "prescription") {
       setRxEditor({ open: true, mode: "create", prefillFrom: original });
@@ -205,6 +226,8 @@ export default function ClinicalDocumentsSection({
       setOrderEditor({ open: true, mode: "create", prefillFrom: original });
     } else if (original.documentType === "parent_guidance") {
       setGuidanceEditor({ open: true, mode: "create", prefillFrom: original });
+    } else if (original.documentType === "vaccination_certificate") {
+      setVacEditor({ open: true, mode: "create", prefillFrom: original });
     }
   }
 
@@ -256,16 +279,28 @@ export default function ClinicalDocumentsSection({
               Nuevo consentimiento
             </button>
             {pediatricsModuleActive && (
-              <button
-                type="button"
-                className="btn small-button"
-                onClick={() =>
-                  setGuidanceEditor({ open: true, mode: "create", prefillFrom: null })
-                }
-              >
-                <BookOpenText size={14} aria-hidden="true" />
-                Nueva guía para padres
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn small-button"
+                  onClick={() =>
+                    setGuidanceEditor({ open: true, mode: "create", prefillFrom: null })
+                  }
+                >
+                  <BookOpenText size={14} aria-hidden="true" />
+                  Nueva guía para padres
+                </button>
+                <button
+                  type="button"
+                  className="btn small-button"
+                  onClick={() =>
+                    setVacEditor({ open: true, mode: "create", prefillFrom: null })
+                  }
+                >
+                  <Syringe size={14} aria-hidden="true" />
+                  Certificado vacunal
+                </button>
+              </>
             )}
           </div>
         )}
@@ -314,6 +349,7 @@ export default function ClinicalDocumentsSection({
               ["prescription", "Récipes"],
               ["diagnostic_order", "Órdenes"],
               ["parent_guidance", "Guías padres"],
+              ["vaccination_certificate", "Cert. vacunación"],
               ["informed_consent", "Consentimientos"],
             ] as const
           ).map(([value, label]) => (
@@ -402,16 +438,28 @@ export default function ClinicalDocumentsSection({
                 Nuevo consentimiento
               </button>
               {pediatricsModuleActive && (
-                <button
-                  type="button"
-                  className="btn small-button"
-                  onClick={() =>
-                    setGuidanceEditor({ open: true, mode: "create", prefillFrom: null })
-                  }
-                >
-                  <BookOpenText size={14} aria-hidden="true" />
-                  Nueva guía para padres
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() =>
+                      setGuidanceEditor({ open: true, mode: "create", prefillFrom: null })
+                    }
+                  >
+                    <BookOpenText size={14} aria-hidden="true" />
+                    Nueva guía para padres
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() =>
+                      setVacEditor({ open: true, mode: "create", prefillFrom: null })
+                    }
+                  >
+                    <Syringe size={14} aria-hidden="true" />
+                    Certificado vacunal
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -526,6 +574,8 @@ export default function ClinicalDocumentsSection({
                         setConsentEditor({ open: true, mode: "edit", prefillFrom: null });
                       } else if (selectedView.visible.documentType === "parent_guidance") {
                         setGuidanceEditor({ open: true, mode: "edit", prefillFrom: null });
+                      } else if (selectedView.visible.documentType === "vaccination_certificate") {
+                        setVacEditor({ open: true, mode: "edit", prefillFrom: null });
                       } else {
                         setOrderEditor({ open: true, mode: "edit", prefillFrom: null });
                       }
@@ -616,6 +666,7 @@ export default function ClinicalDocumentsSection({
         initialAppointmentId={initialAppointmentId}
         appointments={appointments}
         encounters={encounters}
+        measurements={measurements}
         dentistryModuleActive={dentistryModuleActive}
         onClose={() => {
           setRxEditor({ open: false, mode: "create", prefillFrom: null });
@@ -661,6 +712,7 @@ export default function ClinicalDocumentsSection({
       <ClinicalParentGuidanceEditorModal
         open={guidanceEditor.open}
         patientId={patientId}
+        birthDate={birthDate}
         zone={zone}
         mode={guidanceEditor.mode}
         editingView={guidanceEditor.mode === "edit" ? selectedView : null}
@@ -671,6 +723,23 @@ export default function ClinicalDocumentsSection({
         onClose={() => {
           setGuidanceEditor({ open: false, mode: "create", prefillFrom: null });
           if (initialCreateType === "parent_guidance") onClearCreateIntent?.();
+        }}
+        onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
+      />
+
+      <ClinicalVaccinationCertificateEditorModal
+        open={vacEditor.open}
+        patientId={patientId}
+        zone={zone}
+        mode={vacEditor.mode}
+        editingView={vacEditor.mode === "edit" ? selectedView : null}
+        prefillFrom={vacEditor.prefillFrom}
+        initialAppointmentId={initialAppointmentId}
+        appointments={appointments}
+        encounters={encounters}
+        onClose={() => {
+          setVacEditor({ open: false, mode: "create", prefillFrom: null });
+          if (initialCreateType === "vaccination_certificate") onClearCreateIntent?.();
         }}
         onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
       />
@@ -689,7 +758,9 @@ export default function ClinicalDocumentsSection({
         allRows={rows}
         canCreateReplacement={
           canDraft &&
-          (selectedView?.visible.documentType !== "parent_guidance" || pediatricsModuleActive)
+          ((selectedView?.visible.documentType !== "parent_guidance" &&
+            selectedView?.visible.documentType !== "vaccination_certificate") ||
+            pediatricsModuleActive)
         }
         onCreateReplacementDraft={handleCreateReplacementDraft}
         onClose={() => setSupersedeOpen(false)}

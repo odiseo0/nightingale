@@ -10,6 +10,7 @@ import {
   type EntityView,
 } from "../../shared/api/clinical";
 import {
+  MEDICATION_CATEGORY_LABELS,
   MEDICATION_SOURCE_LABELS,
   parseEncounterIndications,
   partitionDeclaredMedications,
@@ -138,6 +139,9 @@ export default function ClinicalMedicationsSection({
             const st = visibleClinical(row);
             if (!st) return null;
             const metaParts = [
+              st.medicationCategory && st.medicationCategory !== "unknown"
+                ? MEDICATION_CATEGORY_LABELS[st.medicationCategory]
+                : "",
               `Fuente: ${MEDICATION_SOURCE_LABELS[st.sourceType] ?? "Sin indicar"}`,
               st.endDate ? `Fin informado: ${formatClinicalKnownDate(st.endDate, zone)}` : "",
             ].filter(Boolean);
@@ -310,6 +314,12 @@ export default function ClinicalMedicationsSection({
           </div>
 
           <dl className="clinical-entry-fields">
+            {selectedState.medicationCategory && (
+              <div>
+                <dt>Categoría</dt>
+                <dd>{MEDICATION_CATEGORY_LABELS[selectedState.medicationCategory]}</dd>
+              </div>
+            )}
             <div>
               <dt>Fuente de la información</dt>
               <dd>{MEDICATION_SOURCE_LABELS[selectedState.sourceType] ?? "Sin indicar"}</dd>

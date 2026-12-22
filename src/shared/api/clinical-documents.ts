@@ -4,15 +4,19 @@ export type DocumentType =
   | "prescription"
   | "diagnostic_order"
   | "parent_guidance"
-  | "informed_consent";
+  | "informed_consent"
+  | "vaccination_certificate";
 export type DocumentStatus = "draft" | "issued" | "superseded" | "voided";
 export type CopyKind =
   | "pharmacy"
   | "patient"
   | "diagnostic_order"
   | "parent_guidance"
-  | "informed_consent";
+  | "informed_consent"
+  | "vaccination_certificate";
 export type PrescriptionScheduleKind = "fixed" | "conditional";
+export type DoseBasisMode = "per_day" | "per_dose";
+export type ScheduleProfile = "ve_pai_svpp" | "cdc_cdsi";
 export type ArtifactStatus = "pending" | "ready" | "failed";
 export type DocumentEventKind = "created" | "updated" | "issued" | "superseded" | "voided";
 export type DocumentGrantAction = "read_document" | "download_pdf";
@@ -44,6 +48,47 @@ export interface PatientSnapshot {
   documentLabel: string | null;
 }
 
+export interface GuardianSnapshot {
+  contactPersonId: string;
+  fullName: string;
+  relationshipKind: string;
+  documentLabel?: string | null;
+  phone?: string | null;
+}
+
+export interface VaccinationDoseSnapshot {
+  immunizationId: string;
+  vaccineName: string;
+  occurrenceDate: string;
+  recordKind: string;
+  sourceType: string;
+  cvxCode?: string | null;
+  lotNumber?: string | null;
+  manufacturer?: string | null;
+  expirationDate?: string | null;
+  route?: string | null;
+  bodySite?: string | null;
+  fundingSource?: string | null;
+}
+
+export interface VaccinationSeriesSummarySnapshot {
+  antigen: string;
+  label: string;
+  programTier: string;
+  validDosesRecorded: number;
+  targetDoses: number;
+  status: string;
+  note: string;
+}
+
+export interface VaccinationSnapshot {
+  scheduleProfile: ScheduleProfile;
+  scheduleVersion: string;
+  evaluatedOn: string;
+  doses: VaccinationDoseSnapshot[];
+  vaccinationSummary: VaccinationSeriesSummarySnapshot[];
+}
+
 export interface PrescriptionItemInput {
   medicationName: string;
   dosageInstructions: string;
@@ -56,6 +101,7 @@ export interface PrescriptionItemInput {
   itemNotes?: string | null;
   weightKgBasis?: string | null;
   mgPerKgBasis?: string | null;
+  doseBasisMode?: DoseBasisMode;
   scheduleKind?: PrescriptionScheduleKind;
   conditionText?: string | null;
   bottlesCount?: number | null;
@@ -75,6 +121,7 @@ export interface PrescriptionItemResponse {
   itemNotes: string | null;
   weightKgBasis?: string | null;
   mgPerKgBasis?: string | null;
+  doseBasisMode?: DoseBasisMode;
   scheduleKind?: PrescriptionScheduleKind;
   conditionText?: string | null;
   bottlesCount?: number | null;
@@ -125,6 +172,9 @@ export interface ClinicalDocumentState {
   teethFdi?: number[] | null;
   specificRisks?: string | null;
   alternativesDiscussed?: string | null;
+  scheduleProfile?: ScheduleProfile | null;
+  guardianSnapshot?: GuardianSnapshot | null;
+  vaccinationSnapshot?: VaccinationSnapshot | null;
   headerSnapshot: AccountHeaderSnapshot | null;
   professionalSnapshot: ProfessionalSnapshot | null;
   patientSnapshot: PatientSnapshot | null;
@@ -254,6 +304,21 @@ export interface UpdateParentGuidanceDraftInput {
   generalInstructions?: string | null;
 }
 
+export interface CreateVaccinationCertificateDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  scheduleProfile?: ScheduleProfile;
+  generalInstructions?: string | null;
+}
+
+export interface UpdateVaccinationCertificateDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  scheduleProfile?: ScheduleProfile;
+  generalInstructions?: string | null;
+}
+
 export interface OnlineDocumentMutationResult {
   operationId: string;
   status: DocumentMutationStatus;
@@ -361,6 +426,24 @@ export const updateParentGuidanceDraft = (request: {
   base: DraftBaseInput;
   patch: UpdateParentGuidanceDraftInput;
 }) => invoke<DocumentDraftSaved>("clinical_documents_update_parent_guidance_draft", { request });
+
+export const createVaccinationCertificateDraft = (
+  request: CreateVaccinationCertificateDraftInput,
+) =>
+  invoke<DocumentDraftSaved>(
+    "clinical_documents_create_vaccination_certificate_draft",
+    { request },
+  );
+
+export const updateVaccinationCertificateDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdateVaccinationCertificateDraftInput;
+}) =>
+  invoke<DocumentDraftSaved>(
+    "clinical_documents_update_vaccination_certificate_draft",
+    { request },
+  );
 
 export const emitClinicalDocument = (request: {
   documentId: string;

@@ -40,6 +40,11 @@ const BP_CATEGORY_META: Record<
   elevated: { label: "Elevada (AAP 2017)", tone: "amber" },
   stage_1_range: { label: "Rango estadio 1 (AAP 2017)", tone: "amber" },
   stage_2_range: { label: "Rango estadio 2 (AAP 2017)", tone: "amber" },
+  orientative_under_3y: { label: "Orientativo (<3 años)", tone: "neutral" },
+  below_hypotension_threshold: {
+    label: "Bajo umbral de hipotensión (informativo)",
+    tone: "amber",
+  },
   unavailable: { label: "Sin referencia AAP 2017", tone: "neutral" },
 };
 
@@ -217,6 +222,28 @@ export default function ClinicalPediatricVitalsPanel({
                 {data.bloodPressure.systolicMmhg ?? "—"} /{" "}
                 {data.bloodPressure.diastolicMmhg ?? "—"} mmHg
               </p>
+              {data.bloodPressure.mapMmhg && (
+                <p className="muted tabular-nums">
+                  PAM calculada: {data.bloodPressure.mapMmhg} mmHg
+                  {data.bloodPressure.hypotensionThresholdSbp
+                    ? ` · Umbral hipotensión PALS/OMS-OPS: <${data.bloodPressure.hypotensionThresholdSbp} mmHg PAS`
+                    : ""}
+                </p>
+              )}
+              {data.bloodPressure.hypotensionSignal && (
+                <p className="notice small" role="status">
+                  <Warning size={14} aria-hidden="true" />{" "}
+                  Señal informativa no bloqueante: PAS por debajo del umbral orientativo de hipotensión
+                  {data.bloodPressure.hypotensionThresholdSbp
+                    ? ` (<${data.bloodPressure.hypotensionThresholdSbp} mmHg)`
+                    : ""}.
+                </p>
+              )}
+              {data.bloodPressure.orientativeRangeSummary && (
+                <p className="muted small tabular-nums">
+                  {data.bloodPressure.orientativeRangeSummary}
+                </p>
+              )}
               {data.bloodPressure.p90Sbp && data.bloodPressure.p95Sbp && (
                 <p className="muted tabular-nums">
                   Talla P{data.bloodPressure.heightPercentileUsed ?? "—"} · P90:{" "}

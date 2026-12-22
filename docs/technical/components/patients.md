@@ -77,6 +77,12 @@ responsable, reapertura, envío, accepted, descarga, conflicto, retiro y captura
 La prueba de desarrollo real (`tests::components::patients::development_tests`, opt-in con
 `--ignored`) queda pendiente de entorno y no se acredita aquí.
 
+## Adaptación legal venezolana y UI pediátrica (`P-20261221-01-pediatrics-ve-clinical-record-desktop`, `D48`)
+
+- **Migración `0033_patients_ve_legal_fields.sql`:** añade `home_address` (opcional, máx. 500 caracteres) y `medical_record_number` (anulable localmente) en `patient_profile_view`, y amplía el `CHECK` de `document_type` en `patient_identifier_view` con `school_id` y `birth_certificate` (manteniendo `contact_person_view` limitado a `'national_id' | 'passport'` según el contrato OpenAPI). Conserva registros e identificadores previos desde `user_version = 32`.
+- **Regla LOPNNA `<18` y número de historia:** todo paciente menor de 18 años exige siempre un representante legal activo con teléfono, incluso cuando dispone de documento propio (`school_id`, `birth_certificate` o `national_id`). `medical_record_number` (`HC-000001`, sin reinicio anual) es asignado exclusivamente por el servidor: mientras `RegisterPatient` está pendiente offline permanece `null` y la interfaz muestra *"Pendiente de sincronizar"*, poblándose tras la aceptación de `sync`.
+- **UI adaptada al módulo `pediatrics` sin fuga clínica:** cuando `pediatrics` está activo (`pediatricsActive`), `PatientEditorPage.tsx` prioriza la sección de representante legal y el alta `minor_without_document`, `PatientRecordPage.tsx` muestra el número de historia (o su estado pendiente), verificación del responsable y enlace a la historia pediátrica, y `PatientsPage.tsx` añade edad exacta, insignia/filtro administrativo de etapa etaria y contacto del responsable sin leer ni exponer ningún dato clínico. Al desactivar `pediatrics`, el directorio conserva la vista estándar y los registros existentes permanecen intactos.
+
 Fuentes: [transacciones rusqlite 0.40.2](https://docs.rs/rusqlite/0.40.2/rusqlite/struct.Transaction.html),
 [bloqueo IMMEDIATE](https://docs.rs/rusqlite/0.40.2/rusqlite/struct.Connection.html#method.transaction_with_behavior),
 [UPSERT SQLite](https://www.sqlite.org/lang_upsert.html),

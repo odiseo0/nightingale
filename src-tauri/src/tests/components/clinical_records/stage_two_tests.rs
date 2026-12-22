@@ -55,6 +55,14 @@ fn new_encounter() -> NewEncounter {
         findings: None,
         assessment: None,
         indications: None,
+        encounter_kind: None,
+        informant_contact_id: None,
+        ice_ideas: None,
+        ice_concerns: None,
+        ice_expectations: None,
+        why_now_note: None,
+        socrates_summary: None,
+        is_adolescent_confidential: false,
     }
 }
 fn assert_contracts(connection: &Connection) {
@@ -142,6 +150,7 @@ fn encounters_notes_antecedents_measurements_and_immunizations_complete_fifteen_
                 body: "Synthetic note".into(),
                 encounter: encounter_link(),
                 captured_at_local: None,
+                is_adolescent_confidential: false,
             },
             &UuidV7Generator,
             &SystemClock,

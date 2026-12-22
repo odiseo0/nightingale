@@ -1,4 +1,4 @@
-//! Pure CDC CDSi-aligned pediatric immunization schedule evaluator (D34).
+//! Pure pediatric immunization schedule evaluator (CDC CDSi D34 / VE PAI-SVPP D50).
 //! Mirrors `nightingale-api/src/api/clinical_records/domain/immunization_rules.py`
 //! 1:1 for offline local-first evaluation.
 
@@ -7,10 +7,58 @@ use super::{
     domain::{ClinicalError, Immunization, RecordStatus, Result},
 };
 use crate::components::identity::domain::ClinicalLevel;
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScheduleProfile {
+    #[default]
+    VePaiSvpp,
+    CdcCdsi,
+}
+
+impl ScheduleProfile {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::VePaiSvpp => "ve_pai_svpp",
+            Self::CdcCdsi => "cdc_cdsi",
+        }
+    }
+
+    pub fn version(self) -> &'static str {
+        match self {
+            Self::VePaiSvpp => "ve-pai-svpp-2026",
+            Self::CdcCdsi => "cdc-cdsi-2026",
+        }
+    }
+}
+
+pub fn parse_schedule_profile(
+    raw: Option<&str>,
+    default: ScheduleProfile,
+) -> Result<ScheduleProfile> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(default),
+        Some("ve_pai_svpp") => Ok(ScheduleProfile::VePaiSvpp),
+        Some("cdc_cdsi") => Ok(ScheduleProfile::CdcCdsi),
+        Some(_) => Err(ClinicalError::validation()),
+    }
+}
+
+fn default_program_tier() -> String {
+    "standard".to_owned()
+}
+
+fn default_schedule_profile() -> String {
+    "cdc_cdsi".to_owned()
+}
+
+fn default_schedule_version() -> String {
+    "cdc-cdsi-2026".to_owned()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -27,6 +75,8 @@ pub struct ImmunizationRuleSignalDto {
 pub struct AntigenSeriesEvaluationDto {
     pub antigen: String,
     pub label: String,
+    #[serde(default = "default_program_tier")]
+    pub program_tier: String,
     pub valid_doses_recorded: usize,
     pub target_doses: usize,
     pub status: String,
@@ -42,6 +92,10 @@ pub struct AntigenSeriesEvaluationDto {
 pub struct ImmunizationScheduleEvaluationResponseDto {
     pub patient_id: String,
     pub evaluated_on: String,
+    #[serde(default = "default_schedule_profile")]
+    pub schedule_profile: String,
+    #[serde(default = "default_schedule_version")]
+    pub schedule_version: String,
     #[serde(default)]
     pub age_days: Option<i64>,
     #[serde(default)]
@@ -64,6 +118,7 @@ pub fn schedule_evaluation_from_value(
 struct SeriesRule {
     code: &'static str,
     label: &'static str,
+    program_tier: &'static str,
     target_doses: usize,
     min_age_days_dose1: i64,
     min_interval_days: i64,
@@ -74,6 +129,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "bcg",
         label: "BCG",
+        program_tier: "standard",
         target_doses: 1,
         min_age_days_dose1: 0,
         min_interval_days: 0,
@@ -82,6 +138,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "hepb",
         label: "Hepatitis B",
+        program_tier: "standard",
         target_doses: 3,
         min_age_days_dose1: 0,
         min_interval_days: 28,
@@ -90,6 +147,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "dtap_hib_polio",
         label: "Pentavalente / Hexavalente / DTaP",
+        program_tier: "standard",
         target_doses: 4,
         min_age_days_dose1: 42,
         min_interval_days: 28,
@@ -98,6 +156,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "pcv",
         label: "Neumococo conjugada (PCV)",
+        program_tier: "standard",
         target_doses: 3,
         min_age_days_dose1: 42,
         min_interval_days: 28,
@@ -106,6 +165,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "rotavirus",
         label: "Rotavirus oral",
+        program_tier: "standard",
         target_doses: 2,
         min_age_days_dose1: 42,
         min_interval_days: 28,
@@ -114,6 +174,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "mmr",
         label: "Triple Viral (SRP / MMR)",
+        program_tier: "standard",
         target_doses: 2,
         min_age_days_dose1: 365,
         min_interval_days: 28,
@@ -122,6 +183,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "varicella",
         label: "Varicela",
+        program_tier: "standard",
         target_doses: 2,
         min_age_days_dose1: 365,
         min_interval_days: 84,
@@ -130,6 +192,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "yellow_fever",
         label: "Fiebre Amarilla",
+        program_tier: "standard",
         target_doses: 1,
         min_age_days_dose1: 270,
         min_interval_days: 0,
@@ -138,6 +201,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "hepa",
         label: "Hepatitis A",
+        program_tier: "standard",
         target_doses: 2,
         min_age_days_dose1: 365,
         min_interval_days: 180,
@@ -146,6 +210,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "influenza",
         label: "Influenza estacional",
+        program_tier: "standard",
         target_doses: 1,
         min_age_days_dose1: 180,
         min_interval_days: 28,
@@ -154,6 +219,7 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "hpv",
         label: "VPH",
+        program_tier: "standard",
         target_doses: 2,
         min_age_days_dose1: 3285,
         min_interval_days: 150,
@@ -162,10 +228,141 @@ const SERIES_RULES: [SeriesRule; 12] = [
     SeriesRule {
         code: "tdap",
         label: "Tdap adolescente",
+        program_tier: "standard",
         target_doses: 1,
         min_age_days_dose1: 3650,
         min_interval_days: 0,
         recommended_ages_days: &[4015],
+    },
+];
+
+// Venezuela PAI (MPPS) + SVPP complementary schedule rules (D50).
+const VE_PAI_SVPP_RULES: [SeriesRule; 14] = [
+    SeriesRule {
+        code: "bcg",
+        label: "BCG",
+        program_tier: "pai_mpps",
+        target_doses: 1,
+        min_age_days_dose1: 0,
+        min_interval_days: 0,
+        recommended_ages_days: &[0],
+    },
+    SeriesRule {
+        code: "hepb",
+        label: "Hepatitis B",
+        program_tier: "pai_mpps",
+        target_doses: 4,
+        min_age_days_dose1: 0,
+        min_interval_days: 28,
+        recommended_ages_days: &[0, 60, 120, 180],
+    },
+    SeriesRule {
+        code: "polio",
+        label: "Antipoliomielítica (IPV / OPV)",
+        program_tier: "pai_mpps",
+        target_doses: 5,
+        min_age_days_dose1: 42,
+        min_interval_days: 28,
+        recommended_ages_days: &[60, 120, 180, 540, 1460],
+    },
+    SeriesRule {
+        code: "dtap_hib",
+        label: "Pentavalente / DTaP-Hib / DPT",
+        program_tier: "pai_mpps",
+        target_doses: 5,
+        min_age_days_dose1: 42,
+        min_interval_days: 28,
+        recommended_ages_days: &[60, 120, 180, 540, 1460],
+    },
+    SeriesRule {
+        code: "rotavirus",
+        label: "Rotavirus oral",
+        program_tier: "pai_mpps",
+        target_doses: 2,
+        min_age_days_dose1: 42,
+        min_interval_days: 28,
+        recommended_ages_days: &[60, 120],
+    },
+    SeriesRule {
+        code: "pcv",
+        label: "Neumococo conjugada (PCV)",
+        program_tier: "pai_mpps",
+        target_doses: 3,
+        min_age_days_dose1: 42,
+        min_interval_days: 28,
+        recommended_ages_days: &[60, 120, 365],
+    },
+    SeriesRule {
+        code: "mmr",
+        label: "Triple Viral (SRP / MMR)",
+        program_tier: "pai_mpps",
+        target_doses: 2,
+        min_age_days_dose1: 365,
+        min_interval_days: 28,
+        recommended_ages_days: &[365, 540],
+    },
+    SeriesRule {
+        code: "yellow_fever",
+        label: "Fiebre Amarilla",
+        program_tier: "pai_mpps",
+        target_doses: 1,
+        min_age_days_dose1: 270,
+        min_interval_days: 0,
+        recommended_ages_days: &[365],
+    },
+    SeriesRule {
+        code: "influenza",
+        label: "Influenza estacional",
+        program_tier: "pai_mpps",
+        target_doses: 1,
+        min_age_days_dose1: 180,
+        min_interval_days: 28,
+        recommended_ages_days: &[180],
+    },
+    SeriesRule {
+        code: "tdap",
+        label: "Tdap adolescente",
+        program_tier: "pai_mpps",
+        target_doses: 1,
+        min_age_days_dose1: 3650,
+        min_interval_days: 0,
+        recommended_ages_days: &[3650],
+    },
+    SeriesRule {
+        code: "hepa",
+        label: "Hepatitis A",
+        program_tier: "svpp_complementary",
+        target_doses: 2,
+        min_age_days_dose1: 365,
+        min_interval_days: 180,
+        recommended_ages_days: &[365, 548],
+    },
+    SeriesRule {
+        code: "varicella",
+        label: "Varicela",
+        program_tier: "svpp_complementary",
+        target_doses: 2,
+        min_age_days_dose1: 365,
+        min_interval_days: 84,
+        recommended_ages_days: &[365, 1460],
+    },
+    SeriesRule {
+        code: "meningococcal",
+        label: "Meningococo conjugada (MenACWY)",
+        program_tier: "svpp_complementary",
+        target_doses: 2,
+        min_age_days_dose1: 270,
+        min_interval_days: 84,
+        recommended_ages_days: &[270, 365],
+    },
+    SeriesRule {
+        code: "hpv",
+        label: "VPH",
+        program_tier: "svpp_complementary",
+        target_doses: 2,
+        min_age_days_dose1: 3285,
+        min_interval_days: 150,
+        recommended_ages_days: &[3285, 3465],
     },
 ];
 
@@ -174,8 +371,9 @@ fn is_live_antigen(code: &str) -> bool {
 }
 
 fn series_label(code: &str) -> &'static str {
-    SERIES_RULES
+    VE_PAI_SVPP_RULES
         .iter()
+        .chain(SERIES_RULES.iter())
         .find(|r| r.code == code)
         .map(|r| r.label)
         .unwrap_or("")
@@ -189,6 +387,31 @@ fn normalize_cvx(raw: &str) -> String {
     } else {
         stripped.to_owned()
     }
+}
+
+fn age_years_on(birth_date: NaiveDate, on: NaiveDate) -> i32 {
+    let mut years = on.year() - birth_date.year();
+    if (on.month(), on.day()) < (birth_date.month(), birth_date.day()) {
+        years -= 1;
+    }
+    years
+}
+
+fn has_ascii_word(haystack: &str, needle: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let mut start = 0usize;
+    while let Some(offset) = haystack[start..].find(needle) {
+        let idx = start + offset;
+        let end = idx + needle.len();
+        let left_ok = idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric() && bytes[idx - 1] != b'_';
+        let right_ok =
+            end == bytes.len() || !bytes[end].is_ascii_alphanumeric() && bytes[end] != b'_';
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
 }
 
 fn cvx_to_series(cvx: &str) -> Option<&'static [&'static str]> {
@@ -211,25 +434,111 @@ fn cvx_to_series(cvx: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-fn match_series(record: &Immunization) -> Vec<&'static str> {
-    if let Some(cvx) = record.cvx_code.as_deref()
-        && let Some(series) = cvx_to_series(cvx)
-    {
-        return series.to_vec();
+fn ve_cvx_to_series(cvx: &str) -> Option<&'static [&'static str]> {
+    match normalize_cvx(cvx).as_str() {
+        "19" => Some(&["bcg"]),
+        "8" | "45" => Some(&["hepb"]),
+        // Pentavalente (DTwP-HepB-Hib) never satisfies polio (D50).
+        "198" => Some(&["dtap_hib", "hepb"]),
+        // Hexavalente (DTaP-IPV-HepB-Hib) and DTaP-HepB-IPV satisfy all three.
+        "146" | "110" => Some(&["dtap_hib", "hepb", "polio"]),
+        "120" => Some(&["dtap_hib", "polio"]),
+        // Standalone DTP / DTaP / Hib.
+        "1" | "17" | "20" | "48" | "49" | "102" | "106" | "107" => Some(&["dtap_hib"]),
+        // Standalone Polio (IPV / OPV / bOPV).
+        "2" | "10" | "89" | "178" | "179" | "182" => Some(&["polio"]),
+        "133" | "152" | "215" => Some(&["pcv"]),
+        "116" | "119" => Some(&["rotavirus"]),
+        "3" => Some(&["mmr"]),
+        "94" => Some(&["mmr", "varicella"]),
+        "21" => Some(&["varicella"]),
+        "37" => Some(&["yellow_fever"]),
+        "83" => Some(&["hepa"]),
+        // Meningococcal (SVPP complementary).
+        "114" | "136" | "147" | "148" | "162" | "163" | "203" => Some(&["meningococcal"]),
+        "140" | "141" | "150" | "158" | "161" => Some(&["influenza"]),
+        "165" => Some(&["hpv"]),
+        // Td / Tdap.
+        "9" | "115" | "139" => Some(&["tdap"]),
+        _ => None,
+    }
+}
+
+fn match_series(record: &Immunization, profile: ScheduleProfile) -> Vec<&'static str> {
+    if let Some(cvx) = record.cvx_code.as_deref() {
+        let lookup = match profile {
+            ScheduleProfile::VePaiSvpp => ve_cvx_to_series(cvx),
+            ScheduleProfile::CdcCdsi => cvx_to_series(cvx),
+        };
+        if let Some(series) = lookup {
+            return series.to_vec();
+        }
     }
     let name = record.vaccine_name.trim().to_ascii_lowercase();
-    if name.contains("hexavalente") {
-        return vec!["dtap_hib_polio", "hepb"];
-    }
     let mut matched = Vec::new();
     let mut push_unique = |code: &'static str| {
         if !matched.contains(&code) {
             matched.push(code);
         }
     };
-    if name.contains("pentavalente") || name.contains("dtap") || name.contains("dpt") {
-        push_unique("dtap_hib_polio");
+
+    if profile == ScheduleProfile::VePaiSvpp {
+        if ["hexavalente", "hexaxim", "infanrix hexa", "vaxelis"]
+            .iter()
+            .any(|tok| name.contains(tok))
+        {
+            return vec!["dtap_hib", "hepb", "polio"];
+        }
+        if ["pentavalente", "quinvaxem", "eupenta"]
+            .iter()
+            .any(|tok| name.contains(tok))
+        {
+            return vec!["dtap_hib", "hepb"];
+        }
+        if ["dtap", "dpt", "dtp", "hib"]
+            .iter()
+            .any(|tok| has_ascii_word(&name, tok))
+        {
+            push_unique("dtap_hib");
+        }
+        if ["polio", "ipv", "opv", "bopv", "salk", "sabin", "antipoliom"]
+            .iter()
+            .any(|tok| name.contains(tok))
+        {
+            push_unique("polio");
+        }
+        if [
+            "meningococ",
+            "menactra",
+            "menveo",
+            "nimenrix",
+            "menacwy",
+            "bexsero",
+        ]
+        .iter()
+        .any(|tok| name.contains(tok))
+        {
+            push_unique("meningococcal");
+        }
+        if ["tdap", "dtpa", "toxoide"]
+            .iter()
+            .any(|tok| name.contains(tok))
+            || has_ascii_word(&name, "td")
+        {
+            push_unique("tdap");
+        }
+    } else {
+        if name.contains("hexavalente") {
+            return vec!["dtap_hib_polio", "hepb"];
+        }
+        if name.contains("pentavalente") || name.contains("dtap") || name.contains("dpt") {
+            push_unique("dtap_hib_polio");
+        }
+        if name.contains("tdap") {
+            push_unique("tdap");
+        }
     }
+
     if name.contains("bcg") {
         push_unique("bcg");
     }
@@ -260,10 +569,161 @@ fn match_series(record: &Immunization) -> Vec<&'static str> {
     if name.contains("vph") || name.contains("hpv") {
         push_unique("hpv");
     }
-    if name.contains("tdap") {
-        push_unique("tdap");
-    }
     matched
+}
+
+fn partial_date_within_12_months(raw: &str, evaluated_on: NaiveDate) -> bool {
+    let text = raw.trim();
+    if text.len() >= 7 && text.as_bytes()[4] == b'-' {
+        let Ok(year) = text[0..4].parse::<i32>() else {
+            return false;
+        };
+        let Ok(month) = text[5..7].parse::<u32>() else {
+            return false;
+        };
+        if !(1..=12).contains(&month) {
+            return false;
+        }
+        let months_diff =
+            (evaluated_on.year() - year) * 12 + (evaluated_on.month() as i32 - month as i32);
+        return (0..=12).contains(&months_diff);
+    }
+    if text.len() == 4 {
+        return text
+            .parse::<i32>()
+            .is_ok_and(|year| year == evaluated_on.year());
+    }
+    false
+}
+
+fn evaluate_ve_influenza(
+    birth_date: Option<NaiveDate>,
+    evaluated_on: NaiveDate,
+    age_days: Option<i64>,
+    valid_exact_dates: &[NaiveDate],
+    partial_count: usize,
+    entries: &[(Option<NaiveDate>, &Immunization)],
+    has_contraindication: bool,
+) -> AntigenSeriesEvaluationDto {
+    let valid_dose_count = valid_exact_dates.len() + partial_count;
+    let label = series_label("influenza").to_owned();
+    if has_contraindication {
+        return AntigenSeriesEvaluationDto {
+            antigen: "influenza".into(),
+            label,
+            program_tier: "pai_mpps".into(),
+            valid_doses_recorded: valid_dose_count,
+            target_doses: 1,
+            status: "contraindicated".into(),
+            catch_up_no_restart: false,
+            next_due_dose_number: None,
+            note: "Contraindicación documentada para este antígeno; valorar conducta médica.".into(),
+        };
+    }
+
+    let is_under_9 = birth_date.is_some_and(|b| age_years_on(b, evaluated_on) < 9);
+    let Some(age_d) = age_days else {
+        return AntigenSeriesEvaluationDto {
+            antigen: "influenza".into(),
+            label,
+            program_tier: "pai_mpps".into(),
+            valid_doses_recorded: valid_dose_count,
+            target_doses: 1,
+            status: "upcoming".into(),
+            catch_up_no_restart: false,
+            next_due_dose_number: Some(1),
+            note: "Falta fecha de nacimiento para evaluar ventana exacta.".into(),
+        };
+    };
+
+    if age_d < 180 {
+        return AntigenSeriesEvaluationDto {
+            antigen: "influenza".into(),
+            label,
+            program_tier: "pai_mpps".into(),
+            valid_doses_recorded: valid_dose_count,
+            target_doses: 2,
+            status: "upcoming".into(),
+            catch_up_no_restart: false,
+            next_due_dose_number: Some(1),
+            note: "Próxima dosis 1/2 prevista desde 180 días (esquema inicial <9 años).".into(),
+        };
+    }
+
+    if is_under_9 && valid_dose_count < 2 {
+        let last_dt = valid_exact_dates.last().copied();
+        if valid_dose_count == 0 {
+            return AntigenSeriesEvaluationDto {
+                antigen: "influenza".into(),
+                label,
+                program_tier: "pai_mpps".into(),
+                valid_doses_recorded: 0,
+                target_doses: 2,
+                status: "due_now".into(),
+                catch_up_no_restart: false,
+                next_due_dose_number: Some(1),
+                note: "Menor de 9 años sin esquema previo: corresponden 2 dosis iniciales separadas >=28 días.".into(),
+            };
+        }
+        if let Some(dt) = last_dt
+            && (evaluated_on - dt).num_days() < 28
+        {
+            return AntigenSeriesEvaluationDto {
+                antigen: "influenza".into(),
+                label,
+                program_tier: "pai_mpps".into(),
+                valid_doses_recorded: valid_dose_count,
+                target_doses: 2,
+                status: "upcoming".into(),
+                catch_up_no_restart: false,
+                next_due_dose_number: Some(2),
+                note: "2da dosis inicial de influenza prevista >=28 días tras la 1ra dosis.".into(),
+            };
+        }
+        return AntigenSeriesEvaluationDto {
+            antigen: "influenza".into(),
+            label,
+            program_tier: "pai_mpps".into(),
+            valid_doses_recorded: valid_dose_count,
+            target_doses: 2,
+            status: "due_now".into(),
+            catch_up_no_restart: false,
+            next_due_dose_number: Some(2),
+            note: "Menor de 9 años con 1 dosis previa: corresponde 2da dosis inicial (>=28 días)."
+                .into(),
+        };
+    }
+
+    let last_dt = valid_exact_dates.last().copied();
+    let exact_current = last_dt.is_some_and(|dt| (evaluated_on - dt).num_days() <= 365);
+    let partial_current = entries
+        .iter()
+        .any(|(dt, rec)| dt.is_none() && partial_date_within_12_months(rec.occurrence_date.as_str(), evaluated_on));
+    if exact_current || partial_current {
+        AntigenSeriesEvaluationDto {
+            antigen: "influenza".into(),
+            label,
+            program_tier: "pai_mpps".into(),
+            valid_doses_recorded: valid_dose_count,
+            target_doses: valid_dose_count.max(1),
+            status: "complete".into(),
+            catch_up_no_restart: false,
+            next_due_dose_number: None,
+            note: "Dosis anual de influenza vigente (ventana móvil de 12 meses).".into(),
+        }
+    } else {
+        AntigenSeriesEvaluationDto {
+            antigen: "influenza".into(),
+            label,
+            program_tier: "pai_mpps".into(),
+            valid_doses_recorded: valid_dose_count,
+            target_doses: valid_dose_count + 1,
+            status: "due_now".into(),
+            catch_up_no_restart: false,
+            next_due_dose_number: Some(valid_dose_count + 1),
+            note: "Refuerzo anual de influenza requerido (>365 días desde la última dosis o sin dosis anual vigente).".into(),
+        }
+    }
 }
 
 fn parse_exact_date(value: &str) -> Option<NaiveDate> {
@@ -280,11 +740,31 @@ pub fn evaluate_immunization_schedule(
     evaluated_on: NaiveDate,
     records: &[Immunization],
 ) -> ImmunizationScheduleEvaluationResponseDto {
+    evaluate_immunization_schedule_with_profile(
+        patient_id,
+        birth_date,
+        evaluated_on,
+        records,
+        ScheduleProfile::CdcCdsi,
+    )
+}
+
+pub fn evaluate_immunization_schedule_with_profile(
+    patient_id: &str,
+    birth_date: Option<NaiveDate>,
+    evaluated_on: NaiveDate,
+    records: &[Immunization],
+    profile: ScheduleProfile,
+) -> ImmunizationScheduleEvaluationResponseDto {
+    let rules: &[SeriesRule] = match profile {
+        ScheduleProfile::VePaiSvpp => &VE_PAI_SVPP_RULES,
+        ScheduleProfile::CdcCdsi => &SERIES_RULES,
+    };
     let age_days = birth_date.map(|b| (evaluated_on - b).num_days().max(0));
     let mut signals = Vec::new();
 
     let mut by_series: BTreeMap<&'static str, Vec<(Option<NaiveDate>, &Immunization)>> =
-        SERIES_RULES.iter().map(|r| (r.code, Vec::new())).collect();
+        rules.iter().map(|r| (r.code, Vec::new())).collect();
     let mut live_doses: Vec<(NaiveDate, &'static str, &str)> = Vec::new();
 
     for rec in records
@@ -292,7 +772,7 @@ pub fn evaluate_immunization_schedule(
         .filter(|r| r.record_status == RecordStatus::Valid)
     {
         let exact_dt = parse_exact_date(rec.occurrence_date.as_str());
-        let matched = match_series(rec);
+        let matched = match_series(rec, profile);
         let first_antigen = matched.first().copied().map(str::to_owned);
         if let Some(esavi) = rec.adverse_event_note.as_deref()
             && !esavi.trim().is_empty()
@@ -364,8 +844,8 @@ pub fn evaluate_immunization_schedule(
         }
     }
 
-    let mut series_evals = Vec::with_capacity(SERIES_RULES.len());
-    for rule in SERIES_RULES {
+    let mut series_evals = Vec::with_capacity(rules.len());
+    for rule in rules {
         let entries = by_series.get(rule.code).map(Vec::as_slice).unwrap_or(&[]);
         let mut effective_target_doses = rule.target_doses;
         let mut effective_rec_ages: &[i64] = rule.recommended_ages_days;
@@ -464,10 +944,24 @@ pub fn evaluate_immunization_schedule(
                 .is_some_and(|s| !s.trim().is_empty())
         });
 
+        if profile == ScheduleProfile::VePaiSvpp && rule.code == "influenza" {
+            series_evals.push(evaluate_ve_influenza(
+                birth_date,
+                evaluated_on,
+                age_days,
+                &valid_exact_dates,
+                partial_count,
+                entries,
+                has_contraindication,
+            ));
+            continue;
+        }
+
         if valid_dose_count >= effective_target_doses {
             series_evals.push(AntigenSeriesEvaluationDto {
                 antigen: rule.code.into(),
                 label: rule.label.into(),
+                program_tier: rule.program_tier.into(),
                 valid_doses_recorded: valid_dose_count,
                 target_doses: effective_target_doses,
                 status: "complete".into(),
@@ -482,6 +976,7 @@ pub fn evaluate_immunization_schedule(
             series_evals.push(AntigenSeriesEvaluationDto {
                 antigen: rule.code.into(),
                 label: rule.label.into(),
+                program_tier: rule.program_tier.into(),
                 valid_doses_recorded: valid_dose_count,
                 target_doses: effective_target_doses,
                 status: "contraindicated".into(),
@@ -501,6 +996,7 @@ pub fn evaluate_immunization_schedule(
             series_evals.push(AntigenSeriesEvaluationDto {
                 antigen: rule.code.into(),
                 label: rule.label.into(),
+                program_tier: rule.program_tier.into(),
                 valid_doses_recorded: valid_dose_count,
                 target_doses: effective_target_doses,
                 status: "aged_out".into(),
@@ -554,6 +1050,7 @@ pub fn evaluate_immunization_schedule(
         series_evals.push(AntigenSeriesEvaluationDto {
             antigen: rule.code.into(),
             label: rule.label.into(),
+            program_tier: rule.program_tier.into(),
             valid_doses_recorded: valid_dose_count,
             target_doses: effective_target_doses,
             status: status.into(),
@@ -570,6 +1067,8 @@ pub fn evaluate_immunization_schedule(
     ImmunizationScheduleEvaluationResponseDto {
         patient_id: patient_id.to_owned(),
         evaluated_on: evaluated_on.to_string(),
+        schedule_profile: profile.as_str().to_owned(),
+        schedule_version: profile.version().to_owned(),
         age_days,
         series: series_evals,
         signals,
@@ -580,7 +1079,9 @@ pub fn evaluate_local_immunization_schedule(
     records: &ClinicalRecords<'_>,
     patient_id: &str,
     evaluated_on: NaiveDate,
+    schedule_profile: Option<&str>,
 ) -> Result<ImmunizationScheduleEvaluationResponseDto> {
+    let profile = parse_schedule_profile(schedule_profile, ScheduleProfile::VePaiSvpp)?;
     records.authorize(Section::Immunizations, ClinicalLevel::Read)?;
     let (birth_date_str, _) = records.patient_reference(patient_id)?;
     let birth_date = birth_date_str
@@ -596,11 +1097,12 @@ pub fn evaluate_local_immunization_schedule(
         })
         .collect::<Result<Vec<_>>>()?;
 
-    Ok(evaluate_immunization_schedule(
+    Ok(evaluate_immunization_schedule_with_profile(
         patient_id,
         birth_date,
         evaluated_on,
         &items,
+        profile,
     ))
 }
 
@@ -822,6 +1324,7 @@ mod tests {
             &records,
             patient,
             NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
+            Some("cdc_cdsi"),
         )
         .unwrap();
         let penta = eval
@@ -835,6 +1338,39 @@ mod tests {
             eval.signals
                 .iter()
                 .any(|s| s.code == "adverse_event_recorded")
+        );
+
+        let ve_eval = evaluate_local_immunization_schedule(
+            &records,
+            patient,
+            NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(ve_eval.schedule_profile, "ve_pai_svpp");
+        assert_eq!(ve_eval.schedule_version, "ve-pai-svpp-2026");
+        let ve_dtap = ve_eval
+            .series
+            .iter()
+            .find(|s| s.antigen == "dtap_hib")
+            .unwrap();
+        let ve_polio = ve_eval
+            .series
+            .iter()
+            .find(|s| s.antigen == "polio")
+            .unwrap();
+        assert_eq!(ve_dtap.valid_doses_recorded, 1);
+        assert_eq!(ve_dtap.program_tier, "pai_mpps");
+        // Record has CVX 120 (DTaP-IPV) so polio counts 1 here.
+        assert_eq!(ve_polio.valid_doses_recorded, 1);
+        assert!(
+            evaluate_local_immunization_schedule(
+                &records,
+                patient,
+                NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(),
+                Some("unknown_profile"),
+            )
+            .is_err()
         );
     }
 
@@ -876,5 +1412,308 @@ mod tests {
         assert_eq!(rv.target_doses, 3);
         assert_eq!(rv.status, "aged_out");
         assert_eq!(rv.next_due_dose_number, None);
+    }
+
+    #[test]
+    fn ve_pai_svpp_separates_polio_dtap_hib_meningococcal_and_rolling_influenza() {
+        let birth = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let eval_on = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap(); // 530d (<9y)
+
+        // Pentavalente (CVX 198 or name) MUST NOT satisfy polio; Hexavalente (CVX 146) DOES.
+        let penta_only = evaluate_immunization_schedule_with_profile(
+            "p-ve",
+            Some(birth),
+            eval_on,
+            &[
+                sample_imm("p1", "Pentavalente", Some("198"), "2025-03-05", None, None),
+                sample_imm("p2", "Pentavalente", None, "2025-05-05", None, None),
+                sample_imm("t1", "dTpa", None, "2025-08-05", None, None),
+                sample_imm("m1", "Menactra", Some("114"), "2025-10-05", None, None),
+            ],
+            ScheduleProfile::VePaiSvpp,
+        );
+        assert_eq!(penta_only.schedule_profile, "ve_pai_svpp");
+        assert_eq!(penta_only.schedule_version, "ve-pai-svpp-2026");
+        assert_eq!(penta_only.series.len(), 14);
+        let dtap = penta_only
+            .series
+            .iter()
+            .find(|s| s.antigen == "dtap_hib")
+            .unwrap();
+        let hepb = penta_only
+            .series
+            .iter()
+            .find(|s| s.antigen == "hepb")
+            .unwrap();
+        let polio = penta_only
+            .series
+            .iter()
+            .find(|s| s.antigen == "polio")
+            .unwrap();
+        let tdap = penta_only
+            .series
+            .iter()
+            .find(|s| s.antigen == "tdap")
+            .unwrap();
+        let men = penta_only
+            .series
+            .iter()
+            .find(|s| s.antigen == "meningococcal")
+            .unwrap();
+        assert_eq!(dtap.valid_doses_recorded, 2);
+        assert_eq!(dtap.program_tier, "pai_mpps");
+        assert_eq!(hepb.valid_doses_recorded, 2);
+        assert_eq!(hepb.target_doses, 4);
+        assert_eq!(polio.valid_doses_recorded, 0);
+        // dTpa must never credit dtap_hib; at 7m it triggers min_age_not_met on tdap only
+        assert_eq!(tdap.valid_doses_recorded, 0);
+        assert!(
+            penta_only
+                .signals
+                .iter()
+                .any(|s| s.code == "min_age_not_met" && s.antigen.as_deref() == Some("tdap"))
+        );
+        assert_eq!(men.valid_doses_recorded, 1);
+        assert_eq!(men.program_tier, "svpp_complementary");
+
+        let teen_dtpa = evaluate_immunization_schedule_with_profile(
+            "p-ve-teen",
+            NaiveDate::from_ymd_opt(2015, 1, 1),
+            eval_on,
+            &[sample_imm("t2", "dTpa", None, "2026-02-01", None, None)],
+            ScheduleProfile::VePaiSvpp,
+        );
+        assert_eq!(
+            teen_dtpa
+                .series
+                .iter()
+                .find(|s| s.antigen == "tdap")
+                .unwrap()
+                .valid_doses_recorded,
+            1
+        );
+        assert_eq!(
+            teen_dtpa
+                .series
+                .iter()
+                .find(|s| s.antigen == "dtap_hib")
+                .unwrap()
+                .valid_doses_recorded,
+            0
+        );
+
+        let hexa = evaluate_immunization_schedule_with_profile(
+            "p-ve-hex",
+            Some(birth),
+            eval_on,
+            &[sample_imm(
+                "h1",
+                "Hexavalente",
+                Some("146"),
+                "2025-03-05",
+                None,
+                None,
+            )],
+            ScheduleProfile::VePaiSvpp,
+        );
+        assert_eq!(
+            hexa.series
+                .iter()
+                .find(|s| s.antigen == "dtap_hib")
+                .unwrap()
+                .valid_doses_recorded,
+            1
+        );
+        assert_eq!(
+            hexa.series
+                .iter()
+                .find(|s| s.antigen == "hepb")
+                .unwrap()
+                .valid_doses_recorded,
+            1
+        );
+        assert_eq!(
+            hexa.series
+                .iter()
+                .find(|s| s.antigen == "polio")
+                .unwrap()
+                .valid_doses_recorded,
+            1
+        );
+
+        // Rolling 12-month Influenza (<9y: 2 initial doses >=28d apart, then annual)
+        let flu_0 = evaluate_immunization_schedule_with_profile(
+            "p-flu",
+            Some(birth),
+            eval_on,
+            &[],
+            ScheduleProfile::VePaiSvpp,
+        );
+        let s0 = flu_0
+            .series
+            .iter()
+            .find(|s| s.antigen == "influenza")
+            .unwrap();
+        assert_eq!(s0.status, "due_now");
+        assert_eq!(s0.target_doses, 2);
+
+        let flu_1_recent = evaluate_immunization_schedule_with_profile(
+            "p-flu",
+            Some(birth),
+            NaiveDate::from_ymd_opt(2026, 1, 20).unwrap(),
+            &[sample_imm(
+                "f1",
+                "Influenza",
+                Some("140"),
+                "2026-01-01",
+                None,
+                None,
+            )],
+            ScheduleProfile::VePaiSvpp,
+        );
+        let s1r = flu_1_recent
+            .series
+            .iter()
+            .find(|s| s.antigen == "influenza")
+            .unwrap();
+        assert_eq!(s1r.status, "upcoming");
+        assert_eq!(s1r.next_due_dose_number, Some(2));
+
+        let flu_1_due = evaluate_immunization_schedule_with_profile(
+            "p-flu",
+            Some(birth),
+            NaiveDate::from_ymd_opt(2026, 2, 1).unwrap(),
+            &[sample_imm(
+                "f1",
+                "Influenza",
+                Some("140"),
+                "2026-01-01",
+                None,
+                None,
+            )],
+            ScheduleProfile::VePaiSvpp,
+        );
+        let s1d = flu_1_due
+            .series
+            .iter()
+            .find(|s| s.antigen == "influenza")
+            .unwrap();
+        assert_eq!(s1d.status, "due_now");
+        assert_eq!(s1d.next_due_dose_number, Some(2));
+
+        let flu_2_curr = evaluate_immunization_schedule_with_profile(
+            "p-flu",
+            Some(birth),
+            NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+            &[
+                sample_imm("f1", "Influenza", Some("140"), "2026-01-01", None, None),
+                sample_imm("f2", "Influenza", Some("140"), "2026-02-01", None, None),
+            ],
+            ScheduleProfile::VePaiSvpp,
+        );
+        assert_eq!(
+            flu_2_curr
+                .series
+                .iter()
+                .find(|s| s.antigen == "influenza")
+                .unwrap()
+                .status,
+            "complete"
+        );
+
+        let flu_2_expired = evaluate_immunization_schedule_with_profile(
+            "p-flu",
+            Some(birth),
+            NaiveDate::from_ymd_opt(2027, 3, 1).unwrap(),
+            &[
+                sample_imm("f1", "Influenza", Some("140"), "2026-01-01", None, None),
+                sample_imm("f2", "Influenza", Some("140"), "2026-02-01", None, None),
+            ],
+            ScheduleProfile::VePaiSvpp,
+        );
+        let s2e = flu_2_expired
+            .series
+            .iter()
+            .find(|s| s.antigen == "influenza")
+            .unwrap();
+        assert_eq!(s2e.status, "due_now");
+        assert_eq!(s2e.target_doses, 3);
+
+        // >=9y patient: 1 dose within 365d completes annual influenza
+        let older_birth = NaiveDate::from_ymd_opt(2015, 1, 1).unwrap();
+        let flu_older_ok = evaluate_immunization_schedule_with_profile(
+            "p-old",
+            Some(older_birth),
+            NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+            &[sample_imm(
+                "fo1",
+                "Influenza",
+                Some("140"),
+                "2026-01-01",
+                None,
+                None,
+            )],
+            ScheduleProfile::VePaiSvpp,
+        );
+        assert_eq!(
+            flu_older_ok
+                .series
+                .iter()
+                .find(|s| s.antigen == "influenza")
+                .unwrap()
+                .status,
+            "complete"
+        );
+
+        let flu_partial_ok = evaluate_immunization_schedule_with_profile(
+            "p-old",
+            Some(older_birth),
+            NaiveDate::from_ymd_opt(2026, 6, 1).unwrap(),
+            &[sample_imm(
+                "fo2",
+                "Influenza",
+                Some("140"),
+                "2025-10",
+                None,
+                None,
+            )],
+            ScheduleProfile::VePaiSvpp,
+        );
+        assert_eq!(
+            flu_partial_ok
+                .series
+                .iter()
+                .find(|s| s.antigen == "influenza")
+                .unwrap()
+                .status,
+            "complete"
+        );
+
+        // Rotavirus aged out + live 28d spacing under ve_pai_svpp
+        let ve_live_rota = evaluate_immunization_schedule_with_profile(
+            "p-ve-live",
+            Some(birth),
+            eval_on,
+            &[
+                sample_imm("l1", "SRP", Some("03"), "2026-01-10", None, None),
+                sample_imm("l2", "Varicela", Some("21"), "2026-01-24", None, None),
+            ],
+            ScheduleProfile::VePaiSvpp,
+        );
+        assert_eq!(
+            ve_live_rota
+                .series
+                .iter()
+                .find(|s| s.antigen == "rotavirus")
+                .unwrap()
+                .status,
+            "aged_out"
+        );
+        assert!(
+            ve_live_rota
+                .signals
+                .iter()
+                .any(|s| s.code == "live_vaccine_28d_spacing")
+        );
     }
 }

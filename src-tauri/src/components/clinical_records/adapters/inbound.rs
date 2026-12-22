@@ -84,6 +84,18 @@ pub struct PerinatalProfileRequest {
 pub struct LocalGrowthRequest {
     pub patient_id: String,
     pub indicator: super::super::analytics::GrowthIndicator,
+    #[serde(default)]
+    pub include_reference_bands: bool,
+    #[serde(default)]
+    pub reference_code: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LocalImmunizationScheduleRequest {
+    pub patient_id: String,
+    #[serde(default)]
+    pub schedule_profile: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -416,7 +428,13 @@ pub fn clinical_compute_local_growth(
     request: LocalGrowthRequest,
 ) -> std::result::Result<super::super::analytics::GrowthResponseDto, ClinicalError> {
     with(&connection, |records| {
-        super::super::who_lms::compute_local_growth(records, &request.patient_id, request.indicator)
+        super::super::who_lms::compute_local_growth_with_options(
+            records,
+            &request.patient_id,
+            request.indicator,
+            request.include_reference_bands,
+            request.reference_code.as_deref(),
+        )
     })
 }
 
@@ -433,7 +451,7 @@ pub fn clinical_compute_local_pediatric_vitals(
 #[tauri::command]
 pub fn clinical_evaluate_local_immunization_schedule(
     connection: State<Mutex<Connection>>,
-    request: PatientIdRequest,
+    request: LocalImmunizationScheduleRequest,
 ) -> std::result::Result<
     super::super::immunization_rules::ImmunizationScheduleEvaluationResponseDto,
     ClinicalError,
@@ -443,6 +461,7 @@ pub fn clinical_evaluate_local_immunization_schedule(
             records,
             &request.patient_id,
             chrono::Utc::now().date_naive(),
+            request.schedule_profile.as_deref(),
         )
     })
 }

@@ -13,12 +13,19 @@ import {
   type UpdateParentGuidanceDraftInput,
 } from "../../shared/api/clinical-documents";
 import { formatDocumentError } from "./document-helpers";
-import { formatClinicalKnownDate } from "./record-helpers";
+import {
+  ageDaysOn,
+  PARENT_GUIDANCE_PRESETS,
+  recommendedGuidancePresetId,
+  type ParentGuidancePreset,
+} from "./pediatric-helpers";
+import { formatClinicalKnownDate, localTodayIso } from "./record-helpers";
 import Select from "../../components/primitives/Select";
 
 interface Props {
   open: boolean;
   patientId: string;
+  birthDate?: string | null;
   zone: string;
   mode: "create" | "edit";
   editingView?: ClinicalDocumentView | null;
@@ -38,6 +45,7 @@ function optTrim(value: string): string | null {
 export default function ClinicalParentGuidanceEditorModal({
   open,
   patientId,
+  birthDate = null,
   zone,
   mode,
   editingView,
@@ -61,6 +69,10 @@ export default function ClinicalParentGuidanceEditorModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const ageDays = ageDaysOn(birthDate, localTodayIso());
+  const [selectedPresetId, setSelectedPresetId] = useState<ParentGuidancePreset["id"]>(() =>
+    recommendedGuidancePresetId(ageDays),
+  );
 
   const safetyRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
@@ -89,6 +101,7 @@ export default function ClinicalParentGuidanceEditorModal({
     setInvalidField(null);
     setSaving(false);
     setConfirmDiscard(false);
+    setSelectedPresetId(recommendedGuidancePresetId(ageDays));
     if (sourceDoc) {
       setAppointmentId(sourceDoc.appointmentId ?? "");
       setEncounterId(sourceDoc.encounterId ?? "");
@@ -237,6 +250,56 @@ export default function ClinicalParentGuidanceEditorModal({
             <WarningCircle size={16} aria-hidden="true" /> {error}
           </p>
         )}
+
+        <fieldset className="specialty-modules-group">
+          <legend>Plantillas sugeridas por edad (inserción manual editable)</legend>
+          <div className="clinical-editor-grid">
+            <div className="field">
+              <label htmlFor={`${formId}-preset`}>Grupo de edad</label>
+              <Select
+                id={`${formId}-preset`}
+                value={selectedPresetId}
+                onChange={(e) =>
+                  setSelectedPresetId(e.target.value as ParentGuidancePreset["id"])
+                }
+              >
+                {PARENT_GUIDANCE_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label} ({preset.ageRange})
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="field">
+              <span>Acción</span>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() => {
+                  const preset = PARENT_GUIDANCE_PRESETS.find(
+                    (p) => p.id === selectedPresetId,
+                  );
+                  if (!preset) return;
+                  const append = (prev: string, next: string, max: number) =>
+                    (prev.trim() ? `${prev.trim()}\n${next}` : next).slice(0, max);
+                  setSafetyNettingNotes((prev) =>
+                    append(prev, preset.safetyNettingNotes, 2000),
+                  );
+                  setAnticipatoryGuidanceNotes((prev) =>
+                    append(prev, preset.anticipatoryGuidanceNotes, 2000),
+                  );
+                  setGeneralInstructions((prev) =>
+                    append(prev, preset.generalInstructions, 1000),
+                  );
+                  if (invalidField === "safetyNettingNotes") setInvalidField(null);
+                }}
+              >
+                <BookOpenText size={14} aria-hidden="true" />
+                Insertar plantilla editable
+              </button>
+            </div>
+          </div>
+        </fieldset>
 
         <div className="field">
           <label htmlFor={`${formId}-safety`}>Signos de alarma (cuándo acudir de inmediato)</label>

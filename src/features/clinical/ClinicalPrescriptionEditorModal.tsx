@@ -10,13 +10,18 @@ import {
 import { Plus, Trash, Warning, WarningCircle } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
-import type { EncounterState, EntityView as ClinicalEntityView } from "../../shared/api/clinical";
+import type {
+  EncounterState,
+  EntityView as ClinicalEntityView,
+  MeasurementState,
+} from "../../shared/api/clinical";
 import {
   createPrescriptionDraft,
   updatePrescriptionDraft,
   type ClinicalDocumentState,
   type ClinicalDocumentView,
   type DocumentDraftSaved,
+  type DoseBasisMode,
   type DraftBaseInput,
   type PrescriptionItemInput,
   type PrescriptionScheduleKind,
@@ -28,7 +33,9 @@ import { ClinicalPediatricDosingCalcFieldset } from "./ClinicalPediatricDosingCa
 import { extractPlannedAnalgesicQuery, formatDocumentError } from "./document-helpers";
 import {
   ageMonthsOn,
+  extractLatestValidWeight,
   pediatricAgeSafetyNotices,
+  weightStalenessNotice,
 } from "./pediatric-dosing-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
 import Select from "../../components/primitives/Select";
@@ -44,6 +51,7 @@ interface Props {
   initialAppointmentId?: string | null;
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  measurements?: ClinicalEntityView<MeasurementState>[];
   dentistryModuleActive?: boolean;
   onClose: () => void;
   onSaved: (saved: DocumentDraftSaved, message: string) => void;
@@ -62,6 +70,7 @@ interface RxRowDraft {
   itemNotes: string;
   weightKgBasis: string;
   mgPerKgBasis: string;
+  doseBasisMode: DoseBasisMode;
   scheduleKind: PrescriptionScheduleKind;
   conditionText: string;
   bottlesCount: string;
@@ -73,7 +82,7 @@ interface RxRowDraft {
   calcAdultMaxMg: string;
 }
 
-function emptyRow(key: string): RxRowDraft {
+function emptyRow(key: string, defaultWeightKg = ""): RxRowDraft {
   return {
     key,
     medicationName: "",
@@ -85,8 +94,9 @@ function emptyRow(key: string): RxRowDraft {
     duration: "",
     quantity: "",
     itemNotes: "",
-    weightKgBasis: "",
+    weightKgBasis: defaultWeightKg,
     mgPerKgBasis: "",
+    doseBasisMode: "per_day",
     scheduleKind: "fixed",
     conditionText: "",
     bottlesCount: "",
@@ -99,9 +109,12 @@ function emptyRow(key: string): RxRowDraft {
   };
 }
 
-function fromStateRows(doc: ClinicalDocumentState | null | undefined): RxRowDraft[] {
+function fromStateRows(
+  doc: ClinicalDocumentState | null | undefined,
+  defaultWeightKg = "",
+): RxRowDraft[] {
   if (!doc || doc.prescriptionItems.length === 0) {
-    return [emptyRow("row-0")];
+    return [emptyRow("row-0", defaultWeightKg)];
   }
   return doc.prescriptionItems.map((item, idx) => ({
     key: item.id || `row-${idx}`,
@@ -116,6 +129,7 @@ function fromStateRows(doc: ClinicalDocumentState | null | undefined): RxRowDraf
     itemNotes: item.itemNotes ?? "",
     weightKgBasis: item.weightKgBasis ?? "",
     mgPerKgBasis: item.mgPerKgBasis ?? "",
+    doseBasisMode: item.doseBasisMode ?? "per_day",
     scheduleKind: item.scheduleKind ?? "fixed",
     conditionText: item.conditionText ?? "",
     bottlesCount: item.bottlesCount ? String(item.bottlesCount) : "",
@@ -148,6 +162,7 @@ function toPayloadItems(rows: RxRowDraft[]): PrescriptionItemInput[] {
       itemNotes: optTrim(row.itemNotes),
       weightKgBasis: optTrim(row.weightKgBasis),
       mgPerKgBasis: optTrim(row.mgPerKgBasis),
+      doseBasisMode: row.doseBasisMode,
       scheduleKind: row.scheduleKind,
       conditionText:
         row.scheduleKind === "conditional" ? optTrim(row.conditionText) : null,
@@ -176,15 +191,30 @@ export default function ClinicalPrescriptionEditorModal({
   initialAppointmentId,
   appointments,
   encounters,
+  measurements = [],
   dentistryModuleActive = false,
   onClose,
   onSaved,
 }: Props) {
   const formId = useId();
+  const todayCivil = civilToday(zone);
   const patientAgeMonths = useMemo(
-    () => ageMonthsOn(birthDate, civilToday(zone)),
-    [birthDate, zone],
+    () => ageMonthsOn(birthDate, todayCivil),
+    [birthDate, todayCivil],
   );
+  const latestWeight = useMemo(() => {
+    const snap = extractLatestValidWeight(measurements);
+    if (!snap) return null;
+    return {
+      ...snap,
+      stalenessNotice: weightStalenessNotice(
+        snap.measuredAt,
+        todayCivil,
+        patientAgeMonths,
+      ),
+    };
+  }, [measurements, todayCivil, patientAgeMonths]);
+  const defaultWeightForNew = mode === "create" && !prefillFrom ? latestWeight?.valueKg ?? "" : "";
   const busyRef = useRef(false);
   const dirtyNoticeId = `${formId}-dirty-notice`;
   const discardBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -192,7 +222,7 @@ export default function ClinicalPrescriptionEditorModal({
 
   const sourceDoc = mode === "edit" ? editingView?.visible ?? null : prefillFrom ?? null;
 
-  const [rows, setRows] = useState<RxRowDraft[]>(() => fromStateRows(sourceDoc));
+  const [rows, setRows] = useState<RxRowDraft[]>(() => fromStateRows(sourceDoc, defaultWeightForNew));
   const [generalInstructions, setGeneralInstructions] = useState(
     sourceDoc?.generalInstructions ?? "",
   );
@@ -216,19 +246,19 @@ export default function ClinicalPrescriptionEditorModal({
   const initialSnapshot = useMemo(
     () =>
       JSON.stringify({
-        rows: fromStateRows(sourceDoc).map(({ key: _k, ...rest }) => rest),
+        rows: fromStateRows(sourceDoc, defaultWeightForNew).map(({ key: _k, ...rest }) => rest),
         generalInstructions: sourceDoc?.generalInstructions ?? "",
         safetyNettingNotes: sourceDoc?.safetyNettingNotes ?? "",
         anticipatoryGuidanceNotes: sourceDoc?.anticipatoryGuidanceNotes ?? "",
         appointmentId: sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
         encounterId: sourceDoc?.encounterId ?? "",
       }),
-    [sourceDoc, initialAppointmentId],
+    [sourceDoc, initialAppointmentId, defaultWeightForNew],
   );
 
   useEffect(() => {
     if (!open) return;
-    setRows(fromStateRows(sourceDoc));
+    setRows(fromStateRows(sourceDoc, defaultWeightForNew));
     setGeneralInstructions(sourceDoc?.generalInstructions ?? "");
     setSafetyNettingNotes(sourceDoc?.safetyNettingNotes ?? "");
     setAnticipatoryGuidanceNotes(sourceDoc?.anticipatoryGuidanceNotes ?? "");
@@ -239,7 +269,7 @@ export default function ClinicalPrescriptionEditorModal({
     setSubmitError(null);
     setSubmitting(false);
     setConfirmDiscard(false);
-  }, [open, sourceDoc, initialAppointmentId]);
+  }, [open, sourceDoc, initialAppointmentId, defaultWeightForNew]);
 
   const currentSnapshot = JSON.stringify({
     rows: rows.map(({ key: _k, ...rest }) => rest),
@@ -315,7 +345,7 @@ export default function ClinicalPrescriptionEditorModal({
   function addRow() {
     setConfirmDiscard(false);
     const key = `added-${nextKeyRef.current++}`;
-    setRows((prev) => [...prev, emptyRow(key)]);
+    setRows((prev) => [...prev, emptyRow(key, defaultWeightForNew)]);
   }
 
   function removeRow(idx: number) {
@@ -711,6 +741,8 @@ export default function ClinicalPrescriptionEditorModal({
                     idx={idx}
                     row={row}
                     patientAgeMonths={patientAgeMonths}
+                    latestWeight={latestWeight}
+                    zone={zone}
                     onUpdate={(patch) => updateRow(idx, patch)}
                   />
                 </details>

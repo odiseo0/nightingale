@@ -6,6 +6,8 @@ export interface ProfileState {
   birthDate: string | null;
   phoneCode: string | null;
   phone: string | null;
+  homeAddress: string | null;
+  medicalRecordNumber: string | null;
   identificationBasis: string | null;
   completionStatus: string;
   status: string;
@@ -46,6 +48,7 @@ export interface RelationshipState {
   contactPersonId: string;
   relationshipKind: string;
   isResponsibleContact: boolean;
+  representationStatus?: "unverified" | "verified" | string;
   validFrom: string;
   validUntil: string | null;
   status: string;
@@ -92,6 +95,7 @@ export const updatePatientProfile = (request: {
     birthDate?: string | null;
     phoneCode?: string | null;
     phone?: string | null;
+    homeAddress?: string | null;
     identificationBasis?: string | null;
   };
 }) => invoke<PatientMutationResult>("patients_update_patient_profile", { request });
@@ -130,6 +134,7 @@ export const registerPatient = (request: {
   birthDate?: string;
   phoneCode?: string;
   phone?: string;
+  homeAddress?: string;
   identificationBasis?: string;
   identifiers?: { id: string; issuingCountry?: string; documentType: string; documentNumber: string }[];
 }) => invoke<PatientMutationResult>("patients_register_patient", { request });

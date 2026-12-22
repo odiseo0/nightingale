@@ -58,6 +58,8 @@ pub struct GrowthPointDto {
     pub age_days: i64,
     #[serde(default)]
     pub corrected_age_days: Option<i64>,
+    #[serde(default)]
+    pub postmenstrual_weeks: Option<String>,
     pub x_value: String,
     pub x_unit: String,
     /// Optional reference data: absence and null stay distinguishable from a
@@ -74,6 +76,25 @@ pub struct GrowthPointDto {
     pub reference_code: Option<String>,
     pub source_measurement_id: String,
     pub source_version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GrowthReferenceBandPointDto {
+    pub x_value: String,
+    pub x_unit: String,
+    pub p3: String,
+    pub p15: String,
+    pub p50: String,
+    pub p85: String,
+    pub p97: String,
+    pub sd_neg3: String,
+    pub sd_neg2: String,
+    pub sd_neg1: String,
+    pub sd0: String,
+    pub sd_pos1: String,
+    pub sd_pos2: String,
+    pub sd_pos3: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +124,8 @@ pub struct GrowthResponseDto {
     pub velocity_g_per_day: Option<String>,
     #[serde(default)]
     pub signals: Vec<GrowthSignalDto>,
+    #[serde(default)]
+    pub reference_bands: Vec<GrowthReferenceBandPointDto>,
     pub points: Vec<GrowthPointDto>,
 }
 
@@ -129,6 +152,8 @@ pub struct PediatricBpEvaluationDto {
     #[serde(default)]
     pub diastolic_mmhg: Option<String>,
     #[serde(default)]
+    pub map_mmhg: Option<String>,
+    #[serde(default)]
     pub height_percentile_used: Option<String>,
     #[serde(default)]
     pub p90_sbp: Option<String>,
@@ -138,6 +163,14 @@ pub struct PediatricBpEvaluationDto {
     pub p95_sbp: Option<String>,
     #[serde(default)]
     pub p95_dbp: Option<String>,
+    #[serde(default)]
+    pub reference_source: Option<String>,
+    #[serde(default)]
+    pub hypotension_threshold_sbp: Option<String>,
+    #[serde(default)]
+    pub hypotension_signal: bool,
+    #[serde(default)]
+    pub orientative_range_summary: Option<String>,
     pub category: String,
     pub severity: String,
     pub message: String,

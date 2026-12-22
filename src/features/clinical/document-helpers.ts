@@ -14,6 +14,7 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   diagnostic_order: "Orden de diagnóstico",
   parent_guidance: "Guía para padres y signos de alarma",
   informed_consent: "Consentimiento informado",
+  vaccination_certificate: "Certificado de vacunación",
 };
 
 export const DOCUMENT_TYPE_SHORT_LABELS: Record<DocumentType, string> = {
@@ -21,6 +22,7 @@ export const DOCUMENT_TYPE_SHORT_LABELS: Record<DocumentType, string> = {
   diagnostic_order: "Orden",
   parent_guidance: "Guía padres",
   informed_consent: "Consentimiento",
+  vaccination_certificate: "Cert. vacunación",
 };
 
 export interface DocumentStatusMeta {
@@ -58,10 +60,14 @@ export const COPY_KIND_LABELS: Record<CopyKind, string> = {
   diagnostic_order: "Orden de diagnóstico",
   parent_guidance: "Guía para padres",
   informed_consent: "Copia de consentimiento informado",
+  vaccination_certificate: "Certificado privado de vacunación",
 };
 
 export function canShareDocumentInHub(documentType: DocumentType): boolean {
-  return documentType !== "informed_consent";
+  return (
+    documentType !== "informed_consent" &&
+    documentType !== "vaccination_certificate"
+  );
 }
 
 export const ARTIFACT_STATUS_LABELS: Record<ArtifactStatus, string> = {
@@ -82,6 +88,15 @@ export function itemCountOf(doc: ClinicalDocumentState): number {
 }
 
 export function itemSummaryLabel(doc: ClinicalDocumentState): string {
+  if (doc.documentType === "vaccination_certificate") {
+    const doseCount = doc.vaccinationSnapshot?.doses.length ?? null;
+    if (doseCount !== null) {
+      return doseCount === 1 ? "1 dosis certificada" : `${doseCount} dosis certificadas`;
+    }
+    return doc.scheduleProfile === "cdc_cdsi"
+      ? "Esquema CDC CDSi"
+      : "Esquema PAI Venezuela / SVPP";
+  }
   if (doc.documentType === "informed_consent") {
     return doc.procedureName?.trim() || "Consentimiento privado";
   }
@@ -108,6 +123,7 @@ export function documentTitleOf(doc: ClinicalDocumentState): string {
   if (doc.documentType === "prescription") return "Borrador de récipe";
   if (doc.documentType === "parent_guidance") return "Borrador de guía para padres";
   if (doc.documentType === "informed_consent") return "Borrador de consentimiento";
+  if (doc.documentType === "vaccination_certificate") return "Borrador de certificado vacunal";
   return "Borrador de orden";
 }
 

@@ -1,25 +1,40 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { CircleNotch, IdentificationCard, PencilSimple, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import Select from "../../components/primitives/Select";
 import {
   getRemoteProfileHistory,
+  listMeasurementViews,
+  recordMeasurement,
   setPerinatalProfile,
   setSexAtBirth,
+  visibleClinical,
+  type BloodTypeRh,
   type ClinicalProfileState,
+  type DeliveryMode,
   type EntityView,
+  type MeasurementState,
   type SexAtBirth,
   type SourceType,
 } from "../../shared/api/clinical";
+import { safeDay0MeasuredAtIso } from "./pediatric-helpers";
+import {
+  ClinicalPerinatalModalFields,
+  validatePerinatalDraft,
+  type PerinatalDraftValues,
+  type PerinatalFieldErrors,
+} from "./ClinicalPerinatalModalFields";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
+  BLOOD_TYPE_RH_LABELS,
+  DELIVERY_MODE_LABELS,
   formatClinicalAge,
   formatClinicalKnownDate,
   localTodayIso,
   SEX_AT_BIRTH_LABELS,
   SOURCE_TYPE_LABELS,
 } from "./record-helpers";
-import Select from "../../components/primitives/Select";
 
 interface Props {
   patientId: string;
@@ -27,6 +42,7 @@ interface Props {
   identityLine?: string;
   zone: string;
   writable: boolean;
+  canWriteMeasurements?: boolean;
   profile: ClinicalProfileState | null;
   profileView: EntityView<ClinicalProfileState> | null;
   error: string | null;
@@ -35,11 +51,50 @@ interface Props {
   sectionDomId?: string;
 }
 
-/** T21 · Perfil clínico (sexo al nacer, edad calculada, fuente e historial remoto). */
+const EMPTY_PERINATAL: PerinatalDraftValues = {
+  gaWeeks: "",
+  gaDays: "",
+  birthWeightG: "",
+  birthLengthCm: "",
+  birthHeadCircumferenceCm: "",
+  deliveryMode: "",
+  apgar1min: "",
+  apgar5min: "",
+  bloodTypeRh: "",
+  prenatalVisitsCount: "",
+  nicuStayDays: "",
+  neonatalJaundice: "",
+  prenatalComplicationsNote: "",
+  perinatalComplicationsNote: "",
+};
+
+function perinatalFromProfile(p: ClinicalProfileState | null): PerinatalDraftValues {
+  if (!p) return { ...EMPTY_PERINATAL };
+  return {
+    gaWeeks: p.gestationalAgeWeeks != null ? String(p.gestationalAgeWeeks) : "",
+    gaDays: p.gestationalAgeDays != null ? String(p.gestationalAgeDays) : "",
+    birthWeightG: p.birthWeightG != null ? String(p.birthWeightG) : "",
+    birthLengthCm: p.birthLengthCm ?? "",
+    birthHeadCircumferenceCm: p.birthHeadCircumferenceCm ?? "",
+    deliveryMode: (p.deliveryMode ?? "") as "" | DeliveryMode,
+    apgar1min: p.apgar1min != null ? String(p.apgar1min) : "",
+    apgar5min: p.apgar5min != null ? String(p.apgar5min) : "",
+    bloodTypeRh: (p.bloodTypeRh ?? "") as "" | BloodTypeRh,
+    prenatalVisitsCount: p.prenatalVisitsCount != null ? String(p.prenatalVisitsCount) : "",
+    nicuStayDays: p.nicuStayDays != null ? String(p.nicuStayDays) : "",
+    neonatalJaundice:
+      p.neonatalJaundice === true ? "yes" : p.neonatalJaundice === false ? "no" : "",
+    prenatalComplicationsNote: p.prenatalComplicationsNote ?? "",
+    perinatalComplicationsNote: p.perinatalComplicationsNote ?? "",
+  };
+}
+
+/** T21/T07 · Perfil clínico (sexo al nacer, historia perinatal completa y opt-in Día 0 sin duplicación). */
 export default function ClinicalProfileSection({
   patientId,
   zone,
   writable,
+  canWriteMeasurements = false,
   profile,
   profileView,
   error,
@@ -49,17 +104,13 @@ export default function ClinicalProfileSection({
 }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [sex, setSex] = useState<string>("");
-  const [gaWeeks, setGaWeeks] = useState<string>("");
-  const [gaDays, setGaDays] = useState<string>("");
-  const [birthWeightG, setBirthWeightG] = useState<string>("");
+  const [perinatal, setPerinatal] = useState<PerinatalDraftValues>({ ...EMPTY_PERINATAL });
   const [source, setSource] = useState<SourceType>("unknown");
+  const [recordDay0Measurements, setRecordDay0Measurements] = useState(false);
+  const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{
-    weeks?: string;
-    days?: string;
-    weight?: string;
-  }>({});
+  const [fieldErrors, setFieldErrors] = useState<PerinatalFieldErrors>({});
   const busyRef = useRef(false);
   const activePatientIdRef = useRef(patientId);
   activePatientIdRef.current = patientId;
@@ -79,72 +130,83 @@ export default function ClinicalProfileSection({
     setHistoryError(null);
     setSaveError(null);
     setFieldErrors({});
+    setRecordDay0Measurements(false);
+    setCompletedSteps(new Set());
   }, [patientId]);
 
   const todayIso = localTodayIso();
-  const ageText = profile
-    ? formatClinicalAge(profile.birthDate, profile.ageYears, todayIso)
-    : "";
+  const ageText = profile ? formatClinicalAge(profile.birthDate, profile.ageYears, todayIso) : "";
   const hasProfileRecord = Boolean(
     profile &&
       (profile.sexAtBirth ||
         profile.gestationalAgeWeeks != null ||
         profile.birthWeightG != null ||
+        profile.deliveryMode != null ||
+        profile.birthLengthCm != null ||
+        profile.birthHeadCircumferenceCm != null ||
+        profile.apgar1min != null ||
+        profile.apgar5min != null ||
+        profile.bloodTypeRh != null ||
         profile.version > 0),
   );
 
   function openEditModal() {
     setSex(profile?.sexAtBirth ?? "");
-    setGaWeeks(
-      profile?.gestationalAgeWeeks != null ? String(profile.gestationalAgeWeeks) : "",
-    );
-    setGaDays(
-      profile?.gestationalAgeDays != null ? String(profile.gestationalAgeDays) : "",
-    );
-    setBirthWeightG(profile?.birthWeightG != null ? String(profile.birthWeightG) : "");
+    setPerinatal(perinatalFromProfile(profile));
     setSource(profile?.sourceType ?? "unknown");
+    setRecordDay0Measurements(false);
+    setCompletedSteps(new Set());
     setSaveError(null);
     setFieldErrors({});
     setModalOpen(true);
   }
 
+  function updatePerinatal(patch: Partial<PerinatalDraftValues>) {
+    setPerinatal((prev) => ({ ...prev, ...patch }));
+    if (Object.keys(fieldErrors).length > 0) setFieldErrors({});
+  }
+
+  const hasBirthAnthro = Boolean(
+    perinatal.birthWeightG.trim() ||
+      perinatal.birthLengthCm.trim() ||
+      perinatal.birthHeadCircumferenceCm.trim(),
+  );
+  const showDay0OptIn = canWriteMeasurements && Boolean(profile?.birthDate) && hasBirthAnthro;
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!writable || busyRef.current) return;
 
-    const weeksVal = gaWeeks.trim() ? Number(gaWeeks.trim()) : null;
-    const daysVal = gaDays.trim() ? Number(gaDays.trim()) : null;
-    const weightVal = birthWeightG.trim() ? Number(birthWeightG.trim()) : null;
-
-    const nextFieldErrors: { weeks?: string; days?: string; weight?: string } = {};
-    if (
-      weeksVal !== null &&
-      (!Number.isInteger(weeksVal) || weeksVal < 22 || weeksVal > 44)
-    ) {
-      nextFieldErrors.weeks = "Las semanas de gestación deben ser un entero entre 22 y 44.";
-    }
-    if (daysVal !== null && (!Number.isInteger(daysVal) || daysVal < 0 || daysVal > 6)) {
-      nextFieldErrors.days = "Los días de gestación deben ser un entero entre 0 y 6.";
-    } else if (daysVal !== null && weeksVal === null) {
-      nextFieldErrors.days = "Los días de edad gestacional requieren indicar semanas.";
-    }
-    if (
-      weightVal !== null &&
-      (!Number.isInteger(weightVal) || weightVal < 200 || weightVal > 7000)
-    ) {
-      nextFieldErrors.weight = "El peso al nacer debe estar entre 200 y 7000 g.";
-    }
-
-    if (nextFieldErrors.weeks || nextFieldErrors.days || nextFieldErrors.weight) {
-      setFieldErrors(nextFieldErrors);
-      if (nextFieldErrors.weeks) weeksRef.current?.focus();
-      else if (nextFieldErrors.days) daysRef.current?.focus();
-      else if (nextFieldErrors.weight) weightRef.current?.focus();
+    const validation = validatePerinatalDraft(perinatal);
+    if (!validation.ok) {
+      setFieldErrors(validation.errors);
+      if (validation.errors.weeks) weeksRef.current?.focus();
+      else if (validation.errors.days) daysRef.current?.focus();
+      else if (validation.errors.weight) weightRef.current?.focus();
+      else if (validation.errors.birthLength) document.getElementById("perinatal-birth-length")?.focus();
+      else if (validation.errors.birthHc) document.getElementById("perinatal-birth-hc")?.focus();
+      else if (validation.errors.apgar1) document.getElementById("perinatal-apgar1")?.focus();
+      else if (validation.errors.apgar5) document.getElementById("perinatal-apgar5")?.focus();
+      else if (validation.errors.prenatalVisits) document.getElementById("perinatal-prenatal-visits")?.focus();
+      else if (validation.errors.nicuDays) document.getElementById("perinatal-nicu")?.focus();
       return;
     }
     setFieldErrors({});
+    const {
+      weeksVal,
+      daysVal,
+      weightVal,
+      lengthStr,
+      hcStr,
+      apgar1Val,
+      apgar5Val,
+      prenatalVal,
+      nicuVal,
+      jaundiceVal,
+    } = validation.parsed;
 
-    let sexSaved = false;
+    const nextDone = new Set(completedSteps);
+    let sexSaved = nextDone.has("sex");
     busyRef.current = true;
     setSaving(true);
     setSaveError(null);
@@ -155,56 +217,123 @@ export default function ClinicalProfileSection({
         (profile?.sexAtBirth ?? null) !== nextSex ||
         (nextSex !== null && (profile?.sourceType ?? "unknown") !== source);
 
-      if (sexChanged) {
+      if (sexChanged && !nextDone.has("sex")) {
         const res = await setSexAtBirth(
-          {
-            patientId,
-            sex: nextSex,
-            source,
-            asOf: todayIso,
-          },
+          { patientId, sex: nextSex, source, asOf: todayIso },
           currentBase,
         );
         sexSaved = true;
+        nextDone.add("sex");
+        setCompletedSteps(new Set(nextDone));
         if (typeof res === "object" && "saved" in res) {
           currentBase = { operationId: res.saved.operationId };
         }
       }
 
-      const hasPerinatalValues =
-        weeksVal !== null ||
-        daysVal !== null ||
-        weightVal !== null ||
-        profile?.gestationalAgeWeeks != null ||
-        profile?.gestationalAgeDays != null ||
-        profile?.birthWeightG != null;
+      const normNote = (v: string | null | undefined) => (v ?? "").trim() || null;
+      const normDec = (v: string | null | undefined) => {
+        const clean = (v ?? "").trim().replace(",", ".");
+        if (!clean) return null;
+        const n = Number(clean);
+        return Number.isFinite(n) ? n : clean;
+      };
       const perinatalChanged =
         (profile?.gestationalAgeWeeks ?? null) !== weeksVal ||
         (profile?.gestationalAgeDays ?? null) !== daysVal ||
         (profile?.birthWeightG ?? null) !== weightVal ||
-        (hasPerinatalValues && (profile?.sourceType ?? "unknown") !== source);
+        (profile?.deliveryMode ?? null) !== (perinatal.deliveryMode || null) ||
+        (profile?.apgar1min ?? null) !== apgar1Val ||
+        (profile?.apgar5min ?? null) !== apgar5Val ||
+        normDec(profile?.birthLengthCm) !== normDec(lengthStr) ||
+        normDec(profile?.birthHeadCircumferenceCm) !== normDec(hcStr) ||
+        (profile?.bloodTypeRh ?? null) !== (perinatal.bloodTypeRh || null) ||
+        (profile?.prenatalVisitsCount ?? null) !== prenatalVal ||
+        normNote(profile?.prenatalComplicationsNote) !== normNote(perinatal.prenatalComplicationsNote) ||
+        normNote(profile?.perinatalComplicationsNote) !== normNote(perinatal.perinatalComplicationsNote) ||
+        (profile?.nicuStayDays ?? null) !== nicuVal ||
+        (profile?.neonatalJaundice ?? null) !== jaundiceVal ||
+        (hasBirthAnthro && (profile?.sourceType ?? "unknown") !== source);
 
-      if (perinatalChanged) {
+      if (perinatalChanged && !nextDone.has("perinatal")) {
         await setPerinatalProfile(
           {
             patientId,
             gestationalAgeWeeks: weeksVal,
             gestationalAgeDays: daysVal,
             birthWeightG: weightVal,
+            deliveryMode: perinatal.deliveryMode || null,
+            apgar1min: apgar1Val,
+            apgar5min: apgar5Val,
+            birthLengthCm: lengthStr,
+            birthHeadCircumferenceCm: hcStr,
+            bloodTypeRh: perinatal.bloodTypeRh || null,
+            prenatalVisitsCount: prenatalVal,
+            prenatalComplicationsNote: perinatal.prenatalComplicationsNote.trim() || null,
+            perinatalComplicationsNote: perinatal.perinatalComplicationsNote.trim() || null,
+            nicuStayDays: nicuVal,
+            neonatalJaundice: jaundiceVal,
             source,
             asOf: todayIso,
           },
           currentBase,
         );
+        nextDone.add("perinatal");
+        setCompletedSteps(new Set(nextDone));
+      }
+
+      // Explicit Day-0 opt-in ONLY when user checks the box (never automatic).
+      if (recordDay0Measurements && showDay0OptIn && profile?.birthDate) {
+        const birthDay = profile.birthDate.slice(0, 10);
+        const day0Iso = safeDay0MeasuredAtIso(birthDay);
+        const captured = new Date().toISOString();
+        const existingViews = (await listMeasurementViews(patientId)) as EntityView<MeasurementState>[];
+        const existingDay0Kinds = new Set<string>();
+        for (const view of existingViews) {
+          const st = visibleClinical(view);
+          if (st && st.recordStatus === "valid" && st.measuredAt.slice(0, 10) === birthDay) {
+            existingDay0Kinds.add(st.kind);
+          }
+        }
+        const day0Items: Array<{ stepKey: string; kind: "weight" | "length" | "head_circumference"; value: number; unit: string }> = [];
+        if (weightVal !== null && !existingDay0Kinds.has("weight")) {
+          day0Items.push({ stepKey: "day0:weight", kind: "weight", value: Number((weightVal / 1000).toFixed(3)), unit: "kg" });
+        }
+        if (lengthStr !== null && !existingDay0Kinds.has("length")) {
+          day0Items.push({ stepKey: "day0:length", kind: "length", value: Number(lengthStr), unit: "cm" });
+        }
+        if (hcStr !== null && !existingDay0Kinds.has("head_circumference")) {
+          day0Items.push({ stepKey: "day0:hc", kind: "head_circumference", value: Number(hcStr), unit: "cm" });
+        }
+        for (const item of day0Items) {
+          if (nextDone.has(item.stepKey)) continue;
+          await recordMeasurement({
+            patientId,
+            encounter: null,
+            kind: item.kind,
+            measuredAt: day0Iso,
+            capturedAtLocal: captured,
+            method: "Registro perinatal (Día 0)",
+            bodySite: null,
+            value: item.value,
+            systolicValue: null,
+            diastolicValue: null,
+            unit: item.unit,
+          });
+          nextDone.add(item.stepKey);
+          setCompletedSteps(new Set(nextDone));
+        }
       }
 
       setModalOpen(false);
       await onChanged();
     } catch (err: unknown) {
-      if (sexSaved) {
-        void onChanged();
-      }
-      setSaveError(clinicalErrorMessage(err));
+      if (sexSaved) void onChanged();
+      setCompletedSteps(new Set(nextDone));
+      const suffix =
+        nextDone.size > 0
+          ? ` Los pasos ya guardados (${nextDone.size}) se conservarán sin duplicar al reintentar.`
+          : "";
+      setSaveError(`${clinicalErrorMessage(err)}${suffix}`);
     } finally {
       busyRef.current = false;
       setSaving(false);
@@ -291,40 +420,93 @@ export default function ClinicalProfileSection({
           <dl className="clinical-entry-fields clinical-profile-fields">
             <div>
               <dt>Sexo</dt>
-              <dd>
-                {profile.sexAtBirth
-                  ? SEX_AT_BIRTH_LABELS[profile.sexAtBirth]
-                  : "Sin registrar"}
-              </dd>
+              <dd>{profile.sexAtBirth ? SEX_AT_BIRTH_LABELS[profile.sexAtBirth] : "Sin registrar"}</dd>
             </div>
             <div>
               <dt>Edad</dt>
-              <dd>{ageText || "Sin registrar"}</dd>
+              <dd className="tabular-nums">{ageText || "Sin registrar"}</dd>
             </div>
             <div>
               <dt>Fecha de nacimiento</dt>
-              <dd>
-                {profile.birthDate
-                  ? formatClinicalKnownDate(profile.birthDate, zone)
-                  : "No registrada"}
+              <dd className="tabular-nums">
+                {profile.birthDate ? formatClinicalKnownDate(profile.birthDate, zone) : "No registrada"}
               </dd>
             </div>
             {profile.birthWeightG != null && (
               <div>
                 <dt>Peso al nacer</dt>
-                <dd>{profile.birthWeightG} g</dd>
+                <dd className="tabular-nums">{profile.birthWeightG} g</dd>
+              </div>
+            )}
+            {profile.birthLengthCm != null && (
+              <div>
+                <dt>Longitud al nacer</dt>
+                <dd className="tabular-nums">{profile.birthLengthCm} cm</dd>
+              </div>
+            )}
+            {profile.birthHeadCircumferenceCm != null && (
+              <div>
+                <dt>PC al nacer</dt>
+                <dd className="tabular-nums">{profile.birthHeadCircumferenceCm} cm</dd>
               </div>
             )}
             {profile.gestationalAgeWeeks != null && (
               <div>
                 <dt>Edad gestacional</dt>
-                <dd>
+                <dd className="tabular-nums">
                   {profile.gestationalAgeWeeks}
-                  {profile.gestationalAgeDays != null
-                    ? `+${profile.gestationalAgeDays}`
-                    : ""}{" "}
-                  semanas
+                  {profile.gestationalAgeDays != null ? `+${profile.gestationalAgeDays}` : ""} semanas
                 </dd>
+              </div>
+            )}
+            {profile.deliveryMode && (
+              <div>
+                <dt>Vía del parto</dt>
+                <dd>{DELIVERY_MODE_LABELS[profile.deliveryMode]}</dd>
+              </div>
+            )}
+            {(profile.apgar1min != null || profile.apgar5min != null) && (
+              <div>
+                <dt>APGAR (1 / 5 min)</dt>
+                <dd className="tabular-nums">
+                  {profile.apgar1min ?? "—"} / {profile.apgar5min ?? "—"}
+                </dd>
+              </div>
+            )}
+            {profile.bloodTypeRh && (
+              <div>
+                <dt>Grupo y Rh</dt>
+                <dd>{BLOOD_TYPE_RH_LABELS[profile.bloodTypeRh]}</dd>
+              </div>
+            )}
+            {profile.prenatalVisitsCount != null && (
+              <div>
+                <dt>Controles prenatales</dt>
+                <dd className="tabular-nums">{profile.prenatalVisitsCount}</dd>
+              </div>
+            )}
+            {profile.nicuStayDays != null && (
+              <div>
+                <dt>Días en UCIN</dt>
+                <dd className="tabular-nums">{profile.nicuStayDays}</dd>
+              </div>
+            )}
+            {profile.neonatalJaundice != null && (
+              <div>
+                <dt>Ictericia neonatal</dt>
+                <dd>{profile.neonatalJaundice ? "Sí" : "No"}</dd>
+              </div>
+            )}
+            {profile.prenatalComplicationsNote && (
+              <div>
+                <dt>Complicaciones prenatales</dt>
+                <dd>{profile.prenatalComplicationsNote}</dd>
+              </div>
+            )}
+            {profile.perinatalComplicationsNote && (
+              <div>
+                <dt>Complicaciones perinatales</dt>
+                <dd>{profile.perinatalComplicationsNote}</dd>
               </div>
             )}
             {profile.sourceType && (
@@ -387,16 +569,12 @@ export default function ClinicalProfileSection({
           if (!saving) setModalOpen(false);
         }}
         title={hasProfileRecord ? "Editar perfil clínico" : "Registrar perfil clínico"}
-        maxWidth={540}
+        maxWidth={680}
       >
         <form className="fields" noValidate onSubmit={(e) => void handleSubmit(e)}>
           <label className="field">
             <span>Sexo</span>
-            <Select
-              name="sexAtBirth"
-              value={sex}
-              onChange={(e) => setSex(e.target.value)}
-            >
+            <Select name="sexAtBirth" value={sex} onChange={(e) => setSex(e.target.value)}>
               <option value="">Sin registrar</option>
               {(Object.entries(SEX_AT_BIRTH_LABELS) as [SexAtBirth, string][]).map(
                 ([key, label]) => (
@@ -408,105 +586,17 @@ export default function ClinicalProfileSection({
             </Select>
           </label>
 
-          <fieldset className="perinatal-fieldset" aria-describedby="perinatal-hint">
-            <legend>Datos perinatales (opcional)</legend>
-            <p id="perinatal-hint" className="small muted perinatal-hint">
-              Opcional. Rango: 22–44 semanas, 0–6 días y 200–7000 g. En prematuros (&lt; 37 semanas) permite calcular la edad corregida.
-            </p>
-            <div className="perinatal-grid">
-              <div className="field">
-                <label htmlFor="perinatal-ga-weeks">Semanas de gestación</label>
-                <input
-                  ref={weeksRef}
-                  id="perinatal-ga-weeks"
-                  type="number"
-                  inputMode="numeric"
-                  name="gestationalAgeWeeks"
-                  min={22}
-                  max={44}
-                  step={1}
-                  value={gaWeeks}
-                  aria-invalid={Boolean(fieldErrors.weeks)}
-                  aria-describedby={
-                    fieldErrors.weeks ? "perinatal-hint perinatal-ga-weeks-error" : "perinatal-hint"
-                  }
-                  onChange={(e) => {
-                    setGaWeeks(e.target.value);
-                    if (fieldErrors.weeks || fieldErrors.days) {
-                      setFieldErrors((prev) => ({ ...prev, weeks: undefined, days: undefined }));
-                    }
-                  }}
-                  placeholder="Ej. 38"
-                />
-                {fieldErrors.weeks && (
-                  <p id="perinatal-ga-weeks-error" className="field-error small" role="alert">
-                    {fieldErrors.weeks}
-                  </p>
-                )}
-              </div>
-              <div className="field">
-                <label htmlFor="perinatal-ga-days">Días</label>
-                <input
-                  ref={daysRef}
-                  id="perinatal-ga-days"
-                  type="number"
-                  inputMode="numeric"
-                  name="gestationalAgeDays"
-                  min={0}
-                  max={6}
-                  step={1}
-                  value={gaDays}
-                  aria-invalid={Boolean(fieldErrors.days)}
-                  aria-describedby={
-                    fieldErrors.days ? "perinatal-hint perinatal-ga-days-error" : "perinatal-hint"
-                  }
-                  onChange={(e) => {
-                    setGaDays(e.target.value);
-                    if (fieldErrors.days) {
-                      setFieldErrors((prev) => ({ ...prev, days: undefined }));
-                    }
-                  }}
-                  placeholder="0–6"
-                />
-                {fieldErrors.days && (
-                  <p id="perinatal-ga-days-error" className="field-error small" role="alert">
-                    {fieldErrors.days}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="field">
-              <label htmlFor="perinatal-birth-weight">Peso al nacer (g)</label>
-              <input
-                ref={weightRef}
-                id="perinatal-birth-weight"
-                type="number"
-                inputMode="numeric"
-                name="birthWeightG"
-                min={200}
-                max={7000}
-                step={1}
-                value={birthWeightG}
-                aria-invalid={Boolean(fieldErrors.weight)}
-                aria-describedby={
-                  fieldErrors.weight ? "perinatal-hint perinatal-birth-weight-error" : "perinatal-hint"
-                }
-                onChange={(e) => {
-                  setBirthWeightG(e.target.value);
-                  if (fieldErrors.weight) {
-                    setFieldErrors((prev) => ({ ...prev, weight: undefined }));
-                  }
-                }}
-                placeholder="Ej. 3250"
-              />
-              {fieldErrors.weight && (
-                <p id="perinatal-birth-weight-error" className="field-error small" role="alert">
-                  {fieldErrors.weight}
-                </p>
-              )}
-            </div>
-          </fieldset>
+          <ClinicalPerinatalModalFields
+            values={perinatal}
+            errors={fieldErrors}
+            onChange={updatePerinatal}
+            showDay0OptIn={showDay0OptIn}
+            recordDay0Measurements={recordDay0Measurements}
+            onToggleDay0={setRecordDay0Measurements}
+            weeksRef={weeksRef}
+            daysRef={daysRef}
+            weightRef={weightRef}
+          />
 
           <label className="field">
             <span>Fuente</span>

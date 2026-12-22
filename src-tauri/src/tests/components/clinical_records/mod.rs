@@ -12,6 +12,7 @@ mod medication_tests;
 mod online_tests;
 mod pediatric_dentistry_tests;
 mod pediatrics_e2e_tests;
+mod pediatrics_ve_tests;
 mod periodontogram_tests;
 mod projection_tests;
 mod reconciliation_tests;

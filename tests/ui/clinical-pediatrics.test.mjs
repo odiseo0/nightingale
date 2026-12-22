@@ -4,26 +4,45 @@ import { readFileSync } from "node:fs";
 import { readAppCss } from "./_css.mjs";
 import {
   computePediatricDosing,
+  extractLatestValidWeight,
   formatPediatricDosageInstructions,
   pediatricAgeSafetyNotices,
+  weightStalenessNotice,
 } from "../../src/features/clinical/pediatric-dosing-helpers.ts";
 import {
   ageDaysOn,
   buildGrowthChartGeometry,
+  buildPediatricEncounterPayload,
+  buildVpcdSummaryNote,
   findPediatricEncounters,
+  formatCorrectedAgeBadge,
   GROWTH_INDICATORS,
   isInfantEligibleForFirstPediatricVisit,
+  PARENT_GUIDANCE_PRESETS,
   parsePediatricEncounter,
+  recommendedGuidancePresetId,
+  resolveEncounterKind,
+  safeDay0MeasuredAtIso,
+  selectPlotPointsForReference,
   serializePediatricEncounterFields,
+  validatePediatricAdolescentDraft,
+  validatePediatricBatchMeasurements,
   validatePediatricDevelopmentDraft,
   validatePediatricScreeningDraft,
   validatePediatricVisitDraft,
+  VPCD_CONTROL_CALENDAR,
+  VPCD_MILESTONES_BY_STAGE,
   wellChildAgeStage,
 } from "../../src/features/clinical/pediatric-helpers.ts";
 import {
   localTodayIso,
   resolveRequestedSection,
 } from "../../src/features/clinical/record-helpers.ts";
+import {
+  canShareDocumentInHub,
+  documentTitleOf,
+  itemSummaryLabel,
+} from "../../src/features/clinical/document-helpers.ts";
 
 test("computes infant eligibility and preserves ongoing pediatric visits after age 1", () => {
   assert.equal(ageDaysOn("2026-10-01", "2026-12-06"), 66);
@@ -206,7 +225,9 @@ test("covers all 5 growth indicators, cm X-axis for weight_for_length, and daily
 
 test("UI audit: settings modules, perinatal profile, and growth table satisfy DESIGN.md and accessibility guards", () => {
   const settings = readFileSync("src/features/settings/AccountSettingsPage.tsx", "utf8");
-  const profile = readFileSync("src/features/clinical/ClinicalProfileSection.tsx", "utf8");
+  const profile =
+    readFileSync("src/features/clinical/ClinicalProfileSection.tsx", "utf8") +
+    readFileSync("src/features/clinical/ClinicalPerinatalModalFields.tsx", "utf8");
   const growth = readFileSync("src/features/clinical/ClinicalGrowthPanel.tsx", "utf8");
   const vitals = readFileSync("src/features/clinical/ClinicalPediatricVitalsPanel.tsx", "utf8");
   const bgModals = readFileSync("src/features/clinical/ClinicalBackgroundModals.tsx", "utf8");
@@ -223,7 +244,7 @@ test("UI audit: settings modules, perinatal profile, and growth table satisfy DE
   assert.match(profile, /aria-invalid=/);
   assert.match(growth, /role="region"/);
   assert.match(growth, /tabIndex=\{0\}/);
-  assert.match(growth, /evaluadas localmente \(OMS LMS\)/);
+  assert.match(growth, /evaluadas localmente \(OMS \/ INTERGROWTH-21st LMS\)/);
   assert.match(growth, /Longitud \/ talla \(cm\)/);
   assert.match(growth, /velocityGPerDay/);
   assert.match(growth, /pediatric-signals/);
@@ -462,4 +483,735 @@ test("2D dosing calculator: 4-step math, 0.5 ml rounding, adult ceiling, bottles
     resolveRequestedSection("pediatric", fullPerms, null, { showPediatric: false }),
     { section: "overview", denied: false },
   );
+});
+
+test("T04: corrected age badge boundaries (<37w && <=730d) and dual encounterKind + legacy marker parity", () => {
+  assert.match(
+    formatCorrectedAgeBadge("2026-06-24", 36, "2026-12-21") ?? "",
+    /Edad corregida:/,
+  );
+  // Exactly 730 days old with 36w GA -> still shown (2025 and 2026 are non-leap years)
+  assert.match(
+    formatCorrectedAgeBadge("2024-12-21", 36, "2026-12-21") ?? "",
+    /Edad corregida:/,
+  );
+  // 731 days old -> hidden
+  assert.equal(formatCorrectedAgeBadge("2024-12-20", 36, "2026-12-21"), null);
+  // Term infant (37w) -> hidden
+  assert.equal(formatCorrectedAgeBadge("2026-09-22", 37, "2026-12-21"), null);
+  // Missing GA -> hidden
+  assert.equal(formatCorrectedAgeBadge("2026-09-22", null, "2026-12-21"), null);
+
+  const baseEnc = {
+    encounterId: "enc-new-well",
+    patientId: "pat-1",
+    appointmentId: null,
+    attendingProfessionalId: "prof-1",
+    assistantUserId: null,
+    occurredAt: "2026-12-21T10:00:00Z",
+    endedAt: null,
+    capturedAtLocal: "2026-12-21T10:00:00Z",
+    reason: "Evaluación de crecimiento",
+    reasonSourceType: "professional",
+    historyPresentIllness: null,
+    findings: null,
+    assessment: "Paciente sano",
+    indications: null,
+    recordStatus: "valid",
+    correctionReason: null,
+    version: 1,
+  };
+  const wellChild = { ...baseEnc, encounterKind: "well_child" };
+  const morbidity = { ...baseEnc, encounterId: "enc-new-morb", encounterKind: "morbidity" };
+  const legacy = {
+    ...baseEnc,
+    encounterId: "enc-legacy",
+    encounterKind: null,
+    assessment: "[Control pediátrico]",
+  };
+  const general = { ...baseEnc, encounterId: "enc-gen", encounterKind: "general" };
+
+  assert.equal(resolveEncounterKind(wellChild), "well_child");
+  assert.equal(resolveEncounterKind(morbidity), "morbidity");
+  assert.equal(resolveEncounterKind(legacy), "well_child");
+  assert.equal(resolveEncounterKind(general), "general");
+
+  const found = findPediatricEncounters([
+    { accepted: { version: 1, state: wellChild }, provisional: null, operations: [] },
+    { accepted: { version: 1, state: morbidity }, provisional: null, operations: [] },
+    { accepted: { version: 1, state: legacy }, provisional: null, operations: [] },
+    { accepted: { version: 1, state: general }, provisional: null, operations: [] },
+  ]);
+  assert.equal(found.length, 3);
+
+  const recordPage = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  assert.match(recordPage, /openEncounterOrPediatric\(null\)/);
+  assert.match(recordPage, /<ClinicalPediatricVisitModal/);
+});
+
+test("C01 review fixes: gestationalAgeDays parity, wellChildAgeStage boundaries, and morbidity save", () => {
+  // 36+5 weeks, 10 days old -> totalGa = 257d, corrected = 10 - (280 - 257) = -13d, PMA = 267d = 38+1 sem
+  assert.equal(
+    formatCorrectedAgeBadge("2026-12-11", 36, "2026-12-21", 5),
+    "Edad corregida: PMA 38+1 sem (EG 36+5 sem)",
+  );
+  // 36+5 weeks, 30 days old -> corrected = 30 - 23 = 7d = 1 sem
+  assert.equal(
+    formatCorrectedAgeBadge("2026-11-21", 36, "2026-12-21", 5),
+    "Edad corregida: 1 sem (EG 36+5 sem)",
+  );
+
+  // 5 years 1 month (~1855 days) must stay Preschool, NOT jump into School-age
+  assert.equal(wellChildAgeStage(1855).stageLabel, "Preescolar (2–5 años)");
+  // 30 years (~10957 days) must report Adult, NOT Adolescent
+  assert.equal(wellChildAgeStage(10957).stageLabel, "Adulto (≥18 años)");
+
+  // Morbidity mode must not force first-visit <18 well-child guard
+  assert.equal(
+    validatePediatricVisitDraft({
+      occurredAt: "2026-12-21T10:00:00Z",
+      birthDate: null,
+      isFirstVisit: true,
+      encounterKind: "morbidity",
+      details: {
+        companion: "",
+        feeding: "",
+        development: "",
+        vaccineReview: "",
+        nextDate: "",
+        nextAction: "",
+      },
+      weightKg: "",
+      vaccineName: "",
+      vaccineDate: "",
+      canWriteMeasurements: false,
+      canWriteImmunizations: false,
+    }).ok,
+    true,
+  );
+
+  const modalSrc = readFileSync("src/features/clinical/ClinicalPediatricVisitModal.tsx", "utf8");
+  assert.doesNotMatch(modalSrc, /PEDIATRIC_MARKER/);
+  assert.match(modalSrc, /buildPediatricEncounterPayload/);
+});
+
+test("T06 & T07: dual visit payload, batch validation, HPI visible, Day-0 opt-in, and R17 physical exam defaults", () => {
+  // T06: ClinicalPediatricVisitModal stops writing PEDIATRIC_MARKER; uses structured encounterKind + informantContactId
+  const visitModal = readFileSync("src/features/clinical/ClinicalPediatricVisitModal.tsx", "utf8");
+  assert.doesNotMatch(visitModal, /PEDIATRIC_MARKER/);
+  assert.match(visitModal, /listPatientContacts/);
+  assert.match(visitModal, /validatePediatricBatchMeasurements/);
+
+  // T06: HPI visible on create in both ClinicalEditorEncounterFields and ClinicalVisitModals
+  const encFields = readFileSync("src/features/clinical/ClinicalEditorEncounterFields.tsx", "utf8");
+  assert.doesNotMatch(encFields, /\{isEditing && \(\s*<label className="field">\s*<span>\s*Historia actual/);
+  const visitModals = readFileSync("src/features/clinical/ClinicalVisitModals.tsx", "utf8");
+  assert.doesNotMatch(visitModals, /hpiOpen/);
+
+  // T07: Perinatal Day-0 opt-in defaults to false (never auto-creates duplicates)
+  const profileSrc = readFileSync("src/features/clinical/ClinicalProfileSection.tsx", "utf8");
+  assert.match(profileSrc, /useState\(false\).*Day0|const \[recordDay0Measurements, setRecordDay0Measurements\] = useState\(false\)/);
+  assert.match(profileSrc, /if \(recordDay0Measurements && showDay0OptIn && profile\?\.birthDate\)/);
+
+  // T07: R17 physical exam defaults EVERY item explicitly to not_examined
+  const examSrc = readFileSync("src/features/clinical/ClinicalPediatricPhysicalExamPanel.tsx", "utf8");
+  assert.match(examSrc, /generalAppearance: \{ status: "not_examined"/);
+  assert.match(examSrc, /anteriorFontanelleStatus: "not_examined"/);
+  assert.match(examSrc, /ortolaniBarlowStatus: "not_examined"/);
+  assert.match(examSrc, /meningealSignsStatus: "not_examined"/);
+  assert.match(examSrc, /reflexRootingStatus: "not_examined"/);
+  assert.match(examSrc, /reflexSuckingStatus: "not_examined"/);
+  assert.match(examSrc, /reflexMoroStatus: "not_examined"/);
+  assert.match(examSrc, /reflexPalmarGraspStatus: "not_examined"/);
+  assert.match(examSrc, /disabled=\{isUnexamined\}/);
+
+  // T07: All 7 antecedent categories, allergy severity, and medication category labels exist
+  const visitHelpers = readFileSync("src/features/clinical/visit-helpers.ts", "utf8");
+  for (const cat of [
+    "personal",
+    "family",
+    "perinatal",
+    "feeding_nutrition",
+    "social_biopsychosocial",
+    "gyneco_obstetric",
+    "other",
+  ]) {
+    assert.match(visitHelpers, new RegExp(`${cat}:`));
+  }
+  const recordHelpers = readFileSync("src/features/clinical/record-helpers.ts", "utf8");
+  for (const sev of ["mild", "moderate", "severe", "anaphylaxis", "unknown"]) {
+    assert.match(recordHelpers, new RegExp(`${sev}:`));
+  }
+  const careHelpers = readFileSync("src/features/clinical/care-helpers.ts", "utf8");
+  for (const mc of ["prescription", "otc", "herbal_supplement", "unknown"]) {
+    assert.match(careHelpers, new RegExp(`${mc}:`));
+  }
+
+  // T07: ClinicalPediatricSection mounts ClinicalPediatricPhysicalExamPanel
+  const pedSection = readFileSync("src/features/clinical/ClinicalPediatricSection.tsx", "utf8");
+  assert.match(pedSection, /<ClinicalPediatricPhysicalExamPanel/);
+});
+
+test("C02 review runtime checks: Day-0 TZ safety, mixed PMA/WHO axis separation, bands geometry, and batch payload", () => {
+  // 1. Newborn born today at 07:00 AM VET (11:00Z) must NOT get a future Day-0 timestamp (12:00Z)
+  assert.equal(
+    safeDay0MeasuredAtIso("2026-12-21", "2026-12-21T11:00:00.000Z"),
+    "2026-12-21T11:00:00.000Z",
+  );
+  // Historical birth date uses noon UTC safely
+  assert.equal(
+    safeDay0MeasuredAtIso("2025-05-10", "2026-12-21T11:00:00.000Z"),
+    "2025-05-10T12:00:00.000Z",
+  );
+
+  // 2. Mixed INTERGROWTH-21st Preterm + WHO 2006 series must NOT mix PMA days with corrected age days on X-axis
+  const mixed = selectPlotPointsForReference(
+    [
+      {
+        measuredAt: "2026-01-10",
+        value: "2.0",
+        ageDays: 10,
+        correctedAgeDays: -46,
+        postmenstrualWeeks: "33.4",
+        xValue: "234",
+        xUnit: "days",
+        zScore: "0.2986",
+        percentile: "61.74",
+        lengthHeightAdjustmentCm: null,
+        limitExplanation: null,
+        referenceCode: "intergrowth21_preterm",
+        sourceMeasurementId: "m1",
+        sourceVersion: 1,
+      },
+      {
+        measuredAt: "2026-03-10",
+        value: "3.4",
+        ageDays: 69,
+        correctedAgeDays: 13,
+        postmenstrualWeeks: "41.9",
+        xValue: "13",
+        xUnit: "days",
+        zScore: "-0.2000",
+        percentile: "42.07",
+        lengthHeightAdjustmentCm: null,
+        limitExplanation: null,
+        referenceCode: "who2006",
+        sourceMeasurementId: "m2",
+        sourceVersion: 1,
+      },
+    ],
+    null,
+  );
+  assert.equal(mixed.mixedReferences, true);
+  assert.equal(mixed.plotReferenceCode, "who2006");
+  assert.equal(mixed.plotPoints.length, 1);
+
+  // 3. Growth chart geometry builds all 5 band polylines (P97/P85/P50/P15/P3)
+  const bandedGeom = buildGrowthChartGeometry(
+    mixed.plotPoints,
+    720,
+    240,
+    [
+      {
+        xValue: "0",
+        xUnit: "days",
+        p3: "2.5",
+        p15: "2.9",
+        p50: "3.3",
+        p85: "3.9",
+        p97: "4.3",
+        sdNeg3: "2.1",
+        sdNeg2: "2.5",
+        sdNeg1: "2.9",
+        sd0: "3.3",
+        sdPos1: "3.9",
+        sdPos2: "4.4",
+        sdPos3: "5.0",
+      },
+      {
+        xValue: "30",
+        xUnit: "days",
+        p3: "3.4",
+        p15: "3.9",
+        p50: "4.5",
+        p85: "5.1",
+        p97: "5.6",
+        sdNeg3: "2.9",
+        sdNeg2: "3.4",
+        sdNeg1: "3.9",
+        sd0: "4.5",
+        sdPos1: "5.1",
+        sdPos2: "5.8",
+        sdPos3: "6.6",
+      },
+    ],
+  );
+  assert.ok(bandedGeom);
+  assert.equal(bandedGeom.bandLines.length, 5);
+  assert.deepEqual(
+    bandedGeom.bandLines.map((b) => b.key),
+    ["p97", "p85", "p50", "p15", "p3"],
+  );
+
+  // 4. buildPediatricEncounterPayload never emits PEDIATRIC_MARKER and preserves structured fields
+  const payload = buildPediatricEncounterPayload({
+    patientId: "019a1234-0000-7000-8000-000000000010",
+    attendingProfessionalId: "019a1234-0000-7000-8000-000000000020",
+    occurredAt: "2026-12-21T14:00:00Z",
+    capturedAtLocal: "2026-12-21T14:00:00Z",
+    encounterKind: "morbidity",
+    informantContactId: "019a1234-0000-7000-8000-000000000030",
+    reason: "Fiebre de 48 h",
+    historyPresentIllness: "Inició ayer por la tarde",
+    findings: "Orofaríngea congestiva",
+    assessment: "Faringoamigdalitis aguda",
+    indications: "Hidratación y control en 48 h",
+    iceIdeas: "Teme infección bacteriana",
+    socratesSummary: "Inicio 48 h, fiebre 38.8 °C",
+  });
+  assert.equal(payload.encounterKind, "morbidity");
+  assert.equal(payload.informantContactId, "019a1234-0000-7000-8000-000000000030");
+  assert.equal(payload.assessment, "Faringoamigdalitis aguda");
+  assert.equal(JSON.stringify(payload).includes("[Control pediátrico]"), false);
+
+  // 5. Batch somatometry validation accepts comma decimals and rejects out-of-range values
+  const okBatch = validatePediatricBatchMeasurements({
+    weightKg: "8,45",
+    heightOrLengthCm: "70,5",
+    heightMode: "length",
+    headCircumferenceCm: "44",
+    temperatureC: "38,2",
+    heartRateBpm: "120",
+    respiratoryRateRpm: "30",
+    systolicMmhg: "90",
+    diastolicMmhg: "",
+  });
+  assert.equal(okBatch.ok, true);
+  if (okBatch.ok) {
+    assert.equal(okBatch.items.length, 7);
+    assert.equal(okBatch.items.find((i) => i.kind === "weight")?.value, 8.45);
+    assert.equal(okBatch.items.find((i) => i.kind === "blood_pressure")?.diastolicValue, null);
+  }
+  const badBatch = validatePediatricBatchMeasurements({
+    weightKg: "8.4",
+    heightOrLengthCm: "10",
+    heightMode: "length",
+    headCircumferenceCm: "",
+    temperatureC: "",
+    heartRateBpm: "",
+    respiratoryRateRpm: "",
+    systolicMmhg: "",
+    diastolicMmhg: "",
+  });
+  assert.equal(badBatch.ok, false);
+
+  // 6. ARIA toggle group fix in ClinicalPediatricVisitModal (no role="radiogroup" with aria-pressed)
+  const visitModal = readFileSync("src/features/clinical/ClinicalPediatricVisitModal.tsx", "utf8");
+  assert.doesNotMatch(visitModal, /role="radiogroup"/);
+  assert.match(visitModal, /role="group" aria-label="Tipo de consulta pediátrica"/);
+});
+
+test("T08 ve_pai_svpp schedule panel, inline dose capture, and private VAC certificate invariants", () => {
+  // 1. Privacy invariant (D50): VAC and informed consents can NEVER be shared in Hub
+  assert.equal(canShareDocumentInHub("vaccination_certificate"), false);
+  assert.equal(canShareDocumentInHub("informed_consent"), false);
+  assert.equal(canShareDocumentInHub("prescription"), true);
+  assert.equal(canShareDocumentInHub("diagnostic_order"), true);
+  assert.equal(canShareDocumentInHub("parent_guidance"), true);
+
+  // 2. Title & summary helpers for draft vs issued VAC certificates
+  const baseVac = {
+    id: "doc-1",
+    accountId: "acc-1",
+    patientId: "pat-1",
+    documentType: "vaccination_certificate",
+    status: "draft",
+    appointmentId: null,
+    encounterId: null,
+    professionalId: null,
+    draftAuthorUserId: "u-1",
+    issuedByUserId: null,
+    documentNumber: null,
+    issuedAt: null,
+    issuedDate: null,
+    issuedTimeZone: null,
+    generalInstructions: null,
+    clinicalReason: null,
+    scheduleProfile: "ve_pai_svpp",
+    headerSnapshot: null,
+    professionalSnapshot: null,
+    patientSnapshot: null,
+    templateVersion: "1",
+    supersedesDocumentId: null,
+    supersededByDocumentId: null,
+    voidedAt: null,
+    voidReason: null,
+    prescriptionItems: [],
+    diagnosticOrderItems: [],
+    artifacts: [],
+    createdAt: null,
+    updatedAt: null,
+    version: 1,
+  };
+  assert.equal(documentTitleOf(baseVac), "Borrador de certificado vacunal");
+  assert.equal(itemSummaryLabel(baseVac), "Esquema PAI Venezuela / SVPP");
+  assert.equal(
+    itemSummaryLabel({ ...baseVac, scheduleProfile: "cdc_cdsi" }),
+    "Esquema CDC CDSi",
+  );
+  assert.equal(
+    documentTitleOf({ ...baseVac, status: "issued", documentNumber: "VAC-2026-000001" }),
+    "VAC-2026-000001",
+  );
+  assert.equal(
+    itemSummaryLabel({
+      ...baseVac,
+      status: "issued",
+      vaccinationSnapshot: {
+        scheduleProfile: "ve_pai_svpp",
+        scheduleVersion: "ve-pai-svpp-2026",
+        evaluatedOn: "2026-12-22",
+        doses: [
+          {
+            immunizationId: "im-1",
+            vaccineName: "BCG",
+            occurrenceDate: "2025-01-02",
+            recordKind: "reported",
+            sourceType: "patient_reported",
+          },
+          {
+            immunizationId: "im-2",
+            vaccineName: "Pentavalente",
+            occurrenceDate: "2025-03-05",
+            recordKind: "reported",
+            sourceType: "patient_reported",
+          },
+        ],
+        vaccinationSummary: [],
+      },
+    }),
+    "2 dosis certificadas",
+  );
+
+  // 3. Immunization schedule panel guards
+  const immPanel = readFileSync(
+    "src/features/clinical/ClinicalImmunizationSchedulePanel.tsx",
+    "utf8",
+  );
+  assert.match(immPanel, /ve_pai_svpp/);
+  assert.match(immPanel, /cdc_cdsi/);
+  assert.match(immPanel, /PAI MPPS/);
+  assert.match(immPanel, /SVPP/);
+  assert.match(immPanel, /Registrar dosis/);
+  assert.match(immPanel, /recordImmunization/);
+  assert.match(immPanel, /isAuthOrPermissionError/);
+  assert.match(immPanel, /<Select\b/);
+  assert.doesNotMatch(immPanel, /<select\b/);
+  assert.match(immPanel, /tabular-nums/);
+
+  // 4. VAC certificate editor, preview, and section guards
+  const docsSection = readFileSync(
+    "src/features/clinical/ClinicalDocumentsSection.tsx",
+    "utf8",
+  );
+  const vacEditor = readFileSync(
+    "src/features/clinical/ClinicalVaccinationCertificateEditorModal.tsx",
+    "utf8",
+  );
+  const docPreview = readFileSync(
+    "src/features/clinical/ClinicalDocumentPreview.tsx",
+    "utf8",
+  );
+  assert.match(docsSection, /vaccination_certificate/);
+  assert.match(docsSection, /Certificado vacunal/);
+  assert.match(docsSection, /ClinicalVaccinationCertificateEditorModal/);
+  assert.match(vacEditor, /VAC-YYYY-000001/);
+  assert.match(vacEditor, /Portal del Paciente/);
+  assert.match(vacEditor, /WhatsApp/);
+  assert.match(vacEditor, /<Select\b/);
+  assert.doesNotMatch(vacEditor, /<select\b/);
+  assert.match(docPreview, /vaccination_certificate/);
+  assert.match(docPreview, /guardianSnapshot/);
+  assert.match(docPreview, /vaccinationSnapshot/);
+  assert.match(docPreview, /data-table--cards/);
+});
+
+test("T09 VPCD milestones, per-dose dosing calculator isolation, and age-based Parent Guidance presets", () => {
+  // 1. VPCD calendar & executive function note (0-9y)
+  assert.ok(VPCD_CONTROL_CALENDAR.length >= 12);
+  assert.ok(VPCD_MILESTONES_BY_STAGE.some((st) => st.id === "6_9y"));
+  const vpcdNote = buildVpcdSummaryNote(
+    "Escolar (6–9 años)",
+    ["Lectoescritura y comprensión acorde al grado escolar"],
+    "Buena atención sostenida en aula.",
+  );
+  assert.match(vpcdNote, /VPCD \(Escolar \(6–9 años\)\)/);
+  assert.match(vpcdNote, /Funciones ejecutivas \/ escolaridad: Buena atención sostenida en aula\./);
+
+  // 2. Dosing calculator supports per_dose mode and adult ceiling cap
+  const perDoseOk = computePediatricDosing({
+    medicationName: "Amoxicilina",
+    weightKg: "10",
+    mgPerKgPerDay: "15",
+    doseBasisMode: "per_dose",
+    dosesPerDay: "3",
+    concentrationMg: "250",
+    concentrationMl: "5",
+    durationDays: "7",
+    bottleVolumeMl: "60",
+  });
+  assert.equal(perDoseOk.ok, true);
+  if (perDoseOk.ok) {
+    assert.equal(perDoseOk.result.doseMg, 150);
+    assert.equal(perDoseOk.result.dailyMg, 450);
+    assert.equal(perDoseOk.result.roundedDoseMl, 3);
+    assert.equal(perDoseOk.result.totalVolumeMl, 63);
+    assert.equal(perDoseOk.result.bottlesCount, 2);
+  }
+  const perDoseCap = computePediatricDosing({
+    medicationName: "Acetaminofén",
+    weightKg: "40",
+    mgPerKgPerDay: "15",
+    doseBasisMode: "per_dose",
+    dosesPerDay: "4",
+    concentrationMg: "160",
+    concentrationMl: "5",
+    durationDays: "3",
+    adultMaxDailyMg: "2000",
+  });
+  assert.equal(perDoseCap.ok, true);
+  if (perDoseCap.ok) {
+    assert.equal(perDoseCap.result.dailyMg, 2400);
+    assert.equal(perDoseCap.result.adultCeilingExceeded, true);
+    assert.equal(perDoseCap.result.effectiveDailyMg, 2000);
+    assert.equal(perDoseCap.result.doseMg, 500);
+  }
+
+  // 3. Latest valid weight ignores entered-in-error and staleness thresholds vary by age
+  const latestWeight = extractLatestValidWeight([
+    {
+      accepted: {
+        state: {
+          kind: "weight",
+          recordStatus: "valid",
+          value: 8.5,
+          measuredAt: "2026-10-01T10:00:00Z",
+        },
+      },
+    },
+    {
+      accepted: {
+        state: {
+          kind: "weight",
+          recordStatus: "entered-in-error",
+          value: 99,
+          measuredAt: "2026-12-20T10:00:00Z",
+        },
+      },
+    },
+  ]);
+  assert.deepEqual(latestWeight, {
+    valueKg: "8.5",
+    measuredAt: "2026-10-01T10:00:00Z",
+  });
+  assert.ok(weightStalenessNotice("2026-10-01T10:00:00Z", "2026-11-15", 6)); // 45d > 30d (<12m)
+  assert.equal(weightStalenessNotice("2026-10-01T10:00:00Z", "2026-11-15", 24), null); // 45d <= 90d
+  assert.ok(weightStalenessNotice("2026-08-01T10:00:00Z", "2026-11-15", 24)); // 106d > 90d
+  assert.ok(weightStalenessNotice("2026-01-01T10:00:00Z", "2026-11-15", 96)); // > 180d
+
+  // 4. Strict vademecum isolation in dosing calculator
+  const dosingFieldset = readFileSync(
+    "src/features/clinical/ClinicalPediatricDosingCalcFieldset.tsx",
+    "utf8",
+  );
+  const dosingHelpers = readFileSync(
+    "src/features/clinical/pediatric-dosing-helpers.ts",
+    "utf8",
+  );
+  assert.doesNotMatch(dosingFieldset, /vademecum/i);
+  assert.doesNotMatch(dosingHelpers, /from\s+["'].*vademecum/i);
+  assert.match(dosingFieldset, /per_dose/);
+  assert.match(dosingFieldset, /mg\/kg\/dosis/);
+  assert.match(dosingFieldset, /<Select\b/);
+  assert.doesNotMatch(dosingFieldset, /<select\b/);
+
+  // 5. Development & screening forms link encounterId instead of hardcoded null
+  const devPanel = readFileSync(
+    "src/features/clinical/ClinicalPediatricDevelopmentPanel.tsx",
+    "utf8",
+  );
+  assert.doesNotMatch(devPanel, /encounterId:\s*null/);
+  assert.match(devPanel, /encounterId:\s*selectedEncounterId \|\| null/);
+  assert.match(devPanel, /ClinicalPediatricVpcdPanel/);
+
+  // 6. Parent Guidance age-based presets include 6-9y physical activity pyramid & explicit click insert
+  const schoolPreset = PARENT_GUIDANCE_PRESETS.find((p) => p.id === "school_age");
+  assert.ok(schoolPreset);
+  assert.match(schoolPreset.anticipatoryGuidanceNotes, /Pirámide de actividad física/i);
+  assert.equal(recommendedGuidancePresetId(2500), "school_age");
+  const guidanceModal = readFileSync(
+    "src/features/clinical/ClinicalParentGuidanceEditorModal.tsx",
+    "utf8",
+  );
+  assert.match(guidanceModal, /PARENT_GUIDANCE_PRESETS/);
+  assert.match(guidanceModal, /Insertar plantilla editable/);
+  assert.match(guidanceModal, /<Select\b/);
+  assert.doesNotMatch(guidanceModal, /<select\b/);
+});
+
+test("T10 Adolescent Medicine Tanner/HEADSSS panel and orthogonal LOPNNA confidentiality UI", () => {
+  // 1. Draft validation bounds (Tanner 1-5, testicular 1-30, ages, FUM)
+  const okAdo = validatePediatricAdolescentDraft({
+    tannerBreastGenital: "3",
+    tannerPubicHair: "3",
+    tannerTesticularVolumeMl: "12",
+    thelarcheAgeYears: "10,5",
+    pubarcheAgeYears: "11",
+    menarcheAgeYears: "12,25",
+    lastMenstrualPeriodDate: "2026-12-01",
+  });
+  assert.equal(okAdo.ok, true);
+  if (okAdo.ok) {
+    assert.equal(okAdo.value.thelarcheAgeYears, 10.5);
+    assert.equal(okAdo.value.menarcheAgeYears, 12.25);
+  }
+  assert.equal(
+    validatePediatricAdolescentDraft({
+      tannerBreastGenital: "6",
+      tannerPubicHair: "",
+      tannerTesticularVolumeMl: "",
+      thelarcheAgeYears: "",
+      pubarcheAgeYears: "",
+      menarcheAgeYears: "",
+      lastMenstrualPeriodDate: "",
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validatePediatricAdolescentDraft({
+      tannerBreastGenital: "",
+      tannerPubicHair: "",
+      tannerTesticularVolumeMl: "35",
+      thelarcheAgeYears: "",
+      pubarcheAgeYears: "",
+      menarcheAgeYears: "",
+      lastMenstrualPeriodDate: "",
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validatePediatricAdolescentDraft({
+      tannerBreastGenital: "",
+      tannerPubicHair: "",
+      tannerTesticularVolumeMl: "",
+      thelarcheAgeYears: "",
+      pubarcheAgeYears: "",
+      menarcheAgeYears: "6",
+      lastMenstrualPeriodDate: "",
+    }).ok,
+    false,
+  );
+
+  // 2. Orthogonal confidentiality on well_child & morbidity payloads (zero PEDIATRIC_MARKER)
+  for (const kind of ["well_child", "morbidity"]) {
+    const p = buildPediatricEncounterPayload({
+      patientId: "019a1234-0000-7000-8000-000000000010",
+      attendingProfessionalId: "019a1234-0000-7000-8000-000000000020",
+      occurredAt: "2026-12-22T14:00:00Z",
+      capturedAtLocal: "2026-12-22T14:00:00Z",
+      encounterKind: kind,
+      informantContactId: null,
+      reason: "Control adolescente",
+      historyPresentIllness: "",
+      findings: "",
+      assessment: "",
+      indications: "",
+      isAdolescentConfidential: true,
+    });
+    assert.equal(p.encounterKind, kind);
+    assert.equal(p.isAdolescentConfidential, true);
+    assert.equal(JSON.stringify(p).includes("[Control pediátrico]"), false);
+  }
+
+  // 3. Panel guards: Tanner I-V, all 7 HEADSSS fields, deactivation read-only notice, Lock badge, Select only
+  const adoPanel = readFileSync(
+    "src/features/clinical/ClinicalPediatricAdolescentPanel.tsx",
+    "utf8",
+  );
+  assert.match(adoPanel, /adolescentModuleActive/);
+  assert.match(adoPanel, /desactivado en esta cuenta/);
+  assert.match(adoPanel, /isConfidential/);
+  assert.match(adoPanel, /Confidencial \(LOPNNA\)/);
+  assert.match(adoPanel, /<Lock\b/);
+  for (const key of [
+    "headsssHome",
+    "headsssEducation",
+    "headsssActivities",
+    "headsssDrugs",
+    "headsssSexuality",
+    "headsssSuicideMood",
+    "headsssSafety",
+  ]) {
+    assert.match(adoPanel, new RegExp(key));
+  }
+  assert.match(adoPanel, /<Select\b/);
+  assert.doesNotMatch(adoPanel, /<select\b/);
+  assert.match(adoPanel, /tabular-nums/);
+
+  // 4. Orthogonal toggle & Lock badge in visit modals and visits section
+  const pedVisitModal = readFileSync(
+    "src/features/clinical/ClinicalPediatricVisitModal.tsx",
+    "utf8",
+  );
+  const visitModals = readFileSync(
+    "src/features/clinical/ClinicalVisitModals.tsx",
+    "utf8",
+  );
+  const visitsSection = readFileSync(
+    "src/features/clinical/ClinicalVisitsSection.tsx",
+    "utf8",
+  );
+  assert.match(pedVisitModal, /isAdolescentConfidential/);
+  assert.match(pedVisitModal, /<Lock\b/);
+  assert.match(visitModals, /isAdolescentConfidential/);
+  assert.match(visitModals, /<Lock\b/);
+  assert.match(visitsSection, /Confidencial \(LOPNNA\)/);
+  assert.match(visitsSection, /<Lock\b/);
+});
+
+test("T11 regression: module deactivation preserves read-only history across pediatric, exam, adolescent, and VAC/guidance flows", () => {
+  const pedSection = readFileSync("src/features/clinical/ClinicalPediatricSection.tsx", "utf8");
+  const examPanel = readFileSync("src/features/clinical/ClinicalPediatricPhysicalExamPanel.tsx", "utf8");
+  const adoPanel = readFileSync("src/features/clinical/ClinicalPediatricAdolescentPanel.tsx", "utf8");
+  const docsSection = readFileSync("src/features/clinical/ClinicalDocumentsSection.tsx", "utf8");
+  const recordPage = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  const dosingFieldset = readFileSync("src/features/clinical/ClinicalPediatricDosingCalcFieldset.tsx", "utf8");
+  const dosingHelpers = readFileSync("src/features/clinical/pediatric-dosing-helpers.ts", "utf8");
+
+  // Deactivation preserves historical read-only views with explicit notices
+  assert.match(pedSection, /moduleInactive/);
+  assert.match(pedSection, /desactivado en esta cuenta/);
+  assert.match(pedSection, /const canStartVisit = canWriteEncounters && !moduleInactive;/);
+  assert.match(examPanel, /moduleInactive/);
+  assert.match(adoPanel, /!adolescentModuleActive/);
+  assert.match(adoPanel, /desactivado en esta cuenta/);
+  assert.match(adoPanel, /canCreate && \(!item\.isConfidential \|\| isOwner\)/);
+  assert.match(adoPanel, /<DatePicker\b/);
+  assert.doesNotMatch(adoPanel, /type="date"/);
+  const immPanel = readFileSync("src/features/clinical/ClinicalImmunizationSchedulePanel.tsx", "utf8");
+  assert.match(immPanel, /<DatePicker\b/);
+  assert.doesNotMatch(immPanel, /type="date"/);
+
+  // Document flows gate new/replacement parent_guidance & VAC on pediatricsModuleActive and keep VAC private
+  assert.match(docsSection, /initialCreateType === "vaccination_certificate" && pediatricsModuleActive/);
+  assert.match(docsSection, /selectedView\?\.visible\.documentType !== "vaccination_certificate"/);
+  assert.equal(canShareDocumentInHub("vaccination_certificate"), false);
+
+  // Record page keeps adolescent history discoverable after module deactivation
+  assert.match(recordPage, /listPediatricAdolescentAssessments/);
+  assert.match(recordPage, /hasExtraPediatricHistory/);
+
+  // Zero vademecum or billing coupling inside pediatric dosing
+  assert.doesNotMatch(dosingFieldset, /vademecum|billing/i);
+  assert.doesNotMatch(dosingHelpers, /from\s+["'].*(vademecum|billing)/i);
 });

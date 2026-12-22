@@ -9,13 +9,14 @@ import {
   type ConditionState,
   type EncounterState,
   type EntityView,
+  type ImmunizationState,
   type LastVisitState,
   type MeasurementState,
   type SectionReviewView,
 } from "../../shared/api/clinical";
 import { partitionCarePlans } from "./care-helpers";
 import ClinicalFollowUpSuggestionsPanel from "./ClinicalFollowUpSuggestionsPanel";
-import { findPediatricEncounters } from "./pediatric-helpers";
+import { ageDaysOn, findPediatricEncounters, wellChildAgeStage } from "./pediatric-helpers";
 import {
   activeAllergiesOf,
   activeConditionsOf,
@@ -47,8 +48,11 @@ interface Props {
   dentalFindingsCount?: number;
   pediatricsModuleActive?: boolean;
   hasPediatricHistory?: boolean;
+  birthDate?: string | null;
+  immunizations?: EntityView<ImmunizationState>[];
   onSelectSection: (section: ChartSectionId, recordId?: string) => void;
   onEditEncounter?: (row: EntityView<EncounterState>) => void;
+  onOpenPediatricVisit?: (kind: "well_child" | "morbidity") => void;
 }
 
 const MEASUREMENT_LABELS: Record<MeasurementState["kind"], { label: string; unit: string }> = {
@@ -61,6 +65,10 @@ const MEASUREMENT_LABELS: Record<MeasurementState["kind"], { label: string; unit
   height: { label: "Talla (de pie)", unit: "cm" },
   head_circumference: { label: "Perímetro cefálico", unit: "cm" },
   respiratory_rate: { label: "Frecuencia respiratoria", unit: "rpm" },
+  mid_upper_arm_circumference: { label: "Circunferencia braquial (MUAC)", unit: "cm" },
+  abdominal_circumference: { label: "Perímetro abdominal", unit: "cm" },
+  thoracic_circumference: { label: "Perímetro torácico", unit: "cm" },
+  anterior_fontanelle: { label: "Fontanela anterior", unit: "cm" },
 };
 
 function formatMeasurementValue(item: MeasurementState): string {
@@ -92,8 +100,11 @@ export default function ClinicalOverviewPanel({
   dentalFindingsCount = 0,
   pediatricsModuleActive = false,
   hasPediatricHistory = false,
+  birthDate = null,
+  immunizations = [],
   onSelectSection,
   onEditEncounter,
+  onOpenPediatricVisit,
 }: Props) {
   const canProfile = canReadChartSection(permissions, "clinicalProfile");
   const canConditions = canReadChartSection(permissions, "conditions");
@@ -101,14 +112,32 @@ export default function ClinicalOverviewPanel({
   const canEncounters = canReadChartSection(permissions, "encounters");
   const canWriteEncounters = canWriteChartSection(permissions, "encounters");
   const canMeasurements = canReadChartSection(permissions, "measurements");
+  const canImmunizations = canReadChartSection(permissions, "immunizations");
 
   const activeConditions = canConditions ? activeConditionsOf(conditions) : [];
   const activeAllergies = canAllergies ? activeAllergiesOf(allergies) : [];
   const todayIso = localTodayIso();
+  const effectiveBirthDate = profile?.birthDate ?? birthDate ?? null;
+  const ageDays = ageDaysOn(effectiveBirthDate, todayIso);
+  const vpcdStage = wellChildAgeStage(ageDays);
+  const validImmunizationsCount = canImmunizations
+    ? immunizations.filter((row) => visibleClinical(row)?.recordStatus !== "entered-in-error").length
+    : 0;
+  const latestWeightItem = canMeasurements
+    ? measurementsSummary.find((m) => m.kind === "weight") ?? null
+    : null;
+  const latestStatureItem = canMeasurements
+    ? measurementsSummary.find((m) => m.kind === "length" || m.kind === "height") ?? null
+    : null;
+  const latestHeadItem = canMeasurements
+    ? measurementsSummary.find((m) => m.kind === "head_circumference") ?? null
+    : null;
   const pediatricVisits = canEncounters ? findPediatricEncounters(encounters) : [];
-  const showPediatricCard =
-    canEncounters &&
-    (pediatricsModuleActive || hasPediatricHistory || pediatricVisits.length > 0);
+  const hasAnyPediatricDataRead =
+    canProfile || canMeasurements || canImmunizations || canEncounters;
+  const showPediatricCard = pediatricsModuleActive
+    ? hasAnyPediatricDataRead
+    : canEncounters && (hasPediatricHistory || pediatricVisits.length > 0);
 
   const latestEncounterRow = canEncounters
     ? encounters
@@ -279,7 +308,105 @@ export default function ClinicalOverviewPanel({
         </div>
       )}
 
-      {showPediatricCard && (
+      {showPediatricCard && pediatricsModuleActive && (
+        <section className="clinical-context-group" aria-labelledby="overview-pediatric-title">
+          <div className="clinical-history-head">
+            <div>
+              <h3 id="overview-pediatric-title">Resumen pediátrico</h3>
+              <p className="small muted">{vpcdStage.stageLabel}</p>
+            </div>
+            <div className="toolbar">
+              {canWriteEncounters && onOpenPediatricVisit && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn--primary small-button"
+                    onClick={() => onOpenPediatricVisit("well_child")}
+                  >
+                    Consulta Niño Sano
+                  </button>
+                  <button
+                    type="button"
+                    className="btn small-button"
+                    onClick={() => onOpenPediatricVisit("morbidity")}
+                  >
+                    Consulta de Morbilidad
+                  </button>
+                </>
+              )}
+              {canEncounters && (
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={() => onSelectSection("pediatric")}
+                >
+                  Abrir Pediatría
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+          {hasAnyPediatricDataRead && (
+          <dl className="clinical-measurements">
+            {canProfile && (
+              <div>
+                <dt>Base perinatal</dt>
+                <dd className="tabular">
+                  {profile?.gestationalAgeWeeks !== null && profile?.gestationalAgeWeeks !== undefined
+                    ? `EG ${profile.gestationalAgeWeeks} sem`
+                    : "EG sin registrar"}
+                  {profile?.birthWeightG !== null && profile?.birthWeightG !== undefined
+                    ? ` · ${profile.birthWeightG} g`
+                    : ""}
+                  {profile?.apgar1min !== null && profile?.apgar1min !== undefined
+                    ? ` · Apgar ${profile.apgar1min}/${profile.apgar5min ?? "—"}`
+                    : ""}
+                </dd>
+              </div>
+            )}
+            {canMeasurements && (
+              <div>
+                <dt>Somatometría reciente</dt>
+                <dd className="tabular">
+                  {[
+                    latestWeightItem?.value !== null && latestWeightItem?.value !== undefined
+                      ? `Peso ${latestWeightItem.value} kg`
+                      : "",
+                    latestStatureItem?.value !== null && latestStatureItem?.value !== undefined
+                      ? `${latestStatureItem.kind === "length" ? "Long." : "Talla"} ${latestStatureItem.value} cm`
+                      : "",
+                    latestHeadItem?.value !== null && latestHeadItem?.value !== undefined
+                      ? `PC ${latestHeadItem.value} cm`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || "Sin registros"}
+                </dd>
+              </div>
+            )}
+            {canImmunizations && (
+              <div>
+                <dt>PAI / SVPP</dt>
+                <dd className="tabular">
+                  {validImmunizationsCount}{" "}
+                  {validImmunizationsCount === 1 ? "dosis registrada" : "dosis registradas"}
+                </dd>
+              </div>
+            )}
+            {canEncounters && (
+              <div>
+                <dt>Etapa VPCD</dt>
+                <dd>
+                  {vpcdStage.recommendedScreenings}
+                </dd>
+              </div>
+            )}
+          </dl>
+          )}
+        </section>
+      )}
+
+      {showPediatricCard && !pediatricsModuleActive && (
         <section className="pediatric-start" aria-label="Pediatría">
           <div>
             <h3>{pediatricVisits.length > 0 ? "Pediatría" : "Control pediátrico"}</h3>

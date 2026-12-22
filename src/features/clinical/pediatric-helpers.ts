@@ -1,8 +1,10 @@
 import type {
+  EncounterKind,
   EncounterState,
   EntityView,
   GrowthIndicator,
   GrowthPoint,
+  GrowthReferenceBandPoint,
   ScreeningInstrumentCode,
   ScreeningRiskBand,
   SphereStatus,
@@ -101,6 +103,262 @@ export function isInfantEligibleForFirstPediatricVisit(
   return civilAgeYearsOn(birthDate, asOfDate) === 0;
 }
 
+export interface PediatricBatchMeasurementsDraft {
+  weightKg: string;
+  heightOrLengthCm: string;
+  heightMode: "length" | "height";
+  headCircumferenceCm: string;
+  temperatureC: string;
+  heartRateBpm: string;
+  respiratoryRateRpm: string;
+  systolicMmhg: string;
+  diastolicMmhg: string;
+}
+
+export interface ValidatedBatchMeasurement {
+  stepKey: string;
+  kind:
+    | "weight"
+    | "length"
+    | "height"
+    | "head_circumference"
+    | "temperature"
+    | "heart_rate"
+    | "respiratory_rate"
+    | "blood_pressure";
+  unit: string;
+  value: number | null;
+  systolicValue: number | null;
+  diastolicValue: number | null;
+}
+
+function parsePositiveDecimal(raw: string): number | null {
+  const clean = raw.trim().replace(",", ".");
+  if (!clean) return null;
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) return Number.NaN;
+  const num = Number(clean);
+  return Number.isFinite(num) ? num : Number.NaN;
+}
+
+/**
+ * Computes a safe Day-0 timestamp on `birthDate` that never falls in the future
+ * (e.g., for newborns registered in UTC-4 before 08:00 AM local time).
+ */
+export function safeDay0MeasuredAtIso(
+  birthDate: string,
+  nowIso: string = new Date().toISOString(),
+): string {
+  const candidate = `${birthDate.slice(0, 10)}T12:00:00.000Z`;
+  const candMs = Date.parse(candidate);
+  const nowMs = Date.parse(nowIso);
+  if (!Number.isFinite(candMs)) return nowIso;
+  if (Number.isFinite(nowMs) && candMs > nowMs) {
+    return nowIso;
+  }
+  return candidate;
+}
+
+/**
+ * Prevents mixing incompatible X-axes in the SVG chart (e.g., INTERGROWTH-21st
+ * Preterm PMA days vs. WHO corrected/chronological age days).
+ */
+export function selectPlotPointsForReference(
+  points: GrowthPoint[],
+  responseReferenceCode: "who2006" | "who2007" | "intergrowth21_preterm" | null,
+): {
+  plotPoints: GrowthPoint[];
+  plotReferenceCode: "who2006" | "who2007" | "intergrowth21_preterm" | null;
+  mixedReferences: boolean;
+} {
+  if (responseReferenceCode !== null) {
+    return {
+      plotPoints: points.filter(
+        (p) => !p.referenceCode || p.referenceCode === responseReferenceCode,
+      ),
+      plotReferenceCode: responseReferenceCode,
+      mixedReferences: false,
+    };
+  }
+  const refs = new Set(
+    points
+      .map((p) => p.referenceCode)
+      .filter(
+        (r): r is "who2006" | "who2007" | "intergrowth21_preterm" =>
+          r === "who2006" || r === "who2007" || r === "intergrowth21_preterm",
+      ),
+  );
+  if (refs.size <= 1) {
+    const only = refs.size === 1 ? [...refs][0] : null;
+    return { plotPoints: points, plotReferenceCode: only, mixedReferences: false };
+  }
+  const hasPreterm = refs.has("intergrowth21_preterm");
+  if (!hasPreterm) {
+    // WHO 2006 and WHO 2007 share the exact same age-days X axis.
+    return { plotPoints: points, plotReferenceCode: null, mixedReferences: false };
+  }
+  // Pick the latest point's reference so PMA days never collide with corrected age days.
+  const latestRef =
+    [...points]
+      .reverse()
+      .find(
+        (p) =>
+          p.referenceCode === "who2006" ||
+          p.referenceCode === "who2007" ||
+          p.referenceCode === "intergrowth21_preterm",
+      )?.referenceCode ?? "who2006";
+  return {
+    plotPoints: points.filter((p) => p.referenceCode === latestRef),
+    plotReferenceCode: latestRef,
+    mixedReferences: true,
+  };
+}
+
+export function validatePediatricBatchMeasurements(
+  draft: PediatricBatchMeasurementsDraft,
+):
+  | { ok: true; items: ValidatedBatchMeasurement[] }
+  | { ok: false; field: string; message: string } {
+  const items: ValidatedBatchMeasurement[] = [];
+  const checkSingle = (
+    raw: string,
+    field: string,
+    kind: ValidatedBatchMeasurement["kind"],
+    unit: string,
+    min: number,
+    max: number,
+    label: string,
+  ): string | null => {
+    const val = parsePositiveDecimal(raw);
+    if (val === null) return null;
+    if (Number.isNaN(val) || val < min || val > max) {
+      return `Revisa ${label} (${min}–${max} ${unit}).`;
+    }
+    items.push({
+      stepKey: `m:${kind}`,
+      kind,
+      unit,
+      value: val,
+      systolicValue: null,
+      diastolicValue: null,
+    });
+    void field;
+    return null;
+  };
+
+  const singleChecks: Array<[string, string, ValidatedBatchMeasurement["kind"], string, number, number, string]> = [
+    [draft.weightKg, "weightKg", "weight", "kg", 0.01, 1000, "el peso"],
+    [
+      draft.heightOrLengthCm,
+      "heightOrLengthCm",
+      draft.heightMode,
+      "cm",
+      draft.heightMode === "length" ? 20 : 45,
+      draft.heightMode === "length" ? 130 : 250,
+      draft.heightMode === "length" ? "la longitud" : "la talla",
+    ],
+    [draft.headCircumferenceCm, "headCircumferenceCm", "head_circumference", "cm", 15, 80, "el perímetro cefálico"],
+    [draft.temperatureC, "temperatureC", "temperature", "Cel", 20, 45, "la temperatura"],
+    [draft.heartRateBpm, "heartRateBpm", "heart_rate", "/min", 1, 300, "la frecuencia cardíaca"],
+    [draft.respiratoryRateRpm, "respiratoryRateRpm", "respiratory_rate", "/min", 4, 120, "la frecuencia respiratoria"],
+  ];
+
+  for (const [raw, field, kind, unit, min, max, label] of singleChecks) {
+    const err = checkSingle(raw, field, kind, unit, min, max, label);
+    if (err) return { ok: false, field, message: err };
+  }
+
+  const sys = parsePositiveDecimal(draft.systolicMmhg);
+  const dia = parsePositiveDecimal(draft.diastolicMmhg);
+  if (sys !== null || dia !== null) {
+    if (
+      (sys !== null && (Number.isNaN(sys) || sys < 20 || sys > 300)) ||
+      (dia !== null && (Number.isNaN(dia) || dia < 20 || dia > 300))
+    ) {
+      return {
+        ok: false,
+        field: "bloodPressure",
+        message: "Revisa la presión arterial (20–300 mmHg).",
+      };
+    }
+    items.push({
+      stepKey: "m:blood_pressure",
+      kind: "blood_pressure",
+      unit: "mm[Hg]",
+      value: null,
+      systolicValue: sys,
+      diastolicValue: dia,
+    });
+  }
+
+  return { ok: true, items };
+}
+
+/** Builds structured API v1 payload for new pediatric visits (never writes PEDIATRIC_MARKER). */
+export function buildPediatricEncounterPayload(input: {
+  patientId: string;
+  attendingProfessionalId: string;
+  occurredAt: string;
+  capturedAtLocal: string;
+  encounterKind: "well_child" | "morbidity";
+  informantContactId: string | null;
+  reason: string;
+  historyPresentIllness: string;
+  findings: string;
+  assessment: string;
+  indications: string;
+  nextDate?: string;
+  nextAction?: string;
+  feeding?: string;
+  development?: string;
+  vaccineReview?: string;
+  iceIdeas?: string;
+  iceConcerns?: string;
+  iceExpectations?: string;
+  whyNowNote?: string;
+  socratesSummary?: string;
+  isAdolescentConfidential?: boolean;
+}) {
+  const hpiParts: string[] = [];
+  if (input.historyPresentIllness.trim()) hpiParts.push(input.historyPresentIllness.trim());
+  if (input.feeding?.trim()) hpiParts.push(`Alimentación: ${input.feeding.trim()}`);
+
+  const findingsParts: string[] = [];
+  if (input.findings.trim()) findingsParts.push(input.findings.trim());
+  if (input.development?.trim()) findingsParts.push(`Desarrollo: ${input.development.trim()}`);
+  if (input.vaccineReview?.trim()) findingsParts.push(`Revisión de vacunas: ${input.vaccineReview.trim()}`);
+
+  const indParts: string[] = [];
+  if (input.indications.trim()) indParts.push(input.indications.trim());
+  if (input.nextDate?.trim()) indParts.push(`Próximo control: ${input.nextDate.trim()}`);
+  if (input.nextAction?.trim()) indParts.push(`Acuerdo: ${input.nextAction.trim()}`);
+
+  const defaultReason =
+    input.encounterKind === "morbidity" ? "Consulta de morbilidad" : "Control de niño sano";
+
+  return {
+    patientId: input.patientId,
+    appointmentId: null,
+    attendingProfessionalId: input.attendingProfessionalId,
+    occurredAt: input.occurredAt,
+    endedAt: null,
+    capturedAtLocal: input.capturedAtLocal,
+    reason: input.reason.trim() || defaultReason,
+    reasonSourceType: "professional" as const,
+    historyPresentIllness: hpiParts.length > 0 ? hpiParts.join("\n") : null,
+    findings: findingsParts.length > 0 ? findingsParts.join("\n") : null,
+    assessment: input.assessment.trim() || null,
+    indications: indParts.length > 0 ? indParts.join("\n") : null,
+    encounterKind: input.encounterKind,
+    informantContactId: input.informantContactId || null,
+    iceIdeas: input.iceIdeas?.trim() || null,
+    iceConcerns: input.iceConcerns?.trim() || null,
+    iceExpectations: input.iceExpectations?.trim() || null,
+    whyNowNote: input.whyNowNote?.trim() || null,
+    socratesSummary: input.socratesSummary?.trim() || null,
+    ...(input.isAdolescentConfidential ? { isAdolescentConfidential: true } : {}),
+  };
+}
+
 export function serializePediatricEncounterFields(
   details: PediatricVisitDetails,
   concern: string,
@@ -149,12 +407,107 @@ function extractLineValue(text: string | null, prefix: string): string {
   return "";
 }
 
+/** Exact clinical age label (days/months/years) for pediatric safety strip & headers. */
+export function formatExactClinicalAge(
+  birthDate: string | null | undefined,
+  todayIso: string,
+): string {
+  const days = ageDaysOn(birthDate ?? null, todayIso);
+  if (days === null || days < 0) return "Edad sin registrar";
+  if (days < 28) return `${days} ${days === 1 ? "día" : "días"}`;
+  const years = civilAgeYearsOn(birthDate ?? null, todayIso);
+  if (years === null) return "Edad sin registrar";
+  const b = (birthDate ?? "").slice(0, 10);
+  const t = todayIso.slice(0, 10);
+  const totalMonths =
+    (Number(t.slice(0, 4)) - Number(b.slice(0, 4))) * 12 +
+    (Number(t.slice(5, 7)) - Number(b.slice(5, 7))) -
+    (Number(t.slice(8, 10)) < Number(b.slice(8, 10)) ? 1 : 0);
+  if (years < 1) {
+    if (totalMonths <= 0) return `${days} ${days === 1 ? "día" : "días"}`;
+    return `${totalMonths} ${totalMonths === 1 ? "mes" : "meses"}`;
+  }
+  if (years < 6) {
+    const remMonths = totalMonths - years * 12;
+    const yearText = `${years} ${years === 1 ? "año" : "años"}`;
+    if (remMonths <= 0) return yearText;
+    return `${yearText} ${remMonths} ${remMonths === 1 ? "mes" : "meses"}`;
+  }
+  return `${years} ${years === 1 ? "año" : "años"}`;
+}
+
+/**
+ * Corrected age badge for preterm infants (parity with D51 / who_lms.rs).
+ * Shown ONLY when gestationalAgeWeeks < 37 AND chronological age <= 730 days (<= 24 months).
+ */
+export function formatCorrectedAgeBadge(
+  birthDate: string | null | undefined,
+  gestationalAgeWeeks: number | null | undefined,
+  todayIso: string,
+  gestationalAgeDays: number | null | undefined = 0,
+): string | null {
+  if (
+    gestationalAgeWeeks === null ||
+    gestationalAgeWeeks === undefined ||
+    !Number.isFinite(gestationalAgeWeeks) ||
+    gestationalAgeWeeks >= 37
+  ) {
+    return null;
+  }
+  const days = ageDaysOn(birthDate ?? null, todayIso);
+  if (days === null || days < 0 || days > 730) return null;
+  const gaDays =
+    typeof gestationalAgeDays === "number" &&
+    Number.isInteger(gestationalAgeDays) &&
+    gestationalAgeDays >= 0 &&
+    gestationalAgeDays <= 6
+      ? gestationalAgeDays
+      : 0;
+  const totalGaDays = gestationalAgeWeeks * 7 + gaDays;
+  const gaLabel =
+    gaDays > 0 ? `${gestationalAgeWeeks}+${gaDays} sem` : `${gestationalAgeWeeks} sem`;
+  const correctedDays = days - (280 - totalGaDays);
+  if (correctedDays < 0) {
+    const pmaDays = totalGaDays + days;
+    const pmaWeeks = Math.floor(pmaDays / 7);
+    const pmaRemDays = pmaDays % 7;
+    return `Edad corregida: PMA ${pmaWeeks}+${pmaRemDays} sem (EG ${gaLabel})`;
+  }
+  const months = Math.floor(correctedDays / 30.4375);
+  const remWeeks = Math.floor((correctedDays - months * 30.4375) / 7);
+  if (months === 0) {
+    const weeks = Math.floor(correctedDays / 7);
+    return `Edad corregida: ${weeks} sem (EG ${gaLabel})`;
+  }
+  if (remWeeks > 0) {
+    return `Edad corregida: ${months} m ${remWeeks} sem (EG ${gaLabel})`;
+  }
+  return `Edad corregida: ${months} m (EG ${gaLabel})`;
+}
+
+/** Resolves structured encounterKind with backward-compatible fallback for legacy PEDIATRIC_MARKER rows. */
+export function resolveEncounterKind(encounter: EncounterState): EncounterKind {
+  if (
+    encounter.encounterKind === "well_child" ||
+    encounter.encounterKind === "morbidity" ||
+    encounter.encounterKind === "general"
+  ) {
+    return encounter.encounterKind;
+  }
+  if (
+    (encounter.assessment?.includes(PEDIATRIC_MARKER) ?? false) ||
+    encounter.reason === "Control pediátrico"
+  ) {
+    return "well_child";
+  }
+  return "general";
+}
+
 export function parsePediatricEncounter(
   encounter: EncounterState,
 ): PediatricVisitDetails | null {
-  const isPediatric =
-    (encounter.assessment?.includes(PEDIATRIC_MARKER) ?? false) ||
-    encounter.reason === "Control pediátrico";
+  const kind = resolveEncounterKind(encounter);
+  const isPediatric = kind === "well_child" || kind === "morbidity";
   if (!isPediatric) return null;
 
   return {
@@ -189,6 +542,7 @@ export function validatePediatricVisitDraft(input: {
   occurredAt: string;
   birthDate: string | null;
   isFirstVisit: boolean;
+  encounterKind?: "well_child" | "morbidity";
   details: PediatricVisitDetails;
   weightKg: string;
   vaccineName: string;
@@ -204,7 +558,8 @@ export function validatePediatricVisitDraft(input: {
       message: "Indique una fecha válida para el control.",
     };
   }
-  if (input.isFirstVisit) {
+  const kind = input.encounterKind ?? "well_child";
+  if (kind === "well_child" && input.isFirstVisit) {
     const years = civilAgeYearsOn(input.birthDate, occDay);
     if (years === null || years < 0 || years >= 18) {
       return {
@@ -291,14 +646,39 @@ export interface GrowthChartGeometry {
   polyline: string;
 }
 
+export interface GrowthBandPolyline {
+  key: "p3" | "p15" | "p50" | "p85" | "p97";
+  label: string;
+  points: string;
+}
+
+export interface GrowthChartGeometry {
+  minAge: number;
+  maxAge: number;
+  minVal: number;
+  maxVal: number;
+  plotted: GrowthPlotPoint[];
+  polyline: string;
+  bandLines: GrowthBandPolyline[];
+}
+
+const BAND_KEYS: Array<{ key: GrowthBandPolyline["key"]; label: string }> = [
+  { key: "p97", label: "P97" },
+  { key: "p85", label: "P85" },
+  { key: "p50", label: "P50" },
+  { key: "p15", label: "P15" },
+  { key: "p3", label: "P3" },
+];
+
 /**
- * Pure SVG coordinate mapping directly from API-returned points.
- * Never fabricates percentiles, WHO curves, or missing values.
+ * Pure SVG coordinate mapping directly from API/local-verified points and
+ * sampled percentile reference bands. Never fabricates percentiles or curves.
  */
 export function buildGrowthChartGeometry(
   points: GrowthPoint[],
   width = 720,
   height = 240,
+  referenceBands: GrowthReferenceBandPoint[] = [],
 ): GrowthChartGeometry | null {
   const numeric = points
     .map((point) => {
@@ -323,10 +703,37 @@ export function buildGrowthChartGeometry(
         Number.isFinite(entry.xNum),
     )
     .sort((a, b) => a.xNum - b.xNum);
-  if (numeric.length === 0) return null;
 
-  const ages = numeric.map((e) => e.xNum);
-  const vals = numeric.map((e) => e.num);
+  const parsedBands = referenceBands
+    .map((band) => ({
+      x: Number(band.xValue),
+      p3: Number(band.p3),
+      p15: Number(band.p15),
+      p50: Number(band.p50),
+      p85: Number(band.p85),
+      p97: Number(band.p97),
+    }))
+    .filter(
+      (b) =>
+        Number.isFinite(b.x) &&
+        Number.isFinite(b.p3) &&
+        Number.isFinite(b.p15) &&
+        Number.isFinite(b.p50) &&
+        Number.isFinite(b.p85) &&
+        Number.isFinite(b.p97),
+    )
+    .sort((a, b) => a.x - b.x);
+
+  if (numeric.length === 0 && parsedBands.length === 0) return null;
+
+  const ages = [
+    ...numeric.map((e) => e.xNum),
+    ...parsedBands.map((b) => b.x),
+  ];
+  const vals = [
+    ...numeric.map((e) => e.num),
+    ...parsedBands.flatMap((b) => [b.p3, b.p97]),
+  ];
 
   let minAge = Math.min(...ages);
   let maxAge = Math.max(...ages);
@@ -341,7 +748,7 @@ export function buildGrowthChartGeometry(
     minVal = Math.max(0, minVal - 1);
     maxVal = maxVal + 1;
   } else {
-    const pad = (maxVal - minVal) * 0.12;
+    const pad = (maxVal - minVal) * 0.08;
     minVal = Math.max(0, minVal - pad);
     maxVal = maxVal + pad;
   }
@@ -350,11 +757,14 @@ export function buildGrowthChartGeometry(
   const right = width - 24;
   const top = 16;
   const bottom = height - 32;
+  const toX = (x: number) =>
+    left + ((x - minAge) / (maxAge - minAge)) * (right - left);
+  const toY = (v: number) =>
+    bottom - ((v - minVal) / (maxVal - minVal)) * (bottom - top);
 
   const plotted = numeric.map(({ point, num, xNum }) => {
-    const cx =
-      left + ((xNum - minAge) / (maxAge - minAge)) * (right - left);
-    const cy = bottom - ((num - minVal) / (maxVal - minVal)) * (bottom - top);
+    const cx = toX(xNum);
+    const cy = toY(num);
     return {
       point,
       cx,
@@ -368,7 +778,18 @@ export function buildGrowthChartGeometry(
     .map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`)
     .join(" ");
 
-  return { minAge, maxAge, minVal, maxVal, plotted, polyline };
+  const bandLines: GrowthBandPolyline[] =
+    parsedBands.length > 1
+      ? BAND_KEYS.map(({ key, label }) => ({
+          key,
+          label,
+          points: parsedBands
+            .map((b) => `${toX(b.x).toFixed(1)},${toY(b[key]).toFixed(1)}`)
+            .join(" "),
+        }))
+      : [];
+
+  return { minAge, maxAge, minVal, maxVal, plotted, polyline, bandLines };
 }
 
 export const SPHERE_STATUS_LABELS: Record<SphereStatus, string> = {
@@ -464,6 +885,20 @@ export const SCREENING_INSTRUMENTS: ScreeningInstrumentMeta[] = [
     recommendedAge: "9–12 meses",
     note: "Pesquisa de anemia ferropénica en el primer año.",
   },
+  {
+    code: "rop_screening",
+    label: "Tamizaje de retinopatía del prematuro (ROP)",
+    maxScore: null,
+    recommendedAge: "Recién nacido prematuro (<34 sem / <1500 g)",
+    note: "Evaluación oftalmológica neonatal según criterio y edad postmenstrual.",
+  },
+  {
+    code: "headsss",
+    label: "Evaluación psicosocial HEADSSS",
+    maxScore: null,
+    recommendedAge: "10–18 años",
+    note: "Tamizaje confidencial por dominios (Hogar, Educación, Alimentación, Actividades, Drogas, Sexualidad, Suicidio/Seguridad).",
+  },
 ];
 
 export const SCREENING_RISK_BAND_LABELS: Record<ScreeningRiskBand, string> = {
@@ -510,24 +945,31 @@ export function wellChildAgeStage(ageDays: number | null): WellChildStageInfo {
       recommendedScreenings: "M-CHAT-R/F a los 18 y 24 meses + ASQ-3.",
     };
   }
-  if (ageDays <= 1825) {
+  if (ageDays <= 2190) {
     return {
       stageLabel: "Preescolar (2–5 años)",
       focus: "Lenguaje en frases, motricidad fina, control de esfínteres y presión arterial desde los 3 años.",
       recommendedScreenings: "ASQ-3, agudeza visual (>=3 a) y audiometría (>=4 a).",
     };
   }
-  if (ageDays <= 4379) {
+  if (ageDays <= 4382) {
     return {
       stageLabel: "Escolar (6–11 años)",
       focus: "Rendimiento escolar, socialización, hábitos de sueño/alimentación y PA AAP 2017.",
       recommendedScreenings: "Agudeza visual, audición y seguimiento vacunal (VPH / Tdap).",
     };
   }
+  if (ageDays <= 6574) {
+    return {
+      stageLabel: "Adolescente (12–17 años)",
+      focus: "Autonomía, salud emocional, desarrollo puberal y prevención de riesgos.",
+      recommendedScreenings: "PHQ-9A, agudeza visual y refuerzos adolescentes.",
+    };
+  }
   return {
-    stageLabel: "Adolescente (12–18 años)",
-    focus: "Autonomía, salud emocional, desarrollo puberal y prevención de riesgos.",
-    recommendedScreenings: "PHQ-9A, agudeza visual y refuerzos adolescentes.",
+    stageLabel: "Adulto (≥18 años)",
+    focus: "Seguimiento general de adulto.",
+    recommendedScreenings: "Sin tamizajes pediátricos por edad.",
   };
 }
 
@@ -574,4 +1016,313 @@ export function validatePediatricScreeningDraft(input: {
     };
   }
   return { ok: true, rawScore: normalized };
+}
+
+export interface VpcdCalendarStep {
+  id: string;
+  label: string;
+  minDays: number;
+  maxDays: number;
+  focus: string;
+}
+
+export const VPCD_CONTROL_CALENDAR: VpcdCalendarStep[] = [
+  { id: "rn", label: "RN (7–15 d)", minDays: 0, maxDays: 28, focus: "Lactancia, pérdida/ganancia ponderal, ictericia, cordón umbilical y reflejo rojo." },
+  { id: "1m", label: "1 mes", minDays: 29, maxDays: 52, focus: "Sostén cefálico inicial, vínculo visual, lactancia y peso/talla/PC." },
+  { id: "2m", label: "2 meses", minDays: 53, maxDays: 104, focus: "Sonrisa social, seguimiento visual y primeras dosis PAI/SVPP." },
+  { id: "4m", label: "4 meses", minDays: 105, maxDays: 164, focus: "Control cefálico completo, gorgoritos, alcance de objetos y 2da serie vacunal." },
+  { id: "6m", label: "6 meses", minDays: 165, maxDays: 254, focus: "Sedestación con apoyo, alimentación complementaria, 3ra serie vacunal e influenza." },
+  { id: "9m", label: "9 meses", minDays: 255, maxDays: 334, focus: "Sedestación estable, pinza inferior, balbuceo reduplicado y tamizaje de anemia." },
+  { id: "12m", label: "12 meses", minDays: 335, maxDays: 425, focus: "Bipedestación/primeros pasos, 1–2 palabras, SRP, Fiebre Amarilla y PCV." },
+  { id: "15m", label: "15 meses", minDays: 426, maxDays: 515, focus: "Marcha independiente, señalamiento protoimperativo y vocabulario creciente." },
+  { id: "18m", label: "18 meses", minDays: 516, maxDays: 639, focus: "M-CHAT-R/F, juego simbólico simple, cuchara y refuerzos de 18 meses." },
+  { id: "24m", label: "24 meses", minDays: 640, maxDays: 912, focus: "M-CHAT-R/F seguimiento, frases de 2 palabras, carrera y control de esfínteres inicial." },
+  { id: "3y", label: "3 años", minDays: 913, maxDays: 1277, focus: "Agudeza visual, primera toma de PA AAP 2017, lenguaje en oraciones y motricidad fina." },
+  { id: "4y", label: "4 años", minDays: 1278, maxDays: 1642, focus: "Audiometría, refuerzos preescolares (polio/DPT/varicela) y juego cooperativo." },
+  { id: "5y", label: "5 años", minDays: 1643, maxDays: 2189, focus: "Apresto escolar, autonomía básica, salud bucal y hábitos de sueño." },
+  { id: "6_9y", label: "6–9 años", minDays: 2190, maxDays: 3650, focus: "Funciones ejecutivas, lectoescritura, rendimiento escolar, pirámide de actividad física y PA anual." },
+];
+
+export interface VpcdMilestoneStage {
+  id: string;
+  label: string;
+  minDays: number;
+  maxDays: number;
+  milestones: Array<{ id: string; label: string }>;
+}
+
+export const VPCD_MILESTONES_BY_STAGE: VpcdMilestoneStage[] = [
+  {
+    id: "0_28d",
+    label: "Recién nacido (0–28 días)",
+    minDays: 0,
+    maxDays: 28,
+    milestones: [
+      { id: "rn_suction", label: "Succión y deglución vigorosas" },
+      { id: "rn_tone", label: "Tono flexor fisiológico y reflejos primitivos simétricos" },
+      { id: "rn_voice", label: "Reacción a sonidos fuertes / voz del cuidador" },
+      { id: "rn_fixation", label: "Fijación visual breve a corta distancia" },
+    ],
+  },
+  {
+    id: "1_5m",
+    label: "Lactante menor (1–5 meses)",
+    minDays: 29,
+    maxDays: 180,
+    milestones: [
+      { id: "lm_head", label: "Sostén cefálico progresivo" },
+      { id: "lm_smile", label: "Sonrisa social recíproca" },
+      { id: "lm_track", label: "Seguimiento visual 180° y orientación a la voz" },
+      { id: "lm_reach", label: "Lleva manos a la boca / alcanza objetos" },
+    ],
+  },
+  {
+    id: "6_11m",
+    label: "Lactante mayor temprano (6–11 meses)",
+    minDays: 181,
+    maxDays: 364,
+    milestones: [
+      { id: "lmt_sit", label: "Sedestación sin apoyo" },
+      { id: "lmt_babble", label: "Balbuceo silábico (ma-ma / pa-pa inespecífico)" },
+      { id: "lmt_pincer", label: "Transfiere objetos y desarrolla pinza" },
+      { id: "lmt_stranger", label: "Reconoce cuidadores y responde a su nombre" },
+    ],
+  },
+  {
+    id: "12_23m",
+    label: "12–23 meses",
+    minDays: 365,
+    maxDays: 730,
+    milestones: [
+      { id: "t1_walk", label: "Marcha independiente estable" },
+      { id: "t1_point", label: "Señala para mostrar interés (atención conjunta)" },
+      { id: "t1_words", label: "Dice palabras con significado y comprende órdenes simples" },
+      { id: "t1_play", label: "Juego funcional / simbólico sencillo" },
+    ],
+  },
+  {
+    id: "2_5y",
+    label: "Preescolar (2–5 años)",
+    minDays: 731,
+    maxDays: 2189,
+    milestones: [
+      { id: "pre_phrases", label: "Construye frases claras inteligibles para terceros" },
+      { id: "pre_motor", label: "Salta, sube escaleras alternando pies y sostiene lápiz" },
+      { id: "pre_social", label: "Juega en grupo, comparte turnos y muestra empatía básica" },
+      { id: "pre_autonomy", label: "Avanza en control de esfínteres e higiene personal" },
+    ],
+  },
+  {
+    id: "6_9y",
+    label: "Escolar (6–9 años)",
+    minDays: 2190,
+    maxDays: 3650,
+    milestones: [
+      { id: "sch_reading", label: "Lectoescritura y comprensión acorde al grado escolar" },
+      { id: "sch_exec", label: "Funciones ejecutivas: atención sostenida y planificación de tareas" },
+      { id: "sch_rules", label: "Autorregulación emocional y seguimiento de normas grupales" },
+      { id: "sch_habits", label: "Actividad física diaria (>=60 min), sueño 9–11 h y hábitos saludables" },
+    ],
+  },
+];
+
+export function buildVpcdSummaryNote(
+  stageLabel: string,
+  checkedLabels: string[],
+  executiveNote: string,
+): string {
+  const parts: string[] = [];
+  if (checkedLabels.length > 0) {
+    parts.push(`VPCD (${stageLabel}) — hitos observados: ${checkedLabels.join("; ")}.`);
+  }
+  const cleanExec = executiveNote.trim();
+  if (cleanExec) {
+    parts.push(`Funciones ejecutivas / escolaridad: ${cleanExec}`);
+  }
+  return parts.join(" ");
+}
+
+export interface ParentGuidancePreset {
+  id:
+    | "newborn"
+    | "infant"
+    | "toddler"
+    | "preschool"
+    | "school_age"
+    | "adolescent";
+  label: string;
+  ageRange: string;
+  safetyNettingNotes: string;
+  anticipatoryGuidanceNotes: string;
+  generalInstructions: string;
+}
+
+export const PARENT_GUIDANCE_PRESETS: ParentGuidancePreset[] = [
+  {
+    id: "newborn",
+    label: "Recién nacido",
+    ageRange: "0–28 días",
+    safetyNettingNotes:
+      "Acudir de inmediato ante temperatura >=38 °C o <36 °C, dificultad para respirar, rechazo total al pecho/toma, decaimiento marcado, ictericia que avanza a abdomen o extremidades, o enrojecimiento/secreción con mal olor en el ombligo.",
+    anticipatoryGuidanceNotes:
+      "Lactancia materna exclusiva a libre demanda. Sueño seguro boca arriba en superficie firme, sin almohadas ni peluches. Cuidados del muñón umbilical limpios y secos. Evitar humo de tabaco y exposición a personas con infección respiratoria.",
+    generalInstructions:
+      "Acudir al primer control pediátrico entre los 7 y 15 días de vida con resultados de tamizaje neonatal y carné de vacunación.",
+  },
+  {
+    id: "infant",
+    label: "Lactante",
+    ageRange: "1–11 meses",
+    safetyNettingNotes:
+      "Acudir de inmediato ante respiración rápida o tiraje costal, fiebre persistente >=38 °C (en <3 meses cualquier fiebre es urgencia), vómitos repetidos, diarrea con signos de deshidratación (llanto sin lágrimas, menos pañales mojados) o somnolencia excesiva.",
+    anticipatoryGuidanceNotes:
+      "Mantener lactancia materna; iniciar alimentación complementaria segura a los 6 meses sin sal, azúcar ni miel (<12 meses). Estimular tiempo boca abajo despierto bajo supervisión. Completar esquema PAI MPPS y SVPP según edad.",
+    generalInstructions:
+      "Vigilar prevención de caídas al girar o sentarse. No administrar medicamentos ni infusiones sin indicación médica.",
+  },
+  {
+    id: "toddler",
+    label: "Lactante mayor",
+    ageRange: "12–24 meses",
+    safetyNettingNotes:
+      "Acudir de inmediato ante dificultad respiratoria, fiebre >38.5 °C persistente >48–72 h, rechazo a líquidos, convulsiones, irritabilidad inconsolable o sospecha de ingesta de cuerpos extraños/productos tóxicos.",
+    anticipatoryGuidanceNotes:
+      "Integrar a la comida familiar saludable en porciones acordes a su edad, priorizando agua y limitando bebidas azucaradas. Prevención de accidentes domésticos (enchufes, medicamentos, líquidos calientes). Higiene bucal dos veces al día. Evitar pantallas recreativas.",
+    generalInstructions:
+      "Promover lectura diaria, juego simbólico y rutinas predecibles de sueño. Llevar carné de vacunación al control.",
+  },
+  {
+    id: "preschool",
+    label: "Preescolar",
+    ageRange: "2–5 años",
+    safetyNettingNotes:
+      "Acudir de inmediato ante dificultad para respirar, decaimiento importante, fiebre persistente >72 h, signos de deshidratación, dolor abdominal intenso o erupción con manchas moradas que no desaparecen al presionar.",
+    anticipatoryGuidanceNotes:
+      "Fomentar juego activo diario, alimentación variada en familia y sueño de 10–13 horas. Limitar pantallas recreativas a <=1 hora al día con supervisión. Reforzar lavado de manos, cepillado dental supervisado y uso de silla/cinturón en vehículos.",
+    generalInstructions:
+      "Acompañar control de esfínteres sin presión. Verificar refuerzos preescolares (4 años) y tamizaje visual/auditivo.",
+  },
+  {
+    id: "school_age",
+    label: "Escolar",
+    ageRange: "6–9 años",
+    safetyNettingNotes:
+      "Acudir de inmediato ante fiebre alta persistente con mal estado general, dificultad respiratoria, dolor intenso de cabeza con rigidez de nuca o vómitos, deshidratación o cambios bruscos de conducta/ánimo.",
+    anticipatoryGuidanceNotes:
+      "Pirámide de actividad física: >=60 min/día de juego activo o deporte moderado-vigoroso, actividades de fuerza/flexibilidad 2–3 veces por semana y reducir el sedentarismo. Pantallas recreativas <2 h/día. Sueño reparador de 9–11 h/noche. Lonchera y alimentación saludable (frutas, verduras, agua; evitar ultraprocesados diarios).",
+    generalInstructions:
+      "Acompañar hábitos de estudio y funciones ejecutivas con rutinas claras, fomentar lectura por placer y seguridad vial/digital. Control anual de talla, peso, PA y salud bucal.",
+  },
+  {
+    id: "adolescent",
+    label: "Adolescente",
+    ageRange: "10–18 años",
+    safetyNettingNotes:
+      "Acudir de inmediato ante signos de dificultad respiratoria, fiebre persistente, desmayo, dolor torácico/abdominal intenso, ideas de autolesión o cambios súbitos graves del estado de ánimo o conciencia.",
+    anticipatoryGuidanceNotes:
+      "Fomentar sueño de 8–10 h/noche, actividad física regular (>=60 min/día), alimentación balanceada y uso responsable de pantallas y redes. Promover comunicación abierta, autocuidado, salud mental y esquemas de vacunación adolescente (Tdap, VPH, MenACWY).",
+    generalInstructions:
+      "Recordar el derecho a espacio de escucha confidencial en consulta según normativa LOPNNA cuando corresponda.",
+  },
+];
+
+export function recommendedGuidancePresetId(
+  ageDays: number | null,
+): ParentGuidancePreset["id"] {
+  if (ageDays === null || !Number.isFinite(ageDays) || ageDays < 0) return "school_age";
+  if (ageDays <= 28) return "newborn";
+  if (ageDays <= 364) return "infant";
+  if (ageDays <= 730) return "toddler";
+  if (ageDays <= 2189) return "preschool";
+  if (ageDays <= 3650) return "school_age";
+  return "adolescent";
+}
+
+export interface PediatricAdolescentDraftInput {
+  tannerBreastGenital: string;
+  tannerPubicHair: string;
+  tannerTesticularVolumeMl: string;
+  thelarcheAgeYears: string;
+  pubarcheAgeYears: string;
+  menarcheAgeYears: string;
+  lastMenstrualPeriodDate: string;
+}
+
+export interface PediatricAdolescentDraftParsed {
+  tannerBreastGenital: number | null;
+  tannerPubicHair: number | null;
+  tannerTesticularVolumeMl: number | null;
+  thelarcheAgeYears: number | null;
+  pubarcheAgeYears: number | null;
+  menarcheAgeYears: number | null;
+  lastMenstrualPeriodDate: string | null;
+}
+
+export function validatePediatricAdolescentDraft(
+  draft: PediatricAdolescentDraftInput,
+): { ok: true; value: PediatricAdolescentDraftParsed } | { ok: false; error: string } {
+  const parseOptInt = (
+    raw: string,
+    min: number,
+    max: number,
+    label: string,
+  ): { ok: true; val: number | null } | { ok: false; error: string } => {
+    const clean = raw.trim();
+    if (!clean) return { ok: true, val: null };
+    if (!/^\d+$/.test(clean)) return { ok: false, error: `Revisa ${label} (${min}–${max}).` };
+    const n = Number(clean);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      return { ok: false, error: `Revisa ${label} (${min}–${max}).` };
+    }
+    return { ok: true, val: n };
+  };
+
+  const parseOptDec = (
+    raw: string,
+    min: number,
+    max: number,
+    label: string,
+  ): { ok: true; val: number | null } | { ok: false; error: string } => {
+    const clean = raw.trim().replace(",", ".");
+    if (!clean) return { ok: true, val: null };
+    if (!/^\d+(?:\.\d+)?$/.test(clean)) {
+      return { ok: false, error: `Revisa ${label} (${min}–${max} años).` };
+    }
+    const n = Number(clean);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      return { ok: false, error: `Revisa ${label} (${min}–${max} años).` };
+    }
+    return { ok: true, val: Number(n.toFixed(2)) };
+  };
+
+  const tbg = parseOptInt(draft.tannerBreastGenital, 1, 5, "Tanner mamario/genital");
+  if (!tbg.ok) return tbg;
+  const tph = parseOptInt(draft.tannerPubicHair, 1, 5, "Tanner vello púbico");
+  if (!tph.ok) return tph;
+  const ttv = parseOptInt(draft.tannerTesticularVolumeMl, 1, 30, "volumen testicular (ml)");
+  if (!ttv.ok) return ttv;
+  const thel = parseOptDec(draft.thelarcheAgeYears, 4, 20, "edad de telarquia");
+  if (!thel.ok) return thel;
+  const pub = parseOptDec(draft.pubarcheAgeYears, 4, 20, "edad de pubarquia");
+  if (!pub.ok) return pub;
+  const men = parseOptDec(draft.menarcheAgeYears, 7, 20, "edad de menarquia");
+  if (!men.ok) return men;
+
+  const lmp = draft.lastMenstrualPeriodDate.trim();
+  if (lmp && !isStrictCivilDate(lmp)) {
+    return { ok: false, error: "Indica una fecha válida para la última menstruación (FUM)." };
+  }
+
+  return {
+    ok: true,
+    value: {
+      tannerBreastGenital: tbg.val,
+      tannerPubicHair: tph.val,
+      tannerTesticularVolumeMl: ttv.val,
+      thelarcheAgeYears: thel.val,
+      pubarcheAgeYears: pub.val,
+      menarcheAgeYears: men.val,
+      lastMenstrualPeriodDate: lmp || null,
+    },
+  };
 }

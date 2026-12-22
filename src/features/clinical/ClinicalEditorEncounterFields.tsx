@@ -178,20 +178,19 @@ export function ClinicalEditorEncounterFields({
           </Select>
         </label>
 
-        {isEditing && (
-          <label className="field">
-            <span>
-              Historia actual <small>(opcional)</small>
-            </span>
-            <textarea
-              name="historyPresentIllness"
-              rows={2}
-              maxLength={3000}
-              value={value("historyPresentIllness")}
-              onChange={(e) => set("historyPresentIllness", e.target.value)}
-            />
-          </label>
-        )}
+        <label className="field">
+          <span>
+            Historia actual <small>(opcional)</small>
+          </span>
+          <textarea
+            name="historyPresentIllness"
+            rows={2}
+            maxLength={3000}
+            value={value("historyPresentIllness")}
+            onChange={(e) => set("historyPresentIllness", e.target.value)}
+            placeholder="Relato cronológico de la enfermedad actual"
+          />
+        </label>
 
         <label className="field">
           <span>

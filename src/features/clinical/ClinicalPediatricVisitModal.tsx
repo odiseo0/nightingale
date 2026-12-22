@@ -1,22 +1,38 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import { Lock } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
+import Select from "../../components/primitives/Select";
+import { getBookingContext } from "../../shared/api/appointments";
 import {
   createEncounter,
+  listEncounters,
   recordImmunization,
   recordMeasurement,
   visibleClinical,
+  type EncounterLinkInput,
+  type EncounterState,
   type EntityView,
   type ImmunizationState,
 } from "../../shared/api/clinical";
-import { getBookingContext } from "../../shared/api/appointments";
-import { clinicalErrorMessage } from "./presentation";
-import { formatClinicalKnownDate } from "./record-helpers";
 import {
-  serializePediatricEncounterFields,
-  validatePediatricVisitDraft,
+  listPatientContacts,
+  visibleOf,
+  type RelationshipView,
+} from "../../shared/api/patients";
+import { clinicalErrorMessage } from "./presentation";
+import { formatClinicalKnownDate, isValidClinicalDate } from "./record-helpers";
+import {
+  ageDaysOn,
+  buildPediatricEncounterPayload,
+  civilAgeYearsOn,
+  validatePediatricBatchMeasurements,
 } from "./pediatric-helpers";
-import { fromLocalDateTimeInput, toLocalDateTimeInput } from "./visit-helpers";
+import {
+  encounterLinkFromRow,
+  fromLocalDateTimeInput,
+  toLocalDateTimeInput,
+} from "./visit-helpers";
 
 interface Props {
   open: boolean;
@@ -25,9 +41,11 @@ interface Props {
   zone: string;
   birthDate: string | null;
   isFirstVisit: boolean;
+  initialEncounterKind?: "well_child" | "morbidity";
   canWriteMeasurements: boolean;
   canReadImmunizations: boolean;
   canWriteImmunizations: boolean;
+  canMarkConfidential?: boolean;
   immunizations: EntityView<ImmunizationState>[];
   previousNextAction?: string;
   previousNextDate?: string;
@@ -35,16 +53,18 @@ interface Props {
   onSaved: () => Promise<void>;
 }
 
-/** T35 · Guardado compuesto recuperable del control pediátrico (encuentro + mediciones + vacuna opcional). */
+/** T06 · Consulta pediátrica dual (Niño Sano / Morbilidad) con somatometría en lote y reintento idempotente. */
 export default function ClinicalPediatricVisitModal({
   open,
   patientId,
   zone,
   birthDate,
   isFirstVisit,
+  initialEncounterKind = "well_child",
   canWriteMeasurements,
   canReadImmunizations,
   canWriteImmunizations,
+  canMarkConfidential = false,
   immunizations,
   previousNextAction,
   previousNextDate,
@@ -52,21 +72,51 @@ export default function ClinicalPediatricVisitModal({
   onSaved,
 }: Props) {
   const formId = useId();
+  const [encounterKind, setEncounterKind] = useState<"well_child" | "morbidity">(
+    initialEncounterKind,
+  );
   const [professionalId, setProfessionalId] = useState("");
+  const [contacts, setContacts] = useState<RelationshipView[]>([]);
+  const [informantContactId, setInformantContactId] = useState("");
   const [occurredAt, setOccurredAt] = useState("");
-  const [companion, setCompanion] = useState("");
-  const [concern, setConcern] = useState("");
-  const [weightKg, setWeightKg] = useState("");
+  const [reason, setReason] = useState("");
+  const [historyPresentIllness, setHistoryPresentIllness] = useState("");
   const [feeding, setFeeding] = useState("");
+  const [findings, setFindings] = useState("");
   const [development, setDevelopment] = useState("");
+  const [assessment, setAssessment] = useState("");
+  const [indications, setIndications] = useState("");
+  const [nextDate, setNextDate] = useState("");
+  const [nextAction, setNextAction] = useState("");
+  const [isAdolescentConfidential, setIsAdolescentConfidential] = useState(false);
+
+  // Optional ICE / SOCRATES structured aids
+  const [iceIdeas, setIceIdeas] = useState("");
+  const [iceConcerns, setIceConcerns] = useState("");
+  const [iceExpectations, setIceExpectations] = useState("");
+  const [whyNowNote, setWhyNowNote] = useState("");
+  const [socratesSummary, setSocratesSummary] = useState("");
+
+  // Batch somatometry & vitals
+  const [weightKg, setWeightKg] = useState("");
+  const [heightOrLengthCm, setHeightOrLengthCm] = useState("");
+  const [heightMode, setHeightMode] = useState<"length" | "height">("length");
+  const [headCircumferenceCm, setHeadCircumferenceCm] = useState("");
+  const [temperatureC, setTemperatureC] = useState("");
+  const [heartRateBpm, setHeartRateBpm] = useState("");
+  const [respiratoryRateRpm, setRespiratoryRateRpm] = useState("");
+  const [systolicMmhg, setSystolicMmhg] = useState("");
+  const [diastolicMmhg, setDiastolicMmhg] = useState("");
+
+  // Optional vaccine review
   const [vaccineReview, setVaccineReview] = useState("");
   const [vaccineName, setVaccineName] = useState("");
   const [vaccineDate, setVaccineDate] = useState("");
-  const [nextDate, setNextDate] = useState("");
-  const [nextAction, setNextAction] = useState("");
 
-  // Track completed sub-operations across retries so partial failure never duplicates writes.
+  // Idempotent retry state across partial failures
   const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set());
+  const createdOpIdRef = useRef<string | null>(null);
+  const createdLinkRef = useRef<EncounterLinkInput | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busyRef = useRef(false);
@@ -74,20 +124,45 @@ export default function ClinicalPediatricVisitModal({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    const nowIso = new Date().toISOString();
+    const days = ageDaysOn(birthDate, nowIso.slice(0, 10));
     setError(null);
+    setEncounterKind(initialEncounterKind);
     setCompletedSteps(new Set());
+    createdOpIdRef.current = null;
+    createdLinkRef.current = null;
     setProfessionalId("");
-    setOccurredAt(toLocalDateTimeInput(new Date().toISOString(), zone));
-    setCompanion("");
-    setConcern("");
-    setWeightKg("");
+    setContacts([]);
+    setInformantContactId("");
+    setOccurredAt(toLocalDateTimeInput(nowIso, zone));
+    setReason("");
+    setHistoryPresentIllness("");
     setFeeding("");
+    setFindings("");
     setDevelopment("");
+    setAssessment("");
+    setIndications("");
+    setNextDate("");
+    setNextAction("");
+    setIsAdolescentConfidential(false);
+    setIceIdeas("");
+    setIceConcerns("");
+    setIceExpectations("");
+    setWhyNowNote("");
+    setSocratesSummary("");
+    setWeightKg("");
+    setHeightOrLengthCm("");
+    setHeightMode(days !== null && days > 730 ? "height" : "length");
+    setHeadCircumferenceCm("");
+    setTemperatureC("");
+    setHeartRateBpm("");
+    setRespiratoryRateRpm("");
+    setSystolicMmhg("");
+    setDiastolicMmhg("");
     setVaccineReview("");
     setVaccineName("");
     setVaccineDate("");
-    setNextDate("");
-    setNextAction("");
+
     void getBookingContext()
       .then((ctx) => {
         if (cancelled) return;
@@ -96,48 +171,106 @@ export default function ClinicalPediatricVisitModal({
         if (firstProf) setProfessionalId(firstProf);
       })
       .catch(() => {});
+
+    void listPatientContacts({ patientId, status: "active" })
+      .then((rows) => {
+        if (cancelled) return;
+        const views = rows
+          .map((r) => visibleOf(r))
+          .filter((v): v is RelationshipView => v !== null && v.relationship.status === "active");
+        setContacts(views);
+        const guardian = views.find((v) => v.relationship.isResponsibleContact);
+        if (guardian) setInformantContactId(guardian.relationship.contactPersonId);
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
-  }, [open, patientId, zone]);
+  }, [open, patientId, zone, birthDate, initialEncounterKind]);
 
   const validVaccines = immunizations
     .map((r) => visibleClinical(r))
     .filter((v): v is ImmunizationState => v !== null && v.recordStatus !== "entered-in-error")
     .slice(0, 3);
 
+  async function resolveEncounterLink(opId: string | null): Promise<EncounterLinkInput | null> {
+    if (createdLinkRef.current) return createdLinkRef.current;
+    if (!opId) return null;
+    try {
+      const list = (await listEncounters(patientId)) as EntityView<EncounterState>[];
+      const match = list.find((row) => row.provisional?.operationId === opId);
+      const link = encounterLinkFromRow(match);
+      if (link) createdLinkRef.current = link;
+      return link;
+    } catch {
+      return null;
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (busyRef.current) return;
 
     const occurredIso = fromLocalDateTimeInput(occurredAt, zone);
-    if (!occurredIso) {
-      setError("Indica una fecha y hora válida para el control.");
+    if (!occurredIso || Date.parse(occurredIso) > Date.now()) {
+      setError("Indica una fecha y hora válida (ya ocurrida) para la consulta.");
+      return;
+    }
+    const occDay = occurredAt.slice(0, 10);
+
+    if (encounterKind === "well_child" && isFirstVisit) {
+      const years = civilAgeYearsOn(birthDate, occDay);
+      if (years === null || years < 0 || years >= 18) {
+        setError(
+          "El primer control Niño Sano requiere fecha de nacimiento y edad pediátrica (<18 años).",
+        );
+        return;
+      }
+    }
+
+    if (nextDate.trim() && (!isValidClinicalDate(nextDate.trim()) || nextDate.trim() < occDay)) {
+      setError("Indica una fecha de próximo control igual o posterior a esta consulta.");
       return;
     }
 
-    const check = validatePediatricVisitDraft({
-      occurredAt: occurredAt.trim(),
-      birthDate,
-      isFirstVisit,
-      details: {
-        companion,
-        feeding,
-        development,
-        vaccineReview,
-        nextDate,
-        nextAction,
-      },
-      weightKg,
-      vaccineName,
-      vaccineDate,
-      canWriteMeasurements,
-      canWriteImmunizations,
-    });
-    if (!check.ok) {
-      setError(check.message);
+    const batchCheck = canWriteMeasurements
+      ? validatePediatricBatchMeasurements({
+          weightKg,
+          heightOrLengthCm,
+          heightMode,
+          headCircumferenceCm,
+          temperatureC,
+          heartRateBpm,
+          respiratoryRateRpm,
+          systolicMmhg,
+          diastolicMmhg,
+        })
+      : { ok: true as const, items: [] };
+    if (!batchCheck.ok) {
+      setError(batchCheck.message);
       return;
     }
+
+    if (canWriteImmunizations && (vaccineName.trim() || vaccineDate.trim())) {
+      if (!vaccineName.trim()) {
+        setError("Indica el nombre de la vacuna declarada.");
+        return;
+      }
+      if (!isValidClinicalDate(vaccineDate.trim())) {
+        setError("Indica una fecha válida para la dosis.");
+        return;
+      }
+      if (birthDate && vaccineDate.trim() < birthDate) {
+        setError("La fecha de la vacuna no puede ser anterior al nacimiento.");
+        return;
+      }
+      if (vaccineDate.trim() > occDay) {
+        setError("La fecha de la vacuna no puede ser posterior a la consulta.");
+        return;
+      }
+    }
+
     if (!professionalId) {
       setError("No hay un profesional activo disponible para registrar la atención.");
       return;
@@ -150,51 +283,69 @@ export default function ClinicalPediatricVisitModal({
     const nextDone = new Set(completedSteps);
     try {
       if (!nextDone.has("encounter")) {
-        const fields = serializePediatricEncounterFields(
-          {
-            companion,
-            feeding,
-            development,
-            vaccineReview,
-            nextDate,
-            nextAction,
-          },
-          concern,
-        );
-        await createEncounter({
+        const payload = buildPediatricEncounterPayload({
           patientId,
-          appointmentId: null,
           attendingProfessionalId: professionalId,
           occurredAt: occurredIso,
-          endedAt: null,
           capturedAtLocal: new Date().toISOString(),
-          reason: fields.reason,
-          reasonSourceType: "professional",
-          historyPresentIllness: fields.historyPresentIllness,
-          findings: fields.findings,
-          assessment: fields.assessment,
-          indications: fields.indications,
+          encounterKind,
+          informantContactId: informantContactId || null,
+          reason,
+          historyPresentIllness,
+          findings,
+          assessment,
+          indications,
+          nextDate,
+          nextAction,
+          feeding,
+          development,
+          vaccineReview,
+          iceIdeas,
+          iceConcerns,
+          iceExpectations,
+          whyNowNote,
+          socratesSummary,
+          isAdolescentConfidential: canMarkConfidential && isAdolescentConfidential,
         });
+        const outcome = await createEncounter(payload);
+        if (outcome !== "noChanges" && "saved" in outcome) {
+          createdOpIdRef.current = outcome.saved.operationId;
+        }
         nextDone.add("encounter");
         setCompletedSteps(new Set(nextDone));
       }
 
-      if (canWriteMeasurements && weightKg.trim() && !nextDone.has("weight")) {
-        const weightNumber = Number(weightKg.trim().replace(",", "."));
+      const encLink = await resolveEncounterLink(createdOpIdRef.current);
+      if (
+        createdOpIdRef.current &&
+        !encLink &&
+        (batchCheck.items.some((i) => !nextDone.has(i.stepKey)) ||
+          (canWriteImmunizations &&
+            vaccineName.trim() &&
+            vaccineDate.trim() &&
+            !nextDone.has("vaccine")))
+      ) {
+        throw new Error(
+          "No se pudo enlazar la atención recién creada con las mediciones pendientes.",
+        );
+      }
+
+      for (const item of batchCheck.items) {
+        if (nextDone.has(item.stepKey)) continue;
         await recordMeasurement({
           patientId,
-          encounter: null,
-          kind: "weight",
+          encounter: encLink,
+          kind: item.kind,
           measuredAt: occurredIso,
           capturedAtLocal: new Date().toISOString(),
           method: null,
           bodySite: null,
-          value: weightNumber,
-          systolicValue: null,
-          diastolicValue: null,
-          unit: "kg",
+          value: item.value,
+          systolicValue: item.systolicValue,
+          diastolicValue: item.diastolicValue,
+          unit: item.unit,
         });
-        nextDone.add("weight");
+        nextDone.add(item.stepKey);
         setCompletedSteps(new Set(nextDone));
       }
 
@@ -206,7 +357,7 @@ export default function ClinicalPediatricVisitModal({
       ) {
         await recordImmunization({
           patientId,
-          encounter: null,
+          encounter: encLink,
           vaccineName: vaccineName.trim(),
           recordKind: "reported",
           sourceType: "related_person",
@@ -222,7 +373,7 @@ export default function ClinicalPediatricVisitModal({
     } catch (err: unknown) {
       setCompletedSteps(new Set(nextDone));
       setError(
-        `${clinicalErrorMessage(err)} Los pasos ya guardados (${nextDone.size}) se conservarán al reintentar.`,
+        `${clinicalErrorMessage(err)} Los pasos ya guardados (${nextDone.size}) se conservarán sin duplicar al reintentar.`,
       );
     } finally {
       busyRef.current = false;
@@ -230,21 +381,56 @@ export default function ClinicalPediatricVisitModal({
     }
   }
 
+  const encounterLocked = completedSteps.has("encounter");
+
   return (
     <Modal
       open={open}
-      title={isFirstVisit ? "Registrar primer control pediátrico" : "Registrar control pediátrico"}
+      title={
+        encounterKind === "morbidity"
+          ? "Consulta de Morbilidad"
+          : isFirstVisit
+            ? "Consulta Niño Sano (primer control)"
+            : "Consulta Niño Sano"
+      }
       onClose={() => {
         if (!saving) onClose();
       }}
-      maxWidth={640}
+      maxWidth={720}
     >
       <form
         id={`${formId}-pediatric`}
         className="clinical-editor-form"
-        onSubmit={handleSubmit}
+        onSubmit={(e) => void handleSubmit(e)}
         noValidate
       >
+        <div className="toolbar" role="group" aria-label="Tipo de consulta pediátrica">
+          <button
+            type="button"
+            className={`btn small-button${encounterKind === "well_child" ? " btn--primary" : ""}`}
+            aria-pressed={encounterKind === "well_child"}
+            disabled={saving || encounterLocked}
+            onClick={() => setEncounterKind("well_child")}
+          >
+            Consulta Niño Sano
+          </button>
+          <button
+            type="button"
+            className={`btn small-button${encounterKind === "morbidity" ? " btn--primary" : ""}`}
+            aria-pressed={encounterKind === "morbidity"}
+            disabled={saving || encounterLocked}
+            onClick={() => setEncounterKind("morbidity")}
+          >
+            Consulta de Morbilidad
+          </button>
+        </div>
+
+        {encounterLocked && (
+          <p className="notice small" role="status">
+            Atención guardada localmente. Reintenta para completar solo los pasos pendientes sin duplicar registros.
+          </p>
+        )}
+
         {error && (
           <p className="notice" role="alert">
             {error}
@@ -260,7 +446,7 @@ export default function ClinicalPediatricVisitModal({
 
         <div className="clinical-editor-grid">
           <div className="field">
-            <label htmlFor={`${formId}-occurred`}>Fecha y hora del control</label>
+            <label htmlFor={`${formId}-occurred`}>Fecha y hora</label>
             <DatePicker
               id={`${formId}-occurred`}
               mode="datetime"
@@ -272,66 +458,294 @@ export default function ClinicalPediatricVisitModal({
           </div>
 
           <div className="field">
-            <label htmlFor={`${formId}-companion`}>Acompañante (opcional)</label>
-            <input
-              id={`${formId}-companion`}
-              type="text"
-              maxLength={120}
-              value={companion}
-              onChange={(e) => setCompanion(e.target.value)}
-              placeholder="Nombre y relación"
-            />
+            <label htmlFor={`${formId}-informant`}>Informante / acompañante</label>
+            <Select
+              id={`${formId}-informant`}
+              value={informantContactId}
+              onChange={(e) => setInformantContactId(e.target.value)}
+            >
+              <option value="">Sin especificar</option>
+              {contacts.map((c) => (
+                <option key={c.relationship.contactPersonId} value={c.relationship.contactPersonId}>
+                  {c.contactFullName}
+                  {c.relationship.isResponsibleContact ? " (Representante legal)" : ""}
+                </option>
+              ))}
+            </Select>
           </div>
         </div>
 
-        <div className="field">
-          <label htmlFor={`${formId}-concern`}>Motivo referido (opcional)</label>
-          <input
-            id={`${formId}-concern`}
-            type="text"
-            maxLength={300}
-            value={concern}
-            onChange={(e) => setConcern(e.target.value)}
-            placeholder="Control de niño sano"
-          />
-        </div>
+        <fieldset className="clinical-editor-group" disabled={encounterLocked || saving}>
+          <legend>Registro SOAP</legend>
+          <div className="field">
+            <label htmlFor={`${formId}-reason`}>Motivo de consulta</label>
+            <input
+              id={`${formId}-reason`}
+              type="text"
+              maxLength={300}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={
+                encounterKind === "morbidity"
+                  ? "Ej. Fiebre de 48 h, tos productiva"
+                  : "Control de niño sano"
+              }
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor={`${formId}-hpi`}>Historia actual (opcional)</label>
+            <textarea
+              id={`${formId}-hpi`}
+              rows={2}
+              maxLength={2000}
+              value={historyPresentIllness}
+              onChange={(e) => setHistoryPresentIllness(e.target.value)}
+              placeholder="Evolución de síntomas o resumen del intervalo"
+            />
+          </div>
+
+          <div className="clinical-editor-grid">
+            <div className="field">
+              <label htmlFor={`${formId}-findings`}>Hallazgos / examen (opcional)</label>
+              <textarea
+                id={`${formId}-findings`}
+                rows={2}
+                maxLength={2000}
+                value={findings}
+                onChange={(e) => setFindings(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${formId}-assessment`}>Valoración / impresión (opcional)</label>
+              <textarea
+                id={`${formId}-assessment`}
+                rows={2}
+                maxLength={2000}
+                value={assessment}
+                onChange={(e) => setAssessment(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor={`${formId}-indications`}>Plan e indicaciones (opcional)</label>
+            <textarea
+              id={`${formId}-indications`}
+              rows={2}
+              maxLength={2000}
+              value={indications}
+              onChange={(e) => setIndications(e.target.value)}
+            />
+          </div>
+
+          {canMarkConfidential && (
+            <div className="notice small" role="status">
+              <label className="checkbox-field">
+                <input
+                  type="checkbox"
+                  checked={isAdolescentConfidential}
+                  onChange={(e) => setIsAdolescentConfidential(e.target.checked)}
+                />
+                <span>
+                  <Lock size={14} aria-hidden="true" /> Marcar como confidencial adolescente (LOPNNA) — independiente del tipo de consulta y oculto a asistentes
+                </span>
+              </label>
+            </div>
+          )}
+
+          {encounterKind === "well_child" && (
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-feeding`}>Alimentación (opcional)</label>
+                <input
+                  id={`${formId}-feeding`}
+                  type="text"
+                  maxLength={500}
+                  value={feeding}
+                  onChange={(e) => setFeeding(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-development`}>Desarrollo (opcional)</label>
+                <input
+                  id={`${formId}-development`}
+                  type="text"
+                  maxLength={500}
+                  value={development}
+                  onChange={(e) => setDevelopment(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+        </fieldset>
 
         {canWriteMeasurements && (
-          <div className="field">
-            <label htmlFor={`${formId}-weight`}>Peso en kg (opcional)</label>
-            <input
-              id={`${formId}-weight`}
-              type="text"
-              inputMode="decimal"
-              value={weightKg}
-              onChange={(e) => setWeightKg(e.target.value)}
-              placeholder="Ej. 5.4"
-            />
-          </div>
+          <fieldset className="clinical-editor-group">
+            <legend>Somatometría y signos vitales en lote (opcional)</legend>
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-weight`}>Peso (kg)</label>
+                <input
+                  id={`${formId}-weight`}
+                  type="text"
+                  inputMode="decimal"
+                  value={weightKg}
+                  onChange={(e) => setWeightKg(e.target.value)}
+                  placeholder="Ej. 8.4"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-height`}>
+                  {heightMode === "length" ? "Longitud (cm)" : "Talla de pie (cm)"}
+                </label>
+                <div className="group">
+                  <input
+                    id={`${formId}-height`}
+                    type="text"
+                    inputMode="decimal"
+                    value={heightOrLengthCm}
+                    onChange={(e) => setHeightOrLengthCm(e.target.value)}
+                    placeholder={heightMode === "length" ? "Ej. 68.5" : "Ej. 102.0"}
+                  />
+                  <Select
+                    aria-label="Modalidad de longitud o talla"
+                    value={heightMode}
+                    onChange={(e) => setHeightMode(e.target.value as "length" | "height")}
+                  >
+                    <option value="length">Longitud</option>
+                    <option value="height">Talla</option>
+                  </Select>
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-hc`}>Perímetro cefálico (cm)</label>
+                <input
+                  id={`${formId}-hc`}
+                  type="text"
+                  inputMode="decimal"
+                  value={headCircumferenceCm}
+                  onChange={(e) => setHeadCircumferenceCm(e.target.value)}
+                  placeholder="Ej. 43.2"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-temp`}>Temperatura (°C)</label>
+                <input
+                  id={`${formId}-temp`}
+                  type="text"
+                  inputMode="decimal"
+                  value={temperatureC}
+                  onChange={(e) => setTemperatureC(e.target.value)}
+                  placeholder="Ej. 36.8"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-hr`}>FC (lpm)</label>
+                <input
+                  id={`${formId}-hr`}
+                  type="text"
+                  inputMode="decimal"
+                  value={heartRateBpm}
+                  onChange={(e) => setHeartRateBpm(e.target.value)}
+                  placeholder="Ej. 110"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-rr`}>FR (rpm)</label>
+                <input
+                  id={`${formId}-rr`}
+                  type="text"
+                  inputMode="decimal"
+                  value={respiratoryRateRpm}
+                  onChange={(e) => setRespiratoryRateRpm(e.target.value)}
+                  placeholder="Ej. 28"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-sbp`}>PA sistólica (mmHg)</label>
+                <input
+                  id={`${formId}-sbp`}
+                  type="text"
+                  inputMode="decimal"
+                  value={systolicMmhg}
+                  onChange={(e) => setSystolicMmhg(e.target.value)}
+                  placeholder="Ej. 95"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-dbp`}>PA diastólica (mmHg)</label>
+                <input
+                  id={`${formId}-dbp`}
+                  type="text"
+                  inputMode="decimal"
+                  value={diastolicMmhg}
+                  onChange={(e) => setDiastolicMmhg(e.target.value)}
+                  placeholder="Ej. 60"
+                />
+              </div>
+            </div>
+          </fieldset>
         )}
 
-        <div className="clinical-editor-grid">
-          <div className="field">
-            <label htmlFor={`${formId}-feeding`}>Alimentación (opcional)</label>
-            <textarea
-              id={`${formId}-feeding`}
-              rows={2}
-              maxLength={1000}
-              value={feeding}
-              onChange={(e) => setFeeding(e.target.value)}
-            />
+        <details className="care-disclosure">
+          <summary>Ayudas clínicas ICE y SOCRATES / OLDCARTS (opcional)</summary>
+          <div className="fields">
+            <div className="clinical-editor-grid">
+              <div className="field">
+                <label htmlFor={`${formId}-ice-ideas`}>Ideas (ICE)</label>
+                <input
+                  id={`${formId}-ice-ideas`}
+                  type="text"
+                  maxLength={500}
+                  value={iceIdeas}
+                  onChange={(e) => setIceIdeas(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-ice-concerns`}>Preocupaciones (ICE)</label>
+                <input
+                  id={`${formId}-ice-concerns`}
+                  type="text"
+                  maxLength={500}
+                  value={iceConcerns}
+                  onChange={(e) => setIceConcerns(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-ice-exp`}>Expectativas (ICE)</label>
+                <input
+                  id={`${formId}-ice-exp`}
+                  type="text"
+                  maxLength={500}
+                  value={iceExpectations}
+                  onChange={(e) => setIceExpectations(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-why-now`}>¿Por qué hoy?</label>
+                <input
+                  id={`${formId}-why-now`}
+                  type="text"
+                  maxLength={500}
+                  value={whyNowNote}
+                  onChange={(e) => setWhyNowNote(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor={`${formId}-socrates`}>Resumen SOCRATES / OLDCARTS</label>
+              <textarea
+                id={`${formId}-socrates`}
+                rows={2}
+                maxLength={1500}
+                value={socratesSummary}
+                onChange={(e) => setSocratesSummary(e.target.value)}
+                placeholder="Inicio, localización, carácter, irradiación, agravantes/atenuantes, tiempo, severidad"
+              />
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor={`${formId}-development`}>Desarrollo (opcional)</label>
-            <textarea
-              id={`${formId}-development`}
-              rows={2}
-              maxLength={1000}
-              value={development}
-              onChange={(e) => setDevelopment(e.target.value)}
-            />
-          </div>
-        </div>
+        </details>
 
         {canReadImmunizations && (
           <details className="care-disclosure">
@@ -348,9 +762,7 @@ export default function ClinicalPediatricVisitModal({
               <p className="muted">Sin vacunas registradas.</p>
             )}
             <div className="field">
-              <label htmlFor={`${formId}-vax-review`}>
-                Observaciones de la revisión (opcional)
-              </label>
+              <label htmlFor={`${formId}-vax-review`}>Observaciones de la revisión (opcional)</label>
               <textarea
                 id={`${formId}-vax-review`}
                 rows={2}
@@ -361,9 +773,7 @@ export default function ClinicalPediatricVisitModal({
             {canWriteImmunizations && (
               <div className="clinical-editor-grid">
                 <div className="field">
-                  <label htmlFor={`${formId}-vax-name`}>
-                    Vacuna declarada (opcional)
-                  </label>
+                  <label htmlFor={`${formId}-vax-name`}>Vacuna declarada (opcional)</label>
                   <input
                     id={`${formId}-vax-name`}
                     type="text"
@@ -390,9 +800,7 @@ export default function ClinicalPediatricVisitModal({
           <legend>Seguimiento</legend>
           <div className="clinical-editor-grid">
             <div className="field">
-              <label htmlFor={`${formId}-next-date`}>
-                Fecha del próximo control (opcional)
-              </label>
+              <label htmlFor={`${formId}-next-date`}>Fecha del próximo control (opcional)</label>
               <DatePicker
                 id={`${formId}-next-date`}
                 timeZone={zone}
@@ -401,9 +809,7 @@ export default function ClinicalPediatricVisitModal({
               />
             </div>
             <div className="field">
-              <label htmlFor={`${formId}-next-action`}>
-                Acuerdo o acción pendiente (opcional)
-              </label>
+              <label htmlFor={`${formId}-next-action`}>Acuerdo o acción pendiente (opcional)</label>
               <input
                 id={`${formId}-next-action`}
                 type="text"
@@ -415,7 +821,7 @@ export default function ClinicalPediatricVisitModal({
           </div>
         </fieldset>
 
-        <p className="muted">
+        <p className="muted small">
           Guardar confirma persistencia local, no aceptación remota.
         </p>
 
@@ -424,7 +830,11 @@ export default function ClinicalPediatricVisitModal({
             Cancelar
           </button>
           <button type="submit" className="btn btn--primary" disabled={saving}>
-            {saving ? "Guardando..." : "Guardar control"}
+            {saving
+              ? "Guardando…"
+              : encounterKind === "morbidity"
+                ? "Guardar consulta"
+                : "Guardar control"}
           </button>
         </div>
       </form>

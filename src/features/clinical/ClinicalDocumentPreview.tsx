@@ -83,7 +83,9 @@ export default function ClinicalDocumentPreview({
       ? "parent_guidance"
       : doc.documentType === "informed_consent"
         ? "informed_consent"
-        : "diagnostic_order";
+        : doc.documentType === "vaccination_certificate"
+          ? "vaccination_certificate"
+          : "diagnostic_order";
   const activeArtifact =
     doc.artifacts.find((item) => item.copyKind === activeCopyKind) ?? null;
 
@@ -458,7 +460,13 @@ export default function ClinicalDocumentPreview({
                                 Referencia ponderal:{" "}
                                 {[
                                   item.weightKgBasis ? `${item.weightKgBasis} kg` : null,
-                                  item.mgPerKgBasis ? `${item.mgPerKgBasis} mg/kg` : null,
+                                  item.mgPerKgBasis
+                                    ? `${item.mgPerKgBasis} ${
+                                        item.doseBasisMode === "per_dose"
+                                          ? "mg/kg/dosis"
+                                          : "mg/kg/día"
+                                      }`
+                                    : null,
                                 ]
                                   .filter(Boolean)
                                   .join(" · ")}
@@ -574,6 +582,122 @@ export default function ClinicalDocumentPreview({
             {doc.generalInstructions && (
               <div className="cd-instructions-box">
                 <h4>Indicaciones generales</h4>
+                <p className="cd-prose">{doc.generalInstructions}</p>
+              </div>
+            )}
+          </div>
+        ) : doc.documentType === "vaccination_certificate" ? (
+          <div className="cd-panel-body">
+            <div className="cd-instructions-box">
+              <h4>Esquema certificado</h4>
+              <p className="cd-prose">
+                {doc.scheduleProfile === "cdc_cdsi"
+                  ? "CDC CDSi (2026)"
+                  : "PAI Venezuela (MPPS) + SVPP (2026)"}
+                {" · "}
+                Privado (sin Portal del Paciente ni WhatsApp; QR mínimo no-PHI al emitir).
+              </p>
+            </div>
+
+            {doc.guardianSnapshot && (
+              <div className="cd-instructions-box">
+                <h4>Representante legal / responsable</h4>
+                <p className="cd-prose">
+                  <strong>{doc.guardianSnapshot.fullName}</strong> (
+                  {doc.guardianSnapshot.relationshipKind})
+                  {doc.guardianSnapshot.documentLabel
+                    ? ` · ${doc.guardianSnapshot.documentLabel}`
+                    : ""}
+                  {doc.guardianSnapshot.phone ? ` · ${doc.guardianSnapshot.phone}` : ""}
+                </p>
+              </div>
+            )}
+
+            {doc.vaccinationSnapshot ? (
+              <>
+                <div className="table-scroll" tabIndex={0} role="region" aria-label="Dosis válidas certificadas">
+                  <table className="data-table cd-order-table data-table--cards">
+                    <thead>
+                      <tr>
+                        <th scope="col">Fecha</th>
+                        <th scope="col">Vacuna</th>
+                        <th scope="col">CVX</th>
+                        <th scope="col">Lote</th>
+                        <th scope="col">Vía / Sitio</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {doc.vaccinationSnapshot.doses.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="muted">
+                            Sin dosis válidas registradas al momento de emitir.
+                          </td>
+                        </tr>
+                      ) : (
+                        doc.vaccinationSnapshot.doses.map((dose) => (
+                          <tr key={dose.immunizationId}>
+                            <td className="tabular-nums" data-label="Fecha">
+                              {dose.occurrenceDate}
+                            </td>
+                            <th scope="row">{dose.vaccineName}</th>
+                            <td className="tabular-nums" data-label="CVX">
+                              {dose.cvxCode || "—"}
+                            </td>
+                            <td data-label="Lote">{dose.lotNumber || "—"}</td>
+                            <td data-label="Vía / Sitio">
+                              {[dose.route, dose.bodySite].filter(Boolean).join(" / ") || "—"}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {doc.vaccinationSnapshot.vaccinationSummary.length > 0 && (
+                  <div className="table-scroll" tabIndex={0} role="region" aria-label="Resumen de cobertura del esquema">
+                    <table className="data-table cd-order-table data-table--cards">
+                      <thead>
+                        <tr>
+                          <th scope="col">Antígeno</th>
+                          <th scope="col">Programa</th>
+                          <th scope="col">Dosis</th>
+                          <th scope="col">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {doc.vaccinationSnapshot.vaccinationSummary.map((series) => (
+                          <tr key={series.antigen}>
+                            <th scope="row">{series.label}</th>
+                            <td data-label="Programa">
+                              {series.programTier === "pai_mpps"
+                                ? "PAI MPPS"
+                                : series.programTier === "svpp_complementary"
+                                  ? "SVPP"
+                                  : "Estándar"}
+                            </td>
+                            <td className="tabular-nums" data-label="Dosis">
+                              {series.validDosesRecorded}/{series.targetDoses}
+                            </td>
+                            <td data-label="Estado">{series.status}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="muted">
+                Borrador sin instantánea congelada. Al emitir en línea, Nightingale API
+                fijará las dosis válidas registradas, los datos del representante legal y el
+                resumen de cobertura bajo un número oficial VAC-YYYY-000001.
+              </p>
+            )}
+
+            {doc.generalInstructions && (
+              <div className="cd-instructions-box">
+                <h4>Observaciones generales</h4>
                 <p className="cd-prose">{doc.generalInstructions}</p>
               </div>
             )}

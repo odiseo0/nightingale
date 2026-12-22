@@ -94,6 +94,38 @@ export const MEASUREMENT_DEFINITIONS: Record<MeasurementKind, MeasurementDefinit
     max: 120,
     paired: false,
   },
+  mid_upper_arm_circumference: {
+    label: "Circunferencia braquial (MUAC)",
+    displayUnit: "cm",
+    ucumUnit: "cm",
+    min: 5,
+    max: 60,
+    paired: false,
+  },
+  abdominal_circumference: {
+    label: "Perímetro abdominal",
+    displayUnit: "cm",
+    ucumUnit: "cm",
+    min: 15,
+    max: 200,
+    paired: false,
+  },
+  thoracic_circumference: {
+    label: "Perímetro torácico",
+    displayUnit: "cm",
+    ucumUnit: "cm",
+    min: 15,
+    max: 180,
+    paired: false,
+  },
+  anterior_fontanelle: {
+    label: "Fontanela anterior",
+    displayUnit: "cm",
+    ucumUnit: "cm",
+    min: 0,
+    max: 10,
+    paired: false,
+  },
 };
 
 export const MEASUREMENT_WINDOW_LABELS: Record<MeasurementWindow, string> = {
@@ -105,6 +137,10 @@ export const MEASUREMENT_WINDOW_LABELS: Record<MeasurementWindow, string> = {
 export const ANTECEDENT_CATEGORY_LABELS: Record<AntecedentCategory, string> = {
   personal: "Personal",
   family: "Familiar",
+  perinatal: "Perinatal",
+  feeding_nutrition: "Alimentación y nutrición",
+  social_biopsychosocial: "Social / biopsicosocial",
+  gyneco_obstetric: "Gineco-obstétrico",
   other: "Otro",
 };
 

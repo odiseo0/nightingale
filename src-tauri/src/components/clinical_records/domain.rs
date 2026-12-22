@@ -564,8 +564,6 @@ pub struct Antecedent {
     pub source_type: SourceType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captured_at_local: Option<String>,
-    #[serde(default)]
-    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,
@@ -633,8 +631,6 @@ pub struct Immunization {
     pub contraindication_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captured_at_local: Option<String>,
-    #[serde(default)]
-    pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,

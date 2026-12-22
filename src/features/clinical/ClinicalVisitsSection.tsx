@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, CircleNotch, NotePencil, PencilSimple, Plus } from "@phosphor-icons/react";
+import { ArrowRight, CircleNotch, Lock, NotePencil, PencilSimple, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
@@ -439,6 +439,12 @@ export default function ClinicalVisitsSection({
                         >
                           {formatClinicalKnownDate(note.capturedAtLocal, zone)}
                         </time>
+                        {note.isAdolescentConfidential && (
+                          <span className="badge" data-tone="amber">
+                            <Lock size={14} aria-hidden="true" />
+                            Confidencial (LOPNNA)
+                          </span>
+                        )}
                         {isInvalidated && (
                           <span className="badge" data-tone="neutral">
                             Anulada por error
@@ -623,6 +629,12 @@ export default function ClinicalVisitsSection({
                   ? "Nota clínica"
                   : selectedState.reason || "Atención clínica"}
               </h3>
+              {selectedState.isAdolescentConfidential && (
+                <span className="badge" data-tone="amber">
+                  <Lock size={14} aria-hidden="true" />
+                  Confidencial (LOPNNA)
+                </span>
+              )}
               {selectedState.recordStatus === "entered-in-error" && (
                 <span className="badge" data-tone="neutral">
                   Anulada por error
@@ -858,6 +870,12 @@ export default function ClinicalVisitsSection({
                   <span className="chart-record-meta">
                     <span className="group">
                       <strong>{title}</strong>
+                      {state.isAdolescentConfidential && (
+                        <span className="badge" data-tone="amber">
+                          <Lock size={14} aria-hidden="true" />
+                          Confidencial (LOPNNA)
+                        </span>
+                      )}
                       {state.recordStatus === "entered-in-error" && (
                         <span className="badge" data-tone="neutral">
                           Anulada por error

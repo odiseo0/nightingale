@@ -32,12 +32,19 @@ import {
   errorMessage,
   formatTime,
 } from "../appointments/presentation";
+import Select from "../../components/primitives/Select";
 import {
+  formatAdministrativeExactAge,
+  formatMedicalRecordNumber,
   formatPatientPhone,
   pagerChoices,
   partitionPatientAppointments,
   patientResultLabel,
+  PEDIATRIC_AGE_STAGE_LABELS,
+  pediatricAgeStageOf,
+  type PediatricAgeStage,
 } from "./directory-helpers";
+import { isMinorOnCivilDate, relationshipKindLabel } from "./presentation";
 
 const PAGE_SIZE = 8;
 const STORAGE_KEY = "pacientes:estado";
@@ -47,14 +54,32 @@ const MESSAGE_KEY = "pacientes:mensaje";
 type Phase = "loading" | "ready" | "no-session" | "error";
 type DirectoryFilter = "all" | "upcoming" | "incomplete" | "inactive";
 
+type AgeStageFilter = "all" | PediatricAgeStage;
+
+const VALID_AGE_STAGES = new Set<AgeStageFilter>([
+  "all",
+  "neonate",
+  "infant",
+  "toddler",
+  "preschool",
+  "school",
+  "adolescent",
+  "adult",
+  "unknown",
+]);
+
 interface DirectoryState {
   q: string;
   filter: DirectoryFilter;
+  ageStage: AgeStageFilter;
   page: number;
 }
 
 interface RowEnrichment {
   responsiblePhone: string;
+  responsibleName: string;
+  responsibleKind: string;
+  hasActiveResponsible: boolean;
   nextUpcoming: AppointmentState | null;
   latestCompleted: AppointmentState | null;
 }
@@ -66,7 +91,7 @@ const FILTER_LABELS: Record<DirectoryFilter, string> = {
   inactive: "Inactivos",
 };
 
-const INITIAL: DirectoryState = { q: "", filter: "all", page: 1 };
+const INITIAL: DirectoryState = { q: "", filter: "all", ageStage: "all", page: 1 };
 
 function readStoredState(): DirectoryState {
   try {
@@ -79,9 +104,15 @@ function readStoredState(): DirectoryState {
         saved.filter === "inactive"
           ? saved.filter
           : "all";
+      const ageStage: AgeStageFilter =
+        typeof saved.ageStage === "string" &&
+        VALID_AGE_STAGES.has(saved.ageStage as AgeStageFilter)
+          ? (saved.ageStage as AgeStageFilter)
+          : "all";
       return {
         q: typeof saved.q === "string" ? saved.q : "",
         filter,
+        ageStage,
         page: typeof saved.page === "number" && saved.page >= 1 ? saved.page : 1,
       };
     }
@@ -104,6 +135,7 @@ export default function PatientsPage() {
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>("loading");
   const [zone, setZone] = useState("UTC");
+  const [pediatricsActive, setPediatricsActive] = useState(false);
   const [canBook, setCanBook] = useState(false);
   const [applied, setApplied] = useState<DirectoryState>(readStoredState);
   const [queryInput, setQueryInput] = useState<string>(() => readStoredState().q);
@@ -137,7 +169,12 @@ export default function PatientsPage() {
       getBookingContext().catch(() => null),
     ]).then(([screen, booking]) => {
       if (cancelled) return;
-      if (screen?.account) setZone(screen.account.timeZone);
+      if (screen?.account) {
+        setZone(screen.account.timeZone);
+        setPediatricsActive(
+          screen.account.enabledSpecialtyModules?.includes("pediatrics") ?? false,
+        );
+      }
       if (booking) {
         setZone(booking.timeZone);
         const hasProf = booking.professionals.some((p) => (p.accepted ?? p.provisional) !== null);
@@ -188,12 +225,14 @@ export default function PatientsPage() {
     return () => window.clearTimeout(timer);
   }, [queryInput, applied.q]);
 
-  const load = useCallback(async (state: DirectoryState) => {
+  const clientAgeFilterActive = pediatricsActive && applied.ageStage !== "all";
+
+  const load = useCallback(async (state: DirectoryState, fetchAllForAge: boolean) => {
     const request = ++generation.current;
     try {
       const page = await listPatients({
-        page: state.page,
-        shows: PAGE_SIZE,
+        page: fetchAllForAge ? 1 : state.page,
+        shows: fetchAllForAge ? 500 : PAGE_SIZE,
         ...(state.q ? { q: state.q } : {}),
         ...(state.filter === "inactive"
           ? { status: "inactive" }
@@ -224,10 +263,11 @@ export default function PatientsPage() {
   }, []);
 
   useEffect(() => {
-    void load(applied);
-  }, [load, applied]);
+    void load(applied, clientAgeFilterActive);
+  }, [load, applied, clientAgeFilterActive]);
 
-  const visibleRows = useMemo(
+  const today = civilToday(zone);
+  const allVisibleRows = useMemo(
     () =>
       (rows ?? [])
         .map((row) => ({ row, state: visibleOf(row) }))
@@ -237,6 +277,23 @@ export default function PatientsPage() {
         ),
     [rows],
   );
+
+  const stageFilteredRows = useMemo(() => {
+    if (!clientAgeFilterActive) return allVisibleRows;
+    return allVisibleRows.filter(
+      ({ state }) => pediatricAgeStageOf(state.birthDate, today) === applied.ageStage,
+    );
+  }, [allVisibleRows, clientAgeFilterActive, applied.ageStage, today]);
+
+  const effectiveTotal = clientAgeFilterActive ? stageFilteredRows.length : total;
+  const totalPages = Math.max(1, Math.ceil(effectiveTotal / PAGE_SIZE));
+  const currentPage = Math.min(applied.page, totalPages);
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+
+  const visibleRows = useMemo(() => {
+    if (!clientAgeFilterActive) return allVisibleRows;
+    return stageFilteredRows.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [clientAgeFilterActive, allVisibleRows, stageFilteredRows, startIndex]);
 
   /* Enriquecer solo las filas visibles de la página con responsable y próxima/última cita. */
   useEffect(() => {
@@ -253,20 +310,49 @@ export default function PatientsPage() {
     void Promise.all(
       visibleRows.map(async ({ state }) => {
         const direct = formatPatientPhone(state);
-        const [responsiblePhone, apptRows] = await Promise.all([
-          direct
-            ? Promise.resolve("")
+        const shouldFetchContacts = !direct || pediatricsActive;
+        const [guardianInfo, apptRows] = await Promise.all([
+          !shouldFetchContacts
+            ? Promise.resolve({
+                responsiblePhone: "",
+                responsibleName: "",
+                responsibleKind: "",
+                hasActiveResponsible: false,
+              })
             : listPatientContacts({ patientId: state.patientId, status: "active" })
                 .then((rels) => {
                   const first = rels
                     .map((r) => visibleOf(r))
-                    .find((v) => v?.relationship.isResponsibleContact && v.contactPhone);
-                  if (!first?.contactPhone) return "";
-                  return first.contactPhoneCode
-                    ? `${first.contactPhoneCode} ${first.contactPhone}`
-                    : first.contactPhone;
+                    .find((v) => v?.relationship.isResponsibleContact);
+                  if (!first) {
+                    return {
+                      responsiblePhone: "",
+                      responsibleName: "",
+                      responsibleKind: "",
+                      hasActiveResponsible: false,
+                    };
+                  }
+                  const phone = first.contactPhone
+                    ? first.contactPhoneCode
+                      ? `${first.contactPhoneCode} ${first.contactPhone}`
+                      : first.contactPhone
+                    : "";
+                  const kind =
+                    relationshipKindLabel[first.relationship.relationshipKind] ??
+                    first.relationship.relationshipKind;
+                  return {
+                    responsiblePhone: phone,
+                    responsibleName: first.contactFullName,
+                    responsibleKind: kind,
+                    hasActiveResponsible: true,
+                  };
                 })
-                .catch(() => ""),
+                .catch(() => ({
+                  responsiblePhone: "",
+                  responsibleName: "",
+                  responsibleKind: "",
+                  hasActiveResponsible: false,
+                })),
           listAppointments({
             patientId: state.patientId,
             from: pastFrom,
@@ -281,7 +367,7 @@ export default function PatientsPage() {
         return [
           state.patientId,
           {
-            responsiblePhone,
+            ...guardianInfo,
             nextUpcoming: partitioned.nextUpcoming,
             latestCompleted: partitioned.latestCompleted,
           },
@@ -291,7 +377,7 @@ export default function PatientsPage() {
       if (request !== enrichGeneration.current) return;
       setEnrichment(new Map(entries));
     });
-  }, [visibleRows, zone]);
+  }, [visibleRows, zone, pediatricsActive]);
 
   /* Retorno de foco tras volver de la ficha. */
   useEffect(() => {
@@ -304,11 +390,10 @@ export default function PatientsPage() {
   }, [rows]);
 
   const displayedRows = useMemo(() => {
-    if (applied.filter !== "upcoming") return visibleRows;
-    return visibleRows.filter(({ state }) => {
-      const info = enrichment.get(state.patientId);
-      return Boolean(info?.nextUpcoming);
-    });
+    if (applied.filter === "upcoming") {
+      return visibleRows.filter(({ state }) => Boolean(enrichment.get(state.patientId)?.nextUpcoming));
+    }
+    return visibleRows;
   }, [visibleRows, applied.filter, enrichment]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -324,13 +409,10 @@ export default function PatientsPage() {
 
   function resetFilter() {
     setFilterOpen(false);
-    setApplied((prev) => ({ ...prev, filter: "all", page: 1 }));
+    setApplied((prev) => ({ ...prev, filter: "all", ageStage: "all", page: 1 }));
   }
 
-  const today = civilToday(zone);
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const pages = pagerChoices(applied.page, totalPages);
-  const startIndex = (applied.page - 1) * PAGE_SIZE;
+  const pages = pagerChoices(currentPage, totalPages);
 
   if (phase === "loading") {
     return (
@@ -346,7 +428,7 @@ export default function PatientsPage() {
       <div className="state-block" role="alert">
         <p>No hay una sesión lista en este equipo.</p>
         <p className="muted">Activa una cuenta para consultar pacientes y vuelve a intentarlo.</p>
-        <button type="button" className="btn" onClick={() => void load(applied)}>
+        <button type="button" className="btn" onClick={() => void load(applied, clientAgeFilterActive)}>
           Reintentar
         </button>
       </div>
@@ -398,7 +480,43 @@ export default function PatientsPage() {
             />
           </label>
 
-          <div className="directory-filter-wrap" ref={filterWrapRef}>
+          <div className="toolbar">
+            {pediatricsActive && (
+              <label className="field-label" htmlFor="patient-age-stage-filter">
+                <span className="sr-only">Etapa etaria</span>
+                <Select
+                  id="patient-age-stage-filter"
+                  className="select"
+                  value={applied.ageStage}
+                  aria-label="Filtrar por etapa etaria"
+                  onChange={(event) =>
+                    setApplied((prev) => ({
+                      ...prev,
+                      ageStage: event.target.value as AgeStageFilter,
+                      page: 1,
+                    }))
+                  }
+                >
+                  <option value="all">Todas las etapas</option>
+                  {(
+                    [
+                      "neonate",
+                      "infant",
+                      "toddler",
+                      "preschool",
+                      "school",
+                      "adolescent",
+                      "adult",
+                    ] as PediatricAgeStage[]
+                  ).map((stage) => (
+                    <option key={stage} value={stage}>
+                      {PEDIATRIC_AGE_STAGE_LABELS[stage]}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            )}
+            <div className="directory-filter-wrap" ref={filterWrapRef}>
             <button
               type="button"
               className="btn"
@@ -433,6 +551,7 @@ export default function PatientsPage() {
               </div>
             )}
           </div>
+          </div>
         </form>
 
         <div data-onboarding-target="patients-list">
@@ -446,7 +565,7 @@ export default function PatientsPage() {
           <div className="state-block" role="alert">
             <p>No se pudo leer el directorio local.</p>
             <p className="muted">{error}</p>
-            <button type="button" className="btn" onClick={() => void load(applied)}>
+            <button type="button" className="btn" onClick={() => void load(applied, clientAgeFilterActive)}>
               Reintentar
             </button>
           </div>
@@ -462,7 +581,7 @@ export default function PatientsPage() {
                   Limpiar búsqueda
                 </button>
               </>
-            ) : applied.filter !== "all" ? (
+            ) : applied.filter !== "all" || clientAgeFilterActive ? (
               <>
                 <strong>No hay pacientes en esta vista</strong>
                 <p className="muted">Consulta todas las fichas para ver el directorio.</p>
@@ -494,7 +613,9 @@ export default function PatientsPage() {
               <thead>
                 <tr>
                   <th scope="col" className="directory-identity">Paciente</th>
-                  <th scope="col" className="directory-contact">Contacto</th>
+                  <th scope="col" className="directory-contact">
+                    {pediatricsActive ? "Representante y contacto" : "Contacto"}
+                  </th>
                   <th scope="col" className="directory-upcoming">Próxima cita</th>
                   <th scope="col" className="directory-history">Última atendida</th>
                   <th scope="col" className="directory-action">
@@ -512,6 +633,12 @@ export default function PatientsPage() {
                   const next = info?.nextUpcoming ?? null;
                   const last = info?.latestCompleted ?? null;
                   const nextIsToday = next ? civilOfInstant(zone, next.startsAt) === today : false;
+                  const stage = pediatricAgeStageOf(state.birthDate, today);
+                  const exactAge = formatAdministrativeExactAge(state.birthDate, today);
+                  const mrn = formatMedicalRecordNumber(state.medicalRecordNumber);
+                  const isMinor = isMinorOnCivilDate(state.birthDate, today);
+                  const missingGuardian =
+                    pediatricsActive && isMinor && info !== undefined && !info.hasActiveResponsible;
 
                   const nextCell = next ? (
                     <span className="od-field">
@@ -548,21 +675,70 @@ export default function PatientsPage() {
                           </span>
                           <span className="table-name">{name}</span>
                         </Link>
+                        {pediatricsActive && (
+                          <div className="profile-badges">
+                            <span className="small muted tabular">{exactAge}</span>
+                            <span className="badge" data-tone="neutral">
+                              {PEDIATRIC_AGE_STAGE_LABELS[stage]}
+                            </span>
+                            <span
+                              className="badge tabular"
+                              data-tone={mrn.pending ? "amber" : "neutral"}
+                            >
+                              {mrn.text}
+                            </span>
+                          </div>
+                        )}
                         <div className="directory-compact-contact small muted tabular">
-                          {contact || "Sin contacto"}
-                          {byResponsible ? " · Por responsable" : ""}
+                          {pediatricsActive && info?.hasActiveResponsible ? (
+                            <>
+                              {info.responsibleName} ({info.responsibleKind})
+                              {info.responsiblePhone ? ` · ${info.responsiblePhone}` : ""}
+                            </>
+                          ) : missingGuardian ? (
+                            <span className="badge" data-tone="amber">
+                              Sin representante
+                            </span>
+                          ) : (
+                            <>
+                              {contact || "Sin contacto"}
+                              {byResponsible ? " · Por responsable" : ""}
+                            </>
+                          )}
                         </div>
                         <div className="directory-compact-appointment">{nextCell}</div>
                       </th>
                       <td className="directory-contact">
                         <span className="od-field">
-                          {contact ? (
-                            <span className="tabular">{contact}</span>
+                          {pediatricsActive && info?.hasActiveResponsible ? (
+                            <>
+                              <span>
+                                {info.responsibleName} ({info.responsibleKind})
+                              </span>
+                              <span className="small quiet-text tabular">
+                                {info.responsiblePhone || directPhone || "Sin teléfono"}
+                              </span>
+                            </>
+                          ) : missingGuardian ? (
+                            <>
+                              <span className="badge" data-tone="amber">
+                                Sin representante
+                              </span>
+                              {directPhone && (
+                                <span className="small quiet-text tabular">{directPhone}</span>
+                              )}
+                            </>
                           ) : (
-                            <span className="small quiet-text">Sin contacto</span>
-                          )}
-                          {byResponsible && (
-                            <span className="small quiet-text">Por responsable</span>
+                            <>
+                              {contact ? (
+                                <span className="tabular">{contact}</span>
+                              ) : (
+                                <span className="small quiet-text">Sin contacto</span>
+                              )}
+                              {byResponsible && (
+                                <span className="small quiet-text">Por responsable</span>
+                              )}
+                            </>
                           )}
                         </span>
                       </td>
@@ -633,7 +809,7 @@ export default function PatientsPage() {
 
         <footer className="directory-footer">
           <p className="small quiet-text" role="status">
-            {patientResultLabel(displayedRows.length, total, startIndex)}
+            {patientResultLabel(displayedRows.length, effectiveTotal, startIndex)}
           </p>
           {totalPages > 1 && (
             <nav className="directory-pager" aria-label="Páginas de pacientes">
@@ -641,8 +817,8 @@ export default function PatientsPage() {
                 type="button"
                 className="btn btn--subtle small-button"
                 aria-label="Página anterior"
-                disabled={applied.page <= 1}
-                onClick={() => setApplied((prev) => ({ ...prev, page: prev.page - 1 }))}
+                disabled={currentPage <= 1}
+                onClick={() => setApplied((prev) => ({ ...prev, page: currentPage - 1 }))}
               >
                 <CaretLeft size={14} aria-hidden="true" />
               </button>
@@ -657,7 +833,7 @@ export default function PatientsPage() {
                     type="button"
                     className="btn btn--subtle small-button pager-page"
                     aria-label={`Página ${item}`}
-                    aria-current={item === applied.page ? "page" : undefined}
+                    aria-current={item === currentPage ? "page" : undefined}
                     onClick={() => setApplied((prev) => ({ ...prev, page: item }))}
                   >
                     {item}
@@ -668,8 +844,8 @@ export default function PatientsPage() {
                 type="button"
                 className="btn btn--subtle small-button"
                 aria-label="Página siguiente"
-                disabled={applied.page >= totalPages}
-                onClick={() => setApplied((prev) => ({ ...prev, page: prev.page + 1 }))}
+                disabled={currentPage >= totalPages}
+                onClick={() => setApplied((prev) => ({ ...prev, page: currentPage + 1 }))}
               >
                 <CaretRight size={14} aria-hidden="true" />
               </button>

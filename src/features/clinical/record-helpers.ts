@@ -1,15 +1,18 @@
 import type { SpecialtyModule } from "../../shared/api/account.ts";
 import type {
   AllergyClinicalStatus,
+  AllergyReactionSeverity,
   AllergyState,
   AllergyType,
   AllergyVerificationStatus,
+  BloodTypeRh,
   ClinicalDocumentPermissions,
   ClinicalLevel,
   ClinicalPermissions,
   ConditionClinicalStatus,
   ConditionState,
   ConditionVerificationStatus,
+  DeliveryMode,
   EditBase,
   EntityView,
   HistoryReference,
@@ -260,6 +263,12 @@ export function isPediatricsModuleEnabled(
   return modules.includes("pediatrics") || modules.includes("pediatric_dentistry");
 }
 
+export function isAdolescentMedicineModuleEnabled(
+  modules: readonly SpecialtyModule[] | null | undefined,
+): boolean {
+  return Boolean(modules?.includes("adolescent_medicine"));
+}
+
 export function isDentistryModuleEnabled(
   modules: readonly SpecialtyModule[] | null | undefined,
 ): boolean {
@@ -429,6 +438,33 @@ export const CONDITION_VERIFICATION_STATUS_LABELS: Record<ConditionVerificationS
 export const ALLERGY_TYPE_LABELS: Record<AllergyType, string> = {
   allergy: "Alergia",
   intolerance: "Intolerancia",
+  unknown: "Desconocido",
+};
+
+export const ALLERGY_REACTION_SEVERITY_LABELS: Record<AllergyReactionSeverity, string> = {
+  mild: "Leve",
+  moderate: "Moderada",
+  severe: "Grave",
+  anaphylaxis: "Anafilaxia",
+  unknown: "Desconocida",
+};
+
+export const DELIVERY_MODE_LABELS: Record<DeliveryMode, string> = {
+  vaginal: "Parto vaginal",
+  cesarean: "Cesárea",
+  assisted: "Parto instrumentado / asistido",
+  unknown: "Desconocido",
+};
+
+export const BLOOD_TYPE_RH_LABELS: Record<BloodTypeRh, string> = {
+  "A+": "A+",
+  "A-": "A−",
+  "B+": "B+",
+  "B-": "B−",
+  "AB+": "AB+",
+  "AB-": "AB−",
+  "O+": "O+",
+  "O-": "O−",
   unknown: "Desconocido",
 };
 

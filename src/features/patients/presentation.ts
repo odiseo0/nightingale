@@ -33,6 +33,14 @@ export const relationshipKindLabel: Record<string, string> = {
 export const documentTypeLabel: Record<string, string> = {
   national_id: "Cédula",
   passport: "Pasaporte",
+  school_id: "Cédula Escolar",
+  birth_certificate: "Partida / Certificado de Nacimiento",
+};
+
+/** Tipos de documento permitidos para personas de contacto (D48: sin documentos de menor). */
+export const contactDocumentTypeLabel: Record<string, string> = {
+  national_id: "Cédula",
+  passport: "Pasaporte",
 };
 
 export function extractContactPersonId(entityKey: unknown): string | null {
@@ -82,6 +90,16 @@ export function ageOnCivilDate(birthDate: string, todayCivil: string): number | 
   return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
 }
 
+/** Regla LOPNNA (D48): estrictamente menor de 18 años en la fecha civil dada. */
+export function isMinorOnCivilDate(
+  birthDate: string | null | undefined,
+  todayCivil: string,
+): boolean {
+  if (!birthDate) return false;
+  const age = ageOnCivilDate(birthDate, todayCivil);
+  return age !== null && age >= 0 && age < 18;
+}
+
 export function patientMeetsFullCompletion(params: {
   basis: "own_document" | "minor_without_document";
   fullName: string;
@@ -94,22 +112,23 @@ export function patientMeetsFullCompletion(params: {
   todayCivil: string;
 }): boolean {
   if (!params.fullName.trim()) return false;
+  const validResponsibleWindow =
+    params.hasActiveResponsibleWithPhone &&
+    isCivilDate(params.validFrom) &&
+    params.validFrom <= params.todayCivil &&
+    (!params.validUntil.trim() || params.validUntil > params.todayCivil);
+
   if (params.basis === "own_document") {
+    if (isMinorOnCivilDate(params.birthDate, params.todayCivil)) {
+      return params.hasOwnDocument && validResponsibleWindow;
+    }
     return (
       params.hasOwnDocument &&
       (Boolean(params.phone.trim()) || params.hasActiveResponsibleWithPhone)
     );
   }
   const age = ageOnCivilDate(params.birthDate, params.todayCivil);
-  return (
-    age !== null &&
-    age >= 0 &&
-    age < 18 &&
-    params.hasActiveResponsibleWithPhone &&
-    isCivilDate(params.validFrom) &&
-    params.validFrom <= params.todayCivil &&
-    (!params.validUntil.trim() || params.validUntil > params.todayCivil)
-  );
+  return age !== null && age >= 0 && age < 18 && validResponsibleWindow;
 }
 
 export function evaluatePatientCompletionFromRows(params: {
@@ -150,6 +169,9 @@ export function evaluatePatientCompletionFromRows(params: {
   );
 
   if (profile.identificationBasis === "own_document") {
+    if (isMinorOnCivilDate(profile.birthDate, todayCivil)) {
+      return hasOwnDocument && hasValidResponsibleNow;
+    }
     const hasOwnPhone =
       Boolean(profile.phoneCode?.trim()) && Boolean(profile.phone?.trim());
     return hasOwnDocument && (hasOwnPhone || hasValidResponsibleNow);

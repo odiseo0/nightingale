@@ -101,3 +101,109 @@ export function buildAgendaReturnState(
     view: "day",
   };
 }
+
+export type PediatricAgeStage =
+  | "neonate"
+  | "infant"
+  | "toddler"
+  | "preschool"
+  | "school"
+  | "adolescent"
+  | "adult"
+  | "unknown";
+
+export const PEDIATRIC_AGE_STAGE_LABELS: Record<PediatricAgeStage, string> = {
+  neonate: "Neonato (<28 d)",
+  infant: "Lactante menor (1–11 m)",
+  toddler: "Lactante mayor (1–2 a)",
+  preschool: "Preescolar (2–5 a)",
+  school: "Escolar (6–11 a)",
+  adolescent: "Adolescente (12–17 a)",
+  adult: "Adulto (≥18 a)",
+  unknown: "Sin fecha",
+};
+
+function parseCivilParts(value: string | null | undefined): [number, number, number] | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return [y, m, d];
+}
+
+function completedYears(
+  [by, bm, bd]: [number, number, number],
+  [ty, tm, td]: [number, number, number],
+): number {
+  return ty - by - (tm < bm || (tm === bm && td < bd) ? 1 : 0);
+}
+
+function completedMonths(
+  [by, bm, bd]: [number, number, number],
+  [ty, tm, td]: [number, number, number],
+): number {
+  return (ty - by) * 12 + (tm - bm) - (td < bd ? 1 : 0);
+}
+
+/** Etapa etaria administrativa (sin datos clínicos). */
+export function pediatricAgeStageOf(
+  birthDate: string | null | undefined,
+  todayCivil: string,
+): PediatricAgeStage {
+  const birth = parseCivilParts(birthDate);
+  const today = parseCivilParts(todayCivil);
+  if (!birth || !today) return "unknown";
+  const birthUtc = Date.UTC(birth[0], birth[1] - 1, birth[2]);
+  const todayUtc = Date.UTC(today[0], today[1] - 1, today[2]);
+  const days = Math.floor((todayUtc - birthUtc) / 86_400_000);
+  if (days < 0) return "unknown";
+  if (days < 28) return "neonate";
+  const years = completedYears(birth, today);
+  if (years < 1) return "infant";
+  if (years < 2) return "toddler";
+  if (years < 6) return "preschool";
+  if (years < 12) return "school";
+  if (years < 18) return "adolescent";
+  return "adult";
+}
+
+/** Edad exacta administrativa para directorio y ficha de paciente (sin datos clínicos). */
+export function formatAdministrativeExactAge(
+  birthDate: string | null | undefined,
+  todayCivil: string,
+): string {
+  const birth = parseCivilParts(birthDate);
+  const today = parseCivilParts(todayCivil);
+  if (!birth || !today) return "Sin fecha";
+  const birthUtc = Date.UTC(birth[0], birth[1] - 1, birth[2]);
+  const todayUtc = Date.UTC(today[0], today[1] - 1, today[2]);
+  const days = Math.floor((todayUtc - birthUtc) / 86_400_000);
+  if (days < 0) return "Sin fecha";
+  if (days < 28) return `${days} ${days === 1 ? "día" : "días"}`;
+  const years = completedYears(birth, today);
+  if (years < 1) {
+    const months = completedMonths(birth, today);
+    if (months <= 0) return `${days} ${days === 1 ? "día" : "días"}`;
+    return `${months} ${months === 1 ? "mes" : "meses"}`;
+  }
+  if (years < 6) {
+    const months = completedMonths(birth, today) - years * 12;
+    const yearLabel = `${years} ${years === 1 ? "año" : "años"}`;
+    if (months <= 0) return yearLabel;
+    return `${yearLabel} ${months} ${months === 1 ? "mes" : "meses"}`;
+  }
+  return `${years} ${years === 1 ? "año" : "años"}`;
+}
+
+/** Formato de número de expediente (D48): asignado por servidor, pendiente si está offline. */
+export function formatMedicalRecordNumber(
+  mrn: string | null | undefined,
+): { text: string; pending: boolean } {
+  const clean = mrn?.trim() ?? "";
+  if (!clean) {
+    return { text: "Pendiente de sincronizar", pending: true };
+  }
+  return { text: clean, pending: false };
+}

@@ -234,6 +234,7 @@ export default function ClinicalProfileHub({
             identityLine={identityLine}
             zone={zone}
             writable={canWriteChartSection(permissions, "clinicalProfile")}
+            canWriteMeasurements={canWriteChartSection(permissions, "measurements")}
             profile={profile}
             profileView={profileView}
             error={sectionErrors.clinicalProfile ?? null}

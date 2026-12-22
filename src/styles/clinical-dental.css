@@ -603,6 +603,84 @@
   stroke-linejoin: round;
 }
 
+.growth-band {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+
+.growth-band--p50 {
+  stroke: var(--color-status-available-text);
+  stroke-width: 1.5;
+}
+
+.growth-band--p15,
+.growth-band--p85 {
+  stroke: var(--color-status-busy-text);
+  stroke-width: 1.1;
+  stroke-dasharray: 6 4;
+}
+
+.growth-band--p3,
+.growth-band--p97 {
+  stroke: var(--color-text-secondary);
+  stroke-width: 1.1;
+  stroke-dasharray: 2 3;
+}
+
+.growth-band-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-block-start: 8px;
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+}
+
+.growth-band-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.growth-band-swatch {
+  display: inline-block;
+  inline-size: 20px;
+  block-size: 0;
+  border-top: 2px solid var(--color-text-secondary);
+}
+
+.growth-band-swatch--patient {
+  border-top-color: var(--color-accent);
+  border-top-width: 2.5px;
+}
+
+.growth-band-swatch--p50 {
+  border-top-color: var(--color-status-available-text);
+}
+
+.growth-band-swatch--inner {
+  border-top-color: var(--color-status-busy-text);
+  border-top-style: dashed;
+}
+
+.growth-band-swatch--outer {
+  border-top-color: var(--color-text-secondary);
+  border-top-style: dotted;
+}
+
+.growth-ref-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.growth-ref-controls .field {
+  min-inline-size: 13rem;
+}
+
 .pediatric-figure .measurement-plot svg {
   block-size: auto;
 }

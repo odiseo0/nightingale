@@ -10,6 +10,7 @@ import {
   updateCondition,
   visibleClinical,
   type AllergyClinicalStatus,
+  type AllergyReactionSeverity,
   type AllergyState,
   type AllergyType,
   type AllergyVerificationStatus,
@@ -22,6 +23,7 @@ import {
 import { clinicalErrorMessage } from "./presentation";
 import {
   ALLERGY_CLINICAL_STATUS_LABELS,
+  ALLERGY_REACTION_SEVERITY_LABELS,
   ALLERGY_TYPE_LABELS,
   ALLERGY_VERIFICATION_STATUS_LABELS,
   baseOfClinical,
@@ -62,6 +64,7 @@ export function ClinicalRiskEditorModal({
 
   const [primaryText, setPrimaryText] = useState("");
   const [allergyType, setAllergyType] = useState<AllergyType>("unknown");
+  const [reactionSeverity, setReactionSeverity] = useState<AllergyReactionSeverity>("unknown");
   const [reaction, setReaction] = useState("");
   const [clinicalStatus, setClinicalStatus] = useState<string>("active");
   const [verificationStatus, setVerificationStatus] = useState<string>("unconfirmed");
@@ -78,6 +81,7 @@ export function ClinicalRiskEditorModal({
     if (isAllergy && currentAllergy) {
       setPrimaryText(currentAllergy.substance);
       setAllergyType(currentAllergy.type);
+      setReactionSeverity(currentAllergy.reactionSeverity ?? "unknown");
       setReaction(currentAllergy.reactionDescription ?? "");
       setClinicalStatus(currentAllergy.clinicalStatus);
       setVerificationStatus(currentAllergy.verificationStatus);
@@ -94,6 +98,7 @@ export function ClinicalRiskEditorModal({
     } else {
       setPrimaryText("");
       setAllergyType("unknown");
+      setReactionSeverity("unknown");
       setReaction("");
       setClinicalStatus("active");
       setVerificationStatus("unconfirmed");
@@ -140,6 +145,9 @@ export function ClinicalRiskEditorModal({
           const patch: Record<string, unknown> = {};
           if (trimmedName !== currentAllergy.substance) patch.substance = trimmedName;
           if (allergyType !== currentAllergy.type) patch.type = allergyType;
+          if (reactionSeverity !== (currentAllergy.reactionSeverity ?? "unknown")) {
+            patch.reactionSeverity = reactionSeverity;
+          }
           if (trimmedReaction !== (currentAllergy.reactionDescription ?? null)) {
             patch.reactionDescription = trimmedReaction;
           }
@@ -164,6 +172,7 @@ export function ClinicalRiskEditorModal({
             patientId,
             substance: trimmedName,
             kind: allergyType,
+            reactionSeverity,
             reactionDescription: trimmedReaction,
             clinicalStatus: clinicalStatus as AllergyClinicalStatus,
             verificationStatus: verificationStatus as AllergyVerificationStatus,
@@ -259,21 +268,44 @@ export function ClinicalRiskEditorModal({
 
         {isAllergy && (
           <>
-            <label className="field">
-              <span>Tipo</span>
-              <Select
-                value={allergyType}
-                onChange={(e) => setAllergyType(e.target.value as AllergyType)}
-              >
-                {(Object.entries(ALLERGY_TYPE_LABELS) as [AllergyType, string][]).map(
-                  ([key, label]) => (
+            <div className="field-pair">
+              <label className="field">
+                <span>Tipo</span>
+                <Select
+                  value={allergyType}
+                  onChange={(e) => setAllergyType(e.target.value as AllergyType)}
+                >
+                  {(Object.entries(ALLERGY_TYPE_LABELS) as [AllergyType, string][]).map(
+                    ([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ),
+                  )}
+                </Select>
+              </label>
+
+              <label className="field">
+                <span>Gravedad de la reacción</span>
+                <Select
+                  value={reactionSeverity}
+                  onChange={(e) =>
+                    setReactionSeverity(e.target.value as AllergyReactionSeverity)
+                  }
+                >
+                  {(
+                    Object.entries(ALLERGY_REACTION_SEVERITY_LABELS) as [
+                      AllergyReactionSeverity,
+                      string,
+                    ][]
+                  ).map(([key, label]) => (
                     <option key={key} value={key}>
                       {label}
                     </option>
-                  ),
-                )}
-              </Select>
-            </label>
+                  ))}
+                </Select>
+              </label>
+            </div>
 
             <label className="field">
               <span>

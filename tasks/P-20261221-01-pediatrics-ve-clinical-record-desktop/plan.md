@@ -1,6 +1,6 @@
 # P-20261221-01-pediatrics-ve-clinical-record-desktop: Historia Clínica Pediátrica Integral (Venezuela) y UI Pediátrica de Pacientes
 
-**Status:** In progress (`T02`)
+**Status:** Waiting at checkpoint C02 (T01–T07 Done)
 **Created:** 2026-12-21
 **Updated:** 2026-12-21
 **Task list:** [todo.md](todo.md)
@@ -66,17 +66,17 @@ T01 (Contrato API + SQLite 0033 + Rust patients/sync VE)
 
 ### Phase 1: Contrato, Base Rust/SQLite y UI Pediátrica de Pacientes y Cabecera Clínica
 - [x] T01: Importar paquete oficial `api-v1`, actualizar `sync::contract_tests` y añadir migración SQLite `0033` + Rust `patients`/`sync` (`school_id`, `birth_certificate`, `home_address`, `medical_record_number` nullable offline)
-- [ ] T02: Añadir migración SQLite `0034` + Rust `clinical_records`/`clinical_documents`/`sync` (perinatal, antecedentes VE, alergias/OTC, consulta dual, examen físico, adolescencia, `VAC`, `dose_basis_mode` y tombstone confidencial para asistentes)
-- [ ] T03: Transformar la UI de Pacientes cuando `pediatrics` está activo (`PatientEditorPage.tsx`, `PatientsPage.tsx`, `PatientRecordPage.tsx`) con representante legal LOPNNA `<18` años, edad exacta, etapa etaria, Cédula Escolar/Partida, domicilio y N° de expediente (*"Pendiente de sincronizar"* si offline)
-- [ ] T04: Transformar cabecera y resumen clínico cuando `pediatrics` está activo (`ClinicalRecordHeader.tsx`, `ClinicalOverviewPanel.tsx`) unificando *"Registrar atención"* hacia el flujo pediátrico dual y actualizando `findPediatricEncounters` (nuevo `encounterKind` + lectura legacy `PEDIATRIC_MARKER`)
+- [x] T02: Añadir migración SQLite `0034` + Rust `clinical_records`/`clinical_documents`/`sync` (perinatal, antecedentes VE, alergias/OTC, consulta dual, examen físico, adolescencia, `VAC`, `dose_basis_mode` y tombstone confidencial para asistentes)
+- [x] T03: Transformar la UI de Pacientes cuando `pediatrics` está activo (`PatientEditorPage.tsx`, `PatientsPage.tsx`, `PatientRecordPage.tsx`) con representante legal LOPNNA `<18` años, edad exacta, etapa etaria, Cédula Escolar/Partida, domicilio y N° de expediente (*"Pendiente de sincronizar"* si offline)
+- [x] T04: Transformar cabecera y resumen clínico cuando `pediatrics` está activo (`ClinicalRecordHeader.tsx`, `ClinicalOverviewPanel.tsx`) unificando *"Registrar atención"* hacia el flujo pediátrico dual y actualizando `findPediatricEncounters` (nuevo `encounterKind` + lectura legacy `PEDIATRIC_MARKER`)
 
 ### C01: Revisión de UI Pediátrica de Pacientes, Cabecera, Resumen y Punto Único de Entrada
-- [ ] Transformación de UI activa vs. desactivada, cero fugas clínicas en directorio administrativo, punto único de entrada a consulta pediátrica y auditoría `DESIGN.md` / Laws of UX / Modern Web Guidance aprobadas por el usuario
+- [x] Transformación de UI activa vs. desactivada, cero fugas clínicas en directorio administrativo, punto único de entrada a consulta pediátrica y auditoría `DESIGN.md` / Laws of UX / Modern Web Guidance aprobadas por el usuario (2026-12-21)
 
 ### Phase 2: Curvas OMS/Fenton PMA Visuales, Consulta Pediátrica Dual y Examen Físico
-- [ ] T05: Implementar bandas muestreadas OMS 2006/2007 y curvas prematuros Fenton/INTERGROWTH-21st PMA (`22–50w`, solo Peso/Longitud/PC) en `who_lms.rs` y SVG de `ClinicalGrowthPanel.tsx` + 4 mediciones complementarias + PA/PAM `<3a` y umbral de hipotensión en `ClinicalPediatricVitalsPanel.tsx`
-- [ ] T06: Reemplazar el flujo heredado `ClinicalPediatricVisitModal.tsx` (retirando `PEDIATRIC_MARKER` para nuevas capturas) por consulta dual **Niño Sano / Morbilidad** con selector real de tutor/informante, captura en lote de somatometría/vitales, SOAP completo con SOCRATES/ICE opcionales y `historyPresentIllness` visible al crear en `ClinicalEditorEncounterFields.tsx`
-- [ ] T07: Implementar Historia Perinatal completa con opción Día 0 (crear mediciones opt-in sin duplicación automática), antecedentes pediátricos tipados, severidad de alergias, categoría OTC/herbal y `ClinicalPediatricPhysicalExamPanel.tsx` con default `"No examinado"`
+- [x] T05: Implementar bandas muestreadas OMS 2006/2007 y curvas prematuros Fenton/INTERGROWTH-21st PMA (`27–64w` / `189–448d`, solo Peso/Longitud/PC) en `who_lms.rs` y SVG de `ClinicalGrowthPanel.tsx` + 4 mediciones complementarias + PA/PAM `<3a` y umbral de hipotensión en `ClinicalPediatricVitalsPanel.tsx`
+- [x] T06: Reemplazar el flujo heredado `ClinicalPediatricVisitModal.tsx` (retirando `PEDIATRIC_MARKER` para nuevas capturas) por consulta dual **Niño Sano / Morbilidad** con selector real de tutor/informante, captura en lote de somatometría/vitales, SOAP completo con SOCRATES/ICE opcionales y `historyPresentIllness` visible al crear en `ClinicalEditorEncounterFields.tsx`
+- [x] T07: Implementar Historia Perinatal completa con opción Día 0 (crear mediciones opt-in sin duplicación automática), antecedentes pediátricos tipados, severidad de alergias, categoría OTC/herbal y `ClinicalPediatricPhysicalExamPanel.tsx` con default `"No examinado"`
 
 ### C02: Revisión de Curvas Visuales, Consulta Dual, Perinatal y Examen Físico
 - [ ] Paridad offline/API de PMA/OMS/bandas, flujo real de consulta dual sin `PEDIATRIC_MARKER`, opt-in Día 0 y auditoría UI/a11y aprobadas por el usuario

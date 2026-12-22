@@ -201,8 +201,23 @@ impl OutboxDispatcher<'_> {
         clock: &impl Clock,
         ids: &impl IdGenerator,
     ) -> std::result::Result<DispatchOutcome, DispatchFailure> {
+        self.dispatch_with_access(credential, scope, None, clock, ids)
+            .await
+    }
+
+    pub(super) async fn dispatch_with_access(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        preauthorized: Option<&AccountAccess>,
+        clock: &impl Clock,
+        ids: &impl IdGenerator,
+    ) -> std::result::Result<DispatchOutcome, DispatchFailure> {
         let started = std::time::Instant::now();
-        let access = self.authorize(credential, scope, clock).await?;
+        let access = match preauthorized {
+            Some(cached) if cached.context == *scope => cached.clone(),
+            _ => self.authorize(credential, scope, clock).await?,
+        };
         let now = millis(clock).map_err(DispatchFailure::Local)?;
 
         // The existing UUID generator supplies random low bits, not a new operation ID.

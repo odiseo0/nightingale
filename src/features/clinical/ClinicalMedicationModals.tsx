@@ -10,9 +10,11 @@ import {
   type DeclaredMedicationState,
   type EncounterState,
   type EntityView,
+  type MedicationCategory,
   type MedicationSourceType,
 } from "../../shared/api/clinical";
 import {
+  MEDICATION_CATEGORY_LABELS,
   MEDICATION_SOURCE_LABELS,
   validateMedicationDates,
 } from "./care-helpers";
@@ -50,6 +52,7 @@ export function DeclaredMedicationEditorModal({
 
   const [medicationName, setMedicationName] = useState("");
   const [sourceType, setSourceType] = useState<MedicationSourceType | "">("");
+  const [medicationCategory, setMedicationCategory] = useState<MedicationCategory>("unknown");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [doseDescription, setDoseDescription] = useState("");
@@ -75,6 +78,7 @@ export function DeclaredMedicationEditorModal({
     if (current) {
       setMedicationName(current.medicationName);
       setSourceType(current.sourceType);
+      setMedicationCategory(current.medicationCategory ?? "unknown");
       setStartDate(current.startDate ?? "");
       setEndDate(current.endDate ?? "");
       setDoseDescription(current.doseDescription ?? "");
@@ -85,6 +89,7 @@ export function DeclaredMedicationEditorModal({
     } else {
       setMedicationName("");
       setSourceType("");
+      setMedicationCategory("unknown");
       setStartDate("");
       setEndDate("");
       setDoseDescription("");
@@ -125,6 +130,9 @@ export function DeclaredMedicationEditorModal({
         const patch: Record<string, unknown> = {};
         if (cleanName !== current.medicationName) patch.medicationName = cleanName;
         if (sourceType !== current.sourceType) patch.sourceType = sourceType;
+        if (medicationCategory !== (current.medicationCategory ?? "unknown")) {
+          patch.medicationCategory = medicationCategory;
+        }
         if (dateCheck.start !== (current.startDate ?? null)) patch.startDate = dateCheck.start;
         if (dateCheck.end !== (current.endDate ?? null)) patch.endDate = dateCheck.end;
 
@@ -151,6 +159,7 @@ export function DeclaredMedicationEditorModal({
           patientId,
           medicationName: cleanName,
           sourceType,
+          medicationCategory,
           encounterId: encounterId || null,
           doseDescription: doseDescription.trim() || null,
           frequencyDescription: frequencyDescription.trim() || null,
@@ -195,23 +204,41 @@ export function DeclaredMedicationEditorModal({
           />
         </label>
 
-        <label className="field">
-          <span>Fuente de la información</span>
-          <Select
-            value={sourceType}
-            onChange={(e) => setSourceType(e.target.value as MedicationSourceType | "")}
-            required
-          >
-            <option value="">Selecciona la fuente</option>
-            {(Object.entries(MEDICATION_SOURCE_LABELS) as [MedicationSourceType, string][]).map(
-              ([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ),
-            )}
-          </Select>
-        </label>
+        <div className="field-pair">
+          <label className="field">
+            <span>Fuente de la información</span>
+            <Select
+              value={sourceType}
+              onChange={(e) => setSourceType(e.target.value as MedicationSourceType | "")}
+              required
+            >
+              <option value="">Selecciona la fuente</option>
+              {(Object.entries(MEDICATION_SOURCE_LABELS) as [MedicationSourceType, string][]).map(
+                ([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ),
+              )}
+            </Select>
+          </label>
+
+          <label className="field">
+            <span>Categoría</span>
+            <Select
+              value={medicationCategory}
+              onChange={(e) => setMedicationCategory(e.target.value as MedicationCategory)}
+            >
+              {(Object.entries(MEDICATION_CATEGORY_LABELS) as [MedicationCategory, string][]).map(
+                ([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ),
+              )}
+            </Select>
+          </label>
+        </div>
 
         <div className="field-pair">
           <div className="field">

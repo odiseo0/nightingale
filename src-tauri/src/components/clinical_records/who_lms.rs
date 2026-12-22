@@ -4,8 +4,9 @@
 
 use super::{
     analytics::{
-        GrowthIndicator, GrowthPointDto, GrowthResponseDto, GrowthSignalDto,
-        PediatricBpEvaluationDto, PediatricVitalsResponseDto, VitalBoundEvaluationDto,
+        GrowthIndicator, GrowthPointDto, GrowthReferenceBandPointDto, GrowthResponseDto,
+        GrowthSignalDto, PediatricBpEvaluationDto, PediatricVitalsResponseDto,
+        VitalBoundEvaluationDto,
     },
     application::{ClinicalRecords, Section, read_entity},
     domain::{ClinicalError, ClinicalProfile, Measurement, MeasurementKind, Result, SexAtBirth},
@@ -19,13 +20,26 @@ use std::{collections::BTreeMap, sync::OnceLock};
 pub const WHO_LMS_VERSION: &str = "who2006-who2007-lms-20261211";
 pub const WHO_LMS_DATASET_SHA256: &str =
     "babc7244de29a778656d4d13ea026d32fb26ea2d0654ca8a6ee73b192e3d9418";
+pub const INTERGROWTH21_PRETERM_VERSION: &str = "intergrowth21-preterm-20261221";
+pub const INTERGROWTH21_PRETERM_DATASET_SHA256: &str =
+    "031ce4b6faa4e5f0af22df6e4a7e351b43b805214dd73be507f5dd097e335ef2";
+pub const INTERGROWTH21_PRETERM_MIN_PMA_DAYS: i64 = 189;
+pub const INTERGROWTH21_PRETERM_MAX_PMA_DAYS: i64 = 448;
 pub const AAP2017_BP_VERSION: &str = "AAP-2017-CPG";
 pub const AAP2017_BP_DATASET_SHA256: &str =
     "61a9ad00faba8cb3bed0210fce31cd66e765992a9e7fcf015ecac857d4f997a7";
 
 const WHO2006_MAX_AGE_DAYS: i64 = 1826;
 const WHO2006_RECUMBENT_MAX_DAYS: i64 = 730;
+const WHO2007_MIN_DAY: i64 = 1827;
+const WHO2007_WFA_MAX_DAY: i64 = 3652;
+const WHO2007_MAX_DAY: i64 = 6939;
 const WHO_DAYS_PER_MONTH: f64 = 30.4375;
+
+const BAND_Z_P3: f64 = -1.8807936081512509;
+const BAND_Z_P15: f64 = -1.0364333894937894;
+const BAND_Z_P85: f64 = 1.0364333894937894;
+const BAND_Z_P97: f64 = 1.8807936081512504;
 
 #[derive(Debug, Clone, Copy)]
 struct Lms {
@@ -201,6 +215,337 @@ fn dataset() -> Result<&'static WhoDataset> {
         .map_err(|msg| ClinicalError::new("INTERNAL_ERROR", msg))
 }
 
+struct Intergrowth21Dataset {
+    pma_days: BTreeMap<(&'static str, u8, i64), Lms>,
+}
+
+const IG21_FILES: [(&str, &str, &[u8]); 3] = [
+    (
+        "ig_png_hcfa.txt",
+        "head_circumference_for_age",
+        include_bytes!("../../../data/intergrowth21_preterm/ig_png_hcfa.txt"),
+    ),
+    (
+        "ig_png_lfa.txt",
+        "length_height_for_age",
+        include_bytes!("../../../data/intergrowth21_preterm/ig_png_lfa.txt"),
+    ),
+    (
+        "ig_png_wfa.txt",
+        "weight_for_age",
+        include_bytes!("../../../data/intergrowth21_preterm/ig_png_wfa.txt"),
+    ),
+];
+
+fn intergrowth21_dataset() -> Result<&'static Intergrowth21Dataset> {
+    static DATASET: OnceLock<std::result::Result<Intergrowth21Dataset, String>> = OnceLock::new();
+    let res = DATASET.get_or_init(|| {
+        let manifest: Value = serde_json::from_str(include_str!(
+            "../../../data/intergrowth21_preterm/manifest.json"
+        ))
+        .map_err(|_| "Manifiesto INTERGROWTH-21st Preterm inválido".to_owned())?;
+        let mut hashes = BTreeMap::new();
+        for (name, _, bytes) in IG21_FILES {
+            let expected = manifest["files"][name]["sha256"]
+                .as_str()
+                .ok_or_else(|| format!("Falta huella de {name}"))?;
+            let actual = hex_sha256(bytes);
+            if actual != expected {
+                return Err(format!("SHA-256 inválido para {name}"));
+            }
+            hashes.insert(name, actual);
+        }
+        let mut combined = Sha256::new();
+        for (name, sha) in hashes {
+            combined.update(format!("{name}\0{sha}\n").as_bytes());
+        }
+        let combined_hex = {
+            let d = combined.finalize();
+            let mut s = String::with_capacity(64);
+            for b in d {
+                use std::fmt::Write as _;
+                let _ = write!(&mut s, "{b:02x}");
+            }
+            s
+        };
+        if combined_hex != INTERGROWTH21_PRETERM_DATASET_SHA256 {
+            return Err("SHA-256 global del dataset INTERGROWTH-21st Preterm inválido".to_owned());
+        }
+
+        let mut pma_days = BTreeMap::new();
+        for (_, indicator, bytes) in IG21_FILES {
+            let text = std::str::from_utf8(bytes).map_err(|_| "UTF-8 inválido")?;
+            for line in text.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+                let c: Vec<&str> = line.split('\t').collect();
+                let sex: u8 = c[0].parse().map_err(|_| "sex")?;
+                let day: i64 = c[1].parse().map_err(|_| "pma_days")?;
+                pma_days.insert(
+                    (indicator, sex, day),
+                    Lms {
+                        l: c[2].parse().map_err(|_| "l")?,
+                        m: c[3].parse().map_err(|_| "m")?,
+                        s: c[4].parse().map_err(|_| "s")?,
+                    },
+                );
+            }
+        }
+
+        Ok(Intergrowth21Dataset { pma_days })
+    });
+    res.as_ref()
+        .map_err(|msg| ClinicalError::new("INTERNAL_ERROR", msg))
+}
+
+fn indicator_key(indicator: GrowthIndicator) -> &'static str {
+    match indicator {
+        GrowthIndicator::WeightForAge => "weight_for_age",
+        GrowthIndicator::LengthHeightForAge => "length_height_for_age",
+        GrowthIndicator::WeightForLength => "weight_for_length",
+        GrowthIndicator::BmiForAge => "bmi_for_age",
+        GrowthIndicator::HeadCircumferenceForAge => "head_circumference_for_age",
+    }
+}
+
+fn is_intergrowth21_indicator(indicator: GrowthIndicator) -> bool {
+    matches!(
+        indicator,
+        GrowthIndicator::WeightForAge
+            | GrowthIndicator::LengthHeightForAge
+            | GrowthIndicator::HeadCircumferenceForAge
+    )
+}
+
+fn compute_pma_days(age_days: i64, ga_weeks: Option<u8>, ga_days: Option<u8>) -> Option<i64> {
+    let weeks = ga_weeks?;
+    if weeks >= 37 {
+        return None;
+    }
+    Some(i64::from(weeks) * 7 + i64::from(ga_days.unwrap_or(0)) + age_days)
+}
+
+fn format_pma_weeks(pma_days: Option<i64>) -> Option<String> {
+    pma_days.map(|d| format!("{:.1}", (d as f64) / 7.0))
+}
+
+fn lms_value_str(lms: Lms, z: f64) -> String {
+    let raw = if lms.l == 0.0 {
+        lms.m * (lms.s * z).exp()
+    } else {
+        lms.m * (1.0 + lms.l * lms.s * z).powf(1.0 / lms.l)
+    };
+    format!("{raw:.4}")
+}
+
+fn sample_int_grid(
+    domain_min: i64,
+    domain_max: i64,
+    win_min: Option<i64>,
+    win_max: Option<i64>,
+    pad: i64,
+    target_points: usize,
+) -> Vec<i64> {
+    let n = target_points.clamp(40, 60) as i64;
+    let (mut lo, mut hi) = match (win_min, win_max) {
+        (Some(wlo), Some(whi)) => {
+            let span = (whi - wlo).max(0);
+            let margin = pad.max(((span as f64) * 0.1).round() as i64);
+            ((wlo - margin).max(domain_min), (whi + margin).min(domain_max))
+        }
+        _ => (domain_min, domain_max),
+    };
+    let min_span = n - 1;
+    if hi - lo < min_span {
+        let center = (lo + hi).div_euclid(2);
+        lo = (center - min_span.div_euclid(2)).max(domain_min);
+        hi = (lo + min_span).min(domain_max);
+        lo = (hi - min_span).max(domain_min);
+    }
+    if hi - lo <= min_span {
+        return (lo..=hi).collect();
+    }
+    let mut set = std::collections::BTreeSet::new();
+    for i in 0..n {
+        let v = lo + (((hi - lo) as f64) * (i as f64) / ((n - 1) as f64)).round() as i64;
+        set.insert(v);
+    }
+    set.into_iter().collect()
+}
+
+fn lookup_who2006_lenhei_raw(ds: &WhoDataset, sex: u8, cm: f64, mode: u8) -> Option<Lms> {
+    let (min_cm, max_cm) = if mode == 0 {
+        (45.0, 110.0)
+    } else {
+        (65.0, 120.0)
+    };
+    if cm < min_cm || cm > max_cm {
+        return None;
+    }
+    let scaled = cm * 10.0;
+    let low = scaled.floor() as i64;
+    let frac = scaled - (low as f64);
+    ds.who2006_lenhei.get(&(mode, sex, low)).and_then(|a| {
+        if frac == 0.0 {
+            Some(*a)
+        } else {
+            ds.who2006_lenhei
+                .get(&(mode, sex, low + 1))
+                .map(|b| interp(*a, *b, frac))
+        }
+    })
+}
+
+fn lookup_who2007_month_raw(
+    ds: &WhoDataset,
+    indicator: &'static str,
+    sex: u8,
+    age_months: f64,
+    max_month: f64,
+) -> Option<Lms> {
+    if age_months < 60.0 || age_months > max_month {
+        return None;
+    }
+    let low = age_months.floor() as i64;
+    let frac = age_months - (low as f64);
+    ds.who2007_months.get(&(indicator, sex, low)).and_then(|a| {
+        if frac == 0.0 {
+            Some(*a)
+        } else {
+            ds.who2007_months
+                .get(&(indicator, sex, low + 1))
+                .map(|b| interp(*a, *b, frac))
+        }
+    })
+}
+
+pub fn sample_growth_reference_bands(
+    reference_code: &str,
+    indicator: GrowthIndicator,
+    sex: u8,
+    window_min_x: Option<f64>,
+    window_max_x: Option<f64>,
+    recumbent_length: bool,
+    target_points: usize,
+) -> Result<Vec<GrowthReferenceBandPointDto>> {
+    let ind_key = indicator_key(indicator);
+    let rows: Vec<(String, &'static str, Option<Lms>)> = match reference_code {
+        "intergrowth21_preterm" => {
+            if !is_intergrowth21_indicator(indicator) {
+                return Ok(Vec::new());
+            }
+            let ig = intergrowth21_dataset()?;
+            let grid = sample_int_grid(
+                INTERGROWTH21_PRETERM_MIN_PMA_DAYS,
+                INTERGROWTH21_PRETERM_MAX_PMA_DAYS,
+                window_min_x.map(|v| v as i64),
+                window_max_x.map(|v| v as i64),
+                28,
+                target_points,
+            );
+            grid.into_iter()
+                .map(|d| (d.to_string(), "days", ig.pma_days.get(&(ind_key, sex, d)).copied()))
+                .collect()
+        }
+        "who2006" if indicator == GrowthIndicator::WeightForLength => {
+            let ds = dataset()?;
+            let mode = if recumbent_length { 0u8 } else { 1u8 };
+            let (min_t, max_t) = if recumbent_length {
+                (450i64, 1100i64)
+            } else {
+                (650i64, 1200i64)
+            };
+            let grid = sample_int_grid(
+                min_t,
+                max_t,
+                window_min_x.map(|v| (v * 10.0).floor() as i64),
+                window_max_x.map(|v| (v * 10.0).ceil() as i64),
+                100,
+                target_points,
+            );
+            grid.into_iter()
+                .map(|t| {
+                    let cm = (t as f64) / 10.0;
+                    (
+                        format!("{cm:.1}"),
+                        "cm",
+                        lookup_who2006_lenhei_raw(ds, sex, cm, mode),
+                    )
+                })
+                .collect()
+        }
+        "who2006" => {
+            let ds = dataset()?;
+            let grid = sample_int_grid(
+                0,
+                WHO2006_MAX_AGE_DAYS,
+                window_min_x.map(|v| v as i64),
+                window_max_x.map(|v| v as i64),
+                90,
+                target_points,
+            );
+            grid.into_iter()
+                .map(|d| (d.to_string(), "days", ds.who2006_days.get(&(ind_key, sex, d)).copied()))
+                .collect()
+        }
+        "who2007" => {
+            if !matches!(
+                indicator,
+                GrowthIndicator::WeightForAge
+                    | GrowthIndicator::LengthHeightForAge
+                    | GrowthIndicator::BmiForAge
+            ) {
+                return Ok(Vec::new());
+            }
+            let ds = dataset()?;
+            let (domain_max, max_month) = if indicator == GrowthIndicator::WeightForAge {
+                (WHO2007_WFA_MAX_DAY, 120.0)
+            } else {
+                (WHO2007_MAX_DAY, 228.0)
+            };
+            let grid = sample_int_grid(
+                WHO2007_MIN_DAY,
+                domain_max,
+                window_min_x.map(|v| v as i64),
+                window_max_x.map(|v| v as i64),
+                90,
+                target_points,
+            );
+            grid.into_iter()
+                .map(|d| {
+                    (
+                        d.to_string(),
+                        "days",
+                        lookup_who2007_month_raw(ds, ind_key, sex, (d as f64) / WHO_DAYS_PER_MONTH, max_month),
+                    )
+                })
+                .collect()
+        }
+        _ => return Ok(Vec::new()),
+    };
+
+    let mut bands = Vec::with_capacity(rows.len());
+    for (x_value, x_unit, lms_opt) in rows {
+        let Some(lms) = lms_opt else { continue };
+        let p50 = format!("{:.4}", lms.m);
+        bands.push(GrowthReferenceBandPointDto {
+            x_value,
+            x_unit: x_unit.into(),
+            p3: lms_value_str(lms, BAND_Z_P3),
+            p15: lms_value_str(lms, BAND_Z_P15),
+            p50: p50.clone(),
+            p85: lms_value_str(lms, BAND_Z_P85),
+            p97: lms_value_str(lms, BAND_Z_P97),
+            sd_neg3: lms_value_str(lms, -3.0),
+            sd_neg2: lms_value_str(lms, -2.0),
+            sd_neg1: lms_value_str(lms, -1.0),
+            sd0: p50,
+            sd_pos1: lms_value_str(lms, 1.0),
+            sd_pos2: lms_value_str(lms, 2.0),
+            sd_pos3: lms_value_str(lms, 3.0),
+        });
+    }
+    Ok(bands)
+}
+
 fn corrected_age_days(age_days: i64, ga_weeks: Option<u8>, ga_days: Option<u8>) -> Option<i64> {
     let weeks = ga_weeks?;
     if weeks >= 37 || age_days > WHO2006_RECUMBENT_MAX_DAYS {
@@ -296,8 +641,27 @@ pub fn compute_local_growth(
     patient_id: &str,
     indicator: GrowthIndicator,
 ) -> Result<GrowthResponseDto> {
+    compute_local_growth_with_options(records, patient_id, indicator, false, None)
+}
+
+pub fn compute_local_growth_with_options(
+    records: &ClinicalRecords<'_>,
+    patient_id: &str,
+    indicator: GrowthIndicator,
+    include_reference_bands: bool,
+    requested_reference_code: Option<&str>,
+) -> Result<GrowthResponseDto> {
     records.authorize(Section::Measurements, ClinicalLevel::Read)?;
     let ds = dataset()?;
+    let ig = intergrowth21_dataset()?;
+    let req_ref = requested_reference_code
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(code) = req_ref
+        && !matches!(code, "who2006" | "who2007" | "intergrowth21_preterm")
+    {
+        return Err(ClinicalError::validation());
+    }
     let (birth_date_str, _) = records.patient_reference(patient_id)?;
     let profile = if records
         .authorize(Section::Profile, ClinicalLevel::Read)
@@ -382,6 +746,7 @@ pub fn compute_local_growth(
                 value: format!("{val}"),
                 age_days: d,
                 corrected_age_days: None,
+                postmenstrual_weeks: None,
                 x_value: d.to_string(),
                 x_unit: "days".into(),
                 z_score: None,
@@ -400,7 +765,133 @@ pub fn compute_local_growth(
         let age_days = age_days.unwrap();
         let sex = sex_code.unwrap();
         let corr = corrected_age_days(age_days, ga_weeks, ga_days);
+        let pma_days = compute_pma_days(age_days, ga_weeks, ga_days);
+        let pma_weeks = format_pma_weeks(pma_days);
+        let bounded_pma_weeks = pma_days
+            .filter(|&d| d <= INTERGROWTH21_PRETERM_MAX_PMA_DAYS)
+            .and_then(|d| format_pma_weeks(Some(d)));
         let eff_days = corr.unwrap_or(age_days);
+
+        let use_ig_preterm = req_ref == Some("intergrowth21_preterm")
+            || (req_ref.is_none()
+                && eff_days < 0
+                && pma_days.is_some()
+                && is_intergrowth21_indicator(indicator));
+
+        if use_ig_preterm {
+            let Some(pma) = pma_days else {
+                points.push(GrowthPointDto {
+                    measured_at: measured_day,
+                    value: format!("{val}"),
+                    age_days,
+                    corrected_age_days: corr,
+                    postmenstrual_weeks: pma_weeks,
+                    x_value: age_days.to_string(),
+                    x_unit: "days".into(),
+                    z_score: None,
+                    percentile: None,
+                    length_height_adjustment_cm: None,
+                    limit_explanation: Some(
+                        "INTERGROWTH-21st Preterm aplica únicamente a nacidos prematuros (<37 semanas de gestación)."
+                            .into(),
+                    ),
+                    reference_code: None,
+                    source_measurement_id: row.measurement_id,
+                    source_version: row.version,
+                });
+                continue;
+            };
+            if !is_intergrowth21_indicator(indicator) {
+                points.push(GrowthPointDto {
+                    measured_at: measured_day,
+                    value: format!("{val}"),
+                    age_days,
+                    corrected_age_days: corr,
+                    postmenstrual_weeks: pma_weeks,
+                    x_value: pma.to_string(),
+                    x_unit: "days".into(),
+                    z_score: None,
+                    percentile: None,
+                    length_height_adjustment_cm: None,
+                    limit_explanation: Some(
+                        "INTERGROWTH-21st Preterm solo publica peso, longitud y perímetro cefálico (no IMC ni peso/longitud)."
+                            .into(),
+                    ),
+                    reference_code: None,
+                    source_measurement_id: row.measurement_id,
+                    source_version: row.version,
+                });
+                continue;
+            }
+            if !(INTERGROWTH21_PRETERM_MIN_PMA_DAYS..=INTERGROWTH21_PRETERM_MAX_PMA_DAYS)
+                .contains(&pma)
+            {
+                points.push(GrowthPointDto {
+                    measured_at: measured_day,
+                    value: format!("{val}"),
+                    age_days,
+                    corrected_age_days: corr,
+                    postmenstrual_weeks: pma_weeks,
+                    x_value: pma.to_string(),
+                    x_unit: "days".into(),
+                    z_score: None,
+                    percentile: None,
+                    length_height_adjustment_cm: None,
+                    limit_explanation: Some(format!(
+                        "Edad postmenstrual fuera del rango publicado (27–64 semanas / {INTERGROWTH21_PRETERM_MIN_PMA_DAYS}–{INTERGROWTH21_PRETERM_MAX_PMA_DAYS} días) para {} en intergrowth21_preterm; no se extrapola.",
+                        indicator_key(indicator)
+                    )),
+                    reference_code: None,
+                    source_measurement_id: row.measurement_id,
+                    source_version: row.version,
+                });
+                continue;
+            }
+            let ind_key = indicator_key(indicator);
+            if let Some(row_lms) = ig.pma_days.get(&(ind_key, sex, pma)).copied() {
+                seen_ref_codes.insert("intergrowth21_preterm".to_owned());
+                // Exact normal/log-normal Z-score without WHO SD23 adjustment.
+                let z = z_score(val, row_lms, false);
+                let pct = normal_percentile(z);
+                points.push(GrowthPointDto {
+                    measured_at: measured_day,
+                    value: format!("{val}"),
+                    age_days,
+                    corrected_age_days: corr,
+                    postmenstrual_weeks: pma_weeks,
+                    x_value: pma.to_string(),
+                    x_unit: "days".into(),
+                    z_score: Some(format!("{z:.4}")),
+                    percentile: Some(format!("{pct:.2}")),
+                    length_height_adjustment_cm: None,
+                    limit_explanation: None,
+                    reference_code: Some("intergrowth21_preterm".to_owned()),
+                    source_measurement_id: row.measurement_id,
+                    source_version: row.version,
+                });
+            } else {
+                points.push(GrowthPointDto {
+                    measured_at: measured_day,
+                    value: format!("{val}"),
+                    age_days,
+                    corrected_age_days: corr,
+                    postmenstrual_weeks: pma_weeks,
+                    x_value: pma.to_string(),
+                    x_unit: "days".into(),
+                    z_score: None,
+                    percentile: None,
+                    length_height_adjustment_cm: None,
+                    limit_explanation: Some(
+                        "Los parámetros INTERGROWTH-21st Preterm verificados no cubren este punto."
+                            .into(),
+                    ),
+                    reference_code: None,
+                    source_measurement_id: row.measurement_id,
+                    source_version: row.version,
+                });
+            }
+            continue;
+        }
 
         if eff_days < 0 {
             points.push(GrowthPointDto {
@@ -408,13 +899,15 @@ pub fn compute_local_growth(
                 value: format!("{val}"),
                 age_days,
                 corrected_age_days: corr,
+                postmenstrual_weeks: pma_weeks,
                 x_value: eff_days.to_string(),
                 x_unit: "days".into(),
                 z_score: None,
                 percentile: None,
                 length_height_adjustment_cm: None,
                 limit_explanation: Some(
-                    "Edad gestacional corregida menor a 0 días; no se extrapola.".into(),
+                    "Edad gestacional corregida menor a 0 días (aún no alcanza edad de término para tablas OMS 2006); no se extrapola."
+                        .into(),
                 ),
                 reference_code: None,
                 source_measurement_id: row.measurement_id,
@@ -430,7 +923,24 @@ pub fn compute_local_growth(
         let mut point_value = format!("{val}");
         let mut limit: Option<String> = None;
         let mut lms: Option<Lms> = None;
-        let mut used_code = "who2006";
+        let used_code = match req_ref {
+            Some("who2006") => "who2006",
+            Some("who2007") => "who2007",
+            _ => {
+                if eff_days <= WHO2006_MAX_AGE_DAYS {
+                    "who2006"
+                } else if matches!(
+                    indicator,
+                    GrowthIndicator::WeightForAge
+                        | GrowthIndicator::LengthHeightForAge
+                        | GrowthIndicator::BmiForAge
+                ) {
+                    "who2007"
+                } else {
+                    "who2006"
+                }
+            }
+        };
 
         match indicator {
             GrowthIndicator::WeightForLength | GrowthIndicator::BmiForAge => {
@@ -442,7 +952,9 @@ pub fn compute_local_growth(
                     if indicator == GrowthIndicator::WeightForLength {
                         x_value = format!("{adjusted_cm:.1}");
                         x_unit = "cm".into();
-                        if eff_days <= WHO2006_MAX_AGE_DAYS {
+                        if used_code != "who2006" {
+                            limit = Some("La referencia no publica este indicador.".into());
+                        } else if eff_days <= WHO2006_MAX_AGE_DAYS {
                             let mode = if eff_days <= WHO2006_RECUMBENT_MAX_DAYS {
                                 0
                             } else {
@@ -482,13 +994,18 @@ pub fn compute_local_growth(
                         let bmi = val / (m * m);
                         target_val = bmi;
                         point_value = format!("{bmi:.4}");
-                        if eff_days <= WHO2006_MAX_AGE_DAYS {
-                            lms = ds
-                                .who2006_days
-                                .get(&("bmi_for_age", sex, eff_days))
-                                .copied();
+                        if used_code == "who2006" {
+                            if eff_days <= WHO2006_MAX_AGE_DAYS {
+                                lms = ds
+                                    .who2006_days
+                                    .get(&("bmi_for_age", sex, eff_days))
+                                    .copied();
+                            } else {
+                                limit = Some(format!(
+                                    "Edad fuera del rango publicado (0–{WHO2006_MAX_AGE_DAYS} días); no se extrapola."
+                                ));
+                            }
                         } else {
-                            used_code = "who2007";
                             let age_m = (eff_days as f64) / WHO_DAYS_PER_MONTH;
                             if (60.0..=228.0).contains(&age_m) {
                                 let low = age_m.floor() as i64;
@@ -520,7 +1037,9 @@ pub fn compute_local_growth(
                 }
             }
             GrowthIndicator::HeadCircumferenceForAge => {
-                if eff_days <= WHO2006_MAX_AGE_DAYS {
+                if used_code != "who2006" {
+                    limit = Some("La referencia no publica este indicador.".into());
+                } else if eff_days <= WHO2006_MAX_AGE_DAYS {
                     lms = ds
                         .who2006_days
                         .get(&("head_circumference_for_age", sex, eff_days))
@@ -535,13 +1054,18 @@ pub fn compute_local_growth(
                 let (adjusted_cm, adj) = adjust_lenhei_cm(val, row.kind, eff_days);
                 adj_cm = adj;
                 target_val = adjusted_cm;
-                if eff_days <= WHO2006_MAX_AGE_DAYS {
-                    lms = ds
-                        .who2006_days
-                        .get(&("length_height_for_age", sex, eff_days))
-                        .copied();
+                if used_code == "who2006" {
+                    if eff_days <= WHO2006_MAX_AGE_DAYS {
+                        lms = ds
+                            .who2006_days
+                            .get(&("length_height_for_age", sex, eff_days))
+                            .copied();
+                    } else {
+                        limit = Some(format!(
+                            "Edad fuera del rango publicado (0–{WHO2006_MAX_AGE_DAYS} días); no se extrapola."
+                        ));
+                    }
                 } else {
-                    used_code = "who2007";
                     let age_m = (eff_days as f64) / WHO_DAYS_PER_MONTH;
                     if (60.0..=228.0).contains(&age_m) {
                         let low = age_m.floor() as i64;
@@ -567,13 +1091,18 @@ pub fn compute_local_growth(
                 }
             }
             GrowthIndicator::WeightForAge => {
-                if eff_days <= WHO2006_MAX_AGE_DAYS {
-                    lms = ds
-                        .who2006_days
-                        .get(&("weight_for_age", sex, eff_days))
-                        .copied();
+                if used_code == "who2006" {
+                    if eff_days <= WHO2006_MAX_AGE_DAYS {
+                        lms = ds
+                            .who2006_days
+                            .get(&("weight_for_age", sex, eff_days))
+                            .copied();
+                    } else {
+                        limit = Some(format!(
+                            "Edad fuera del rango publicado (0–{WHO2006_MAX_AGE_DAYS} días); no se extrapola."
+                        ));
+                    }
                 } else {
-                    used_code = "who2007";
                     let age_m = (eff_days as f64) / WHO_DAYS_PER_MONTH;
                     if (60.0..=120.0).contains(&age_m) {
                         let low = age_m.floor() as i64;
@@ -615,6 +1144,7 @@ pub fn compute_local_growth(
                 value: point_value,
                 age_days,
                 corrected_age_days: corr,
+                postmenstrual_weeks: bounded_pma_weeks,
                 x_value,
                 x_unit,
                 z_score: Some(format!("{z:.4}")),
@@ -631,6 +1161,7 @@ pub fn compute_local_growth(
                 value: point_value,
                 age_days,
                 corrected_age_days: corr,
+                postmenstrual_weeks: bounded_pma_weeks,
                 x_value,
                 x_unit,
                 z_score: None,
@@ -644,11 +1175,113 @@ pub fn compute_local_growth(
         }
     }
 
-    let ref_code = if seen_ref_codes.len() == 1 {
-        seen_ref_codes.into_iter().next()
+    let mut ref_code = if seen_ref_codes.len() == 1 {
+        seen_ref_codes.iter().next().cloned()
     } else {
         None
     };
+    let mut reference_version: Option<String> = if seen_ref_codes.contains("intergrowth21_preterm")
+        && seen_ref_codes.len() == 1
+    {
+        Some(INTERGROWTH21_PRETERM_VERSION.to_owned())
+    } else if seen_ref_codes.len() > 1 && seen_ref_codes.contains("intergrowth21_preterm") {
+        None
+    } else {
+        Some(WHO_LMS_VERSION.to_owned())
+    };
+    let mut reference_sha256: Option<String> = if seen_ref_codes.contains("intergrowth21_preterm")
+        && seen_ref_codes.len() == 1
+    {
+        Some(INTERGROWTH21_PRETERM_DATASET_SHA256.to_owned())
+    } else if seen_ref_codes.len() > 1 && seen_ref_codes.contains("intergrowth21_preterm") {
+        None
+    } else {
+        Some(WHO_LMS_DATASET_SHA256.to_owned())
+    };
+
+    let mut reference_bands = Vec::new();
+    if include_reference_bands
+        && let Some(sex) = sex_code
+    {
+        let is_preterm = ga_weeks.is_some_and(|w| w < 37);
+        let mut band_ref: Option<&str> = req_ref;
+        if band_ref == Some("intergrowth21_preterm") && !is_preterm {
+            band_ref = None;
+        }
+        let today = Utc::now().date_naive();
+        let today_eff = birth_date.map(|b| {
+            let today_age = (today - b).num_days().max(0);
+            corrected_age_days(today_age, ga_weeks, ga_days).unwrap_or(today_age)
+        });
+        if band_ref.is_none() && req_ref.is_none() {
+            if let Some(last_ref) = points
+                .iter()
+                .rev()
+                .find_map(|p| p.reference_code.as_deref())
+            {
+                band_ref = Some(last_ref);
+            } else if let Some(te) = today_eff {
+                band_ref = if is_preterm && te < 0 && is_intergrowth21_indicator(indicator) {
+                    Some("intergrowth21_preterm")
+                } else if te <= WHO2006_MAX_AGE_DAYS {
+                    Some("who2006")
+                } else if matches!(
+                    indicator,
+                    GrowthIndicator::WeightForAge
+                        | GrowthIndicator::LengthHeightForAge
+                        | GrowthIndicator::BmiForAge
+                ) {
+                    Some("who2007")
+                } else {
+                    Some("who2006")
+                };
+            }
+        }
+        if let Some(b_ref) = band_ref {
+            let matching: Vec<&GrowthPointDto> = points
+                .iter()
+                .filter(|p| p.reference_code.as_deref() == Some(b_ref))
+                .collect();
+            let (win_min_x, win_max_x, last_eff) = if !matching.is_empty() {
+                let xs: Vec<f64> = matching
+                    .iter()
+                    .filter_map(|p| p.x_value.parse::<f64>().ok())
+                    .collect();
+                let min_x = xs.iter().copied().reduce(f64::min);
+                let max_x = xs.iter().copied().reduce(f64::max);
+                let last_pt = matching[matching.len() - 1];
+                let le = last_pt.corrected_age_days.unwrap_or(last_pt.age_days);
+                (min_x, max_x, le)
+            } else {
+                (None, None, today_eff.unwrap_or(0))
+            };
+            let recumbent = last_eff <= WHO2006_RECUMBENT_MAX_DAYS;
+            reference_bands = sample_growth_reference_bands(
+                b_ref,
+                indicator,
+                sex,
+                win_min_x,
+                win_max_x,
+                recumbent,
+                50,
+            )?;
+            if !reference_bands.is_empty()
+                && (reference_version.is_none() || seen_ref_codes.len() > 1)
+            {
+                if b_ref == "intergrowth21_preterm" {
+                    reference_version = Some(INTERGROWTH21_PRETERM_VERSION.to_owned());
+                    reference_sha256 = Some(INTERGROWTH21_PRETERM_DATASET_SHA256.to_owned());
+                } else {
+                    reference_version = Some(WHO_LMS_VERSION.to_owned());
+                    reference_sha256 = Some(WHO_LMS_DATASET_SHA256.to_owned());
+                }
+                if ref_code.is_none() && seen_ref_codes.is_empty() {
+                    ref_code = Some(b_ref.to_owned());
+                }
+            }
+        }
+    }
+
     let uses_corrected_age = points.iter().any(|p| p.corrected_age_days.is_some());
     let birth_weight_g = profile
         .as_ref()
@@ -659,11 +1292,12 @@ pub fn compute_local_growth(
         patient_id: patient_id.to_owned(),
         indicator,
         reference_code: ref_code,
-        reference_version: Some(WHO_LMS_VERSION.to_owned()),
-        reference_sha256: Some(WHO_LMS_DATASET_SHA256.to_owned()),
+        reference_version,
+        reference_sha256,
         uses_corrected_age,
         velocity_g_per_day,
         signals,
+        reference_bands,
         points,
     })
 }
@@ -755,6 +1389,7 @@ pub fn evaluate_growth_signals(
             .as_deref()
             .and_then(|s| s.parse::<f64>().ok())
     {
+        let mut prev_ref = first_pt.reference_code.as_deref();
         let mut peak_pt = *first_pt;
         let mut peak_lane = percentile_lane_index(first_p) as isize;
         let mut trough_pt = *first_pt;
@@ -764,6 +1399,14 @@ pub fn evaluate_growth_signals(
                 && let Ok(curr_p) = curr_s.parse::<f64>()
             {
                 let curr_lane = percentile_lane_index(curr_p) as isize;
+                if curr_pt.reference_code.as_deref() != prev_ref {
+                    prev_ref = curr_pt.reference_code.as_deref();
+                    peak_pt = curr_pt;
+                    peak_lane = curr_lane;
+                    trough_pt = curr_pt;
+                    trough_lane = curr_lane;
+                    continue;
+                }
                 let drop = curr_lane - peak_lane;
                 let rise = curr_lane - trough_lane;
                 if drop <= -2 {
@@ -1050,6 +1693,51 @@ fn interp_bp(percentiles: &[i64], values: &[i64], target_pct: f64) -> f64 {
     values[values.len() - 1] as f64
 }
 
+fn compute_map_mmhg(systolic_mmhg: Option<f64>, diastolic_mmhg: Option<f64>) -> Option<String> {
+    let (s, d) = (systolic_mmhg?, diastolic_mmhg?);
+    let rounded = (((s + 2.0 * d) / 3.0) * 10.0).round() / 10.0;
+    Some(format_compact_num(rounded))
+}
+
+fn hypotension_threshold_sbp(age_years: i64, age_days: Option<i64>) -> Option<i64> {
+    if !(0..=17).contains(&age_years) {
+        return None;
+    }
+    if age_years == 0 {
+        return Some(if age_days.is_some_and(|d| (0..=27).contains(&d)) {
+            60
+        } else {
+            70
+        });
+    }
+    if age_years < 10 {
+        return Some(70 + 2 * age_years);
+    }
+    Some(90)
+}
+
+fn under_3y_orientative_bracket(
+    age_years: i64,
+    age_days: Option<i64>,
+) -> (&'static str, &'static str) {
+    if age_years == 0 {
+        if age_days.is_some_and(|d| (0..=27).contains(&d)) {
+            return (
+                "Recién nacido (0–27 d)",
+                "PAS 60–85 / PAD 35–55 / PAM 45–65 mmHg (rango orientativo neonatal)",
+            );
+        }
+        return (
+            "Lactante menor (1–11 m)",
+            "PAS 70–100 / PAD 45–65 / PAM 55–75 mmHg (rango orientativo lactante)",
+        );
+    }
+    (
+        "Lactante mayor (1–2 a)",
+        "PAS 75–105 / PAD 50–65 / PAM 60–80 mmHg (rango orientativo 1–2 años)",
+    )
+}
+
 pub fn evaluate_pediatric_bp(
     sex: Option<SexAtBirth>,
     age_years: Option<i64>,
@@ -1058,17 +1746,43 @@ pub fn evaluate_pediatric_bp(
     diastolic_mmhg: Option<f64>,
     measured_at: &str,
 ) -> Result<PediatricBpEvaluationDto> {
+    evaluate_pediatric_bp_with_days(
+        sex,
+        age_years,
+        None,
+        height_percentile,
+        systolic_mmhg,
+        diastolic_mmhg,
+        measured_at,
+    )
+}
+
+pub fn evaluate_pediatric_bp_with_days(
+    sex: Option<SexAtBirth>,
+    age_years: Option<i64>,
+    age_days: Option<i64>,
+    height_percentile: Option<f64>,
+    systolic_mmhg: Option<f64>,
+    diastolic_mmhg: Option<f64>,
+    measured_at: &str,
+) -> Result<PediatricBpEvaluationDto> {
     let sys_str = systolic_mmhg.map(format_compact_num);
     let dia_str = diastolic_mmhg.map(format_compact_num);
-    let make_unavail = |msg: &str, exp: String| PediatricBpEvaluationDto {
+    let map_str = compute_map_mmhg(systolic_mmhg, diastolic_mmhg);
+    let make_unavail = |msg: &str, exp: String, hypo_sbp: Option<String>| PediatricBpEvaluationDto {
         measured_at: measured_at.to_owned(),
         systolic_mmhg: sys_str.clone(),
         diastolic_mmhg: dia_str.clone(),
+        map_mmhg: map_str.clone(),
         height_percentile_used: None,
         p90_sbp: None,
         p90_dbp: None,
         p95_sbp: None,
         p95_dbp: None,
+        reference_source: None,
+        hypotension_threshold_sbp: hypo_sbp,
+        hypotension_signal: false,
+        orientative_range_summary: None,
         category: "unavailable".into(),
         severity: "info".into(),
         message: msg.into(),
@@ -1079,75 +1793,211 @@ pub fn evaluate_pediatric_bp(
         return Ok(make_unavail(
             "Sin fecha de nacimiento para evaluar presión arterial pediátrica AAP 2017.",
             "Falta fecha de nacimiento del paciente.".into(),
-        ));
-    };
-    if !(3..=17).contains(&age_y) {
-        return Ok(make_unavail(
-            "La guía AAP 2017 aplica de 3 a 17 años.",
-            format!("Edad {age_y} años fuera del rango AAP 2017 (3–17 años)."),
-        ));
-    }
-    let Some(sex_val) = sex.filter(|s| matches!(s, SexAtBirth::Male | SexAtBirth::Female)) else {
-        return Ok(make_unavail(
-            "Falta sexo biológico al nacer para consultar tablas AAP 2017.",
-            "Falta sexo al nacer en el perfil clínico.".into(),
+            None,
         ));
     };
     if systolic_mmhg.is_none() && diastolic_mmhg.is_none() {
         return Ok(make_unavail(
             "Sin valores de presión arterial registrados.",
             "Faltan valores sistólico y diastólico.".into(),
+            None,
+        ));
+    }
+    if !(0..=17).contains(&age_y) {
+        return Ok(make_unavail(
+            "La guía AAP 2017 aplica de 3 a 17 años.",
+            format!("Edad {age_y} años fuera del rango AAP 2017 (3–17 años)."),
+            None,
         ));
     }
 
-    if age_y >= 13 {
-        let (category, msg) = if systolic_mmhg.is_some_and(|s| s >= 140.0)
-            || diastolic_mmhg.is_some_and(|d| d >= 90.0)
-        {
+    let hypo_sbp = hypotension_threshold_sbp(age_y, age_days);
+    let hypo_sbp_str = hypo_sbp.map(|v| v.to_string());
+    let hypotension_signal =
+        systolic_mmhg.is_some_and(|s| hypo_sbp.is_some_and(|thr| s < thr as f64));
+
+    if age_y < 3 {
+        let (label, summary) = under_3y_orientative_bracket(age_y, age_days);
+        let (category, msg) = if hypotension_signal {
             (
-                "stage_2_range",
-                "PA en rango orientativo de estadio 2 AAP 2017 (>=140/90 mmHg en >=13 años).",
-            )
-        } else if systolic_mmhg.is_some_and(|s| s >= 130.0)
-            || diastolic_mmhg.is_some_and(|d| d >= 80.0)
-        {
-            (
-                "stage_1_range",
-                "PA en rango orientativo de estadio 1 AAP 2017 (130–139/80–89 mmHg en >=13 años).",
-            )
-        } else if systolic_mmhg.is_some_and(|s| s >= 120.0)
-            && diastolic_mmhg.is_none_or(|d| d < 80.0)
-        {
-            (
-                "elevated",
-                "PA en rango orientativo elevado AAP 2017 (120–129/<80 mmHg en >=13 años).",
+                "below_hypotension_threshold",
+                format!(
+                    "PAS {} mmHg por debajo del umbral orientativo de hipotensión PALS/OMS-OPS (<{} mmHg) para {label}. {summary}.",
+                    sys_str.as_deref().unwrap_or(""),
+                    hypo_sbp.unwrap_or(0)
+                ),
             )
         } else {
             (
-                "normal",
-                "PA dentro de rango orientativo normal AAP 2017 (<120/<80 mmHg en >=13 años).",
+                "orientative_under_3y",
+                format!(
+                    "Referencia orientativa <3 años para {label}: {summary} (valor informativo; sin tabla percentilar AAP 2017)."
+                ),
             )
         };
         return Ok(PediatricBpEvaluationDto {
             measured_at: measured_at.to_owned(),
             systolic_mmhg: sys_str,
             diastolic_mmhg: dia_str,
+            map_mmhg: map_str,
             height_percentile_used: None,
             p90_sbp: None,
             p90_dbp: None,
             p95_sbp: None,
             p95_dbp: None,
+            reference_source: Some("neonatal_under_3y_orientative".into()),
+            hypotension_threshold_sbp: hypo_sbp_str,
+            hypotension_signal,
+            orientative_range_summary: Some(summary.into()),
             category: category.into(),
             severity: "info".into(),
-            message: msg.into(),
+            message: msg,
+            limit_explanation: Some(
+                "La tabla percentilar AAP 2017 aplica de 3 a 17 años; se muestra rango orientativo <3 años y umbral de hipotensión PALS/OMS-OPS."
+                    .into(),
+            ),
+        });
+    }
+
+    if age_y >= 13 {
+        let (category, mut msg) = if hypotension_signal {
+            (
+                "below_hypotension_threshold",
+                format!(
+                    "PAS {} mmHg por debajo del umbral orientativo de hipotensión PALS/OMS-OPS (<{} mmHg en >=10 años).",
+                    sys_str.as_deref().unwrap_or(""),
+                    hypo_sbp.unwrap_or(0)
+                ),
+            )
+        } else if systolic_mmhg.is_some_and(|s| s >= 140.0)
+            || diastolic_mmhg.is_some_and(|d| d >= 90.0)
+        {
+            (
+                "stage_2_range",
+                "PA en rango orientativo de estadio 2 AAP 2017 (>=140/90 mmHg en >=13 años)."
+                    .into(),
+            )
+        } else if systolic_mmhg.is_some_and(|s| s >= 130.0)
+            || diastolic_mmhg.is_some_and(|d| d >= 80.0)
+        {
+            (
+                "stage_1_range",
+                "PA en rango orientativo de estadio 1 AAP 2017 (130–139/80–89 mmHg en >=13 años)."
+                    .into(),
+            )
+        } else if systolic_mmhg.is_some_and(|s| s >= 120.0)
+            && diastolic_mmhg.is_none_or(|d| d < 80.0)
+        {
+            (
+                "elevated",
+                "PA en rango orientativo elevado AAP 2017 (120–129/<80 mmHg en >=13 años).".into(),
+            )
+        } else {
+            (
+                "normal",
+                "PA dentro de rango orientativo normal AAP 2017 (<120/<80 mmHg en >=13 años)."
+                    .into(),
+            )
+        };
+        if hypotension_signal {
+            if diastolic_mmhg.is_some_and(|d| d >= 90.0) {
+                msg.push_str(&format!(
+                    " Nota: PAD {} mmHg en rango de estadio 2 AAP 2017 (>=90 mmHg).",
+                    dia_str.as_deref().unwrap_or("")
+                ));
+            } else if diastolic_mmhg.is_some_and(|d| d >= 80.0) {
+                msg.push_str(&format!(
+                    " Nota: PAD {} mmHg en rango de estadio 1 AAP 2017 (>=80 mmHg).",
+                    dia_str.as_deref().unwrap_or("")
+                ));
+            }
+        }
+        return Ok(PediatricBpEvaluationDto {
+            measured_at: measured_at.to_owned(),
+            systolic_mmhg: sys_str,
+            diastolic_mmhg: dia_str,
+            map_mmhg: map_str,
+            height_percentile_used: None,
+            p90_sbp: None,
+            p90_dbp: None,
+            p95_sbp: None,
+            p95_dbp: None,
+            reference_source: Some("aap_2017".into()),
+            hypotension_threshold_sbp: hypo_sbp_str,
+            hypotension_signal,
+            orientative_range_summary: None,
+            category: category.into(),
+            severity: "info".into(),
+            message: msg,
             limit_explanation: None,
         });
     }
 
+    let Some(sex_val) = sex.filter(|s| matches!(s, SexAtBirth::Male | SexAtBirth::Female)) else {
+        if hypotension_signal {
+            return Ok(PediatricBpEvaluationDto {
+                measured_at: measured_at.to_owned(),
+                systolic_mmhg: sys_str.clone(),
+                diastolic_mmhg: dia_str,
+                map_mmhg: map_str,
+                height_percentile_used: None,
+                p90_sbp: None,
+                p90_dbp: None,
+                p95_sbp: None,
+                p95_dbp: None,
+                reference_source: None,
+                hypotension_threshold_sbp: hypo_sbp_str,
+                hypotension_signal: true,
+                orientative_range_summary: None,
+                category: "below_hypotension_threshold".into(),
+                severity: "info".into(),
+                message: format!(
+                    "PAS {} mmHg por debajo del umbral orientativo de hipotensión PALS/OMS-OPS (<{} mmHg). Falta sexo al nacer para tablas AAP 2017.",
+                    sys_str.as_deref().unwrap_or(""),
+                    hypo_sbp.unwrap_or(0)
+                ),
+                limit_explanation: Some("Falta sexo al nacer en el perfil clínico.".into()),
+            });
+        }
+        return Ok(make_unavail(
+            "Falta sexo biológico al nacer para consultar tablas AAP 2017.",
+            "Falta sexo al nacer en el perfil clínico.".into(),
+            hypo_sbp_str,
+        ));
+    };
+
     let Some(hp) = height_percentile else {
+        if hypotension_signal {
+            return Ok(PediatricBpEvaluationDto {
+                measured_at: measured_at.to_owned(),
+                systolic_mmhg: sys_str.clone(),
+                diastolic_mmhg: dia_str,
+                map_mmhg: map_str,
+                height_percentile_used: None,
+                p90_sbp: None,
+                p90_dbp: None,
+                p95_sbp: None,
+                p95_dbp: None,
+                reference_source: None,
+                hypotension_threshold_sbp: hypo_sbp_str,
+                hypotension_signal: true,
+                orientative_range_summary: None,
+                category: "below_hypotension_threshold".into(),
+                severity: "info".into(),
+                message: format!(
+                    "PAS {} mmHg por debajo del umbral orientativo de hipotensión PALS/OMS-OPS (<{} mmHg). Falta percentil de talla para tablas AAP 2017.",
+                    sys_str.as_deref().unwrap_or(""),
+                    hypo_sbp.unwrap_or(0)
+                ),
+                limit_explanation: Some(
+                    "Se requiere percentil de talla para edades de 3 a 12 años.".into(),
+                ),
+            });
+        }
         return Ok(make_unavail(
             "Falta talla/longitud reciente para determinar el percentil de talla AAP 2017.",
             "Se requiere percentil de talla para edades de 3 a 12 años.".into(),
+            hypo_sbp_str,
         ));
     };
 
@@ -1177,7 +2027,16 @@ pub fn evaluate_pediatric_bp(
     let p95_sbp_s = format_compact_num(p95_sbp);
     let p95_dbp_s = format_compact_num(p95_dbp);
 
-    let (category, msg) = if systolic_mmhg.is_some_and(|s| s >= s2_sbp)
+    let (category, mut msg) = if hypotension_signal {
+        (
+            "below_hypotension_threshold",
+            format!(
+                "PAS {} mmHg por debajo del umbral orientativo de hipotensión PALS/OMS-OPS (<{} mmHg; P90={p90_sbp_s}/{p90_dbp_s} mmHg).",
+                sys_str.as_deref().unwrap_or(""),
+                hypo_sbp.unwrap_or(0)
+            ),
+        )
+    } else if systolic_mmhg.is_some_and(|s| s >= s2_sbp)
         || diastolic_mmhg.is_some_and(|d| d >= s2_dbp)
     {
         (
@@ -1212,16 +2071,36 @@ pub fn evaluate_pediatric_bp(
             ),
         )
     };
+    if hypotension_signal {
+        if diastolic_mmhg.is_some_and(|d| d >= s2_dbp) {
+            msg.push_str(&format!(
+                " Nota: PAD {} mmHg en rango de estadio 2 AAP 2017 (>= {} mmHg).",
+                dia_str.as_deref().unwrap_or(""),
+                format_compact_num(s2_dbp)
+            ));
+        } else if diastolic_mmhg.is_some_and(|d| d >= s1_dbp) {
+            msg.push_str(&format!(
+                " Nota: PAD {} mmHg en rango de estadio 1 AAP 2017 (>= {} mmHg).",
+                dia_str.as_deref().unwrap_or(""),
+                format_compact_num(s1_dbp)
+            ));
+        }
+    }
 
     Ok(PediatricBpEvaluationDto {
         measured_at: measured_at.to_owned(),
         systolic_mmhg: sys_str,
         diastolic_mmhg: dia_str,
+        map_mmhg: map_str,
         height_percentile_used: Some(format!("{hp:.1}")),
         p90_sbp: Some(p90_sbp_s),
         p90_dbp: Some(p90_dbp_s),
         p95_sbp: Some(p95_sbp_s),
         p95_dbp: Some(p95_dbp_s),
+        reference_source: Some("aap_2017".into()),
+        hypotension_threshold_sbp: hypo_sbp_str,
+        hypotension_signal,
+        orientative_range_summary: None,
         category: category.into(),
         severity: "info".into(),
         message: msg,
@@ -1335,36 +2214,83 @@ pub fn compute_local_pediatric_vitals(
     let blood_pressure = if let Some(bp) = latest_bp {
         let day: String = bp.measured_at.chars().take(10).collect();
         let bp_date = NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
-        let bp_age_years = match (birth_date, bp_date) {
-            (Some(b), Some(md)) => completed_years_between(b, md),
-            _ => None,
-        };
-        let height_pct = if bp_age_years.is_some_and(|y| (3..=12).contains(&y))
-            && let Some(bp_d) = bp_date
+        if let (Some(b), Some(md)) = (birth_date, bp_date)
+            && md < b
         {
-            compute_local_growth(records, patient_id, GrowthIndicator::LengthHeightForAge)?
-                .points
-                .into_iter()
-                .filter_map(|p| {
-                    let pct = p.percentile.and_then(|s| s.parse::<f64>().ok())?;
-                    let p_date_str: String = p.measured_at.chars().take(10).collect();
-                    let p_date = NaiveDate::parse_from_str(&p_date_str, "%Y-%m-%d").ok()?;
-                    let diff_days = (p_date - bp_d).num_days().abs();
-                    (diff_days <= 365).then_some((diff_days, pct))
-                })
-                .min_by_key(|(diff_days, _)| *diff_days)
-                .map(|(_, pct)| pct)
+            Some(PediatricBpEvaluationDto {
+                measured_at: day,
+                systolic_mmhg: bp.systolic_value.map(format_compact_num),
+                diastolic_mmhg: bp.diastolic_value.map(format_compact_num),
+                map_mmhg: compute_map_mmhg(bp.systolic_value, bp.diastolic_value),
+                height_percentile_used: None,
+                p90_sbp: None,
+                p90_dbp: None,
+                p95_sbp: None,
+                p95_dbp: None,
+                reference_source: None,
+                hypotension_threshold_sbp: None,
+                hypotension_signal: false,
+                orientative_range_summary: None,
+                category: "unavailable".into(),
+                severity: "info".into(),
+                message: "La medición de presión arterial precede a la fecha de nacimiento.".into(),
+                limit_explanation: Some("Fecha de medición anterior al nacimiento.".into()),
+            })
         } else {
-            None
-        };
-        Some(evaluate_pediatric_bp(
-            sex,
-            bp_age_years,
-            height_pct,
-            bp.systolic_value,
-            bp.diastolic_value,
-            &day,
-        )?)
+            let bp_age_years = match (birth_date, bp_date) {
+                (Some(b), Some(md)) => completed_years_between(b, md),
+                _ => None,
+            };
+            let height_pct = if bp_age_years.is_some_and(|y| (3..=12).contains(&y))
+                && let Some(bp_d) = bp_date
+            {
+                let mut kind_by_id: BTreeMap<String, MeasurementKind> = BTreeMap::new();
+                for m in records.measurements(patient_id, MeasurementKind::Height)? {
+                    kind_by_id.insert(m.measurement_id, m.kind);
+                }
+                for m in records.measurements(patient_id, MeasurementKind::Length)? {
+                    kind_by_id.insert(m.measurement_id, m.kind);
+                }
+                compute_local_growth(records, patient_id, GrowthIndicator::LengthHeightForAge)?
+                    .points
+                    .into_iter()
+                    .filter_map(|p| {
+                        let pct = p.percentile.and_then(|s| s.parse::<f64>().ok())?;
+                        let p_date_str: String = p.measured_at.chars().take(10).collect();
+                        let p_date = NaiveDate::parse_from_str(&p_date_str, "%Y-%m-%d").ok()?;
+                        let diff_days = (p_date - bp_d).num_days().abs();
+                        if diff_days > 365 {
+                            return None;
+                        }
+                        let kind_rank = match kind_by_id.get(&p.source_measurement_id) {
+                            Some(MeasurementKind::Height) => 0u8,
+                            _ => 1u8,
+                        };
+                        let recency_key = std::cmp::Reverse((p.measured_at, p.source_measurement_id));
+                        Some((diff_days, kind_rank, recency_key, pct))
+                    })
+                    .min_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)))
+                    .map(|(_, _, _, pct)| pct)
+            } else {
+                None
+            };
+            let bp_age_days = match (birth_date, bp_date) {
+                (Some(b), Some(md)) => {
+                    let d = (md - b).num_days();
+                    (d >= 0).then_some(d)
+                }
+                _ => None,
+            };
+            Some(evaluate_pediatric_bp_with_days(
+                sex,
+                bp_age_years,
+                bp_age_days,
+                height_pct,
+                bp.systolic_value,
+                bp.diastolic_value,
+                &day,
+            )?)
+        }
     } else {
         None
     };
@@ -1491,6 +2417,17 @@ mod tests {
                     gestational_age_weeks: Some(Some(32)),
                     gestational_age_days: Some(Some(0)),
                     birth_weight_g: Some(Some(1800)),
+                    delivery_mode: None,
+                    apgar_1min: None,
+                    apgar_5min: None,
+                    birth_length_cm: None,
+                    birth_head_circumference_cm: None,
+                    blood_type_rh: None,
+                    prenatal_visits_count: None,
+                    prenatal_complications_note: None,
+                    perinatal_complications_note: None,
+                    nicu_stay_days: None,
+                    neonatal_jaundice: None,
                     source: None,
                     as_of,
                 },
@@ -1593,6 +2530,7 @@ mod tests {
                 value: "3.30".into(),
                 age_days: 5,
                 corrected_age_days: None,
+                postmenstrual_weeks: None,
                 x_value: "5".into(),
                 x_unit: "days".into(),
                 z_score: Some("0.0000".into()),
@@ -1608,6 +2546,7 @@ mod tests {
                 value: "3.55".into(),
                 age_days: 30,
                 corrected_age_days: None,
+                postmenstrual_weeks: None,
                 x_value: "30".into(),
                 x_unit: "days".into(),
                 z_score: Some("-1.6000".into()),
@@ -1656,5 +2595,306 @@ mod tests {
         )
         .unwrap();
         assert_eq!(bp_s1.category, "stage_1_range");
+        assert_eq!(bp_s1.map_mmhg.as_deref(), Some("88.7"));
+        assert_eq!(bp_s1.reference_source.as_deref(), Some("aap_2017"));
+        assert_eq!(bp_s1.hypotension_threshold_sbp.as_deref(), Some("80"));
+        assert!(!bp_s1.hypotension_signal);
+
+        // <3y orientative BP/MAP and neonatal hypotension threshold
+        let bp_infant = evaluate_pediatric_bp_with_days(
+            Some(SexAtBirth::Male),
+            Some(0),
+            Some(20),
+            None,
+            Some(72.0),
+            Some(45.0),
+            "2026-02-04",
+        )
+        .unwrap();
+        assert_eq!(bp_infant.category, "orientative_under_3y");
+        assert_eq!(
+            bp_infant.reference_source.as_deref(),
+            Some("neonatal_under_3y_orientative")
+        );
+        assert_eq!(bp_infant.map_mmhg.as_deref(), Some("54"));
+        assert_eq!(bp_infant.hypotension_threshold_sbp.as_deref(), Some("60"));
+        assert!(!bp_infant.hypotension_signal);
+        assert!(bp_infant.orientative_range_summary.is_some());
+
+        let bp_hypo = evaluate_pediatric_bp_with_days(
+            Some(SexAtBirth::Male),
+            Some(0),
+            Some(20),
+            None,
+            Some(55.0),
+            Some(32.0),
+            "2026-02-04",
+        )
+        .unwrap();
+        assert_eq!(bp_hypo.category, "below_hypotension_threshold");
+        assert!(bp_hypo.hypotension_signal);
+    }
+
+    #[test]
+    fn intergrowth21_preterm_sha256_bands_and_reference_switch_match_api_oracle() {
+        let ig = intergrowth21_dataset().unwrap();
+        // API oracle: male, 32w0d, age 10d -> PMA 234d (33.4w), value 2.0 kg
+        let lms = ig.pma_days[&("weight_for_age", 1, 234)];
+        let z = z_score(2.0, lms, false);
+        let pct = normal_percentile(z);
+        assert!((z - 0.2986).abs() <= 0.0001, "z={z}");
+        assert!((pct - 61.74).abs() <= 0.01, "pct={pct}");
+        assert_eq!(format_pma_weeks(Some(234)).as_deref(), Some("33.4"));
+
+        // Deterministic 50-point bands matching API oracle
+        let ig_bands = sample_growth_reference_bands(
+            "intergrowth21_preterm",
+            GrowthIndicator::WeightForAge,
+            1,
+            None,
+            None,
+            true,
+            50,
+        )
+        .unwrap();
+        assert_eq!(ig_bands.len(), 50);
+        assert_eq!(ig_bands[0].x_value, "189");
+        assert_eq!(ig_bands[0].p50, "0.6718");
+        assert_eq!(ig_bands[49].x_value, "448");
+        assert_eq!(ig_bands[49].p50, "7.7875");
+
+        let ig_bmi = sample_growth_reference_bands(
+            "intergrowth21_preterm",
+            GrowthIndicator::BmiForAge,
+            1,
+            None,
+            None,
+            true,
+            50,
+        )
+        .unwrap();
+        assert!(ig_bmi.is_empty());
+
+        let who_bands = sample_growth_reference_bands(
+            "who2006",
+            GrowthIndicator::WeightForAge,
+            1,
+            None,
+            None,
+            true,
+            50,
+        )
+        .unwrap();
+        assert_eq!(who_bands.len(), 50);
+        assert_eq!(who_bands[0].x_value, "0");
+        assert_eq!(who_bands[0].p50, "3.3464");
+        assert_eq!(who_bands[49].x_value, "1826");
+        assert_eq!(who_bands[49].p50, "18.3352");
+
+        // Lane crossing resets when switching reference_code
+        let cross_ref_pts = vec![
+            GrowthPointDto {
+                measured_at: "2026-01-10".into(),
+                value: "2.0".into(),
+                age_days: 10,
+                corrected_age_days: Some(-46),
+                postmenstrual_weeks: Some("33.4".into()),
+                x_value: "234".into(),
+                x_unit: "days".into(),
+                z_score: Some("1.5000".into()),
+                percentile: Some("93.32".into()),
+                length_height_adjustment_cm: None,
+                limit_explanation: None,
+                reference_code: Some("intergrowth21_preterm".into()),
+                source_measurement_id: "m1".into(),
+                source_version: 1,
+            },
+            GrowthPointDto {
+                measured_at: "2026-03-01".into(),
+                value: "3.1".into(),
+                age_days: 60,
+                corrected_age_days: Some(4),
+                postmenstrual_weeks: Some("40.6".into()),
+                x_value: "4".into(),
+                x_unit: "days".into(),
+                z_score: Some("-0.5000".into()),
+                percentile: Some("30.85".into()),
+                length_height_adjustment_cm: None,
+                limit_explanation: None,
+                reference_code: Some("who2006".into()),
+                source_measurement_id: "m2".into(),
+                source_version: 1,
+            },
+        ];
+        let (_, signals) =
+            evaluate_growth_signals(GrowthIndicator::WeightForAge, &cross_ref_pts, None);
+        assert!(
+            signals
+                .iter()
+                .all(|s| !s.code.starts_with("percentile_lane_crossing_")),
+            "unexpected crossing signal across reference switch: {signals:?}"
+        );
+
+        // Explicit reference_code mismatch must return limit (not fall back to the other table)
+        let mut conn = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+        let scope: OperationContext = serde_json::from_value(json!({
+            "accountId": "019a1234-0000-7000-8000-000000000001",
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "deviceId": "019a1234-0000-7000-8000-000000000003",
+            "permissionEpoch": 1
+        }))
+        .unwrap();
+        let patient_infant = "019a1234-0000-7000-8000-000000000091";
+        let patient_child = "019a1234-0000-7000-8000-000000000092";
+        conn.execute(
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Infant','2026-01-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            rusqlite::params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), patient_infant],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Child7y','2019-01-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            rusqlite::params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), patient_child],
+        ).unwrap();
+        let perms = json!({
+            "clinicalProfile": "read_write", "conditions": "none", "allergies": "none",
+            "encounters": "none", "notes": "none", "measurements": "read_write",
+            "immunizations": "none", "antecedents": "none", "carePlans": "none",
+            "declaredMedications": "none", "diagnosticReports": "none", "specialtyTemplates": "none"
+        });
+        let access = AccountAccess {
+            context: scope,
+            role: AccessRole::Owner,
+            status: AccessStatus::Active,
+            allowed_actions:
+                crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
+            clinical_permissions: Some(serde_json::from_value(perms).unwrap()),
+            clinical_document_permissions: None,
+            inventory_permissions: None,
+            checked_at_millis: 1,
+        };
+        let as_of = NaiveDate::from_ymd_opt(2026, 4, 1).unwrap();
+        let mut records = ClinicalRecords {
+            connection: &mut conn,
+            access: &access,
+        };
+        for p in [patient_infant, patient_child] {
+            records
+                .set_sex_at_birth(
+                    SexAtBirthInput {
+                        patient_id: p.into(),
+                        sex: Some(SexAtBirth::Male),
+                        source: None,
+                        as_of,
+                    },
+                    None,
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .unwrap();
+        }
+        records
+            .record_measurement(
+                NewMeasurement {
+                    patient_id: patient_infant.into(),
+                    encounter: None,
+                    kind: MeasurementKind::Weight,
+                    measured_at: Some("2026-04-01T10:00:00Z".into()),
+                    captured_at_local: None,
+                    method: None,
+                    body_site: None,
+                    value: Some(6.0),
+                    systolic_value: None,
+                    diastolic_value: None,
+                    unit: "kg".into(),
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap();
+        records
+            .record_measurement(
+                NewMeasurement {
+                    patient_id: patient_child.into(),
+                    encounter: None,
+                    kind: MeasurementKind::Weight,
+                    measured_at: Some("2026-04-01T10:00:00Z".into()),
+                    captured_at_local: None,
+                    method: None,
+                    body_site: None,
+                    value: Some(23.0),
+                    systolic_value: None,
+                    diastolic_value: None,
+                    unit: "kg".into(),
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap();
+
+        let infant_who2007 = compute_local_growth_with_options(
+            &records,
+            patient_infant,
+            GrowthIndicator::WeightForAge,
+            false,
+            Some("who2007"),
+        )
+        .unwrap();
+        assert!(infant_who2007.points[0].z_score.is_none());
+        assert!(infant_who2007.points[0].limit_explanation.is_some());
+
+        let child_who2006 = compute_local_growth_with_options(
+            &records,
+            patient_child,
+            GrowthIndicator::WeightForAge,
+            false,
+            Some("who2006"),
+        )
+        .unwrap();
+        assert!(child_who2006.points[0].z_score.is_none());
+        assert!(child_who2006.points[0].limit_explanation.is_some());
+
+        let invalid_ref = compute_local_growth_with_options(
+            &records,
+            patient_infant,
+            GrowthIndicator::WeightForAge,
+            false,
+            Some("fenton"),
+        );
+        assert!(invalid_ref.is_err());
+
+        // Pre-birth blood pressure (e.g., after a birth_date correction) returns exact API parity message
+        records
+            .record_measurement(
+                NewMeasurement {
+                    patient_id: patient_infant.into(),
+                    encounter: None,
+                    kind: MeasurementKind::BloodPressure,
+                    measured_at: Some("2026-02-01T10:00:00Z".into()),
+                    captured_at_local: None,
+                    method: None,
+                    body_site: None,
+                    value: None,
+                    systolic_value: Some(80.0),
+                    diastolic_value: Some(50.0),
+                    unit: "mm[Hg]".into(),
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap();
+        records
+            .connection
+            .execute(
+                "UPDATE patient_profile_view SET birth_date = '2026-03-01' WHERE patient_id = ?1",
+                rusqlite::params![patient_infant],
+            )
+            .unwrap();
+        let pre_birth_vitals = compute_local_pediatric_vitals(&records, patient_infant).unwrap();
+        let pre_bp = pre_birth_vitals.blood_pressure.unwrap();
+        assert_eq!(pre_bp.category, "unavailable");
+        assert_eq!(
+            pre_bp.message,
+            "La medición de presión arterial precede a la fecha de nacimiento."
+        );
+        assert_eq!(pre_bp.map_mmhg.as_deref(), Some("60"));
     }
 }

@@ -104,6 +104,10 @@ impl<T> EntityRow<T> {
     }
 }
 
+fn default_unverified() -> String {
+    "unverified".into()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelationshipState {
@@ -111,6 +115,8 @@ pub struct RelationshipState {
     pub contact_person_id: String,
     pub relationship_kind: String,
     pub is_responsible_contact: bool,
+    #[serde(default = "default_unverified")]
+    pub representation_status: String,
     pub valid_from: String,
     pub valid_until: Option<String>,
     pub status: String,

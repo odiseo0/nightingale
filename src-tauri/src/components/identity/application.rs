@@ -125,6 +125,29 @@ impl<S: SecretStore> AccountActivation<'_, S> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> ActivationResult<AccountAccess> {
+        self.activate_inner(identity, account, ids, clock, true)
+            .await
+    }
+
+    pub(crate) async fn activate_verified(
+        &self,
+        identity: (&str, &str),
+        account: &AccountId,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> ActivationResult<AccountAccess> {
+        self.activate_inner(identity, account, ids, clock, false)
+            .await
+    }
+
+    async fn activate_inner(
+        &self,
+        identity: (&str, &str),
+        account: &AccountId,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+        verify_remote_identity: bool,
+    ) -> ActivationResult<AccountAccess> {
         let device_name = format!("Nightingale ({})", self.config.platform());
         let client_version: String = self.config.client_version().into();
         let credentials = self.credentials(identity);
@@ -134,72 +157,74 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             .ok_or(ActivationFailure::Credential(
                 CredentialFailure::RecoveryRequired,
             ))?;
-        let api = IdentityAPI(self.http);
-        let me = api
-            .me(&credential.token)
-            .await
-            .map_err(|error| self.remote_error(error, &credential, account))?
-            .value;
-
-        if me.user_id != credential.user_id
-            || me.oidc_issuer != identity.0
-            || me.oidc_subject != identity.1
-        {
-            return Err(ActivationFailure::IdentityMismatch);
-        }
-
-        if matches!(me.status, ActivityStatus::Inactive) {
-            self.deny(&credential, None)?;
-
-            return Err(ActivationFailure::AccountUnavailable);
-        }
-
-        let mut page = 1_u64;
-        let mut seen = HashSet::new();
-        let available = loop {
-            let previous_count = seen.len();
-            let accounts = api
-                .accounts(&credential.token, page, 100)
+        if verify_remote_identity {
+            let api = IdentityAPI(self.http);
+            let me = api
+                .me(&credential.token)
                 .await
                 .map_err(|error| self.remote_error(error, &credential, account))?
                 .value;
-            let mut selected = None;
 
-            for item in accounts.items {
-                if !seen.insert(item.id.as_str().to_owned()) {
+            if me.user_id != credential.user_id
+                || me.oidc_issuer != identity.0
+                || me.oidc_subject != identity.1
+            {
+                return Err(ActivationFailure::IdentityMismatch);
+            }
+
+            if matches!(me.status, ActivityStatus::Inactive) {
+                self.deny(&credential, None)?;
+
+                return Err(ActivationFailure::AccountUnavailable);
+            }
+
+            let mut page = 1_u64;
+            let mut seen = HashSet::new();
+            let available = loop {
+                let previous_count = seen.len();
+                let accounts = api
+                    .accounts(&credential.token, page, 100)
+                    .await
+                    .map_err(|error| self.remote_error(error, &credential, account))?
+                    .value;
+                let mut selected = None;
+
+                for item in accounts.items {
+                    if !seen.insert(item.id.as_str().to_owned()) {
+                        return Err(ActivationFailure::Remote(APIFailure::local(
+                            APICode::InvalidResponse,
+                        )));
+                    }
+
+                    if item.id == *account {
+                        selected = Some(matches!(item.status, ActivityStatus::Active));
+                    }
+                }
+
+                if let Some(active) = selected {
+                    break active;
+                }
+
+                if seen.len() as u64 >= accounts.total {
+                    break false;
+                }
+
+                if seen.len() == previous_count {
                     return Err(ActivationFailure::Remote(APIFailure::local(
                         APICode::InvalidResponse,
                     )));
                 }
 
-                if item.id == *account {
-                    selected = Some(matches!(item.status, ActivityStatus::Active));
-                }
+                page = page.checked_add(1).ok_or_else(|| {
+                    ActivationFailure::Remote(APIFailure::local(APICode::InvalidResponse))
+                })?;
+            };
+
+            if !available {
+                self.deny(&credential, Some(account))?;
+
+                return Err(ActivationFailure::AccountUnavailable);
             }
-
-            if let Some(active) = selected {
-                break active;
-            }
-
-            if seen.len() as u64 >= accounts.total {
-                break false;
-            }
-
-            if seen.len() == previous_count {
-                return Err(ActivationFailure::Remote(APIFailure::local(
-                    APICode::InvalidResponse,
-                )));
-            }
-
-            page = page.checked_add(1).ok_or_else(|| {
-                ActivationFailure::Remote(APIFailure::local(APICode::InvalidResponse))
-            })?;
-        };
-
-        if !available {
-            self.deny(&credential, Some(account))?;
-
-            return Err(ActivationFailure::AccountUnavailable);
         }
 
         let identity_context = IdentityContext {

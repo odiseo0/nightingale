@@ -1,7 +1,9 @@
 use super::{
     api::{
         AccountSummary, ActivityStatus, CreatePracticeRequest, IdentityAPI,
-        NativeLoginAuthenticated, NativeLoginOutcome, NativeLoginRequest, NativeMfaRequest,
+        InvitationAcceptanceResult, InvitationSummary, NativeLoginAuthenticated,
+        NativeLoginOutcome, NativeLoginRequest, NativeMfaRequest, NativeRegisterRequest,
+        has_control_chars, is_valid_registration_email, is_valid_registration_username,
     },
     application::{AccountActivation, ActivationFailure},
     domain::{AccessRole, AccessStatus, IdentityContext},
@@ -25,7 +27,7 @@ use crate::{
     },
     shared_kernel::{
         NightingaleError, Result, SystemClock, UuidV7Generator,
-        id::{AccountId, DeviceId, UserId},
+        id::{AccountId, DeviceId, IdGenerator, OperationId, UserId, canonical_uuid_v7},
     },
 };
 use rusqlite::Connection;
@@ -67,6 +69,24 @@ pub struct DesktopSession {
     watch: Mutex<Option<Watch>>,
     last: Mutex<Option<CycleReport>>,
     last_success: Mutex<Option<(crate::shared_kernel::id::OperationContext, u64)>>,
+    http_pool: Mutex<Option<(String, Arc<APITransport>)>>,
+}
+
+impl DesktopSession {
+    fn transport(&self, config: &APIConfig) -> Result<Arc<APITransport>> {
+        let key = config.base_url().as_str().to_owned();
+        let mut pool = self.http_pool.lock().map_err(|_| locked())?;
+        if let Some((cached_key, cached)) = pool.as_ref()
+            && cached_key == &key
+        {
+            return Ok(cached.clone());
+        }
+        let client = Arc::new(
+            APITransport::new(APIConfig::parse(&key)?).map_err(failed)?,
+        );
+        *pool = Some((key, client.clone()));
+        Ok(client)
+    }
 }
 
 #[derive(Serialize)]
@@ -174,13 +194,24 @@ fn map_auth_failure(error: &APIFailure, is_mfa: bool) -> NightingaleError {
     if error.status == Some(403) || error.code == APICode::PermissionDenied {
         return NightingaleError::validation("Tu cuenta no tiene permiso para iniciar sesión.");
     }
+    if error.status == Some(409) || error.code == APICode::AlreadyExists {
+        return NightingaleError::validation(
+            "Ya existe una cuenta registrada con ese correo o usuario.",
+        );
+    }
     if error.status == Some(422) || error.code == APICode::ValidationError {
         return NightingaleError::validation("Revisa los datos ingresados e inténtalo de nuevo.");
     }
     if error.status == Some(429) || error.code == APICode::ConnectionLimit {
-        return NightingaleError::temporary(
-            "Demasiados intentos. Espera un momento antes de volver a intentarlo.",
-        );
+        let message = match error.retry_after_seconds {
+            Some(seconds) => format!(
+                "Demasiados intentos. Espera {seconds} segundos antes de volver a intentarlo."
+            ),
+            None => {
+                "Demasiados intentos. Espera un momento antes de volver a intentarlo.".into()
+            }
+        };
+        return NightingaleError::temporary(message);
     }
     if error.status == Some(503)
         || matches!(
@@ -198,6 +229,35 @@ fn map_auth_failure(error: &APIFailure, is_mfa: bool) -> NightingaleError {
         );
     }
     failed(error)
+}
+
+fn map_invitation_failure(error: &APIFailure) -> NightingaleError {
+    if error.status == Some(401) || error.code == APICode::AuthenticationRequired {
+        return NightingaleError::validation("Tu sesión expiró. Inicia sesión nuevamente.");
+    }
+    if error.status == Some(403) || error.code == APICode::PermissionDenied {
+        return NightingaleError::validation("No tienes permiso para aceptar esta invitación.");
+    }
+    if error.status == Some(404) || error.code == APICode::NotFound {
+        return NightingaleError::validation("La invitación ya no existe o fue revocada.");
+    }
+    if error.status == Some(409)
+        || matches!(
+            error.code,
+            APICode::AlreadyExists | APICode::InvalidStateTransition | APICode::VersionConflict
+        )
+    {
+        return NightingaleError::validation(
+            "Esta invitación ya fue utilizada, revocada o venció.",
+        );
+    }
+    if error.status == Some(410) || error.code == APICode::ResultExpired {
+        return NightingaleError::validation("Esta invitación ya venció.");
+    }
+    if error.status == Some(422) || error.code == APICode::ValidationError {
+        return NightingaleError::validation("La invitación seleccionada no es válida.");
+    }
+    map_auth_failure(error, false)
 }
 
 fn map_activation_failure(error: &ActivationFailure) -> NightingaleError {
@@ -226,6 +286,7 @@ pub struct DesktopView {
     pub reviews: Vec<crate::components::sync::adapters::outbound::ReviewSummary>,
     pub configured: bool,
     pub signed_in: bool,
+    pub user_id: Option<UserId>,
     pub account_id: Option<AccountId>,
     pub access: Option<AccessStatus>,
     pub sync: Option<SyncStatus>,
@@ -294,6 +355,7 @@ pub fn identity_get_status(app: AppHandle) -> Result<DesktopView> {
         },
         configured: APIConfig::from_environment().is_ok(),
         signed_in: context.is_some(),
+        user_id: context.as_ref().map(|c| c.user_id.clone()),
         account_id: context.and_then(|c| c.selected_account_id),
         access: access.as_ref().map(|a| a.status.clone()),
         sync: access
@@ -340,7 +402,12 @@ async fn finalize_authenticated_login<S: SecretStore>(
     *ctx.pending_identity.lock().map_err(|_| locked())? =
         Some((auth.oidc_issuer.clone(), auth.oidc_subject.clone()));
 
-    let me = match IdentityAPI(ctx.http).me(&saved.token).await {
+    let (me_res, accounts_res) = join_pair(
+        IdentityAPI(ctx.http).me(&saved.token),
+        accounts(ctx.http, &saved),
+    )
+    .await;
+    let me = match me_res {
         Ok(response) => response.value,
         Err(error) => {
             if matches!(error.status, Some(401 | 403))
@@ -391,7 +458,7 @@ async fn finalize_authenticated_login<S: SecretStore>(
     } else {
         me.display_name
     };
-    let accounts = accounts(ctx.http, &saved).await.unwrap_or_default();
+    let accounts = accounts_res.unwrap_or_default();
 
     Ok((
         LoginCommandResult::Authenticated {
@@ -538,6 +605,149 @@ pub(crate) async fn complete_mfa_flow<S: SecretStore>(
     })
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisterCredentialsInput {
+    pub full_name: String,
+    pub email: String,
+    pub username: String,
+    pub password: String,
+}
+
+pub(crate) async fn register_with_credentials_flow<S: SecretStore>(
+    ctx: &LoginFlowContext<'_, S>,
+    input: RegisterCredentialsInput,
+) -> Result<LoginFlowSuccess> {
+    {
+        let conn = ctx.database.lock().map_err(|_| locked())?;
+        if SqliteAccessStore.context(&conn)?.is_some() {
+            return Err(NightingaleError::validation("cierre la sesión anterior"));
+        }
+    }
+
+    ctx.pending_mfa.lock().map_err(|_| locked())?.take();
+
+    let full_name = input.full_name.trim().to_owned();
+    let full_name_len = full_name.chars().count();
+    if !(1..=150).contains(&full_name_len) || has_control_chars(&full_name) {
+        return Err(NightingaleError::validation(
+            "Ingresa tu nombre completo (máximo 150 caracteres válidos).",
+        ));
+    }
+
+    let email = input.email.trim().to_ascii_lowercase();
+    if !is_valid_registration_email(&email) {
+        return Err(NightingaleError::validation(
+            "Ingresa un correo electrónico válido.",
+        ));
+    }
+
+    let username = input.username.trim().to_ascii_lowercase();
+    if !is_valid_registration_username(&username) {
+        return Err(NightingaleError::validation(
+            "El usuario debe tener entre 3 y 150 caracteres válidos (letras, números, . _ @ + -).",
+        ));
+    }
+
+    let password_len = input.password.chars().count();
+    if !(8..=1024).contains(&password_len)
+        || input.password.trim().is_empty()
+        || input.password.contains('\0')
+    {
+        return Err(NightingaleError::validation(
+            "La contraseña debe tener al menos 8 caracteres válidos.",
+        ));
+    }
+
+    let secret_password = Secret::new(input.password)?;
+    let local_schema_version: i64 = ctx
+        .database
+        .lock()
+        .map_err(|_| locked())?
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(failed)?;
+
+    let request = NativeRegisterRequest {
+        full_name,
+        email,
+        username,
+        password: secret_password,
+        device_name: format!("Nightingale ({})", ctx.config.platform()),
+        client_version: ctx.config.client_version().into(),
+        local_schema_version,
+    };
+
+    let auth = IdentityAPI(ctx.http)
+        .register_with_credentials(&request)
+        .await
+        .map_err(|error| map_auth_failure(&error, false))?
+        .value;
+
+    let (result, saved, identity) = finalize_authenticated_login(ctx, auth).await?;
+
+    Ok(LoginFlowSuccess {
+        result,
+        authenticated: Some((saved, identity)),
+    })
+}
+
+pub(crate) async fn list_own_invitations_flow(
+    http: &APITransport,
+    credential: &DeviceCredential,
+) -> Result<Vec<InvitationSummary>> {
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut page = 1;
+
+    loop {
+        let response = IdentityAPI(http)
+            .own_invitations(&credential.token, Some("pending"), page, 100)
+            .await
+            .map_err(|error| map_invitation_failure(&error))?
+            .value;
+        let count = response.items.len();
+
+        for item in response.items {
+            if !seen.insert(item.id.clone()) {
+                return Err(NightingaleError::validation(
+                    "página de invitaciones repetida",
+                ));
+            }
+            result.push(item);
+        }
+
+        if result.len() as u64 >= response.total {
+            return Ok(result);
+        }
+
+        if count == 0 {
+            return Err(NightingaleError::validation(
+                "página de invitaciones incompleta",
+            ));
+        }
+
+        page += 1;
+    }
+}
+
+pub(crate) async fn accept_invitation_flow(
+    http: &APITransport,
+    credential: &DeviceCredential,
+    invitation_id: String,
+    ids: &impl IdGenerator,
+) -> Result<InvitationAcceptanceResult> {
+    let clean_id = invitation_id.trim().to_owned();
+    canonical_uuid_v7(&clean_id)
+        .map_err(|_| NightingaleError::validation("La invitación seleccionada no es válida."))?;
+    let operation_id = OperationId::try_from(ids.new_id().to_string())?;
+
+    IdentityAPI(http)
+        .accept_invitation(&credential.token, &clean_id, &operation_id)
+        .await
+        .map_err(|error| map_invitation_failure(&error))
+        .map(|response| response.value)
+}
+
 #[tauri::command]
 pub async fn identity_login_with_credentials(
     app: AppHandle,
@@ -548,7 +758,7 @@ pub async fn identity_login_with_credentials(
     let _gate = state.gate.write().await;
     invalidate_credential_cache();
     let config = APIConfig::from_environment()?;
-    let http = APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
+    let http = state.transport(&config)?;
     let c = app.state::<Mutex<Connection>>();
     let ctx = LoginFlowContext {
         config: &config,
@@ -574,7 +784,7 @@ pub async fn identity_complete_mfa(app: AppHandle, code: String) -> Result<Login
     let _gate = state.gate.write().await;
     invalidate_credential_cache();
     let config = APIConfig::from_environment()?;
-    let http = APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
+    let http = state.transport(&config)?;
     let c = app.state::<Mutex<Connection>>();
     let ctx = LoginFlowContext {
         config: &config,
@@ -592,6 +802,97 @@ pub async fn identity_complete_mfa(app: AppHandle, code: String) -> Result<Login
     }
 
     Ok(success.result)
+}
+
+#[tauri::command]
+pub async fn identity_register_with_credentials(
+    app: AppHandle,
+    request: RegisterCredentialsInput,
+) -> Result<LoginCommandResult> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+    invalidate_credential_cache();
+    let config = APIConfig::from_environment()?;
+    let http = state.transport(&config)?;
+    let c = app.state::<Mutex<Connection>>();
+    let ctx = LoginFlowContext {
+        config: &config,
+        profile: PROFILE,
+        http: &http,
+        secrets: &NativeSecretStore,
+        database: &c,
+        pending_mfa: &state.pending_mfa,
+        pending_identity: &state.pending_identity,
+    };
+    let success = register_with_credentials_flow(&ctx, request).await?;
+
+    if let Some((saved, (issuer, subject))) = success.authenticated {
+        let _ = cache_credential(config.base_url().as_str(), &issuer, &subject, &saved);
+    }
+
+    Ok(success.result)
+}
+
+#[tauri::command]
+pub async fn identity_list_own_invitations(app: AppHandle) -> Result<Vec<InvitationSummary>> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.read().await;
+    let config = APIConfig::from_environment()?;
+    let c = app.state::<Mutex<Connection>>();
+    let cred = credential(&config, &c)?;
+
+    let http = state.transport(&config)?;
+    list_own_invitations_flow(&http, &cred).await
+}
+
+#[tauri::command]
+pub async fn identity_accept_invitation(
+    app: AppHandle,
+    invitation_id: String,
+) -> Result<InvitationAcceptanceResult> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+    let config = APIConfig::from_environment()?;
+    let c = app.state::<Mutex<Connection>>();
+    let cred = credential(&config, &c)?;
+
+    let http = state.transport(&config)?;
+    accept_invitation_flow(
+        &http,
+        &cred,
+        invitation_id,
+        &UuidV7Generator,
+    )
+    .await
+}
+
+async fn join_pair<A, B>(a: A, b: B) -> (A::Output, B::Output)
+where
+    A: std::future::Future,
+    B: std::future::Future,
+{
+    let mut a = Box::pin(a);
+    let mut b = Box::pin(b);
+    let mut out_a = None;
+    let mut out_b = None;
+    std::future::poll_fn(|cx| {
+        if out_a.is_none()
+            && let std::task::Poll::Ready(val) = a.as_mut().poll(cx)
+        {
+            out_a = Some(val);
+        }
+        if out_b.is_none()
+            && let std::task::Poll::Ready(val) = b.as_mut().poll(cx)
+        {
+            out_b = Some(val);
+        }
+        if out_a.is_some() && out_b.is_some() {
+            std::task::Poll::Ready((out_a.take().unwrap(), out_b.take().unwrap()))
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await
 }
 
 async fn accounts(
@@ -638,7 +939,8 @@ pub async fn identity_list_accounts(app: AppHandle) -> Result<Vec<AccountSummary
     let c = app.state::<Mutex<Connection>>();
     let credential = credential(&config, &c)?;
 
-    accounts(&APITransport::new(config).map_err(failed)?, &credential).await
+    let http = state.transport(&config)?;
+    accounts(&http, &credential).await
 }
 
 fn map_create_practice_failure(error: &APIFailure) -> NightingaleError {
@@ -696,10 +998,11 @@ pub async fn identity_create_practice(
         ));
     }
 
+    let state = app.state::<DesktopSession>();
     let config = APIConfig::from_environment()?;
     let c = app.state::<Mutex<Connection>>();
     let cred = credential(&config, &c)?;
-    let http = APITransport::new(config).map_err(failed)?;
+    let http = state.transport(&config)?;
     let created = IdentityAPI(&http)
         .create_practice(&cred.token, &cleaned)
         .await
@@ -723,7 +1026,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     invalidate_credential_cache();
 
     let config = APIConfig::from_environment()?;
-    let http = APITransport::new(APIConfig::parse(config.base_url().as_str())?).map_err(failed)?;
+    let http = state.transport(&config)?;
     let c = app.state::<Mutex<Connection>>();
     let context = SqliteAccessStore
         .context(&*c.lock().map_err(|_| locked())?)?
@@ -735,15 +1038,26 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
         secrets: &NativeSecretStore,
         database: &c,
     };
-    let access = activation
-        .activate(
-            (&context.issuer, &context.subject),
-            &account_id,
-            &UuidV7Generator,
-            &SystemClock,
-        )
-        .await
-        .map_err(|error| map_activation_failure(&error))?;
+    let access = if context.selected_account_id.is_none() {
+        activation
+            .activate_verified(
+                (&context.issuer, &context.subject),
+                &account_id,
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .await
+    } else {
+        activation
+            .activate(
+                (&context.issuer, &context.subject),
+                &account_id,
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .await
+    }
+    .map_err(|error| map_activation_failure(&error))?;
 
     if access.status != AccessStatus::Active {
         return Err(NightingaleError::validation(
@@ -832,7 +1146,7 @@ async fn run_cycle(app: &AppHandle, trigger: CycleTrigger) -> Result<CycleReport
             .ok_or_else(|| NightingaleError::validation("acceso local no disponible"))?
             .context
     };
-    let http = APITransport::new(config).map_err(failed)?;
+    let http = app.state::<DesktopSession>().transport(&config)?;
     let coordinator = app.state::<SyncCoordinator>();
     let report = SyncEngine {
         coordinator: &coordinator,
@@ -943,7 +1257,7 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
                 let access = SqliteAccessStore
                     .selected_access(&*c.lock().map_err(|_| locked())?)?
                     .ok_or_else(|| NightingaleError::validation("sin cuenta activa"))?;
-                let http = APITransport::new(config).map_err(failed)?;
+                let http = app.state::<DesktopSession>().transport(&config)?;
                 let coord = app.state::<SyncCoordinator>();
                 SyncEngine {
                     coordinator: &coord,
@@ -1077,6 +1391,7 @@ mod tests {
             reviews,
             configured: false,
             signed_in: true,
+            user_id: Some(scope.user_id.clone()),
             account_id: Some(scope.account_id.clone()),
             access: Some(AccessStatus::Active),
             sync: None,
@@ -1084,6 +1399,7 @@ mod tests {
         };
         let value = serde_json::to_value(view).unwrap();
         assert!(value.get("signedIn").unwrap().as_bool().unwrap());
+        assert_eq!(value["userId"], scope.user_id.as_str());
         assert_eq!(value["reviews"][0]["action"], "RegisterPatient");
         assert_eq!(value["reviews"][0]["entityType"], "patient_profile");
         assert_eq!(

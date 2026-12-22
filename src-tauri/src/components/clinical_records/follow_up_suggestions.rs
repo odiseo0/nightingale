@@ -248,7 +248,7 @@ impl ClinicalRecords<'_> {
             && age_years.is_some_and(|a| a < 18)
             && pediatrics_or_ped_dentistry
         {
-            let eval = evaluate_local_immunization_schedule(self, patient_id, today)?;
+            let eval = evaluate_local_immunization_schedule(self, patient_id, today, None)?;
             for series in eval.series {
                 if series.status == "due_now" || series.status == "catch_up_due" {
                     suggestions.push(ClinicalFollowUpSuggestion {

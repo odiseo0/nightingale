@@ -260,7 +260,7 @@ fn growth_supports_all_indicators_and_optional_references() {
         ];
         for (query, indicator) in indicators {
             let growth =
-                growth_from_value(online.growth(patient, indicator).await.unwrap()).unwrap();
+                growth_from_value(online.growth(patient, indicator, false, None).await.unwrap()).unwrap();
             assert_eq!(growth.indicator, indicator);
             assert_eq!(growth.patient_id, patient);
             assert_eq!(growth.points.len(), 1);
@@ -307,7 +307,7 @@ fn growth_supports_all_indicators_and_optional_references() {
         };
         let growth = growth_from_value(
             online
-                .growth(patient, GrowthIndicator::BmiForAge)
+                .growth(patient, GrowthIndicator::BmiForAge, false, None)
                 .await
                 .unwrap(),
         )
@@ -348,13 +348,13 @@ fn growth_supports_all_indicators_and_optional_references() {
         };
         assert!(
             online
-                .growth(patient, GrowthIndicator::WeightForAge)
+                .growth(patient, GrowthIndicator::WeightForAge, false, None)
                 .await
                 .is_err()
         );
         assert!(
             online
-                .growth("not-a-uuid", GrowthIndicator::WeightForAge)
+                .growth("not-a-uuid", GrowthIndicator::WeightForAge, false, None)
                 .await
                 .is_err()
         );

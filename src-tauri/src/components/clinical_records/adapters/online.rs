@@ -25,6 +25,10 @@ impl super::super::analytics::MeasurementKind {
             Self::Height => "height",
             Self::HeadCircumference => "head_circumference",
             Self::RespiratoryRate => "respiratory_rate",
+            Self::MidUpperArmCircumference => "mid_upper_arm_circumference",
+            Self::AbdominalCircumference => "abdominal_circumference",
+            Self::ThoracicCircumference => "thoracic_circumference",
+            Self::AnteriorFontanelle => "anterior_fontanelle",
         }
     }
 }
@@ -887,9 +891,18 @@ impl ClinicalOnline<'_> {
         &self,
         patient: &str,
         indicator: super::super::analytics::GrowthIndicator,
+        include_reference_bands: bool,
+        reference_code: Option<&str>,
     ) -> APIResult<Value> {
         self.authorize(Section::Measurements)?;
         let patient = Self::id(patient)?;
+        let mut query: Vec<(&str, &str)> = vec![("indicator", indicator.as_str())];
+        if include_reference_bands {
+            query.push(("includeReferenceBands", "true"));
+        }
+        if let Some(code) = reference_code.filter(|s| !s.trim().is_empty()) {
+            query.push(("referenceCode", code));
+        }
 
         Ok(self
             .http
@@ -901,7 +914,7 @@ impl ClinicalOnline<'_> {
                 ),
                 Some(self.token),
                 None,
-                &[("indicator", indicator.as_str())],
+                &query,
             )
             .await?
             .value)
@@ -915,10 +928,39 @@ impl ClinicalOnline<'_> {
         .await
     }
 
-    pub async fn immunization_schedule_evaluation(&self, patient: &str) -> APIResult<Value> {
+    pub async fn immunization_schedule_evaluation(
+        &self,
+        patient: &str,
+        schedule_profile: Option<&str>,
+    ) -> APIResult<Value> {
+        self.authorize(Section::Immunizations)?;
+        let patient = Self::id(patient)?;
+        let path = format!(
+            "v1/accounts/{}/patients/{patient}/immunizations/schedule-evaluation",
+            self.access.context.account_id.as_str()
+        );
+        if let Some(raw) = schedule_profile.map(str::trim).filter(|s| !s.is_empty()) {
+            let profile = super::super::immunization_rules::parse_schedule_profile(
+                Some(raw),
+                super::super::immunization_rules::ScheduleProfile::VePaiSvpp,
+            )
+            .map_err(|_| APIFailure::local(APICode::ValidationError))?;
+            let query = [("scheduleProfile", profile.as_str())];
+            return Ok(self
+                .http
+                .request_with_query(
+                    Method::GET,
+                    &path,
+                    Some(self.token),
+                    None,
+                    &query,
+                )
+                .await?
+                .value);
+        }
         self.get(
             Section::Immunizations,
-            format!("{}/immunizations/schedule-evaluation", Self::id(patient)?),
+            format!("{patient}/immunizations/schedule-evaluation"),
         )
         .await
     }

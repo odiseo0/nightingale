@@ -125,6 +125,17 @@ fn scenario_1_preterm_infant_corrected_age_velocity_and_cdsi_survives_restart() 
                     gestational_age_weeks: Some(Some(32)),
                     gestational_age_days: Some(Some(0)),
                     birth_weight_g: Some(Some(1800)),
+                    delivery_mode: None,
+                    apgar_1min: None,
+                    apgar_5min: None,
+                    birth_length_cm: None,
+                    birth_head_circumference_cm: None,
+                    blood_type_rh: None,
+                    prenatal_visits_count: None,
+                    prenatal_complications_note: None,
+                    perinatal_complications_note: None,
+                    nicu_stay_days: None,
+                    neonatal_jaundice: None,
                     source: None,
                     as_of,
                 },
@@ -204,7 +215,8 @@ fn scenario_1_preterm_infant_corrected_age_velocity_and_cdsi_survives_restart() 
     assert!(growth.uses_corrected_age);
     assert!(growth.velocity_g_per_day.is_some());
 
-    let eval = evaluate_local_immunization_schedule(&records, PATIENT, as_of).unwrap();
+    let eval =
+        evaluate_local_immunization_schedule(&records, PATIENT, as_of, Some("cdc_cdsi")).unwrap();
     let dtap = eval
         .series
         .iter()
@@ -243,6 +255,9 @@ fn scenario_2_toddler_regression_mchat_and_permission_revocation_matrix() {
                     regression_detected: true,
                     regression_notes: Some("Dejó de señalar y decir 4 palabras".into()),
                     summary_notes: None,
+                    milestones_achieved_codes: vec![],
+                    milestones_pending_codes: vec![],
+                    executive_function_notes: None,
                 },
                 &UuidV7Generator,
                 &SystemClock,
@@ -396,6 +411,7 @@ fn scenario_3_preschool_aap2017_bp_dosing_and_safety_netting_survives_restart() 
                     item_notes: None,
                     weight_kg_basis: Some("16.0".into()),
                     mg_per_kg_basis: Some("50".into()),
+                    dose_basis_mode: Default::default(),
                     schedule_kind: PrescriptionScheduleKind::Fixed,
                     condition_text: None,
                     bottles_count: Some(2),
@@ -412,6 +428,7 @@ fn scenario_3_preschool_aap2017_bp_dosing_and_safety_netting_survives_restart() 
                     item_notes: None,
                     weight_kg_basis: Some("16.0".into()),
                     mg_per_kg_basis: Some("15".into()),
+                    dose_basis_mode: Default::default(),
                     schedule_kind: PrescriptionScheduleKind::Conditional,
                     condition_text: Some("Si fiebre >= 38.5 °C o dolor".into()),
                     bottles_count: Some(1),
@@ -656,6 +673,14 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
                     findings: None,
                     assessment: None,
                     indications: None,
+                    encounter_kind: None,
+                    informant_contact_id: None,
+                    ice_ideas: None,
+                    ice_concerns: None,
+                    ice_expectations: None,
+                    why_now_note: None,
+                    socrates_summary: None,
+                    is_adolescent_confidential: false,
                 },
                 &UuidV7Generator,
                 &SystemClock,
@@ -686,6 +711,7 @@ fn projected_stage2_records_depends_on_parent_guidance_and_migration_0027() {
                     frequency_description: None,
                     route_description: None,
                     prescriber_name: None,
+                    medication_category: None,
                     start_date: None,
                     end_date: None,
                     captured_at_local: None,
@@ -980,6 +1006,7 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
         &imm_records,
         PATIENT,
         NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(),
+        None,
     )
     .unwrap();
     let rota = sched
@@ -1150,6 +1177,14 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
                 findings: None,
                 assessment: None,
                 indications: None,
+                encounter_kind: None,
+                informant_contact_id: None,
+                ice_ideas: None,
+                ice_concerns: None,
+                ice_expectations: None,
+                why_now_note: None,
+                socrates_summary: None,
+                is_adolescent_confidential: false,
             },
             &UuidV7Generator,
             &SystemClock,

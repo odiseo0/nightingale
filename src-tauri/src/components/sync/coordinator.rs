@@ -391,6 +391,8 @@ impl SyncEngine<'_> {
                 .map_err(DispatchFailure::Local)
         })?;
 
+        let mut first_dispatch = true;
+        let had_recovery = !candidates.is_empty();
         for id in candidates {
             match dispatcher.recover(credential, scope, &id, clock, ids).await {
                 Ok(_) => {}
@@ -407,16 +409,38 @@ impl SyncEngine<'_> {
             }
         }
 
+        let access = if had_recovery {
+            downloader
+                .local(|c| {
+                    SqliteAccessStore
+                        .access(c, &scope.account_id, &scope.user_id, &scope.device_id)
+                        .map_err(DispatchFailure::Local)
+                })?
+                .filter(|a| a.status == AccessStatus::Active)
+                .ok_or(DispatchFailure::AccessDenied)?
+        } else {
+            access
+        };
+
         phase(SyncPhase::Sending)?;
 
-        while let DispatchOutcome::Received { .. } =
-            dispatcher.dispatch(credential, scope, clock, ids).await?
-        {}
+        while let DispatchOutcome::Received { .. } = dispatcher
+            .dispatch_with_access(
+                credential,
+                scope,
+                if first_dispatch { Some(&access) } else { None },
+                clock,
+                ids,
+            )
+            .await?
+        {
+            first_dispatch = false;
+        }
 
         phase(SyncPhase::Downloading)?;
 
         let download = downloader
-            .download(credential, scope, clock, projector)
+            .download_with_access(credential, scope, Some(&access), clock, projector)
             .await?;
         let snapshot_pending = downloader.local(|c| {
             SqliteSyncControlStore
@@ -433,12 +457,26 @@ impl SyncEngine<'_> {
             // Resume a download first. Restart only after an explicit recovery
             // result (expired scope/capture). Recovery has a fixed retry count.
             let mut rebuilt = recovery
-                .rebuild(credential, scope, clock, SnapshotMode::Resume, projector)
+                .rebuild_with_access(
+                    credential,
+                    scope,
+                    Some(&access),
+                    clock,
+                    SnapshotMode::Resume,
+                    projector,
+                )
                 .await?;
 
             if matches!(rebuilt, SnapshotOutcome::RecoveryRequired) {
                 rebuilt = recovery
-                    .rebuild(credential, scope, clock, SnapshotMode::Restart, projector)
+                    .rebuild_with_access(
+                        credential,
+                        scope,
+                        None,
+                        clock,
+                        SnapshotMode::Restart,
+                        projector,
+                    )
                     .await?;
             }
 
@@ -450,7 +488,7 @@ impl SyncEngine<'_> {
 
             if matches!(
                 downloader
-                    .download(credential, scope, clock, projector)
+                    .download_with_access(credential, scope, Some(&access), clock, projector)
                     .await?,
                 DownloadOutcome::RecoveryRequired
             ) {

@@ -15,6 +15,7 @@ import {
   recordPediatricDevelopment,
   recordPediatricScreening,
   visibleClinical,
+  type EncounterState,
   type EntityView,
   type PediatricDevelopmentState,
   type PediatricScreeningState,
@@ -22,6 +23,7 @@ import {
   type ScreeningRiskBand,
   type SphereStatus,
 } from "../../shared/api/clinical";
+import ClinicalPediatricVpcdPanel from "./ClinicalPediatricVpcdPanel";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -46,6 +48,7 @@ interface Props {
   canReadEncounters: boolean;
   canWriteEncounters: boolean;
   moduleInactive: boolean;
+  encounters?: EntityView<EncounterState>[];
 }
 
 function SphereStatusBadge({ status }: { status: SphereStatus }) {
@@ -71,7 +74,17 @@ export default function ClinicalPediatricDevelopmentPanel({
   canReadEncounters,
   canWriteEncounters,
   moduleInactive,
+  encounters = [],
 }: Props) {
+  const activeEncounters = encounters.filter((row) => {
+    const s = row.provisional?.state ?? row.accepted?.state;
+    return Boolean(s && s.recordStatus !== "entered-in-error");
+  });
+  const latestEncounterId =
+    activeEncounters[0]?.provisional?.state?.encounterId ??
+    activeEncounters[0]?.accepted?.state?.encounterId ??
+    "";
+  const [selectedEncounterId, setSelectedEncounterId] = useState(latestEncounterId);
   const todayIso = localTodayIso();
   const ageDays = ageDaysOn(birthDate, todayIso);
   const stage = wellChildAgeStage(ageDays);
@@ -151,6 +164,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     setRiskBand("low");
     setDomainSummary("");
     setFollowUpNote("");
+    setSelectedEncounterId(latestEncounterId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [patientId]);
 
@@ -210,7 +224,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     try {
       await recordPediatricDevelopment({
         patientId,
-        encounterId: null,
+        encounterId: selectedEncounterId || null,
         assessedAt: new Date().toISOString(),
         ageMonthsAtAssessment: check.ageMonths,
         grossMotorStatus: grossMotor,
@@ -255,7 +269,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     try {
       await recordPediatricScreening({
         patientId,
-        encounterId: null,
+        encounterId: selectedEncounterId || null,
         instrumentCode,
         screenedAt: new Date().toISOString(),
         rawScore: check.rawScore,
@@ -368,6 +382,38 @@ export default function ClinicalPediatricDevelopmentPanel({
 
       {writable && (
         <div className="pediatric-forms-stack">
+          {activeEncounters.length > 0 && (
+            <div className="field">
+              <label htmlFor="ped-dev-encounter">Atención vinculada (opcional)</label>
+              <Select
+                id="ped-dev-encounter"
+                value={selectedEncounterId}
+                onChange={(e) => setSelectedEncounterId(e.target.value)}
+              >
+                <option value="">Sin atención asociada</option>
+                {activeEncounters.map((row) => {
+                  const s = row.provisional?.state ?? row.accepted?.state;
+                  if (!s) return null;
+                  return (
+                    <option key={s.encounterId} value={s.encounterId}>
+                      {formatClinicalKnownDate(s.occurredAt, zone)} · {s.reason || "Atención"}
+                    </option>
+                  );
+                })}
+              </Select>
+            </div>
+          )}
+
+          <ClinicalPediatricVpcdPanel
+            patientId={patientId}
+            ageDays={ageDays}
+            onInsertSummary={(text) =>
+              setSummaryNotes((prev) =>
+                (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, 2000),
+              )
+            }
+          />
+
           <form onSubmit={(e) => void handleSaveDevelopment(e)} noValidate>
             <fieldset className="specialty-modules-group">
               <legend>Evaluación de neurodesarrollo (4 esferas)</legend>

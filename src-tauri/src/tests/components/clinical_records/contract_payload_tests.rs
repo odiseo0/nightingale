@@ -159,6 +159,7 @@ fn the_eight_clinical_actions_persist_contract_valid_envelopes() {
                 substance: "Synthetic substance".into(),
                 kind: AllergyType::Intolerance,
                 reaction_description: Some("Synthetic reaction".into()),
+                reaction_severity: None,
                 clinical_status: AllergyClinicalStatus::Active,
                 verification_status: AllergyVerificationStatus::Unconfirmed,
                 source_type: SourceType::Patient,

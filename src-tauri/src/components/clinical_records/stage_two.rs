@@ -192,6 +192,7 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         let mut encounter: Encounter = self.visible(Section::Encounters, id)?;
         ensure_editable(encounter.record_status)?;
+        let was_confidential = encounter.is_adolescent_confidential;
         let mut state =
             serde_json::to_value(&encounter).map_err(|_| ClinicalError::validation())?;
         let payload = apply_patch(
@@ -225,8 +226,10 @@ impl ClinicalRecords<'_> {
         }
 
         encounter = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
-        if encounter.is_adolescent_confidential {
+        if !was_confidential && encounter.is_adolescent_confidential {
             self.require_confidential_owner_access()?;
+        } else if was_confidential || encounter.is_adolescent_confidential {
+            self.require_owner_role()?;
         }
         if let Some(contact_id) = encounter.informant_contact_id.as_deref() {
             crate::shared_kernel::id::canonical_uuid_v7(contact_id)
@@ -275,6 +278,9 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         let mut encounter: Encounter = self.visible(Section::Encounters, id)?;
+        if encounter.is_adolescent_confidential {
+            self.require_owner_role()?;
+        }
         ensure_editable(encounter.record_status)?;
         validate_present_text(reason.as_deref())?;
         encounter.record_status = RecordStatus::EnteredInError;
@@ -372,6 +378,7 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         let mut note: Note = self.visible(Section::Notes, id)?;
         ensure_editable(note.record_status)?;
+        let was_confidential = note.is_adolescent_confidential;
         let mut state = serde_json::to_value(&note).map_err(|_| ClinicalError::validation())?;
         let payload = apply_patch(
             &mut state,
@@ -385,8 +392,10 @@ impl ClinicalRecords<'_> {
         }
 
         note = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
-        if note.is_adolescent_confidential {
+        if !was_confidential && note.is_adolescent_confidential {
             self.require_confidential_owner_access()?;
+        } else if was_confidential || note.is_adolescent_confidential {
+            self.require_owner_role()?;
         }
         validate_present_text(Some(&note.body))?;
 
@@ -419,6 +428,9 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         let mut note: Note = self.visible(Section::Notes, id)?;
+        if note.is_adolescent_confidential {
+            self.require_owner_role()?;
+        }
         ensure_editable(note.record_status)?;
         validate_present_text(reason.as_deref())?;
         note.record_status = RecordStatus::EnteredInError;
@@ -696,29 +708,41 @@ fn validate_antecedent(
 }
 
 fn encounter_payload(v: &Encounter) -> Value {
-    json!({
-        "patientId": v.patient_id,
-        "appointmentId": v.appointment_id,
-        "attendingProfessionalId": v.attending_professional_id,
-        "assistantUserId": v.assistant_user_id,
-        "occurredAt": v.occurred_at,
-        "endedAt": v.ended_at,
-        "capturedAtLocal": v.captured_at_local,
-        "reason": v.reason,
-        "reasonSourceType": v.reason_source_type,
-        "historyPresentIllness": v.history_present_illness,
-        "findings": v.findings,
-        "assessment": v.assessment,
-        "indications": v.indications,
-        "encounterKind": v.encounter_kind,
-        "informantContactId": v.informant_contact_id,
-        "iceIdeas": v.ice_ideas,
-        "iceConcerns": v.ice_concerns,
-        "iceExpectations": v.ice_expectations,
-        "whyNowNote": v.why_now_note,
-        "socratesSummary": v.socrates_summary,
-        "isAdolescentConfidential": v.is_adolescent_confidential,
-    })
+    let mut map = serde_json::Map::from_iter([
+        ("patientId".into(), json!(v.patient_id)),
+        ("appointmentId".into(), json!(v.appointment_id)),
+        (
+            "attendingProfessionalId".into(),
+            json!(v.attending_professional_id),
+        ),
+        ("assistantUserId".into(), json!(v.assistant_user_id)),
+        ("occurredAt".into(), json!(v.occurred_at)),
+        ("endedAt".into(), json!(v.ended_at)),
+        ("capturedAtLocal".into(), json!(v.captured_at_local)),
+        ("reason".into(), json!(v.reason)),
+        ("reasonSourceType".into(), json!(v.reason_source_type)),
+        (
+            "historyPresentIllness".into(),
+            json!(v.history_present_illness),
+        ),
+        ("findings".into(), json!(v.findings)),
+        ("assessment".into(), json!(v.assessment)),
+        ("indications".into(), json!(v.indications)),
+        ("informantContactId".into(), json!(v.informant_contact_id)),
+        ("iceIdeas".into(), json!(v.ice_ideas)),
+        ("iceConcerns".into(), json!(v.ice_concerns)),
+        ("iceExpectations".into(), json!(v.ice_expectations)),
+        ("whyNowNote".into(), json!(v.why_now_note)),
+        ("socratesSummary".into(), json!(v.socrates_summary)),
+        (
+            "isAdolescentConfidential".into(),
+            json!(v.is_adolescent_confidential),
+        ),
+    ]);
+    if let Some(kind) = v.encounter_kind {
+        map.insert("encounterKind".into(), json!(kind));
+    }
+    Value::Object(map)
 }
 
 fn note_payload(v: &Note) -> Value {

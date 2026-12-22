@@ -26,6 +26,12 @@ pub struct RemoteRequest {
     pub finding_status: Option<Value>,
     pub kind: Option<Value>,
     pub indicator: Option<Value>,
+    #[serde(default)]
+    pub include_reference_bands: Option<bool>,
+    #[serde(default)]
+    pub reference_code: Option<String>,
+    #[serde(default)]
+    pub schedule_profile: Option<String>,
     pub page: Option<i64>,
     pub shows: Option<i64>,
 }
@@ -128,9 +134,13 @@ enum Query {
     },
     Growth {
         indicator: super::super::analytics::GrowthIndicator,
+        include_reference_bands: bool,
+        reference_code: Option<String>,
     },
     PediatricVitals,
-    ImmunizationScheduleEvaluation,
+    ImmunizationScheduleEvaluation {
+        schedule_profile: Option<String>,
+    },
     PediatricDevelopmentHistory {
         assessment: String,
     },
@@ -313,10 +323,25 @@ async fn execute(app: AppHandle, patient: String, query: Query) -> Result<Value,
         Query::MeasurementSeries { kind, page, shows } => {
             online.measurement_series(&patient, kind, page, shows).await
         }
-        Query::Growth { indicator } => online.growth(&patient, indicator).await,
+        Query::Growth {
+            indicator,
+            include_reference_bands,
+            reference_code,
+        } => {
+            online
+                .growth(
+                    &patient,
+                    indicator,
+                    include_reference_bands,
+                    reference_code.as_deref(),
+                )
+                .await
+        }
         Query::PediatricVitals => online.pediatric_vitals(&patient).await,
-        Query::ImmunizationScheduleEvaluation => {
-            online.immunization_schedule_evaluation(&patient).await
+        Query::ImmunizationScheduleEvaluation { schedule_profile } => {
+            online
+                .immunization_schedule_evaluation(&patient, schedule_profile.as_deref())
+                .await
         }
         Query::PediatricDevelopmentHistory { assessment } => {
             online
@@ -948,7 +973,16 @@ pub async fn clinical_get_growth(
         request.indicator.ok_or_else(ClinicalError::validation)?,
     )
     .map_err(|_| ClinicalError::validation())?;
-    let value = execute(app, request.patient_id, Query::Growth { indicator }).await?;
+    let value = execute(
+        app,
+        request.patient_id,
+        Query::Growth {
+            indicator,
+            include_reference_bands: request.include_reference_bands.unwrap_or(false),
+            reference_code: request.reference_code,
+        },
+    )
+    .await?;
 
     super::super::analytics::growth_from_value(value)
 }
@@ -973,7 +1007,9 @@ pub async fn clinical_evaluate_immunization_schedule(
     let value = execute(
         app,
         request.patient_id,
-        Query::ImmunizationScheduleEvaluation,
+        Query::ImmunizationScheduleEvaluation {
+            schedule_profile: request.schedule_profile,
+        },
     )
     .await?;
     super::super::immunization_rules::schedule_evaluation_from_value(value)

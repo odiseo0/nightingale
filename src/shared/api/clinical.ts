@@ -311,25 +311,63 @@ export const getRemoteDentalTreatmentHistory = (patientId: string, treatmentId: 
   invoke("clinical_get_remote_dental_treatment_history", { request: { patientId, entityId: treatmentId } });
 export const getMeasurementSeries = (patientId: string, kind: string, page?: number, shows?: number) =>
   invoke("clinical_get_measurement_series", { request: { patientId, kind, page, shows } });
-export const getGrowth = (patientId: string, indicator: GrowthIndicator) =>
-  invoke<GrowthResponse>("clinical_get_growth", { request: { patientId, indicator } });
-export const computeLocalGrowth = (patientId: string, indicator: GrowthIndicator) =>
-  invoke<GrowthResponse>("clinical_compute_local_growth", { request: { patientId, indicator } });
+export const getGrowth = (
+  patientId: string,
+  indicator: GrowthIndicator,
+  options: { includeReferenceBands?: boolean; referenceCode?: GrowthReferenceCode | null } = {},
+) =>
+  invoke<GrowthResponse>("clinical_get_growth", {
+    request: {
+      patientId,
+      indicator,
+      includeReferenceBands: options.includeReferenceBands ?? true,
+      referenceCode: options.referenceCode ?? null,
+    },
+  });
+export const computeLocalGrowth = (
+  patientId: string,
+  indicator: GrowthIndicator,
+  options: { includeReferenceBands?: boolean; referenceCode?: GrowthReferenceCode | null } = {},
+) =>
+  invoke<GrowthResponse>("clinical_compute_local_growth", {
+    request: {
+      patientId,
+      indicator,
+      includeReferenceBands: options.includeReferenceBands ?? true,
+      referenceCode: options.referenceCode ?? null,
+    },
+  });
 export const getPediatricVitals = (patientId: string) =>
   invoke<PediatricVitalsResponse>("clinical_get_pediatric_vitals", { request: { patientId } });
 export const computeLocalPediatricVitals = (patientId: string) =>
   invoke<PediatricVitalsResponse>("clinical_compute_local_pediatric_vitals", {
     request: { patientId },
   });
-export const evaluateImmunizationSchedule = (patientId: string) =>
+export const evaluateImmunizationSchedule = (
+  patientId: string,
+  scheduleProfile?: ImmunizationScheduleProfile | null,
+) =>
   invoke<ImmunizationScheduleEvaluationResponse>(
     "clinical_evaluate_immunization_schedule",
-    { request: { patientId } },
+    {
+      request: {
+        patientId,
+        ...(scheduleProfile ? { scheduleProfile } : {}),
+      },
+    },
   );
-export const evaluateLocalImmunizationSchedule = (patientId: string) =>
+export const evaluateLocalImmunizationSchedule = (
+  patientId: string,
+  scheduleProfile?: ImmunizationScheduleProfile | null,
+) =>
   invoke<ImmunizationScheduleEvaluationResponse>(
     "clinical_evaluate_local_immunization_schedule",
-    { request: { patientId } },
+    {
+      request: {
+        patientId,
+        ...(scheduleProfile ? { scheduleProfile } : {}),
+      },
+    },
   );
 
 export const listPediatricDevelopment = (
@@ -392,6 +430,136 @@ export const invalidatePediatricScreening = (
     request: { entityId, base, correctionReason: correctionReason ?? null },
   });
 
+export type PhysicalExamAgeStage =
+  | "newborn_0_2m"
+  | "infant_2_24m"
+  | "preschool_2_5y"
+  | "school_6_11y"
+  | "adolescent_12_18y";
+export type SystemExamStatus = "not_examined" | "normal" | "abnormal";
+export type AnteriorFontanelleStatus =
+  | "not_examined"
+  | "normotensive"
+  | "bulging"
+  | "sunken"
+  | "closed";
+export type OrtolaniBarlowStatus =
+  | "not_examined"
+  | "negative"
+  | "positive_right"
+  | "positive_left"
+  | "positive_bilateral"
+  | "not_applicable";
+export type MeningealSignsStatus = "not_examined" | "absent" | "present";
+export type PrimitiveReflexStatus =
+  | "not_examined"
+  | "present_symmetric"
+  | "asymmetric"
+  | "absent"
+  | "not_applicable";
+
+export interface PediatricPhysicalExamState {
+  examId: string;
+  patientId: string;
+  encounterId: string | null;
+  examinedAt: string;
+  capturedAtLocal: string | null;
+  ageStage: PhysicalExamAgeStage | null;
+  generalAppearanceStatus: SystemExamStatus;
+  generalAppearanceNote: string | null;
+  skinStatus: SystemExamStatus;
+  skinNote: string | null;
+  headEntStatus: SystemExamStatus;
+  headEntNote: string | null;
+  cardiopulmonaryStatus: SystemExamStatus;
+  cardiopulmonaryNote: string | null;
+  abdomenStatus: SystemExamStatus;
+  abdomenNote: string | null;
+  genitourinaryStatus: SystemExamStatus;
+  genitourinaryNote: string | null;
+  musculoskeletalStatus: SystemExamStatus;
+  musculoskeletalNote: string | null;
+  neurologicalStatus: SystemExamStatus;
+  neurologicalNote: string | null;
+  anteriorFontanelleStatus: AnteriorFontanelleStatus;
+  ortolaniBarlowStatus: OrtolaniBarlowStatus;
+  meningealSignsStatus: MeningealSignsStatus;
+  reflexRootingStatus: PrimitiveReflexStatus;
+  reflexSuckingStatus: PrimitiveReflexStatus;
+  reflexMoroStatus: PrimitiveReflexStatus;
+  reflexPalmarGraspStatus: PrimitiveReflexStatus;
+  summaryNotes: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export interface NewPediatricPhysicalExamInput {
+  patientId: string;
+  encounterId: string | null;
+  examinedAt: string | null;
+  capturedAtLocal: string | null;
+  ageStage: PhysicalExamAgeStage | null;
+  generalAppearanceStatus: SystemExamStatus;
+  generalAppearanceNote: string | null;
+  skinStatus: SystemExamStatus;
+  skinNote: string | null;
+  headEntStatus: SystemExamStatus;
+  headEntNote: string | null;
+  cardiopulmonaryStatus: SystemExamStatus;
+  cardiopulmonaryNote: string | null;
+  abdomenStatus: SystemExamStatus;
+  abdomenNote: string | null;
+  genitourinaryStatus: SystemExamStatus;
+  genitourinaryNote: string | null;
+  musculoskeletalStatus: SystemExamStatus;
+  musculoskeletalNote: string | null;
+  neurologicalStatus: SystemExamStatus;
+  neurologicalNote: string | null;
+  anteriorFontanelleStatus: AnteriorFontanelleStatus;
+  ortolaniBarlowStatus: OrtolaniBarlowStatus;
+  meningealSignsStatus: MeningealSignsStatus;
+  reflexRootingStatus: PrimitiveReflexStatus;
+  reflexSuckingStatus: PrimitiveReflexStatus;
+  reflexMoroStatus: PrimitiveReflexStatus;
+  reflexPalmarGraspStatus: PrimitiveReflexStatus;
+  summaryNotes: string | null;
+}
+
+export const listPediatricPhysicalExams = (
+  patientId: string,
+  includeInvalidated = false,
+) =>
+  invoke<EntityView<PediatricPhysicalExamState>[]>(
+    "clinical_list_pediatric_physical_exams",
+    { request: { patientId, includeInvalidated } },
+  );
+export const getPediatricPhysicalExam = (patientId: string, examId: string) =>
+  invoke<EntityView<PediatricPhysicalExamState>>(
+    "clinical_get_pediatric_physical_exam",
+    { request: { patientId, entityId: examId } },
+  );
+export const recordPediatricPhysicalExam = (input: NewPediatricPhysicalExamInput) =>
+  invoke<MutationOutcome>("clinical_record_pediatric_physical_exam", {
+    request: { input },
+  });
+export const updatePediatricPhysicalExam = (
+  entityId: string,
+  base: EditBase,
+  patch: Record<string, unknown>,
+) =>
+  invoke<MutationOutcome>("clinical_update_pediatric_physical_exam", {
+    request: { entityId, base, patch },
+  });
+export const invalidatePediatricPhysicalExam = (
+  entityId: string,
+  base: EditBase,
+  correctionReason?: string,
+) =>
+  invoke<MutationOutcome>("clinical_invalidate_pediatric_physical_exam", {
+    request: { entityId, base, correctionReason: correctionReason ?? null },
+  });
+
 export type ClinicalDocumentAccess = "none" | "granted";
 export interface ClinicalDocumentPermissions {
   clinicalDocumentsRead: ClinicalDocumentAccess;
@@ -408,7 +576,13 @@ export type ConditionVerificationStatus = "unconfirmed" | "provisional" | "diffe
 export type AllergyClinicalStatus = "active" | "inactive" | "resolved";
 export type AllergyVerificationStatus = "unconfirmed" | "presumed" | "confirmed" | "refuted" | "entered-in-error";
 export type AllergyType = "allergy" | "intolerance" | "unknown";
+export type AllergyReactionSeverity = "mild" | "moderate" | "severe" | "anaphylaxis" | "unknown";
+export type MedicationCategory = "prescription" | "otc" | "herbal_supplement" | "unknown";
 export type InformationStatus = "not_recorded" | "not_asked" | "unknown" | "none_known" | "has_entries";
+
+export type EncounterKind = "general" | "well_child" | "morbidity";
+export type DeliveryMode = "vaginal" | "cesarean" | "assisted" | "unknown";
+export type BloodTypeRh = "A+" | "A-" | "B+" | "B-" | "AB+" | "AB-" | "O+" | "O-" | "unknown";
 
 export interface ClinicalProfileState {
   patientId: string;
@@ -422,6 +596,17 @@ export interface ClinicalProfileState {
   gestationalAgeWeeks?: number | null;
   gestationalAgeDays?: number | null;
   birthWeightG?: number | null;
+  deliveryMode?: DeliveryMode | null;
+  apgar1min?: number | null;
+  apgar5min?: number | null;
+  birthLengthCm?: string | null;
+  birthHeadCircumferenceCm?: string | null;
+  bloodTypeRh?: BloodTypeRh | null;
+  prenatalVisitsCount?: number | null;
+  prenatalComplicationsNote?: string | null;
+  perinatalComplicationsNote?: string | null;
+  nicuStayDays?: number | null;
+  neonatalJaundice?: boolean | null;
 }
 
 export interface ConditionState {
@@ -443,6 +628,7 @@ export interface AllergyState {
   substance: string;
   type: AllergyType;
   reactionDescription: string | null;
+  reactionSeverity?: AllergyReactionSeverity | null;
   clinicalStatus: AllergyClinicalStatus;
   verificationStatus: AllergyVerificationStatus;
   sourceType: SourceType;
@@ -483,6 +669,14 @@ export interface EncounterState {
   findings: string | null;
   assessment: string | null;
   indications: string | null;
+  encounterKind?: EncounterKind | null;
+  informantContactId?: string | null;
+  iceIdeas?: string | null;
+  iceConcerns?: string | null;
+  iceExpectations?: string | null;
+  whyNowNote?: string | null;
+  socratesSummary?: string | null;
+  isAdolescentConfidential?: boolean;
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;
@@ -494,6 +688,7 @@ export interface NoteState {
   encounterId: string | null;
   body: string;
   capturedAtLocal: string;
+  isAdolescentConfidential?: boolean;
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;
@@ -512,7 +707,11 @@ export interface MeasurementState {
     | "length"
     | "height"
     | "head_circumference"
-    | "respiratory_rate";
+    | "respiratory_rate"
+    | "mid_upper_arm_circumference"
+    | "abdominal_circumference"
+    | "thoracic_circumference"
+    | "anterior_fontanelle";
   measuredAt: string;
   capturedAtLocal: string | null;
   method: string | null;
@@ -551,7 +750,14 @@ export interface LastVisitState {
   provisionalAt: string | null;
 }
 
-export type AntecedentCategory = "personal" | "family" | "other";
+export type AntecedentCategory =
+  | "personal"
+  | "family"
+  | "other"
+  | "perinatal"
+  | "feeding_nutrition"
+  | "social_biopsychosocial"
+  | "gyneco_obstetric";
 
 export interface AntecedentState {
   antecedentId: string;
@@ -631,6 +837,7 @@ export interface DeclaredMedicationState {
   patientId: string;
   medicationName: string;
   sourceType: MedicationSourceType;
+  medicationCategory?: MedicationCategory | null;
   encounterId: string | null;
   reviewStatus: MedicationReviewStatus;
   reviewedAt: string | null;
@@ -1186,18 +1393,38 @@ export type GrowthIndicator =
   | "bmi_for_age"
   | "head_circumference_for_age";
 
+export type GrowthReferenceCode = "who2006" | "who2007" | "intergrowth21_preterm";
+
+export interface GrowthReferenceBandPoint {
+  xValue: string;
+  xUnit: "days" | "cm";
+  p3: string;
+  p15: string;
+  p50: string;
+  p85: string;
+  p97: string;
+  sdNeg3: string;
+  sdNeg2: string;
+  sdNeg1: string;
+  sd0: string;
+  sdPos1: string;
+  sdPos2: string;
+  sdPos3: string;
+}
+
 export interface GrowthPoint {
   measuredAt: string;
   value: string;
   ageDays: number;
   correctedAgeDays: number | null;
+  postmenstrualWeeks?: string | null;
   xValue: string;
   xUnit: "days" | "cm";
   zScore: string | null;
   percentile: string | null;
   lengthHeightAdjustmentCm: string | null;
   limitExplanation: string | null;
-  referenceCode?: "who2006" | "who2007" | null;
+  referenceCode?: GrowthReferenceCode | null;
   sourceMeasurementId: string;
   sourceVersion: number;
 }
@@ -1212,12 +1439,13 @@ export interface GrowthSignal {
 export interface GrowthResponse {
   patientId: string;
   indicator: GrowthIndicator;
-  referenceCode: "who2006" | "who2007" | null;
+  referenceCode: GrowthReferenceCode | null;
   referenceVersion: string | null;
   referenceSha256: string | null;
   usesCorrectedAge: boolean;
   velocityGPerDay?: string | null;
   signals?: GrowthSignal[];
+  referenceBands?: GrowthReferenceBandPoint[];
   points: GrowthPoint[];
 }
 
@@ -1227,6 +1455,8 @@ export type PediatricBpCategory =
   | "elevated"
   | "stage_1_range"
   | "stage_2_range"
+  | "orientative_under_3y"
+  | "below_hypotension_threshold"
   | "unavailable";
 
 export interface VitalBoundEvaluation {
@@ -1245,11 +1475,16 @@ export interface PediatricBpEvaluation {
   measuredAt: string;
   systolicMmhg: string | null;
   diastolicMmhg: string | null;
+  mapMmhg?: string | null;
   heightPercentileUsed: string | null;
   p90Sbp: string | null;
   p90Dbp: string | null;
   p95Sbp: string | null;
   p95Dbp: string | null;
+  referenceSource?: "aap_2017" | "neonatal_under_3y_orientative" | null;
+  hypotensionThresholdSbp?: string | null;
+  hypotensionSignal?: boolean;
+  orientativeRangeSummary?: string | null;
   category: PediatricBpCategory;
   severity: "info";
   message: string;
@@ -1266,6 +1501,9 @@ export interface PediatricVitalsResponse {
   referenceVersion: string;
   referenceSha256: string;
 }
+
+export type ImmunizationScheduleProfile = "ve_pai_svpp" | "cdc_cdsi";
+export type ImmunizationProgramTier = "pai_mpps" | "svpp_complementary" | "standard";
 
 export type ImmunizationSeriesStatus =
   | "complete"
@@ -1285,6 +1523,7 @@ export interface ImmunizationRuleSignal {
 export interface AntigenSeriesEvaluation {
   antigen: string;
   label: string;
+  programTier?: ImmunizationProgramTier;
   validDosesRecorded: number;
   targetDoses: number;
   status: ImmunizationSeriesStatus;
@@ -1296,6 +1535,8 @@ export interface AntigenSeriesEvaluation {
 export interface ImmunizationScheduleEvaluationResponse {
   patientId: string;
   evaluatedOn: string;
+  scheduleProfile?: ImmunizationScheduleProfile;
+  scheduleVersion?: string;
   ageDays: number | null;
   series: AntigenSeriesEvaluation[];
   signals: ImmunizationRuleSignal[];
@@ -1313,7 +1554,9 @@ export type ScreeningInstrumentCode =
   | "red_reflex"
   | "visual_acuity"
   | "audiometry"
-  | "hemoglobin_12m";
+  | "hemoglobin_12m"
+  | "rop_screening"
+  | "headsss";
 export type ScreeningRiskBand =
   | "low"
   | "medium"
@@ -1527,3 +1770,71 @@ export interface ClinicalFollowUpSuggestionsResponse {
   missingReadSections: string[];
   suggestions: ClinicalFollowUpSuggestion[];
 }
+
+export interface PediatricAdolescentAssessmentState {
+  assessmentId: string;
+  patientId: string;
+  encounterId: string | null;
+  assessedAt: string;
+  capturedAtLocal: string | null;
+  isConfidential: boolean;
+  tannerBreastGenital: number | null;
+  tannerPubicHair: number | null;
+  tannerTesticularVolumeMl: number | null;
+  thelarcheAgeYears: number | null;
+  pubarcheAgeYears: number | null;
+  menarcheAgeYears: number | null;
+  lastMenstrualPeriodDate: string | null;
+  menstrualCycleNotes: string | null;
+  headsssHome: string | null;
+  headsssEducation: string | null;
+  headsssActivities: string | null;
+  headsssDrugs: string | null;
+  headsssSexuality: string | null;
+  headsssSuicideMood: string | null;
+  headsssSafety: string | null;
+  summaryNotes: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  version: number;
+}
+
+export const listPediatricAdolescentAssessments = (
+  patientId: string,
+  includeInvalidated = false,
+) =>
+  invoke<EntityView<PediatricAdolescentAssessmentState>[]>(
+    "clinical_list_pediatric_adolescent_assessments",
+    { request: { patientId, includeInvalidated } },
+  );
+
+export const getPediatricAdolescentAssessment = (entityId: string) =>
+  invoke<EntityView<PediatricAdolescentAssessmentState>>(
+    "clinical_get_pediatric_adolescent_assessment",
+    { request: { entityId } },
+  );
+
+export const recordPediatricAdolescentAssessment = (
+  input: Record<string, unknown>,
+) =>
+  invoke<MutationOutcome>("clinical_record_pediatric_adolescent_assessment", {
+    request: { input },
+  });
+
+export const updatePediatricAdolescentAssessment = (
+  entityId: string,
+  base: EditBase,
+  patch: Record<string, unknown>,
+) =>
+  invoke<MutationOutcome>("clinical_update_pediatric_adolescent_assessment", {
+    request: { entityId, base, patch },
+  });
+
+export const invalidatePediatricAdolescentAssessment = (
+  entityId: string,
+  base: EditBase,
+  correctionReason?: string | null,
+) =>
+  invoke<MutationOutcome>("clinical_invalidate_pediatric_adolescent_assessment", {
+    request: { entityId, base, correctionReason: correctionReason ?? null },
+  });

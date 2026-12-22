@@ -1,11 +1,13 @@
 use super::super::domain::{
     ClinicalDocumentError, ClinicalDocumentState, ClinicalDocumentView,
     CreateDiagnosticOrderDraftInput, CreateInformedConsentDraftInput,
-    CreateParentGuidanceDraftInput, CreatePrescriptionDraftInput, DiagnosticOrderItemInput,
+    CreateParentGuidanceDraftInput, CreatePrescriptionDraftInput,
+    CreateVaccinationCertificateDraftInput, DiagnosticOrderItemInput,
     DiagnosticOrderItemResponse, DocumentDraftSaved, DocumentStatus, DocumentType,
-    PrescriptionItemInput, PrescriptionItemResponse, Result, UpdateDiagnosticOrderDraftInput,
-    UpdateInformedConsentDraftInput, UpdateParentGuidanceDraftInput, UpdatePrescriptionDraftInput,
-    validate_uuid_v7,
+    PrescriptionItemInput, PrescriptionItemResponse, Result, ScheduleProfile,
+    UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput,
+    UpdateParentGuidanceDraftInput, UpdatePrescriptionDraftInput,
+    UpdateVaccinationCertificateDraftInput, validate_uuid_v7,
 };
 use super::super::repository::{LocalDocumentRow, SqliteClinicalDocumentRepository};
 use super::queries::read_document_view;
@@ -75,6 +77,7 @@ fn build_rx_items(
             item_notes: item.item_notes.clone(),
             weight_kg_basis: item.weight_kg_basis.clone(),
             mg_per_kg_basis: item.mg_per_kg_basis.clone(),
+            dose_basis_mode: item.dose_basis_mode,
             schedule_kind: item.schedule_kind,
             condition_text: item.condition_text.clone(),
             bottles_count: item.bottles_count,
@@ -282,6 +285,9 @@ pub fn create_prescription_draft(
         teeth_fdi: None,
         specific_risks: None,
         alternatives_discussed: None,
+        schedule_profile: None,
+        guardian_snapshot: None,
+        vaccination_snapshot: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -360,6 +366,9 @@ pub fn create_diagnostic_order_draft(
         teeth_fdi: None,
         specific_risks: None,
         alternatives_discussed: None,
+        schedule_profile: None,
+        guardian_snapshot: None,
+        vaccination_snapshot: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -589,6 +598,9 @@ pub fn create_informed_consent_draft(
         teeth_fdi: validated.teeth_fdi,
         specific_risks: Some(validated.specific_risks),
         alternatives_discussed: validated.alternatives_discussed,
+        schedule_profile: None,
+        guardian_snapshot: None,
+        vaccination_snapshot: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -747,6 +759,9 @@ pub fn create_parent_guidance_draft(
         teeth_fdi: None,
         specific_risks: None,
         alternatives_discussed: None,
+        schedule_profile: None,
+        guardian_snapshot: None,
+        vaccination_snapshot: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -848,6 +863,158 @@ pub fn update_parent_guidance_draft(
         return Err(ClinicalDocumentError::validation(
             "La guía para padres requiere signos de alarma o guías anticipatorias",
         ));
+    }
+
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version,
+            depends_on,
+            payload,
+            draft_state: &next_state,
+        },
+    )
+}
+
+pub fn create_vaccination_certificate_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    input: &CreateVaccinationCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "CreateVaccinationCertificateDraft";
+    require_draft(access, ACTION)?;
+    let validated = input.validate()?;
+    let document_id = ids.new_id().to_string();
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+    let draft_state = ClinicalDocumentState {
+        id: document_id,
+        account_id: access.context.account_id.as_str().to_owned(),
+        patient_id: validated.patient_id,
+        document_type: DocumentType::VaccinationCertificate,
+        status: DocumentStatus::Draft,
+        appointment_id: validated.appointment_id,
+        encounter_id: validated.encounter_id,
+        professional_id: None,
+        draft_author_user_id: access.context.user_id.as_str().to_owned(),
+        issued_by_user_id: None,
+        document_number: None,
+        issued_at: None,
+        issued_date: None,
+        issued_time_zone: None,
+        general_instructions: validated.general_instructions,
+        safety_netting_notes: None,
+        anticipatory_guidance_notes: None,
+        clinical_reason: None,
+        procedure_name: None,
+        teeth_fdi: None,
+        specific_risks: None,
+        alternatives_discussed: None,
+        schedule_profile: Some(validated.schedule_profile.unwrap_or(ScheduleProfile::VePaiSvpp)),
+        guardian_snapshot: None,
+        vaccination_snapshot: None,
+        header_snapshot: None,
+        professional_snapshot: None,
+        patient_snapshot: None,
+        template_version: "v1".to_owned(),
+        supersedes_document_id: None,
+        superseded_by_document_id: None,
+        voided_at: None,
+        void_reason: None,
+        prescription_items: Vec::new(),
+        diagnostic_order_items: Vec::new(),
+        artifacts: Vec::new(),
+        created_at: None,
+        updated_at: None,
+        version: 0,
+    };
+
+    let mut depends_on = Vec::new();
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        Some(&draft_state.patient_id),
+        draft_state.appointment_id.as_deref(),
+        draft_state.encounter_id.as_deref(),
+    )?;
+
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version: 0,
+            depends_on,
+            payload,
+            draft_state: &draft_state,
+        },
+    )
+}
+
+pub fn update_vaccination_certificate_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    document_id: &str,
+    base: &DraftEditBase,
+    input: &UpdateVaccinationCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "UpdateVaccinationCertificateDraft";
+    require_draft(access, ACTION)?;
+    let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
+    let validated = input.validate()?;
+
+    let current = read_document_view(connection, &access.context, &document_id)?
+        .ok_or_else(|| ClinicalDocumentError::not_found("documento clínico no encontrado"))?;
+
+    if current.visible.document_type != DocumentType::VaccinationCertificate {
+        return Err(ClinicalDocumentError::validation(
+            "el documento no es un certificado de vacunación",
+        ));
+    }
+    if current.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::invalid_state(
+            "solo se pueden editar documentos en estado borrador",
+        ));
+    }
+
+    let (expected_version, mut depends_on) =
+        resolve_update_base(connection, access, &current, base)?;
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        None,
+        validated.appointment_id.as_ref().and_then(|v| v.as_deref()),
+        validated.encounter_id.as_ref().and_then(|v| v.as_deref()),
+    )?;
+
+    let mut next_state = current.visible;
+    if let Some(appointment_id) = &validated.appointment_id {
+        next_state.appointment_id = appointment_id.clone();
+    }
+    if let Some(encounter_id) = &validated.encounter_id {
+        next_state.encounter_id = encounter_id.clone();
+    }
+    if let Some(profile) = validated.schedule_profile {
+        next_state.schedule_profile = Some(profile);
+    }
+    if let Some(instructions) = &validated.general_instructions {
+        next_state.general_instructions = instructions.clone();
     }
 
     let payload = serde_json::to_value(&validated)

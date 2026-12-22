@@ -4,7 +4,7 @@ use super::domain::{
 };
 use crate::platform::http::{APICode, APIFailure, APIResponse, APIResult, APITransport};
 use crate::platform::secrets::Secret;
-use crate::shared_kernel::id::{AccountId, DeviceId, OperationId, UserId};
+use crate::shared_kernel::id::{AccountId, DeviceId, OperationId, UserId, canonical_uuid_v7};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +35,8 @@ pub struct AuthConfig {
     pub authentication_mode: Option<String>,
     #[serde(default)]
     pub mfa_supported: bool,
+    #[serde(default)]
+    pub registration_supported: bool,
 }
 
 #[derive(Serialize)]
@@ -61,6 +63,145 @@ struct NativeLoginWire<'a> {
     device_name: &'a str,
     client_version: &'a str,
     local_schema_version: i64,
+}
+
+pub struct NativeRegisterRequest {
+    pub full_name: String,
+    pub email: String,
+    pub username: String,
+    pub password: Secret,
+    pub device_name: String,
+    pub client_version: String,
+    pub local_schema_version: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeRegisterWire<'a> {
+    full_name: &'a str,
+    email: &'a str,
+    username: &'a str,
+    password: &'a str,
+    device_name: &'a str,
+    client_version: &'a str,
+    local_schema_version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvitationStatus {
+    Pending,
+    Accepted,
+    Revoked,
+    Expired,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationSummary {
+    pub id: String,
+    pub account_id: AccountId,
+    #[serde(default)]
+    pub account_display_name: Option<String>,
+    pub invitee_user_id: UserId,
+    pub created_by_user_id: UserId,
+    pub status: InvitationStatus,
+    pub created_at: String,
+    pub updated_at: String,
+    pub expires_at: String,
+    #[serde(default)]
+    pub accepted_at: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InvitationAcceptWire<'a> {
+    operation_id: &'a OperationId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InvitationAcceptanceStatus {
+    Accepted,
+    Duplicate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationAcceptanceResult {
+    pub operation_id: OperationId,
+    pub status: InvitationAcceptanceStatus,
+    pub invitation_id: String,
+    pub account_id: AccountId,
+    pub membership_version: i64,
+}
+
+pub(crate) fn has_control_chars(value: &str) -> bool {
+    value.chars().any(|ch| (ch as u32) < 32 || (ch as u32) == 127)
+}
+
+pub(crate) fn is_valid_registration_email(normalized: &str) -> bool {
+    let len = normalized.chars().count();
+    if !(3..=254).contains(&len)
+        || normalized
+            .chars()
+            .any(|ch| ch.is_whitespace() || (ch as u32) < 32 || (ch as u32) == 127)
+    {
+        return false;
+    }
+
+    let Some((local, domain)) = normalized.split_once('@') else {
+        return false;
+    };
+    if domain.contains('@')
+        || local.is_empty()
+        || domain.is_empty()
+        || local.len() > 64
+        || domain.len() > 253
+        || local.starts_with('.')
+        || local.ends_with('.')
+        || local.contains("..")
+    {
+        return false;
+    }
+    if !local.bytes().all(|b| {
+        b.is_ascii_lowercase()
+            || b.is_ascii_digit()
+            || b".!#$%&'*+/=?^_`{|}~-".contains(&b)
+    }) {
+        return false;
+    }
+
+    let labels: Vec<&str> = domain.split('.').collect();
+    if labels.len() < 2 {
+        return false;
+    }
+    for label in &labels {
+        let bytes = label.as_bytes();
+        if bytes.is_empty()
+            || bytes.len() > 63
+            || !(bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+            || !(bytes[bytes.len() - 1].is_ascii_lowercase()
+                || bytes[bytes.len() - 1].is_ascii_digit())
+            || !bytes
+                .iter()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        {
+            return false;
+        }
+    }
+    let tld = labels[labels.len() - 1];
+    tld.len() >= 2 && !tld.bytes().all(|b| b.is_ascii_digit())
+}
+
+pub(crate) fn is_valid_registration_username(username: &str) -> bool {
+    let trimmed = username.trim();
+    let len = trimmed.chars().count();
+    (3..=150).contains(&len)
+        && trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._@+-".contains(&b))
 }
 
 #[derive(Serialize)]
@@ -263,6 +404,105 @@ impl IdentityAPI<'_> {
 
         self.0
             .request(Method::POST, "v1/auth/login/mfa", None, Some(body))
+            .await
+    }
+
+    pub async fn register_with_credentials(
+        &self,
+        request: &NativeRegisterRequest,
+    ) -> APIResult<APIResponse<NativeLoginAuthenticated>> {
+        let full_name = request.full_name.trim();
+        let email = request.email.trim().to_ascii_lowercase();
+        let username = request.username.trim().to_ascii_lowercase();
+        let password = request.password.expose();
+        let device_name = request.device_name.trim();
+        let client_version = request.client_version.trim();
+
+        let full_name_len = full_name.chars().count();
+        let password_len = password.chars().count();
+        let device_name_len = device_name.chars().count();
+        let client_version_len = client_version.chars().count();
+
+        if !(1..=150).contains(&full_name_len)
+            || has_control_chars(full_name)
+            || !is_valid_registration_email(&email)
+            || !is_valid_registration_username(&username)
+            || !(8..=1024).contains(&password_len)
+            || password.trim().is_empty()
+            || password.contains('\0')
+            || !(1..=150).contains(&device_name_len)
+            || has_control_chars(device_name)
+            || !(1..=64).contains(&client_version_len)
+            || has_control_chars(client_version)
+            || request.local_schema_version < 1
+        {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        let wire = NativeRegisterWire {
+            full_name,
+            email: &email,
+            username: &username,
+            password,
+            device_name,
+            client_version,
+            local_schema_version: request.local_schema_version,
+        };
+        let body =
+            serde_json::to_vec(&wire).map_err(|_| APIFailure::local(APICode::ValidationError))?;
+
+        self.0
+            .request(Method::POST, "v1/auth/register", None, Some(body))
+            .await
+    }
+
+    pub async fn own_invitations(
+        &self,
+        token: &Secret,
+        status: Option<&str>,
+        page: u64,
+        shows: u16,
+    ) -> APIResult<APIResponse<Page<InvitationSummary>>> {
+        if page == 0 || !(1..=500).contains(&shows) {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+        if let Some(status) = status
+            && !matches!(status, "pending" | "accepted" | "revoked" | "expired")
+        {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+
+        let page_str = page.to_string();
+        let shows_str = shows.to_string();
+        let mut query = vec![("page", page_str.as_str()), ("shows", shows_str.as_str())];
+        if let Some(status) = status {
+            query.push(("status", status));
+        }
+
+        self.0
+            .request_with_query(Method::GET, "v1/me/invitations", Some(token), None, &query)
+            .await
+    }
+
+    pub async fn accept_invitation(
+        &self,
+        token: &Secret,
+        invitation_id: &str,
+        operation_id: &OperationId,
+    ) -> APIResult<APIResponse<InvitationAcceptanceResult>> {
+        canonical_uuid_v7(invitation_id)
+            .map_err(|_| APIFailure::local(APICode::ValidationError))?;
+
+        let body = serde_json::to_vec(&InvitationAcceptWire { operation_id })
+            .map_err(|_| APIFailure::local(APICode::ValidationError))?;
+
+        self.0
+            .request(
+                Method::POST,
+                &format!("v1/me/invitations/{invitation_id}/accept"),
+                Some(token),
+                Some(body),
+            )
             .await
     }
 

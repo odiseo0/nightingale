@@ -62,6 +62,7 @@ pub struct APIFailure {
     pub status: Option<u16>,
     pub code: APICode,
     pub correlation_id: Option<OperationId>,
+    pub retry_after_seconds: Option<u64>,
 }
 
 impl APIFailure {
@@ -70,6 +71,7 @@ impl APIFailure {
             status: None,
             code,
             correlation_id: None,
+            retry_after_seconds: None,
         }
     }
 }
@@ -95,7 +97,16 @@ struct RawResponse {
     status: reqwest::StatusCode,
     correlation_id: Option<OperationId>,
     content_type: Option<String>,
+    retry_after_seconds: Option<u64>,
     bytes: Vec<u8>,
+}
+
+fn parse_retry_after(headers: &header::HeaderMap) -> Option<u64> {
+    headers
+        .get(header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
 }
 
 fn fallback_code(status: reqwest::StatusCode) -> APICode {
@@ -238,6 +249,7 @@ impl APITransport {
         let status = response.status().as_u16();
 
         if status != 200 {
+            let retry_after_seconds = parse_retry_after(response.headers());
             return Err(APIFailure {
                 status: Some(status),
                 code: match status {
@@ -248,6 +260,7 @@ impl APITransport {
                     _ => APICode::TemporaryFailure,
                 },
                 correlation_id: None,
+                retry_after_seconds,
             });
         }
 
@@ -325,6 +338,7 @@ impl APITransport {
             status: Some(raw.status.as_u16()),
             code,
             correlation_id: raw.correlation_id.clone(),
+            retry_after_seconds: raw.retry_after_seconds,
         };
 
         if !raw.status.is_success() {
@@ -335,6 +349,7 @@ impl APITransport {
                     status: Some(raw.status.as_u16()),
                     code: error.code,
                     correlation_id: Some(error.correlation_id),
+                    retry_after_seconds: raw.retry_after_seconds,
                 },
                 None => fail(fallback_code(raw.status)),
             });
@@ -402,6 +417,7 @@ impl APITransport {
             status: Some(raw.status.as_u16()),
             code,
             correlation_id: raw.correlation_id.clone(),
+            retry_after_seconds: raw.retry_after_seconds,
         };
 
         if !raw.status.is_success() {
@@ -412,6 +428,7 @@ impl APITransport {
                     status: Some(raw.status.as_u16()),
                     code: error.code,
                     correlation_id: Some(error.correlation_id),
+                    retry_after_seconds: raw.retry_after_seconds,
                 },
                 None => fail(fallback_code(raw.status)),
             });
@@ -492,10 +509,12 @@ impl APITransport {
             .get(header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        let retry_after_seconds = parse_retry_after(response.headers());
         let fail = |code| APIFailure {
             status: Some(status.as_u16()),
             code,
             correlation_id: correlation_id.clone(),
+            retry_after_seconds,
         };
 
         if response
@@ -525,6 +544,7 @@ impl APITransport {
             status,
             correlation_id,
             content_type,
+            retry_after_seconds,
             bytes,
         })
     }

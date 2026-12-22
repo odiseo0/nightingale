@@ -11,7 +11,9 @@ import {
 } from "../../shared/api/clinical";
 import ClinicalGrowthPanel from "./ClinicalGrowthPanel";
 import ClinicalImmunizationSchedulePanel from "./ClinicalImmunizationSchedulePanel";
+import ClinicalPediatricAdolescentPanel from "./ClinicalPediatricAdolescentPanel";
 import ClinicalPediatricDevelopmentPanel from "./ClinicalPediatricDevelopmentPanel";
+import ClinicalPediatricPhysicalExamPanel from "./ClinicalPediatricPhysicalExamPanel";
 import ClinicalPediatricVitalsPanel from "./ClinicalPediatricVitalsPanel";
 import ClinicalPediatricVisitModal from "./ClinicalPediatricVisitModal";
 import {
@@ -41,12 +43,15 @@ interface Props {
   canReadImmunizations: boolean;
   canWriteImmunizations: boolean;
   moduleInactive?: boolean;
+  adolescentModuleActive?: boolean;
+  role?: string;
   encounters: EntityView<EncounterState>[];
   conditions: EntityView<ConditionState>[];
   allergies: EntityView<AllergyState>[];
   immunizations: EntityView<ImmunizationState>[];
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
   onChanged: () => Promise<void>;
+  onOpenPediatricVisit?: (kind: "well_child" | "morbidity") => void;
 }
 
 /** T34–T36 · Espacio clínico de Pediatría con elegibilidad, control compuesto y crecimiento en línea. */
@@ -65,12 +70,15 @@ export default function ClinicalPediatricSection({
   canReadImmunizations,
   canWriteImmunizations,
   moduleInactive = false,
+  adolescentModuleActive = false,
+  role = "",
   encounters,
   conditions,
   allergies,
   immunizations,
   onJumpToRecord,
   onChanged,
+  onOpenPediatricVisit,
 }: Props) {
   const [visitModalOpen, setVisitModalOpen] = useState(false);
 
@@ -86,7 +94,7 @@ export default function ClinicalPediatricSection({
 
   const activeConditions = canReadConditions ? activeConditionsOf(conditions) : [];
   const activeAllergies = canReadAllergies ? activeAllergiesOf(allergies) : [];
-  const canStartVisit = canWriteEncounters;
+  const canStartVisit = canWriteEncounters && !moduleInactive;
 
   return (
     <section
@@ -116,7 +124,13 @@ export default function ClinicalPediatricSection({
               <button
                 type="button"
                 className="btn btn--primary small-button"
-                onClick={() => setVisitModalOpen(true)}
+                onClick={() => {
+                  if (onOpenPediatricVisit) {
+                    onOpenPediatricVisit("well_child");
+                  } else {
+                    setVisitModalOpen(true);
+                  }
+                }}
               >
                 <Plus size={14} aria-hidden="true" />
                 {latestVisit ? "Registrar control" : "Registrar primer control"}
@@ -249,21 +263,52 @@ export default function ClinicalPediatricSection({
         </div>
 
         {canReadImmunizations && (
-          <ClinicalImmunizationSchedulePanel patientId={patientId} />
-        )}
-
-        {canReadEncounters && (
-          <ClinicalPediatricDevelopmentPanel
+          <ClinicalImmunizationSchedulePanel
             patientId={patientId}
             birthDate={birthDate}
             zone={zone}
-            canReadEncounters={canReadEncounters}
-            canWriteEncounters={canWriteEncounters}
+            canWriteImmunizations={canWriteImmunizations}
             moduleInactive={moduleInactive}
+            encounters={encounters}
+            onChanged={onChanged}
           />
+        )}
+
+        {canReadEncounters && (
+          <>
+            <ClinicalPediatricPhysicalExamPanel
+              patientId={patientId}
+              birthDate={birthDate}
+              zone={zone}
+              encounters={encounters}
+              canWriteEncounters={canWriteEncounters}
+              moduleInactive={moduleInactive}
+              onChanged={onChanged}
+            />
+            <ClinicalPediatricDevelopmentPanel
+              patientId={patientId}
+              birthDate={birthDate}
+              zone={zone}
+              canReadEncounters={canReadEncounters}
+              canWriteEncounters={canWriteEncounters}
+              moduleInactive={moduleInactive}
+              encounters={encounters}
+            />
+            <ClinicalPediatricAdolescentPanel
+              patientId={patientId}
+              zone={zone}
+              encounters={encounters}
+              role={role}
+              canReadEncounters={canReadEncounters}
+              canWriteEncounters={canWriteEncounters}
+              adolescentModuleActive={adolescentModuleActive}
+              onChanged={onChanged}
+            />
+          </>
         )}
       </div>
 
+      {!onOpenPediatricVisit && (
       <ClinicalPediatricVisitModal
         open={visitModalOpen}
         patientId={patientId}
@@ -274,12 +319,14 @@ export default function ClinicalPediatricSection({
         canWriteMeasurements={canWriteMeasurements}
         canReadImmunizations={canReadImmunizations}
         canWriteImmunizations={canWriteImmunizations}
+        canMarkConfidential={role === "owner" && (!moduleInactive || adolescentModuleActive)}
         immunizations={immunizations}
         previousNextAction={latestVisit?.details.nextAction}
         previousNextDate={latestVisit?.details.nextDate}
         onClose={() => setVisitModalOpen(false)}
         onSaved={onChanged}
       />
+      )}
     </section>
   );
 }

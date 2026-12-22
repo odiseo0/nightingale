@@ -565,9 +565,32 @@ test("Fase 4C synergy encodes only neutral draft parameters and resolves Agenda 
   );
   assert.equal(settingsSrc.includes("new Set(originalModules)"), true);
 
-  // Dental UI regression assertions: no blue bottom bar on tabs, non-grid td in periodontogram, sr-only instead of visually-hidden, Guardar button, streamlined session chips
+  // Dental UI regression assertions: unified underline tabs, silent clean banner, modal Lab creation, print hygiene, non-grid td in periodontogram, sr-only instead of visually-hidden, Guardar button, streamlined session chips
   const appCss = readAppCss();
-  assert.equal(appCss.includes('.dental-tablist [role="tab"][aria-selected="true"]::after'), false);
+  assert.match(appCss, /\.dental-tablist\s*\{[^}]*overflow-y:\s*hidden;/s);
+  assert.match(appCss, /\.dental-tablist\s*\{[^}]*border-block-end:\s*1px solid var\(--color-border\);/s);
+  assert.equal(appCss.includes('.dental-tab[aria-selected="true"]::after'), true);
+  assert.equal(dentalSrc.includes('className="dental-tab"'), true);
+  assert.equal(dentalSrc.includes("civilToday(zone)"), true);
+
+  const bannerSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalDentalSystemicBanner.tsx"),
+    "utf8",
+  );
+  assert.match(bannerSrc, /if \(alertCount === 0 && missingCount === 0\)\s*\{\s*return null;/s);
+  assert.equal(bannerSrc.includes("Cruce sistémico local sin alertas activas"), false);
+
+  const labSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalDentalLabPanel.tsx"),
+    "utf8",
+  );
+  assert.match(labSrc, /<Modal[\s\S]*open=\{editorOpen\}/);
+  assert.match(labSrc, /formError/);
+
+  const printCss = fs.readFileSync(path.resolve("src/styles/print.css"), "utf8");
+  assert.match(printCss, /\.pediatric-subtabs/);
+  assert.match(printCss, /\.dental-tablist/);
+
   const perioCellRule = appCss.match(/\.perio-cell\s*\{[^}]*\}/)?.[0] ?? "";
   assert.equal(perioCellRule.includes("display: grid"), false);
   const perioBodyRule = appCss.match(/\.perio-cell-body\s*\{[^}]*\}/)?.[0] ?? "";

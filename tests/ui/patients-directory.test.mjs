@@ -13,11 +13,15 @@ import {
   pediatricAgeStageOf,
 } from "../../src/features/patients/directory-helpers.ts";
 import {
+  computeRegistrationWizardSteps,
   contactDocumentTypeLabel,
   documentTypeLabel,
   evaluatePatientCompletionFromRows,
   isMinorOnCivilDate,
   patientMeetsFullCompletion,
+  validateWizardDetailsStep,
+  validateWizardGuardianStep,
+  validateWizardIdentityStep,
 } from "../../src/features/patients/presentation.ts";
 
 test("directory-helpers: patientResultLabel formats counts accurately", () => {
@@ -195,12 +199,52 @@ test("T03 privacy guard: PatientsPage has zero clinical API imports or clinical_
   assert.equal(/\bclinical_/.test(patientsSource), false);
 });
 
-test("C01 review fixes: PatientRecordPage uses ?seccion=pediatric and real representationStatus", () => {
+test("C01 review fixes: PatientRecordPage uses PatientRecordHeader, prioritizes /clinica with ?vista=datos escape, and keeps real representationStatus", () => {
   const recordSource = readFileSync("src/features/patients/PatientRecordPage.tsx", "utf8");
-  assert.equal(recordSource.includes("?seccion=pediatric"), true);
-  assert.equal(recordSource.includes("?section=pediatric"), false);
+  const editorSource = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
+  const headerSource = readFileSync("src/features/patients/PatientRecordHeader.tsx", "utf8");
+  const templateSettingsSource = readFileSync("src/features/settings/ClinicalTemplateSettingsPage.tsx", "utf8");
+
+  // Single shared header with 2 fixed tabs (Registro clínico first, Datos y citas second)
+  assert.equal(recordSource.includes("<PatientRecordHeader"), true);
+  assert.equal(editorSource.includes("<PatientRecordHeader"), true);
+  assert.equal(recordSource.includes("Abrir historia pediátrica"), false);
+  assert.equal(headerSource.includes("Registro clínico"), true);
+  assert.equal(headerSource.includes("Datos y citas"), true);
+  assert.equal(headerSource.includes("?vista=datos"), true);
+  assert.ok(headerSource.indexOf("Registro clínico") < headerSource.indexOf("Datos y citas"));
+
+  // Default redirect to clinical record without flash or wasted admin fetches
+  assert.equal(recordSource.includes("clinicalAccessChecked"), true);
+  assert.equal(recordSource.includes("shouldLoadAdminData"), true);
+  assert.equal(recordSource.includes('searchParams.get("vista") === "datos"'), true);
+  assert.equal(recordSource.includes("/clinica"), true);
+  assert.equal(editorSource.includes("?vista=datos"), true);
+
+  // Pediatric dentistry parity, clean header (no MRN / Ficha por completar), shared ClinicalSafetyStrip, date-only weight chip
+  const clinicalHeaderSource = readFileSync("src/features/clinical/ClinicalRecordHeader.tsx", "utf8");
+  const safetyStripSource = readFileSync("src/features/clinical/ClinicalSafetyStrip.tsx", "utf8");
+  const patientsCssSource = readFileSync("src/styles/patients.css", "utf8");
+  assert.equal(recordSource.includes('"pediatric_dentistry"'), true);
+  assert.equal(editorSource.includes('"pediatric_dentistry"'), true);
+  assert.equal(clinicalHeaderSource.includes("formatMedicalRecordNumber"), false);
+  assert.equal(clinicalHeaderSource.includes("Ficha por completar"), false);
+  assert.equal(recordSource.includes("Ficha por completar"), false);
+  assert.equal(editorSource.includes("Ficha por completar"), false);
+  assert.equal(clinicalHeaderSource.includes("<ClinicalSafetyStrip"), true);
+  assert.equal(recordSource.includes("<ClinicalSafetyStrip"), true);
+  assert.equal(recordSource.includes("enabled: shouldLoadAdminData && canReadClinical"), true);
+  assert.equal(safetyStripSource.includes("formatClinicalShortDate"), true);
+  assert.equal(clinicalHeaderSource.includes("civilToday(stripData.zone)"), true);
+  assert.match(patientsCssSource, /\.record-tabs\s*\{[^}]*overflow-y:\s*hidden;/s);
+  assert.match(patientsCssSource, /\.record-tab\[aria-current="page"\]::after/);
+  assert.doesNotMatch(patientsCssSource, /\.record-tab\s*\{[^}]*margin-block-end:\s*-1px;/s);
+
+  // Real representationStatus preserved & template back-link uses ?seccion=
   assert.equal(recordSource.includes('representationStatus === "verified"'), true);
   assert.equal(recordSource.includes("const verified = row.accepted !== null"), false);
+  assert.equal(templateSettingsSource.includes("?seccion="), true);
+  assert.equal(templateSettingsSource.includes("?section="), false);
 
   const patientsPage = readFileSync("src/features/patients/PatientsPage.tsx", "utf8");
   assert.equal(patientsPage.includes("shows: fetchAllForAge ? 500 : PAGE_SIZE"), true);
@@ -233,4 +277,134 @@ test("T11 regression: pediatric vs non-pediatric toggle reversion, offline MRN p
   ]) {
     assert.equal(patientsPage.toLowerCase().includes(forbidden.toLowerCase()), false, forbidden);
   }
+});
+
+test("T09 patient registration wizard: adaptive steps, validation rules, and strict administrative isolation", () => {
+  assert.deepEqual(
+    computeRegistrationWizardSteps(false).map((s) => s.id),
+    ["identity", "details"],
+  );
+  assert.deepEqual(
+    computeRegistrationWizardSteps(true).map((s) => s.id),
+    ["identity", "guardian", "details"],
+  );
+
+  assert.ok(
+    validateWizardIdentityStep({
+      fullName: "   ",
+      basis: "own_document",
+      birthDate: "",
+      todayCivil: "2026-12-22",
+    }),
+  );
+  assert.ok(
+    validateWizardIdentityStep({
+      fullName: "Ana Pérez",
+      basis: "own_document",
+      birthDate: "2027-01-01",
+      todayCivil: "2026-12-22",
+    }),
+  );
+  assert.ok(
+    validateWizardIdentityStep({
+      fullName: "Carlos Ruiz",
+      basis: "minor_without_document",
+      birthDate: "2000-01-01",
+      todayCivil: "2026-12-22",
+    }),
+  );
+  assert.equal(
+    validateWizardIdentityStep({
+      fullName: "Lucía Díaz",
+      basis: "minor_without_document",
+      birthDate: "2024-05-10",
+      todayCivil: "2026-12-22",
+    }),
+    null,
+  );
+
+  assert.ok(
+    validateWizardGuardianStep({
+      contactMode: "new",
+      selectedContactId: null,
+      contactName: "",
+      validFrom: "2026-12-22",
+      validUntil: "",
+    }),
+  );
+  assert.ok(
+    validateWizardGuardianStep({
+      contactMode: "existing",
+      selectedContactId: null,
+      contactName: "",
+      validFrom: "2026-12-22",
+      validUntil: "",
+    }),
+  );
+  assert.equal(
+    validateWizardGuardianStep({
+      contactMode: "new",
+      selectedContactId: null,
+      contactName: "María Pérez",
+      validFrom: "2026-12-22",
+      validUntil: "",
+    }),
+    null,
+  );
+
+  assert.ok(
+    validateWizardDetailsStep({
+      identifiers: [
+        { issuingCountry: "VE", documentType: "national_id", documentNumber: "123456" },
+        { issuingCountry: "ve", documentType: "national_id", documentNumber: "123456" },
+      ],
+    }),
+  );
+  assert.equal(
+    validateWizardDetailsStep({
+      identifiers: [
+        { issuingCountry: "VE", documentType: "national_id", documentNumber: "123456" },
+        { issuingCountry: "VE", documentType: "passport", documentNumber: "P99999" },
+      ],
+    }),
+    null,
+  );
+
+  const patientsPage = readFileSync("src/features/patients/PatientsPage.tsx", "utf8");
+  const wizardModal = readFileSync("src/features/patients/PatientRegistrationWizardModal.tsx", "utf8");
+  assert.match(patientsPage, /<PatientRegistrationWizardModal/);
+  assert.match(patientsPage, /data-onboarding-target="patients-new"/);
+  assert.equal(wizardModal.includes("shared/api/clinical"), false);
+  assert.equal(/\bclinical_/.test(wizardModal), false);
+  assert.match(wizardModal, /<Modal\b/);
+  assert.match(wizardModal, /<Select\b/);
+  assert.doesNotMatch(wizardModal, /<select\b/);
+  assert.match(wizardModal, /<DatePicker\b/);
+  assert.match(wizardModal, /patientMeetsFullCompletion/);
+
+  // C04 audit regressions: Rules of Hooks in PatientsPage & wizard safety guards
+  const earlyReturnIdx = patientsPage.indexOf('if (phase === "loading")');
+  assert.ok(earlyReturnIdx > 0, "PatientsPage loading early return should exist");
+  const afterEarlyReturn = patientsPage.slice(earlyReturnIdx);
+  assert.doesNotMatch(
+    afterEarlyReturn,
+    /\b(?:useEffect|useState|useMemo|useCallback|useRef)\s*\(/,
+    "PatientsPage must not call React hooks after early returns",
+  );
+
+  assert.match(wizardModal, /wasOpenRef/);
+  assert.doesNotMatch(wizardModal, /\[\s*open\s*,\s*pediatricsActive\s*,\s*zone\s*\]/);
+  assert.match(wizardModal, /selectedContactSnapshot/);
+  assert.match(wizardModal, /\.toUpperCase\(\)/);
+  assert.match(
+    wizardModal,
+    /contactPhone\.trim\(\)\s*\?\s*\{\s*phoneCode:\s*contactPhoneCode\.trim\(\)\s*\|\|\s*"\+58",\s*phone:\s*contactPhone\.trim\(\)\s*\}\s*:\s*\{\}/,
+  );
+  assert.match(wizardModal, /patient-wizard-alert/);
+  assert.match(wizardModal, /const minStep = createdPatientId \? 1 : 0/);
+  assert.match(wizardModal, /e\.key === "Enter"/);
+
+  const dentalLabPanel = readFileSync("src/features/clinical/ClinicalDentalLabPanel.tsx", "utf8");
+  assert.match(dentalLabPanel, /closedBy=\{saving \? "none" : "any"\}/);
+  assert.match(dentalLabPanel, /aria-invalid=/);
 });

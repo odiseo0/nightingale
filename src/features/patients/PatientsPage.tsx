@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   CaretDown,
@@ -44,6 +44,7 @@ import {
   pediatricAgeStageOf,
   type PediatricAgeStage,
 } from "./directory-helpers";
+import PatientRegistrationWizardModal from "./PatientRegistrationWizardModal";
 import { isMinorOnCivilDate, relationshipKindLabel } from "./presentation";
 
 const PAGE_SIZE = 8;
@@ -133,6 +134,8 @@ function formatShortDate(zone: string, iso: string): string {
 /** S05 · Directorio de pacientes (Open Design + consultas locales reales). */
 export default function PatientsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [registerModalOpen, setRegisterModalOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("loading");
   const [zone, setZone] = useState("UTC");
   const [pediatricsActive, setPediatricsActive] = useState(false);
@@ -171,8 +174,9 @@ export default function PatientsPage() {
       if (cancelled) return;
       if (screen?.account) {
         setZone(screen.account.timeZone);
+        const mods = screen.account.enabledSpecialtyModules ?? [];
         setPediatricsActive(
-          screen.account.enabledSpecialtyModules?.includes("pediatrics") ?? false,
+          mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
         );
       }
       if (booking) {
@@ -389,6 +393,16 @@ export default function PatientsPage() {
     }
   }, [rows]);
 
+  /* Abrir wizard al llegar desde un enlace directo con ?registrar=1. */
+  useEffect(() => {
+    if (phase === "ready" && searchParams.get("registrar") === "1") {
+      setRegisterModalOpen(true);
+      const next = new URLSearchParams(searchParams);
+      next.delete("registrar");
+      setSearchParams(next, { replace: true });
+    }
+  }, [phase, searchParams, setSearchParams]);
+
   const displayedRows = useMemo(() => {
     if (applied.filter === "upcoming") {
       return visibleRows.filter(({ state }) => Boolean(enrichment.get(state.patientId)?.nextUpcoming));
@@ -441,10 +455,15 @@ export default function PatientsPage() {
         <h1 id="page-title" className="page-heading" tabIndex={-1}>
           Directorio
         </h1>
-        <Link className="btn btn--primary" to="/pacientes/nueva" data-onboarding-target="patients-new">
+        <button
+          type="button"
+          className="btn btn--primary"
+          data-onboarding-target="patients-new"
+          onClick={() => setRegisterModalOpen(true)}
+        >
           <Plus size={16} aria-hidden="true" />
           Registrar paciente
-        </Link>
+        </button>
       </div>
 
       {notice && (
@@ -593,9 +612,13 @@ export default function PatientsPage() {
               <>
                 <strong>Aún no hay pacientes</strong>
                 <p className="muted">Registra la primera ficha para empezar a agendar citas.</p>
-                <Link className="btn btn--primary" to="/pacientes/nueva">
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => setRegisterModalOpen(true)}
+                >
                   Registrar paciente
-                </Link>
+                </button>
               </>
             )}
           </div>
@@ -854,6 +877,17 @@ export default function PatientsPage() {
         </footer>
         </div>
       </section>
+
+      <PatientRegistrationWizardModal
+        open={registerModalOpen}
+        zone={zone}
+        pediatricsActive={pediatricsActive}
+        onClose={() => setRegisterModalOpen(false)}
+        onRegistered={(patientId) => {
+          setRegisterModalOpen(false);
+          navigate(`/paciente/${patientId}`);
+        }}
+      />
     </>
   );
 }

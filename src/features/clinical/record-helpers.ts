@@ -9,6 +9,7 @@ import type {
   ClinicalDocumentPermissions,
   ClinicalLevel,
   ClinicalPermissions,
+  ClinicalProfileState,
   ConditionClinicalStatus,
   ConditionState,
   ConditionVerificationStatus,
@@ -17,6 +18,7 @@ import type {
   EntityView,
   HistoryReference,
   InformationStatus,
+  SectionReviewView,
   SexAtBirth,
   SourceType,
 } from "../../shared/api/clinical.ts";
@@ -95,7 +97,7 @@ export interface ChartSectionGroup {
 export const CHART_SECTION_GROUPS: ChartSectionGroup[] = [
   {
     items: [
-      { id: "overview", label: "Resumen", glyph: "overview" },
+      { id: "overview", label: "Resumen clínico", glyph: "overview" },
       { id: "clinicalProfile", label: "Perfil clínico", glyph: "profile" },
       { id: "history", label: "Historial", glyph: "clock" },
     ],
@@ -111,13 +113,12 @@ export const CHART_SECTION_GROUPS: ChartSectionGroup[] = [
       { id: "diagnosticReports", label: "Informes diagnósticos", glyph: "reports" },
       { id: "clinicalDocuments", label: "Documentos clínicos", glyph: "documents" },
       { id: "specialtyTemplates", label: "Registros de especialidad", glyph: "specialty" },
-      { id: "dental", label: "Odontograma", glyph: "dental" },
     ],
   },
 ];
 
 export const CHART_SECTION_LABELS: Record<ChartSectionId, string> = {
-  overview: "Resumen",
+  overview: "Resumen clínico",
   clinicalProfile: "Perfil clínico",
   conditions: "Condiciones",
   allergies: "Alergias e intolerancias",
@@ -133,7 +134,7 @@ export const CHART_SECTION_LABELS: Record<ChartSectionId, string> = {
   diagnosticReports: "Informes diagnósticos",
   clinicalDocuments: "Documentos clínicos",
   specialtyTemplates: "Registros de especialidad",
-  dental: "Odontograma",
+  dental: "Odontología",
 };
 
 const ALL_CHART_SECTIONS = new Set<ChartSectionId>(
@@ -333,20 +334,76 @@ export function toggleSpecialtyModule(
   return Array.from(next);
 }
 
+export function defaultChartSectionForModules(
+  permissions: ClinicalPermissions | null,
+  docPermissions: ClinicalDocumentPermissions | null = null,
+  options: {
+    pediatricsModuleActive?: boolean;
+    dentistryModuleActive?: boolean;
+    showPediatric?: boolean;
+    showDental?: boolean;
+  } = {},
+): ChartSectionId {
+  if (
+    options.dentistryModuleActive &&
+    options.showDental &&
+    canReadChartSection(permissions, "dental", docPermissions)
+  ) {
+    return "dental";
+  }
+  if (
+    options.pediatricsModuleActive &&
+    options.showPediatric &&
+    canReadChartSection(permissions, "pediatric", docPermissions)
+  ) {
+    return "pediatric";
+  }
+  return "overview";
+}
+
 export function visibleChartSectionGroups(
   permissions: ClinicalPermissions | null,
   includePediatric = false,
   docPermissions: ClinicalDocumentPermissions | null = null,
   includeDental = true,
+  options: {
+    pediatricsModuleActive?: boolean;
+    dentistryModuleActive?: boolean;
+  } = {},
 ): ChartSectionGroup[] {
   if (!hasAnyClinicalRead(permissions, docPermissions)) return [];
+  const pedItem: ChartSectionItem = { id: "pediatric", label: "Pediatría", glyph: "pediatric" };
+  const dentalItem: ChartSectionItem = { id: "dental", label: "Odontología", glyph: "dental" };
+  const pedReadable = includePediatric && canReadChartSection(permissions, "pediatric", docPermissions);
+  const dentalReadable = includeDental && canReadChartSection(permissions, "dental", docPermissions);
+  const pedActive = Boolean(options.pediatricsModuleActive);
+  const dentalActive = Boolean(options.dentistryModuleActive);
+
   return CHART_SECTION_GROUPS.map((group, idx) => {
-    const baseItems =
-      idx === 0 && includePediatric
-        ? [...group.items, { id: "pediatric" as const, label: "Pediatría", glyph: "pediatric" as const }]
-        : group.items;
+    let baseItems = group.items;
+    if (idx === 0) {
+      const overviewItem = group.items[0];
+      const coreTail = group.items.slice(1);
+      if (pedActive && !dentalActive && pedReadable) {
+        baseItems = [pedItem, ...coreTail, ...(dentalReadable ? [dentalItem] : [])];
+      } else if (dentalActive && !pedActive && dentalReadable) {
+        baseItems = [dentalItem, overviewItem, ...coreTail, ...(pedReadable ? [pedItem] : [])];
+      } else if (dentalActive && pedActive && (dentalReadable || pedReadable)) {
+        baseItems = [
+          ...(dentalReadable ? [dentalItem] : []),
+          ...(pedReadable ? [pedItem] : [overviewItem]),
+          ...coreTail,
+        ];
+      } else {
+        baseItems = [
+          overviewItem,
+          ...coreTail,
+          ...(pedReadable ? [pedItem] : []),
+          ...(dentalReadable ? [dentalItem] : []),
+        ];
+      }
+    }
     const readableItems = baseItems.filter((item) => {
-      if (item.id === "dental" && !includeDental) return false;
       if (item.id === "clinicalProfile") return hasAnyProfileHubRead(permissions);
       return canReadChartSection(permissions, item.id, docPermissions);
     });
@@ -375,13 +432,16 @@ export function resolveRequestedSection(
   requested: string | null | undefined,
   permissions: ClinicalPermissions | null,
   docPermissions: ClinicalDocumentPermissions | null = null,
-  options: { showPediatric?: boolean; showDental?: boolean } = {},
+  options: { showPediatric?: boolean; showDental?: boolean; defaultSection?: ChartSectionId } = {},
 ): { section: ChartSectionId; denied: boolean } {
-  const { showPediatric = true, showDental = true } = options;
+  const { showPediatric = true, showDental = true, defaultSection = "overview" } = options;
+  const fallback: ChartSectionId = ALL_CHART_SECTIONS.has(defaultSection)
+    ? defaultSection
+    : "overview";
   const candidate =
     requested && ALL_CHART_SECTIONS.has(requested as ChartSectionId)
       ? (requested as ChartSectionId)
-      : "overview";
+      : fallback;
   if (!hasAnyClinicalRead(permissions, docPermissions)) {
     return { section: candidate, denied: true };
   }
@@ -676,6 +736,48 @@ export function isValidClinicalDate(value: string): boolean {
   return false;
 }
 
+export function formatClinicalShortDate(value: string | null | undefined, zone = "UTC"): string {
+  if (!value) return "Sin fecha";
+  const trimmed = value.trim();
+  if (/^[1-9]\d{3}$/.test(trimmed)) return trimmed;
+  if (/^[1-9]\d{3}-\d{2}$/.test(trimmed)) {
+    const [y, m] = trimmed.split("-").map(Number);
+    if (m < 1 || m > 12) return trimmed;
+    const d = new Date(Date.UTC(y, m - 1, 1));
+    return safeFormatDateTime(d, "es", {
+      timeZone: "UTC",
+      month: "long",
+      year: "numeric",
+    }, trimmed);
+  }
+  if (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, day] = trimmed.split("-").map(Number);
+    const d = new Date(Date.UTC(y, m - 1, day));
+    if (d.getUTCFullYear() !== y || d.getUTCMonth() !== m - 1 || d.getUTCDate() !== day) {
+      return trimmed;
+    }
+    return safeFormatDateTime(d, "es", {
+      timeZone: "UTC",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }, trimmed);
+  }
+  const parsed = Date.parse(trimmed);
+  if (!Number.isFinite(parsed)) return trimmed;
+  return safeFormatDateTime(
+    new Date(parsed),
+    "es",
+    {
+      timeZone: safeTimeZone(zone),
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    },
+    trimmed,
+  );
+}
+
 export function formatClinicalKnownDate(value: string | null | undefined, zone = "UTC"): string {
   if (!value) return "Sin fecha";
   const trimmed = value.trim();
@@ -791,4 +893,75 @@ export function filterHistoryReferences(
       .toLocaleLowerCase("es");
     return words.every((word) => haystack.includes(word));
   });
+}
+
+export interface ClinicalSafetySummary {
+  safetySexLabel: string | null;
+  activeAllergyCount: number;
+  allergyChipText: string;
+  allergyChipTitle: string;
+  conditionChipText: string;
+  conditionChipTitle: string;
+  showSafetyStrip: boolean;
+}
+
+export function buildClinicalSafetySummary(input: {
+  loadState: "loading" | "ready" | "error";
+  activeSection?: ChartSectionId;
+  canReadBaseProfile: boolean;
+  clinicalProfile: ClinicalProfileState | null;
+  canReadAllergies: boolean;
+  allergies: EntityView<AllergyState>[];
+  allergyReview: SectionReviewView | null;
+  canReadConditions: boolean;
+  conditions: EntityView<ConditionState>[];
+  conditionReview: SectionReviewView | null;
+}): ClinicalSafetySummary {
+  const activeAllergyNames = input.canReadAllergies
+    ? activeAllergiesOf(input.allergies)
+        .map((row) => (row.provisional?.state ?? row.accepted?.state)?.substance ?? "")
+        .filter(Boolean)
+    : [];
+  const activeConditionNames = input.canReadConditions
+    ? activeConditionsOf(input.conditions)
+        .map((row) => (row.provisional?.state ?? row.accepted?.state)?.name ?? "")
+        .filter(Boolean)
+    : [];
+  const safetySexLabel =
+    input.canReadBaseProfile && input.clinicalProfile?.sexAtBirth
+      ? SEX_AT_BIRTH_LABELS[input.clinicalProfile.sexAtBirth]
+      : null;
+  const allergyChipText =
+    activeAllergyNames.length > 0
+      ? `Alergias: ${activeAllergyNames.slice(0, 2).join(", ")}${activeAllergyNames.length > 2 ? ` +${activeAllergyNames.length - 2}` : ""}`
+      : input.allergyReview?.review.informationStatus === "none_known"
+        ? "Alergias: Ninguna conocida"
+        : "Alergias: Sin registrar";
+  const allergyChipTitle =
+    activeAllergyNames.length > 0
+      ? `Alergias: ${activeAllergyNames.join(", ")}`
+      : allergyChipText;
+  const conditionChipText =
+    activeConditionNames.length > 0
+      ? `Condiciones: ${activeConditionNames.slice(0, 2).join(", ")}${activeConditionNames.length > 2 ? ` +${activeConditionNames.length - 2}` : ""}`
+      : input.conditionReview?.review.informationStatus === "none_known"
+        ? "Condiciones: Ninguna conocida"
+        : "Condiciones: Sin registrar";
+  const conditionChipTitle =
+    activeConditionNames.length > 0
+      ? `Condiciones: ${activeConditionNames.join(", ")}`
+      : conditionChipText;
+  const showSafetyStrip =
+    input.loadState === "ready" &&
+    Boolean(safetySexLabel || input.canReadAllergies || input.canReadConditions);
+
+  return {
+    safetySexLabel,
+    activeAllergyCount: activeAllergyNames.length,
+    allergyChipText,
+    allergyChipTitle,
+    conditionChipText,
+    conditionChipTitle,
+    showSafetyStrip,
+  };
 }

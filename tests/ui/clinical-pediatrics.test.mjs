@@ -14,8 +14,10 @@ import {
   buildGrowthChartGeometry,
   buildPediatricEncounterPayload,
   buildVpcdSummaryNote,
+  dedupeGrowthAxisTicks,
   findPediatricEncounters,
   formatCorrectedAgeBadge,
+  formatGrowthXAxisValue,
   GROWTH_INDICATORS,
   isInfantEligibleForFirstPediatricVisit,
   PARENT_GUIDANCE_PRESETS,
@@ -25,6 +27,9 @@ import {
   safeDay0MeasuredAtIso,
   selectPlotPointsForReference,
   serializePediatricEncounterFields,
+  shouldAcceptRemoteGrowth,
+  shouldAcceptRemoteImmunizationSchedule,
+  shouldAcceptRemotePediatricVitals,
   validatePediatricAdolescentDraft,
   validatePediatricBatchMeasurements,
   validatePediatricDevelopmentDraft,
@@ -1214,4 +1219,211 @@ test("T11 regression: module deactivation preserves read-only history across ped
   // Zero vademecum or billing coupling inside pediatric dosing
   assert.doesNotMatch(dosingFieldset, /vademecum|billing/i);
   assert.doesNotMatch(dosingHelpers, /from\s+["'].*(vademecum|billing)/i);
+});
+
+test("Phase 2 anti-burnout & chart guards: focused sub-tabs, real chart tokens, no R17/preserveAspectRatio/sync noise", () => {
+  // 1. Human X-axis formatting + enhanced growth chart geometry
+  assert.equal(formatGrowthXAxisValue(28, "age_days"), "28 d");
+  assert.equal(formatGrowthXAxisValue(182.6, "age_days"), "6 m");
+  assert.equal(formatGrowthXAxisValue(730.5, "age_days"), "2 a");
+  assert.equal(formatGrowthXAxisValue(72.5, "cm"), "72.5 cm");
+  assert.equal(formatGrowthXAxisValue(245, "pma_days"), "35 sem");
+
+  const enhanced = buildGrowthChartGeometry(
+    [
+      {
+        measuredAt: "2026-10-01",
+        value: "5.0",
+        ageDays: 30,
+        correctedAgeDays: null,
+        xValue: "30",
+        xUnit: "days",
+        zScore: "0.0",
+        percentile: "50",
+        lengthHeightAdjustmentCm: null,
+        limitExplanation: null,
+        sourceMeasurementId: "m1",
+        sourceVersion: 1,
+      },
+      {
+        measuredAt: "2026-12-01",
+        value: "6.5",
+        ageDays: 90,
+        correctedAgeDays: null,
+        xValue: "90",
+        xUnit: "days",
+        zScore: "0.0",
+        percentile: "50",
+        lengthHeightAdjustmentCm: null,
+        limitExplanation: null,
+        sourceMeasurementId: "m2",
+        sourceVersion: 1,
+      },
+    ],
+    760,
+    320,
+    [
+      { xValue: "30", p3: "3.5", p15: "4.0", p50: "4.8", p85: "5.6", p97: "6.2" },
+      { xValue: "90", p3: "4.9", p15: "5.5", p50: "6.4", p85: "7.3", p97: "8.0" },
+    ],
+  );
+  assert.ok(enhanced);
+  assert.ok(enhanced.corridors?.outerPolygon);
+  assert.ok(enhanced.corridors?.innerPolygon);
+  assert.equal(enhanced.yTicks.length, 5);
+  assert.equal(enhanced.xTicks.length, 5);
+  assert.ok(enhanced.bandLines.every((b) => Number.isFinite(b.endX) && Number.isFinite(b.endY)));
+
+  // 2. Pediatrics 4 focused sub-tabs
+  const pedSection = readFileSync("src/features/clinical/ClinicalPediatricSection.tsx", "utf8");
+  assert.match(pedSection, /role="tablist"/);
+  assert.match(pedSection, /Resumen y vitales/);
+  assert.match(pedSection, /Crecimiento/);
+  assert.match(pedSection, /Vacunas/);
+  assert.match(pedSection, /Examen y desarrollo/);
+
+  // 3. Real chart color tokens in tokens.css and zero undefined tokens in clinical-dental.css
+  const tokensCss = readFileSync("src/styles/tokens.css", "utf8");
+  const dentalCss = readFileSync("src/styles/clinical-dental.css", "utf8");
+  assert.match(tokensCss, /--color-chart-median:/);
+  assert.match(tokensCss, /--color-chart-band-inner:/);
+  assert.doesNotMatch(dentalCss, /--color-status-available-text|--color-status-busy-text/);
+
+  // 4. Clean exam copy (zero R17), collapsed VPCD, vaccine quick filter, dev/scr modals
+  const examPanel = readFileSync("src/features/clinical/ClinicalPediatricPhysicalExamPanel.tsx", "utf8");
+  const vpcdPanel = readFileSync("src/features/clinical/ClinicalPediatricVpcdPanel.tsx", "utf8");
+  const immPanel = readFileSync("src/features/clinical/ClinicalImmunizationSchedulePanel.tsx", "utf8");
+  const devPanel = readFileSync("src/features/clinical/ClinicalPediatricDevelopmentPanel.tsx", "utf8");
+  assert.doesNotMatch(examPanel, /Por seguridad clínica \(R17\)/);
+  assert.doesNotMatch(examPanel, /Guardar confirma persistencia local/);
+  assert.doesNotMatch(vpcdPanel, /<details className="cd-disclosure" open=/);
+  assert.match(vpcdPanel, /vpcd-current-stage/);
+  assert.match(immPanel, /Pendientes \(/);
+  assert.match(devPanel, /setDevModalOpen/);
+  assert.match(devPanel, /setScrModalOpen/);
+
+  // 5. General Medicine measurements SVG fix and quiet sync copy
+  const measSection = readFileSync("src/features/clinical/ClinicalMeasurementsSection.tsx", "utf8");
+  assert.doesNotMatch(measSection, /preserveAspectRatio="none"/);
+  assert.doesNotMatch(measSection, /Cobertura actual local en este equipo\./);
+});
+
+test("C02 review fixes: local-first merge guards, tick dedup, label separation, permission revocation, and modal footer", () => {
+  // 1. Local-first merge guards never downgrade fresher unsynced local state
+  const localGrowth = {
+    points: [
+      { measuredAt: "2026-12-01T10:00:00Z", value: "5.2" },
+      { measuredAt: "2026-12-21T22:22:00Z", value: "12.0" },
+    ],
+    referenceBands: [{ xValue: "30", p3: "3.5", p15: "4.0", p50: "4.8", p85: "5.6", p97: "6.2" }],
+  };
+  assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: [localGrowth.points[0]], referenceBands: localGrowth.referenceBands }), false);
+  assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: [...localGrowth.points, { measuredAt: "2026-12-22T09:00:00Z", value: "12.1" }], referenceBands: localGrowth.referenceBands }), true);
+  assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: localGrowth.points, referenceBands: [] }), false);
+
+  assert.equal(
+    shouldAcceptRemoteImmunizationSchedule(
+      { series: [{ antigen: "bcg", validDosesRecorded: 1 }] },
+      { series: [{ antigen: "bcg", validDosesRecorded: 0 }] },
+    ),
+    false,
+  );
+  assert.equal(
+    shouldAcceptRemoteImmunizationSchedule(
+      { series: [{ antigen: "bcg", validDosesRecorded: 1 }] },
+      { series: [{ antigen: "bcg", validDosesRecorded: 1 }] },
+    ),
+    true,
+  );
+
+  assert.equal(
+    shouldAcceptRemotePediatricVitals(
+      { heartRate: { measuredAt: "2026-12-21T22:00:00Z" }, respiratoryRate: null, bloodPressure: null },
+      { heartRate: null, respiratoryRate: null, bloodPressure: null },
+    ),
+    false,
+  );
+  assert.equal(
+    shouldAcceptRemotePediatricVitals(
+      { heartRate: { measuredAt: "2026-12-21T22:00:00Z" }, respiratoryRate: null, bloodPressure: null },
+      { heartRate: { measuredAt: "2026-12-20T10:00:00Z" }, respiratoryRate: null, bloodPressure: null },
+    ),
+    false,
+  );
+  assert.equal(
+    shouldAcceptRemotePediatricVitals(
+      { heartRate: { measuredAt: "2026-12-21T22:00:00Z" }, respiratoryRate: null, bloodPressure: null },
+      { heartRate: { measuredAt: "2026-12-22T08:00:00Z" }, respiratoryRate: null, bloodPressure: null },
+    ),
+    true,
+  );
+
+  // 2. X-axis tick dedup prevents duplicate formatted labels on narrow intervals
+  const deduped = dedupeGrowthAxisTicks(
+    [
+      { value: 29.1, x: 56 },
+      { value: 29.4, x: 180 },
+      { value: 30.2, x: 300 },
+      { value: 30.4, x: 420 },
+    ],
+    "age_days",
+  );
+  assert.deepEqual(deduped.map((t) => t.label), ["29 d", "30 d"]);
+
+  // 3. Outlier point compresses WHO bands, yet labelY maintains >= 12.9px vertical separation inside plot
+  const outlierGeom = buildGrowthChartGeometry(
+    [
+      {
+        measuredAt: "2026-12-21",
+        value: "12.0",
+        ageDays: 30,
+        correctedAgeDays: null,
+        xValue: "30",
+        xUnit: "days",
+        zScore: "8.0",
+        percentile: "99.9",
+        lengthHeightAdjustmentCm: null,
+        limitExplanation: null,
+        sourceMeasurementId: "m-out",
+        sourceVersion: 1,
+      },
+    ],
+    760,
+    320,
+    [
+      { xValue: "25", p3: "3.3", p15: "3.8", p50: "4.4", p85: "5.0", p97: "5.5" },
+      { xValue: "35", p3: "3.5", p15: "4.0", p50: "4.6", p85: "5.2", p97: "5.7" },
+    ],
+  );
+  assert.ok(outlierGeom);
+  assert.equal(outlierGeom.bandLines.length, 5);
+  for (let i = 1; i < outlierGeom.bandLines.length; i += 1) {
+    const gap = outlierGeom.bandLines[i].labelY - outlierGeom.bandLines[i - 1].labelY;
+    assert.ok(gap >= 12.9, `label gap too small: ${gap}`);
+    assert.ok(outlierGeom.bandLines[i].labelY <= outlierGeom.plotBottom);
+  }
+
+  // 4. Component source guards for permission revocation, civilToday, form-actions, no nested role="button", and dead CSS removed
+  const vitalsPanel = readFileSync("src/features/clinical/ClinicalPediatricVitalsPanel.tsx", "utf8");
+  const immPanel = readFileSync("src/features/clinical/ClinicalImmunizationSchedulePanel.tsx", "utf8");
+  const devPanel = readFileSync("src/features/clinical/ClinicalPediatricDevelopmentPanel.tsx", "utf8");
+  const growthPanel = readFileSync("src/features/clinical/ClinicalGrowthPanel.tsx", "utf8");
+  const coreCss = readFileSync("src/styles/clinical-core.css", "utf8");
+  const dentalCss = readFileSync("src/styles/clinical-dental.css", "utf8");
+  const vpcdPanel = readFileSync("src/features/clinical/ClinicalPediatricVpcdPanel.tsx", "utf8");
+  const examPanel = readFileSync("src/features/clinical/ClinicalPediatricPhysicalExamPanel.tsx", "utf8");
+
+  assert.match(vitalsPanel, /isAuthOrPermissionError/);
+  assert.match(immPanel, /civilToday\(zone\)/);
+  assert.doesNotMatch(immPanel, /className="modal-actions"/);
+  assert.match(immPanel, /className="form-actions"/);
+  assert.match(devPanel, /civilToday\(zone\)/);
+  assert.doesNotMatch(growthPanel, /role="button"/);
+  assert.doesNotMatch(growthPanel, /puntos evaluadas/);
+  assert.doesNotMatch(coreCss, /\.measurement-plot svg\s*\{[^}]*max-block-size:/s);
+  assert.match(dentalCss, /\.growth-chart-wrap svg\s*\{[^}]*max-block-size:\s*26rem;/s);
+  assert.doesNotMatch(dentalCss, /\.pediatric-context\s*\{/);
+  assert.doesNotMatch(dentalCss, /\.pediatric-plot\s*\{/);
+  assert.doesNotMatch(vpcdPanel, /className="vpcd-current-stage"\s+role="status"/);
+  assert.doesNotMatch(examPanel, /default: «No examinado»/);
 });

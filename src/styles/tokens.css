@@ -77,6 +77,14 @@
     --avatar-4-bg: #ccfbf1;
     --avatar-4-fg: #115e59;
 
+    /* Curvas de crecimiento OMS / INTERGROWTH-21st */
+    --color-chart-median: #15803d;
+    --color-chart-band-inner: #b45309;
+    --color-chart-band-outer: #64748b;
+    --color-chart-corridor-inner: rgba(21, 128, 61, 0.08);
+    --color-chart-corridor-outer: rgba(180, 83, 9, 0.05);
+    --color-chart-grid: #e2e8f0;
+
     /* Tipografía */
     --font-display: "Montserrat", "SF Pro Display", -apple-system, system-ui,
       "Segoe UI", Roboto, "Helvetica Neue", sans-serif;

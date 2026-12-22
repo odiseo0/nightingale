@@ -36,6 +36,7 @@ export function ClinicalDentalLabPanel({
   const [rows, setRows] = useState<EntityView<DentalLabOrderState>[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
 
   const [appointmentId, setAppointmentId] = useState("");
@@ -72,6 +73,10 @@ export function ClinicalDentalLabPanel({
     setRows([]);
     setEditorOpen(false);
     setError(null);
+    setFormError(null);
+    setInvalidatingRow(null);
+    setInvalidateReason("");
+    setInvalidateError(null);
     setAppointmentId("");
     setLaboratoryName("");
     setWorkType("");
@@ -114,12 +119,12 @@ export function ClinicalDentalLabPanel({
     if (busyRef.current || saving) return;
     const teethFdi = parseFdiListInput(teethInput);
     if (!teethFdi || !laboratoryName.trim() || !workType.trim()) {
-      setError("Complete laboratorio, trabajo y piezas FDI válidas.");
+      setFormError("Complete laboratorio, trabajo y piezas FDI válidas.");
       return;
     }
     busyRef.current = true;
     setSaving(true);
-    setError(null);
+    setFormError(null);
     try {
       await createDentalLabOrder({
         patientId,
@@ -136,6 +141,7 @@ export function ClinicalDentalLabPanel({
         promisedDate: promisedDate.trim() || null,
       });
       setEditorOpen(false);
+      setFormError(null);
       setAppointmentId("");
       setLaboratoryName("");
       setWorkType("");
@@ -145,7 +151,7 @@ export function ClinicalDentalLabPanel({
       await loadOrders();
       await onChanged();
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      setFormError(clinicalErrorMessage(err));
     } finally {
       busyRef.current = false;
       setSaving(false);
@@ -210,11 +216,14 @@ export function ClinicalDentalLabPanel({
             {patientName} · Seguimiento de etapas protésicas, material y color.
           </p>
         </div>
-        {writable && !editorOpen && (
+        {writable && (
           <button
             type="button"
             className="btn btn--primary small-button"
-            onClick={() => setEditorOpen(true)}
+            onClick={() => {
+              setFormError(null);
+              setEditorOpen(true);
+            }}
           >
             <Plus size={16} aria-hidden="true" />
             Nueva orden de laboratorio
@@ -233,101 +242,7 @@ export function ClinicalDentalLabPanel({
         </p>
       )}
 
-      {editorOpen ? (
-        <form className="clinical-editor-form" onSubmit={handleCreate}>
-          <div className="clinical-editor-grid">
-            <div className="field">
-              <label htmlFor={`${formId}-lab`}>Laboratorio</label>
-              <input
-                id={`${formId}-lab`}
-                type="text"
-                value={laboratoryName}
-                onChange={(e) => setLaboratoryName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-work`}>Trabajo solicitado</label>
-              <input
-                id={`${formId}-work`}
-                type="text"
-                value={workType}
-                onChange={(e) => setWorkType(e.target.value)}
-                required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-teeth`}>Piezas FDI</label>
-              <input
-                id={`${formId}-teeth`}
-                type="text"
-                className="tabular-nums"
-                value={teethInput}
-                onChange={(e) => setTeethInput(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-          <div className="clinical-editor-grid">
-            <div className="field">
-              <label htmlFor={`${formId}-mat`}>Material (opcional)</label>
-              <input
-                id={`${formId}-mat`}
-                type="text"
-                value={material}
-                onChange={(e) => setMaterial(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-shade`}>Color / guía (opcional)</label>
-              <input
-                id={`${formId}-shade`}
-                type="text"
-                value={shadeSpec}
-                onChange={(e) => setShadeSpec(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-promised`}>Fecha comprometida (opcional)</label>
-              <DatePicker
-                id={`${formId}-promised`}
-                timeZone={zone}
-                value={promisedDate}
-                onChange={setPromisedDate}
-              />
-            </div>
-            {visibleAppointments.length > 0 && (
-              <div className="field">
-                <label htmlFor={`${formId}-appt`}>Cita vinculada (opcional)</label>
-                <Select
-                  id={`${formId}-appt`}
-                  value={appointmentId}
-                  onChange={(e) => setAppointmentId(e.target.value)}
-                >
-                  <option value="">Sin cita asociada</option>
-                  {visibleAppointments.map((row) => {
-                    const s = row.provisional?.state ?? row.accepted?.state;
-                    if (!s) return null;
-                    return (
-                      <option key={s.appointmentId} value={s.appointmentId}>
-                        {formatClinicalKnownDate(s.startsAt, zone)} · {s.bookingReason || s.serviceName || "Cita"}
-                      </option>
-                    );
-                  })}
-                </Select>
-              </div>
-            )}
-          </div>
-          <div className="dialog-actions">
-            <button type="button" className="btn" onClick={() => setEditorOpen(false)}>
-              Cancelar
-            </button>
-            <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? "Guardando..." : "Crear orden"}
-            </button>
-          </div>
-        </form>
-      ) : loading ? (
+      {loading ? (
         <p className="muted">Cargando órdenes de laboratorio...</p>
       ) : validRows.length === 0 ? (
         <p className="muted">Sin órdenes de laboratorio registradas.</p>
@@ -435,6 +350,138 @@ export function ClinicalDentalLabPanel({
           })}
         </ul>
       )}
+
+      <Modal
+        open={editorOpen}
+        title="Nueva orden de laboratorio dental"
+        closedBy={saving ? "none" : "any"}
+        onClose={() => {
+          if (!saving) {
+            setEditorOpen(false);
+            setFormError(null);
+          }
+        }}
+        maxWidth={640}
+      >
+        <form className="clinical-editor-form" onSubmit={handleCreate} noValidate>
+          {formError && (
+            <p className="field-error small" role="alert">
+              {formError}
+            </p>
+          )}
+          <div className="clinical-editor-grid">
+            <div className="field">
+              <label htmlFor={`${formId}-lab`}>Laboratorio</label>
+              <input
+                id={`${formId}-lab`}
+                type="text"
+                value={laboratoryName}
+                aria-invalid={Boolean(formError && !laboratoryName.trim()) || undefined}
+                onChange={(e) => {
+                  setLaboratoryName(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${formId}-work`}>Trabajo solicitado</label>
+              <input
+                id={`${formId}-work`}
+                type="text"
+                value={workType}
+                aria-invalid={Boolean(formError && !workType.trim()) || undefined}
+                onChange={(e) => {
+                  setWorkType(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${formId}-teeth`}>Piezas FDI</label>
+              <input
+                id={`${formId}-teeth`}
+                type="text"
+                className="tabular-nums"
+                value={teethInput}
+                aria-invalid={Boolean(formError && !teethInput.trim()) || undefined}
+                onChange={(e) => {
+                  setTeethInput(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+                required
+              />
+            </div>
+          </div>
+          <div className="clinical-editor-grid">
+            <div className="field">
+              <label htmlFor={`${formId}-mat`}>Material (opcional)</label>
+              <input
+                id={`${formId}-mat`}
+                type="text"
+                value={material}
+                onChange={(e) => setMaterial(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${formId}-shade`}>Color / guía (opcional)</label>
+              <input
+                id={`${formId}-shade`}
+                type="text"
+                value={shadeSpec}
+                onChange={(e) => setShadeSpec(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`${formId}-promised`}>Fecha comprometida (opcional)</label>
+              <DatePicker
+                id={`${formId}-promised`}
+                timeZone={zone}
+                value={promisedDate}
+                onChange={setPromisedDate}
+              />
+            </div>
+            {visibleAppointments.length > 0 && (
+              <div className="field">
+                <label htmlFor={`${formId}-appt`}>Cita vinculada (opcional)</label>
+                <Select
+                  id={`${formId}-appt`}
+                  value={appointmentId}
+                  onChange={(e) => setAppointmentId(e.target.value)}
+                >
+                  <option value="">Sin cita asociada</option>
+                  {visibleAppointments.map((row) => {
+                    const s = row.provisional?.state ?? row.accepted?.state;
+                    if (!s) return null;
+                    return (
+                      <option key={s.appointmentId} value={s.appointmentId}>
+                        {formatClinicalKnownDate(s.startsAt, zone)} · {s.bookingReason || s.serviceName || "Cita"}
+                      </option>
+                    );
+                  })}
+                </Select>
+              </div>
+            )}
+          </div>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={saving}
+              onClick={() => {
+                setEditorOpen(false);
+                setFormError(null);
+              }}
+            >
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--primary" disabled={saving}>
+              {saving ? "Guardando..." : "Crear orden"}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={Boolean(invalidatingRow)}

@@ -1,15 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  availableHistoryPrintModes,
+  buildPediatricGrowthRows,
+  countConfidentialRecords,
+  filterPrintableAdolescentAssessments,
+  filterPrintableAllergies,
+  filterPrintableConditions,
+  filterPrintableEncounters,
+  filterPrintableNotes,
+  filterPrintableValid,
+  resolveDefaultHistoryPrintMode,
+  summarizeLatestMeasurements,
+} from "../../src/features/clinical/history-print-helpers.ts";
 import {
   activeAllergiesOf,
   activeConditionsOf,
   baseOfClinical,
+  buildClinicalSafetySummary,
   canonicalNavSection,
   canReadChartSection,
   canWriteChartSection,
+  CHART_SECTION_LABELS,
+  defaultChartSectionForModules,
   filterHistoryReferences,
   findSectionPair,
   formatClinicalAge,
+  formatClinicalShortDate,
   hasAnyClinicalRead,
   hasAnyProfileHubRead,
   isDentistryModuleEnabled,
@@ -88,9 +106,9 @@ test("permisos independientes por sección ocultan secciones denegadas y bloquea
     "overview",
     "clinicalProfile",
     "history",
+    "dental",
     "encounters",
     "specialtyTemplates",
-    "dental",
   ]);
 });
 
@@ -183,11 +201,75 @@ test("módulos por cuenta aíslan Odontología y Pediatría y conservan submódu
   assert.equal(pedOnlyIds.includes("pediatric"), true);
   assert.equal(pedOnlyIds.includes("dental"), false);
 
-  const dentalOnlyIds = visibleChartSectionGroups(full, false, null, true).flatMap((g) =>
-    g.items.map((i) => i.id),
-  );
-  assert.equal(dentalOnlyIds.includes("dental"), true);
+  const dentalOnlyIds = visibleChartSectionGroups(full, false, null, true, {
+    dentistryModuleActive: true,
+  }).flatMap((g) => g.items.map((i) => i.id));
+  assert.equal(dentalOnlyIds[0], "dental");
   assert.equal(dentalOnlyIds.includes("pediatric"), false);
+  assert.equal(CHART_SECTION_LABELS.dental, "Odontología");
+  assert.equal(CHART_SECTION_LABELS.overview, "Resumen clínico");
+
+  // Default landing section & sidebar adaptation across the 4 clinical modes
+  assert.equal(
+    defaultChartSectionForModules(full, null, {
+      pediatricsModuleActive: false,
+      dentistryModuleActive: false,
+      showPediatric: false,
+      showDental: false,
+    }),
+    "overview",
+  );
+  assert.equal(
+    defaultChartSectionForModules(full, null, {
+      pediatricsModuleActive: true,
+      dentistryModuleActive: false,
+      showPediatric: true,
+      showDental: false,
+    }),
+    "pediatric",
+  );
+  assert.equal(
+    defaultChartSectionForModules(full, null, {
+      pediatricsModuleActive: false,
+      dentistryModuleActive: true,
+      showPediatric: false,
+      showDental: true,
+    }),
+    "dental",
+  );
+  assert.equal(
+    defaultChartSectionForModules(full, null, {
+      pediatricsModuleActive: true,
+      dentistryModuleActive: true,
+      showPediatric: true,
+      showDental: true,
+    }),
+    "dental",
+  );
+
+  // Pediatrics omits redundant generic overview when pediatrics is active & readable
+  const pedActiveGroup1 = visibleChartSectionGroups(full, true, null, false, {
+    pediatricsModuleActive: true,
+  })[0].items.map((i) => i.id);
+  assert.deepEqual(pedActiveGroup1, ["pediatric", "history"]);
+
+  // Pediatric Dentistry promotes both Odontología and Pediatría to Group 1
+  const composedGroup1 = visibleChartSectionGroups(full, true, null, true, {
+    pediatricsModuleActive: true,
+    dentistryModuleActive: true,
+  })[0].items.map((i) => i.id);
+  assert.deepEqual(composedGroup1, ["dental", "pediatric", "history"]);
+
+  // Pediatric Dentistry with partial permissions (dental readable, encounters=none) keeps overview
+  const dentalOnlyPerms = { ...emptyPermissions, specialtyTemplates: "read" };
+  const composedPartialGroup1 = visibleChartSectionGroups(
+    dentalOnlyPerms,
+    false,
+    null,
+    true,
+    { pediatricsModuleActive: true, dentistryModuleActive: true },
+  )[0].items.map((i) => i.id);
+  assert.deepEqual(composedPartialGroup1, ["dental", "overview", "history"]);
 });
 
 test("condiciones y alergias activas excluyen refutadas, anuladas e inactivas", () => {
@@ -379,4 +461,269 @@ test("fechas clínicas parciales, edad y filtros de historial funcionan con prec
     }).length,
     1,
   );
+});
+
+test("formatClinicalShortDate omite la hora y buildClinicalSafetySummary mantiene la tira visible en overview", () => {
+  const shortInstant = formatClinicalShortDate("2026-12-21T22:22:00Z", "UTC");
+  assert.equal(shortInstant.includes("·"), false);
+  assert.equal(shortInstant.includes(":"), false);
+  assert.match(shortInstant, /2026/);
+  assert.equal(formatClinicalShortDate("2026"), "2026");
+  assert.match(formatClinicalShortDate("2026-12"), /2026/);
+  assert.match(formatClinicalShortDate("2026-12-21"), /2026/);
+  assert.equal(formatClinicalShortDate(null), "Sin fecha");
+
+  const summary = buildClinicalSafetySummary({
+    loadState: "ready",
+    activeSection: "overview",
+    canReadBaseProfile: false,
+    clinicalProfile: null,
+    canReadAllergies: true,
+    allergies: [],
+    allergyReview: null,
+    canReadConditions: false,
+    conditions: [],
+    conditionReview: null,
+  });
+  assert.equal(summary.showSafetyStrip, true);
+  assert.equal(summary.allergyChipText, "Alergias: Sin registrar");
+});
+
+test("T10 historia clínica imprimible: modos por especialidad, filtros entered-in-error y confidencialidad LOPNNA", () => {
+  assert.equal(resolveDefaultHistoryPrintMode([], false, false), "general");
+  assert.equal(resolveDefaultHistoryPrintMode(["pediatrics"], false, false), "pediatric");
+  assert.equal(resolveDefaultHistoryPrintMode(["dentistry"], false, false), "dental");
+  assert.equal(
+    resolveDefaultHistoryPrintMode(["pediatric_dentistry"], false, false),
+    "pediatric_dentistry",
+  );
+  assert.equal(
+    resolveDefaultHistoryPrintMode(["pediatrics", "dentistry"], false, false),
+    "pediatric_dentistry",
+  );
+  assert.equal(resolveDefaultHistoryPrintMode([], true, false), "pediatric");
+  assert.equal(resolveDefaultHistoryPrintMode([], false, true), "dental");
+  assert.deepEqual(availableHistoryPrintModes(["pediatrics"], false, false), [
+    "pediatric",
+    "general",
+  ]);
+  assert.ok(
+    availableHistoryPrintModes(["pediatric_dentistry"], false, false).includes(
+      "pediatric_dentistry",
+    ),
+  );
+
+  const view = (state) => ({
+    entityKey: "k",
+    accepted: { state, version: 1, acceptedAt: "2026-12-01T00:00:00Z" },
+    provisional: null,
+  });
+
+  // Excluir entered-in-error en condiciones, alergias y listas con recordStatus
+  assert.equal(
+    filterPrintableConditions([
+      view({ conditionId: "1", name: "Asma", verificationStatus: "confirmed" }),
+      view({ conditionId: "2", name: "Errónea", verificationStatus: "entered-in-error" }),
+    ]).length,
+    1,
+  );
+  assert.equal(
+    filterPrintableAllergies([
+      view({ allergyId: "1", substance: "Penicilina", verificationStatus: "confirmed" }),
+      view({ allergyId: "2", substance: "Errónea", verificationStatus: "entered-in-error" }),
+    ]).length,
+    1,
+  );
+  assert.equal(
+    filterPrintableValid([
+      view({ id: "1", recordStatus: "valid" }),
+      view({ id: "2", recordStatus: "entered-in-error" }),
+    ]).length,
+    1,
+  );
+
+  // Confidencialidad LOPNNA: oculta por defecto y jamás visible para no-titulares
+  const encRows = [
+    view({ encounterId: "e1", occurredAt: "2026-12-01T10:00:00Z", recordStatus: "valid" }),
+    view({
+      encounterId: "e2",
+      occurredAt: "2026-12-02T10:00:00Z",
+      recordStatus: "valid",
+      isAdolescentConfidential: true,
+    }),
+    view({
+      encounterId: "e3",
+      occurredAt: "2026-12-03T10:00:00Z",
+      recordStatus: "entered-in-error",
+      isAdolescentConfidential: true,
+    }),
+  ];
+  const noteRows = [
+    view({
+      noteId: "n1",
+      capturedAtLocal: "2026-12-02T12:00:00Z",
+      recordStatus: "valid",
+      isAdolescentConfidential: true,
+    }),
+  ];
+  const adoRows = [
+    view({
+      assessmentId: "a1",
+      assessedAt: "2026-12-02T13:00:00Z",
+      recordStatus: "valid",
+      isConfidential: true,
+    }),
+  ];
+  assert.equal(
+    filterPrintableEncounters(encRows, { isOwner: false, includeConfidential: true }).length,
+    1,
+  );
+  assert.equal(
+    filterPrintableEncounters(encRows, { isOwner: true, includeConfidential: false }).length,
+    1,
+  );
+  assert.equal(
+    filterPrintableEncounters(encRows, { isOwner: true, includeConfidential: true }).length,
+    2,
+  );
+  assert.equal(
+    filterPrintableNotes(noteRows, { isOwner: false, includeConfidential: true }).length,
+    0,
+  );
+  assert.equal(
+    filterPrintableAdolescentAssessments(adoRows, { isOwner: false, includeConfidential: true })
+      .length,
+    0,
+  );
+  assert.equal(
+    countConfidentialRecords({
+      encounters: encRows,
+      notes: noteRows,
+      adolescentAssessments: adoRows,
+    }),
+    3,
+  );
+
+  // Resúmenes de vitales y crecimiento pediátrico
+  const measurements = [
+    {
+      kind: "weight",
+      measuredAt: "2026-11-01T10:00:00Z",
+      value: 10,
+      systolicValue: null,
+      diastolicValue: null,
+      unit: "kg",
+      recordStatus: "valid",
+    },
+    {
+      kind: "weight",
+      measuredAt: "2026-12-01T10:00:00Z",
+      value: 12,
+      systolicValue: null,
+      diastolicValue: null,
+      unit: "kg",
+      recordStatus: "valid",
+    },
+    {
+      kind: "length",
+      measuredAt: "2026-12-01T10:05:00Z",
+      value: 80,
+      systolicValue: null,
+      diastolicValue: null,
+      unit: "cm",
+      recordStatus: "valid",
+    },
+    {
+      kind: "weight",
+      measuredAt: "2026-12-10T10:00:00Z",
+      value: 99,
+      systolicValue: null,
+      diastolicValue: null,
+      unit: "kg",
+      recordStatus: "entered-in-error",
+    },
+  ];
+  const latest = summarizeLatestMeasurements(measurements);
+  assert.equal(latest.find((m) => m.kind === "weight")?.reading, "12");
+  const growthRows = buildPediatricGrowthRows(measurements, 10);
+  assert.equal(growthRows.length, 2);
+  assert.equal(growthRows[0].dateIso, "2026-12-01");
+  assert.equal(growthRows[0].weight, "12 kg");
+  assert.equal(growthRows[0].lengthOrHeight, "80 cm");
+
+  // Guardas de código y estilos de impresión
+  const headerSrc = readFileSync("src/features/clinical/ClinicalRecordHeader.tsx", "utf8");
+  const modalSrc = readFileSync("src/features/clinical/ClinicalHistoryPrintModal.tsx", "utf8");
+  const sheetSrc = readFileSync("src/features/clinical/ClinicalHistorySheet.tsx", "utf8");
+  const printCss = readFileSync("src/styles/print.css", "utf8");
+  const docsCss = readFileSync("src/styles/clinical-documents.css", "utf8");
+
+  assert.match(headerSrc, /<Printer\b/);
+  assert.match(headerSrc, /Historia clínica/);
+  assert.match(modalSrc, /createPortal\(/);
+  assert.match(modalSrc, /window\.print\(\)/);
+  assert.match(modalSrc, /ch-printing-history/);
+  assert.match(modalSrc, /useState\(false\)/);
+  assert.match(modalSrc, /canReadSection\(permissions\.specialtyTemplates\)/);
+  assert.match(sheetSrc, /formatMedicalRecordNumber/);
+  assert.match(sheetSrc, /canReadSection\(permissions\.specialtyTemplates\)/);
+  assert.match(sheetSrc, /canReadSection\(permissions\.allergies\)/);
+  assert.match(sheetSrc, /canReadSection\(permissions\.immunizations\)/);
+  assert.doesNotMatch(sheetSrc, /\b(?:precio|presupuesto|costo|factura|billing|monto|tarifa)\b/i);
+  assert.match(printCss, /body\.ch-printing-history/);
+  assert.match(printCss, /body\.ch-printing-history dialog\.modal/);
+  assert.match(printCss, /\.ch-sheet\s*\{[^}]*display:\s*block;/s);
+  assert.doesNotMatch(printCss, /\.ch-section\s*\{[^}]*break-inside:\s*avoid-page;/s);
+  assert.match(printCss, /\.ch-print-portal/);
+  assert.match(printCss, /break-inside:\s*avoid/);
+  assert.doesNotMatch(docsCss, /--font-heading|--type-card/);
+
+  // Regresiones C05: zona horaria, scope confidencial, traducción aislamiento, informes y numeración
+  const caracasRows = buildPediatricGrowthRows(
+    [
+      {
+        kind: "weight",
+        measuredAt: "2026-12-22T02:30:00Z",
+        value: 11,
+        systolicValue: null,
+        diastolicValue: null,
+        unit: "kg",
+        recordStatus: "valid",
+      },
+    ],
+    10,
+    "America/Caracas",
+  );
+  assert.equal(caracasRows[0].dateIso, "2026-12-21");
+
+  assert.equal(
+    countConfidentialRecords({
+      encounters: encRows,
+      notes: noteRows,
+      adolescentAssessments: adoRows,
+      canReadEncounters: true,
+      canReadNotes: true,
+      includeAdolescent: false,
+    }),
+    2,
+  );
+  assert.equal(
+    countConfidentialRecords({
+      encounters: encRows,
+      notes: noteRows,
+      adolescentAssessments: adoRows,
+      canReadEncounters: false,
+      canReadNotes: true,
+      includeAdolescent: true,
+    }),
+    1,
+  );
+
+  const annexesSrc = readFileSync("src/features/clinical/ClinicalHistoryAnnexes.tsx", "utf8");
+  const recordPageSrc = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  assert.match(annexesSrc, /ISOLATION_KIND_LABELS/);
+  assert.match(annexesSrc, /FONTANELLE_LABELS/);
+  assert.match(sheetSrc, /canReadSection\(permissions\.diagnosticReports\)/);
+  assert.doesNotMatch(sheetSrc, /3\. Perfil perinatal/);
+  assert.match(recordPageSrc, /hasAnyClinicalRead\(permissions,\s*null\)/);
 });

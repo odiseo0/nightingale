@@ -8,19 +8,24 @@ import {
   type GrowthPoint,
   type GrowthReferenceCode,
   type GrowthResponse,
+  type SexAtBirth,
 } from "../../shared/api/clinical";
 import { clinicalErrorMessage } from "./presentation";
-import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
+import { formatClinicalShortDate, type ChartSectionId } from "./record-helpers";
 import {
   buildGrowthChartGeometry,
+  dedupeGrowthAxisTicks,
   GROWTH_INDICATORS,
   selectPlotPointsForReference,
+  shouldAcceptRemoteGrowth,
+  type GrowthXAxisMode,
 } from "./pediatric-helpers";
 
 interface Props {
   patientId: string;
   zone: string;
   birthDate: string | null;
+  sexAtBirth?: SexAtBirth | null;
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
 }
 
@@ -46,35 +51,63 @@ const REFERENCE_LABELS: Record<GrowthReferenceCode, string> = {
   intergrowth21_preterm: "INTERGROWTH-21st Preterm (27–64 sem PMA)",
 };
 
-/** Vistas de los cinco indicadores de crecimiento con bandas P3–P97 (en línea con respaldo local OMS / INTERGROWTH-21st SHA-256). */
+/** Curvas de crecimiento OMS / INTERGROWTH-21st con carga local-first instantánea y bandas P3–P97. */
 export default function ClinicalGrowthPanel({
   patientId,
   zone,
   birthDate,
+  sexAtBirth = null,
   onJumpToRecord,
 }: Props) {
   const [indicator, setIndicator] = useState<GrowthIndicator>("weight_for_age");
   const [referenceFilter, setReferenceFilter] = useState<"" | GrowthReferenceCode>("");
   const [loading, setLoading] = useState(true);
-  const [offlineFallback, setOfflineFallback] = useState(false);
+  const [offlineFallback, setOfflineFallback] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<GrowthResponse | null>(null);
+  const [hoveredPointKey, setHoveredPointKey] = useState<string | null>(null);
+  const [selectedPointKey, setSelectedPointKey] = useState<string | null>(null);
   const generationRef = useRef(0);
+  const prevPatientIdRef = useRef(patientId);
 
   const loadGrowth = useCallback(async () => {
     const gen = ++generationRef.current;
+    const switchedPatient = prevPatientIdRef.current !== patientId;
+    prevPatientIdRef.current = patientId;
     const opts = {
       includeReferenceBands: true,
       referenceCode: referenceFilter || null,
     };
-    setLoading(true);
-    setData(null);
     setError(null);
-    setOfflineFallback(false);
+    setHoveredPointKey(null);
+    setSelectedPointKey(null);
+    if (switchedPatient) {
+      setData(null);
+      setLoading(true);
+    }
+    let localRes: GrowthResponse | null = null;
+    try {
+      localRes = await computeLocalGrowth(patientId, indicator, opts);
+      if (gen !== generationRef.current) return;
+      setData(localRes);
+      setOfflineFallback(true);
+      setLoading(false);
+    } catch {
+      // Fallback to remote lookup when local data is unavailable.
+    }
+
+    if (!localRes) {
+      setLoading(true);
+    }
+
     try {
       const res = await getGrowth(patientId, indicator, opts);
       if (gen !== generationRef.current) return;
-      setData(res);
+      if (shouldAcceptRemoteGrowth(localRes, res)) {
+        setData(res);
+        setOfflineFallback(false);
+      }
+      setError(null);
     } catch (onlineErr: unknown) {
       if (gen !== generationRef.current) return;
       if (isAuthOrPermissionError(onlineErr)) {
@@ -82,13 +115,7 @@ export default function ClinicalGrowthPanel({
         setError(clinicalErrorMessage(onlineErr));
         return;
       }
-      try {
-        const localRes = await computeLocalGrowth(patientId, indicator, opts);
-        if (gen !== generationRef.current) return;
-        setData(localRes);
-        setOfflineFallback(true);
-      } catch {
-        if (gen !== generationRef.current) return;
+      if (!localRes) {
         setData(null);
         setError(clinicalErrorMessage(onlineErr));
       }
@@ -113,27 +140,35 @@ export default function ClinicalGrowthPanel({
   const referenceBands = data?.referenceBands ?? [];
   const { plotPoints, plotReferenceCode, mixedReferences } =
     selectPlotPointsForReference(points, data?.referenceCode ?? null);
-  const geometry = buildGrowthChartGeometry(plotPoints, 720, 240, referenceBands);
+  const geometry = buildGrowthChartGeometry(plotPoints, 760, 320, referenceBands);
   const latestPoint = points.length > 0 ? points[points.length - 1] : null;
   const usesPma =
     plotReferenceCode === "intergrowth21_preterm" ||
     referenceFilter === "intergrowth21_preterm";
   const hasPmaWeeks = points.some((pt) => Boolean(pt.postmenstrualWeeks));
-  const xUnitLabel =
-    indicator === "weight_for_length" ? "cm" : usesPma ? "días PMA" : "días";
+  const xAxisMode: GrowthXAxisMode =
+    indicator === "weight_for_length" ? "cm" : usesPma ? "pma_days" : "age_days";
   const axisLabel =
     usesPma && indicator !== "weight_for_length"
-      ? "Edad postmenstrual (días PMA / 27–64 sem)"
+      ? "Edad postmenstrual (27–64 sem PMA)"
       : meta.axis;
   const refBadgeLabel =
     plotReferenceCode === "intergrowth21_preterm"
-      ? "INTERGROWTH-21st SHA-256 verificada"
-      : "OMS SHA-256 verificada";
+      ? "INTERGROWTH-21st"
+      : "OMS LMS";
   const noBandsForSelectedPreterm =
     referenceFilter === "intergrowth21_preterm" &&
     !loading &&
     !error &&
     referenceBands.length === 0;
+  const missingSex =
+    sexAtBirth === null ||
+    sexAtBirth === "unknown" ||
+    sexAtBirth === "other" ||
+    points.some((pt) => /sexo/i.test(pt.limitExplanation ?? ""));
+  const showProfileCta =
+    !loading && !error && (!birthDate || (missingSex && referenceBands.length === 0));
+
   const formatPointAge = (pt: GrowthPoint) => {
     const base =
       pt.correctedAgeDays !== null
@@ -141,6 +176,15 @@ export default function ClinicalGrowthPanel({
         : `${pt.ageDays} d`;
     return pt.postmenstrualWeeks ? `${base} · PMA ${pt.postmenstrualWeeks} sem` : base;
   };
+
+  const activePointKey = hoveredPointKey ?? selectedPointKey;
+  const activePoint =
+    (activePointKey
+      ? plotPoints.find(
+          (pt) => `${pt.sourceMeasurementId}-${pt.sourceVersion}` === activePointKey,
+        )
+      : null) ?? latestPoint;
+  const xTicks = geometry ? dedupeGrowthAxisTicks(geometry.xTicks, xAxisMode) : [];
 
   return (
     <section
@@ -154,9 +198,7 @@ export default function ClinicalGrowthPanel({
             Curvas de crecimiento
           </h3>
           <p className="muted">
-            {offlineFallback
-              ? "Evaluación local offline con tablas OMS LMS verificadas (SHA-256). Las tomas siguen disponibles en Mediciones."
-              : "Consulta en línea bajo permiso de mediciones, con respaldo local OMS verificado sin conexión."}
+            Curvas de referencia OMS (0–19 años) e INTERGROWTH-21st para prematuros.
           </p>
         </div>
         <button
@@ -208,22 +250,18 @@ export default function ClinicalGrowthPanel({
       <div className="pediatric-growth-heading">
         <div>
           <h4>{meta.title}</h4>
-          <p className="muted">
-            {data?.referenceCode
-              ? `${REFERENCE_LABELS[data.referenceCode]} · ${data.referenceVersion ?? ""}`
-              : data?.referenceVersion
-                ? `Referencia ${data.referenceVersion}`
-                : "Sin versión de referencia devuelta"}
-          </p>
-          {(offlineFallback || data?.usesCorrectedAge || data?.velocityGPerDay) && (
+          {data?.referenceCode && (
+            <p className="muted">
+              {REFERENCE_LABELS[data.referenceCode]}
+              {data.referenceVersion ? ` · ${data.referenceVersion}` : ""}
+            </p>
+          )}
+          {(data?.usesCorrectedAge || data?.velocityGPerDay) && (
             <div className="pediatric-growth-badges">
-              {offlineFallback && (
-                <span className="badge">Cálculo local offline · {refBadgeLabel}</span>
-              )}
-              {data?.usesCorrectedAge && (
+              {data.usesCorrectedAge && (
                 <span className="badge">Edad gestacional corregida aplicada</span>
               )}
-              {data?.velocityGPerDay && (
+              {data.velocityGPerDay && (
                 <span className="badge tabular-nums" data-tone="neutral">
                   Velocidad ponderal: {data.velocityGPerDay} g/día
                 </span>
@@ -237,17 +275,31 @@ export default function ClinicalGrowthPanel({
               {latestPoint.value} {meta.unit}
             </strong>
             <span className="muted">
-              {formatClinicalKnownDate(latestPoint.measuredAt, zone)} ·{" "}
+              {formatClinicalShortDate(latestPoint.measuredAt, zone)} ·{" "}
               {formatPointAge(latestPoint)}
             </span>
           </div>
         )}
       </div>
 
-      {!birthDate && (
-        <p className="notice">
-          Falta la fecha de nacimiento en el perfil del paciente para calcular la edad exacta en la comparación de crecimiento.
-        </p>
+      {showProfileCta && (
+        <div className="notice growth-cta-notice" role="status">
+          <Info size={14} aria-hidden="true" />
+          <span>
+            {!birthDate && missingSex
+              ? "Registra la fecha de nacimiento y el sexo al nacer en Perfil clínico para mostrar las bandas de referencia."
+              : !birthDate
+                ? "Falta la fecha de nacimiento en el perfil del paciente para calcular la edad exacta y las bandas de referencia."
+                : "Registra el sexo al nacer en Perfil clínico para superponer las bandas percentiles OMS."}
+          </span>
+          <button
+            type="button"
+            className="btn small-button"
+            onClick={() => onJumpToRecord("clinicalProfile", "")}
+          >
+            Completar Perfil clínico
+          </button>
+        </div>
       )}
 
       {noBandsForSelectedPreterm && (
@@ -274,8 +326,8 @@ export default function ClinicalGrowthPanel({
       )}
 
       {loading ? (
-        <p className="muted">
-          <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando indicador en línea...
+        <p className="muted" role="status">
+          <CircleNotch size={14} className="spin" aria-hidden="true" /> Cargando curva…
         </p>
       ) : error ? (
         <div className="od-stack">
@@ -288,15 +340,13 @@ export default function ClinicalGrowthPanel({
               className="btn small-button"
               onClick={() => void loadGrowth()}
             >
-              Reintentar consulta
+              Reintentar
             </button>
           </div>
         </div>
       ) : points.length === 0 ? (
         <p className="muted">
-          {offlineFallback
-            ? "No hay tomas locales suficientes para evaluar este indicador. Registra mediciones del paciente para calcularlo offline."
-            : "No hay puntos devueltos por la API para este indicador. Registra tomas en Mediciones y sincroniza para ver la serie."}
+          No hay tomas suficientes para graficar este indicador. Registra mediciones del paciente para ver la evolución.
         </p>
       ) : (
         <>
@@ -305,53 +355,141 @@ export default function ClinicalGrowthPanel({
               className="pediatric-figure"
               aria-label={
                 offlineFallback
-                  ? `${meta.title}: puntos evaluados localmente (${refBadgeLabel})`
-                  : `${meta.title}: puntos devueltos por Nightingale API`
+                  ? `${meta.title}: tomas evaluadas localmente (OMS / INTERGROWTH-21st LMS)`
+                  : `${meta.title}: curva de crecimiento (${refBadgeLabel})`
               }
             >
-              <div className="measurement-plot">
-                <div className="measurement-axis-y" aria-hidden="true">
-                  <span>{geometry.maxVal.toFixed(1)}</span>
-                  <span>{geometry.minVal.toFixed(1)}</span>
-                </div>
+              <div className="measurement-plot growth-chart-wrap">
                 <svg
-                  viewBox="44 0 660 220"
+                  viewBox="0 0 760 320"
                   focusable="false"
                   role="img"
                   aria-label={`Gráfico de evolución: ${meta.title}`}
                 >
-                  <line className="growth-grid" x1={52} x2={696} y1={16} y2={16} />
-                  <line className="growth-grid" x1={52} x2={696} y1={112} y2={112} />
-                  <line className="growth-grid" x1={52} x2={696} y1={208} y2={208} />
+                  {geometry.corridors && (
+                    <>
+                      <polygon
+                        className="growth-corridor--outer"
+                        points={geometry.corridors.outerPolygon}
+                      />
+                      <polygon
+                        className="growth-corridor--inner"
+                        points={geometry.corridors.innerPolygon}
+                      />
+                    </>
+                  )}
+                  {geometry.yTicks.map((tick, idx) => (
+                    <g key={`y-${idx}`}>
+                      <line
+                        className="growth-grid"
+                        x1={geometry.plotLeft}
+                        x2={geometry.plotRight}
+                        y1={tick.y}
+                        y2={tick.y}
+                      />
+                      <text
+                        className="growth-axis"
+                        x={geometry.plotLeft - 8}
+                        y={tick.y + 4}
+                        textAnchor="end"
+                      >
+                        {tick.value.toFixed(1)}
+                      </text>
+                    </g>
+                  ))}
+                  {xTicks.map((tick, idx) => (
+                    <g key={`x-${idx}`}>
+                      <line
+                        className="growth-grid"
+                        x1={tick.x}
+                        x2={tick.x}
+                        y1={geometry.plotBottom}
+                        y2={geometry.plotBottom + 5}
+                      />
+                      <text
+                        className="growth-axis"
+                        x={tick.x}
+                        y={geometry.plotBottom + 22}
+                        textAnchor="middle"
+                      >
+                        {tick.label}
+                      </text>
+                    </g>
+                  ))}
                   {geometry.bandLines.map((band) => (
-                    <polyline
-                      key={band.key}
-                      className={`growth-band growth-band--${band.key}`}
-                      points={band.points}
-                    />
+                    <g key={band.key}>
+                      <polyline
+                        className={`growth-band growth-band--${band.key}`}
+                        points={band.points}
+                      />
+                      <text
+                        className={`growth-band-label growth-band-label--${band.key}`}
+                        x={band.endX + 6}
+                        y={band.labelY}
+                      >
+                        {band.label}
+                      </text>
+                    </g>
                   ))}
                   {geometry.plotted.length > 1 && (
                     <polyline className="growth-trend" points={geometry.polyline} />
                   )}
-                  {geometry.plotted.map((p) => (
-                    <circle
-                      key={`${p.point.sourceMeasurementId}-${p.point.sourceVersion}`}
-                      cx={p.cx}
-                      cy={p.cy}
-                      r={4.5}
-                      fill="var(--color-accent)"
-                    />
-                  ))}
+                  {geometry.plotted.map((p) => {
+                    const key = `${p.point.sourceMeasurementId}-${p.point.sourceVersion}`;
+                    const isActive =
+                      activePoint &&
+                      `${activePoint.sourceMeasurementId}-${activePoint.sourceVersion}` === key;
+                    const label = `${formatClinicalShortDate(p.point.measuredAt, zone)}: ${p.point.value} ${meta.unit}${p.point.percentile ? `, percentil ${p.point.percentile}` : ""}`;
+                    return (
+                      <g
+                        key={key}
+                        className={`growth-point${isActive ? " is-active" : ""}`}
+                        tabIndex={0}
+                        aria-label={label}
+                        onClick={() => setSelectedPointKey(key)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedPointKey(key);
+                          }
+                        }}
+                        onFocus={() => setSelectedPointKey(key)}
+                        onMouseEnter={() => setHoveredPointKey(key)}
+                        onMouseLeave={() => setHoveredPointKey(null)}
+                      >
+                        <title>{label}</title>
+                        <circle
+                          className="growth-point-halo"
+                          cx={p.cx}
+                          cy={p.cy}
+                          r={isActive ? 10 : 7}
+                        />
+                        <circle
+                          cx={p.cx}
+                          cy={p.cy}
+                          r={isActive ? 5.5 : 4.5}
+                          fill="var(--color-accent)"
+                        />
+                      </g>
+                    );
+                  })}
                 </svg>
-                <div className="measurement-axis-x" aria-hidden="true">
-                  <span>
-                    {geometry.minAge} {xUnitLabel}
-                  </span>
-                  <span>
-                    {geometry.maxAge} {xUnitLabel}
-                  </span>
-                </div>
               </div>
+              {activePoint && (
+                <div className="growth-point-detail tabular-nums" aria-live="polite">
+                  <strong>
+                    {activePoint.value} {meta.unit}
+                  </strong>
+                  <span>{formatClinicalShortDate(activePoint.measuredAt, zone)}</span>
+                  <span className="muted">{formatPointAge(activePoint)}</span>
+                  {activePoint.zScore !== null && (
+                    <span>
+                      Z: {activePoint.zScore}
+                      {activePoint.percentile ? ` · P${activePoint.percentile}` : ""}
+                    </span>
+                  )}
+                </div>
+              )}
               {geometry.bandLines.length > 0 && (
                 <div className="growth-band-legend" role="list" aria-label="Leyenda de curvas de referencia">
                   <span className="growth-band-legend__item" role="listitem">
@@ -380,13 +518,13 @@ export default function ClinicalGrowthPanel({
                   {points.length}{" "}
                   {offlineFallback
                     ? "tomas evaluadas localmente (OMS / INTERGROWTH-21st LMS)"
-                    : "tomas devueltas por la API"}
+                    : "tomas evaluadas"}
                 </span>
               </figcaption>
             </figure>
           )}
 
-          <details className="care-disclosure" open>
+          <details className="care-disclosure">
             <summary>
               Tabla de puntos y referencias ({points.length})
             </summary>
@@ -415,7 +553,7 @@ export default function ClinicalGrowthPanel({
                 <tbody>
                   {points.map((pt) => (
                     <tr key={`${pt.sourceMeasurementId}-${pt.sourceVersion}`}>
-                      <th scope="row" className="tabular-nums">{formatClinicalKnownDate(pt.measuredAt, zone)}</th>
+                      <th scope="row" className="tabular-nums">{formatClinicalShortDate(pt.measuredAt, zone)}</th>
                       <td data-label={hasPmaWeeks ? "Edad / PMA" : "Edad"} className="tabular-nums">{formatPointAge(pt)}</td>
                       {indicator === "weight_for_length" && (
                         <td data-label="Longitud / talla (cm)" className="tabular-nums">{pt.xValue} cm</td>

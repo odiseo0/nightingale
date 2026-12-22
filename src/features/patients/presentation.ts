@@ -182,3 +182,86 @@ export function evaluatePatientCompletionFromRows(params: {
   }
   return false;
 }
+
+export type PatientWizardStepId = "identity" | "guardian" | "details";
+
+export function computeRegistrationWizardSteps(
+  requiresGuardian: boolean,
+): { id: PatientWizardStepId; label: string }[] {
+  if (requiresGuardian) {
+    return [
+      { id: "identity", label: "Paciente" },
+      { id: "guardian", label: "Representante legal" },
+      { id: "details", label: "Documentos y resumen" },
+    ];
+  }
+  return [
+    { id: "identity", label: "Paciente" },
+    { id: "details", label: "Contacto y documentos" },
+  ];
+}
+
+export function validateWizardIdentityStep(input: {
+  fullName: string;
+  basis: "own_document" | "minor_without_document";
+  birthDate: string;
+  todayCivil: string;
+}): string | null {
+  if (!input.fullName.trim()) {
+    return "Indica el nombre completo del paciente.";
+  }
+  const cleanBirth = input.birthDate.trim();
+  if (cleanBirth) {
+    if (!isCivilDate(cleanBirth)) {
+      return "Indica una fecha de nacimiento válida.";
+    }
+    if (cleanBirth > input.todayCivil) {
+      return "La fecha de nacimiento no puede ser futura.";
+    }
+    if (input.basis === "minor_without_document") {
+      const age = ageOnCivilDate(cleanBirth, input.todayCivil);
+      if (age !== null && age >= 18) {
+        return "Un paciente mayor de edad debe registrarse con documento propio.";
+      }
+    }
+  }
+  return null;
+}
+
+export function validateWizardGuardianStep(input: {
+  contactMode: "new" | "existing";
+  selectedContactId: string | null;
+  contactName: string;
+  validFrom: string;
+  validUntil: string;
+}): string | null {
+  if (input.contactMode === "existing") {
+    if (!input.selectedContactId) {
+      return "Selecciona un contacto existente o crea uno nuevo.";
+    }
+  } else if (!input.contactName.trim()) {
+    return "Indica el nombre completo del representante legal.";
+  }
+  return validateResponsibleValidity(input.validFrom, input.validUntil);
+}
+
+export function validateWizardDetailsStep(input: {
+  identifiers: readonly {
+    issuingCountry: string;
+    documentType: string;
+    documentNumber: string;
+  }[];
+}): string | null {
+  const seen = new Set<string>();
+  for (const item of input.identifiers) {
+    const docNum = item.documentNumber.trim();
+    if (!docNum) continue;
+    const country = (item.issuingCountry.trim() || "VE").toUpperCase();
+    const key = `${country}:${item.documentType}:${docNum.toUpperCase()}`;
+    if (seen.has(key)) {
+      return "Hay documentos duplicados en la lista.";
+    }
+    seen.add(key);
+  }
+  return null;
+}

@@ -355,8 +355,8 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(appointmentEditorPage, /profile-back-desktop/);
   assert.match(perioPanel, /\bCheck\b/);
   assert.match(perioPanel, /data-site=/);
-  assert.match(growthPanel, /measurement-axis-y/);
-  assert.match(growthPanel, /viewBox="44 0 660 220"/);
+  assert.match(growthPanel, /growth-axis/);
+  assert.match(growthPanel, /viewBox="0 0 760 320"/);
 
   assert.match(css, /--radius-sheet:\s*22px;/);
   assert.match(css, /\.badge\[data-tone\]:has\(> svg\)::before\s*\{\s*display:\s*none;/);

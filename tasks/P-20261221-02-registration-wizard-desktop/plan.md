@@ -1,8 +1,8 @@
 # P-20261221-02-registration-wizard-desktop: Flujo Inmersivo de Registro Wizard (Escritorio y Móvil)
 
-**Status:** In progress
+**Status:** Completed (C04 accepted by user on 2026-12-22)
 **Created:** 2026-12-21
-**Updated:** 2026-12-21
+**Updated:** 2026-12-22
 **Task list:** [todo.md](todo.md)
 **Hard prerequisite:** [P-20261221-02-registration-api](file:///c:/Users/Usuario/Documents/Github/nightingale-api/tasks/P-20261221-02-registration-api/plan.md) **`C03` accepted** y exportación oficial de `contracts/api-v1/`
 **Related plans:** [P-20261218-01-authentik-native-login-desktop](../P-20261218-01-authentik-native-login-desktop/plan.md) (Login nativo Authentik), [P-20261218-03-onboarding-wizard](../P-20261218-03-onboarding-wizard/plan.md) (Onboarding post-activación y mini-tours)
@@ -122,8 +122,8 @@ T01 (Importar docs/contracts/api-v1 + actualizar sync/contract_tests.rs y vademe
 
 ### C04: Aceptación final Escritorio y Móvil
 - [x] Compuerta automatizada completa en verde y verificación E2E documentada
-- [ ] Revisión visual interactiva en escritorio y móvil completada por el usuario
-- [ ] Aceptación final del usuario completada
+- [x] Revisión visual interactiva en escritorio y móvil completada por el usuario
+- [x] Aceptación final del usuario completada (2026-12-22)
 
 ## Risks and Mitigations
 

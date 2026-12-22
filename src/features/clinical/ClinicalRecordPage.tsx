@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   CircleNotch,
 } from "@phosphor-icons/react";
 import { formatPatientDisplayName } from "../../shared/ui/format";
-import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
+import { getAccountView, type AccountView, type SpecialtyModule } from "../../shared/api/account";
 import {
   listAppointments,
   type AppointmentState,
@@ -26,21 +26,25 @@ import {
   type ProfileState,
 } from "../../shared/api/patients";
 import { relationshipKindLabel } from "../patients/presentation";
+import ClinicalHistoryPrintModal from "./ClinicalHistoryPrintModal";
 import ClinicalPairTabs, { buildActivePairTabs } from "./ClinicalPairTabs";
 import ClinicalPediatricVisitModal from "./ClinicalPediatricVisitModal";
-import { ClinicalRecordHeader, renderSectionGlyph } from "./ClinicalRecordHeader";
+import { ClinicalChartNav, ClinicalRecordHeader } from "./ClinicalRecordHeader";
 import { ClinicalRecordSectionView } from "./ClinicalRecordSectionView";
+import {
+  buildClinicalHeaderStripData,
+  type PatientRecordTransitionState,
+} from "./ClinicalSafetyStrip";
 import { ClinicalEncounterModal, ClinicalNoteModal } from "./ClinicalVisitModals";
 import { findPediatricEncounters } from "./pediatric-helpers";
 import { canReadSection, clinicalErrorMessage } from "./presentation";
 import {
-  activeAllergiesOf,
-  activeConditionsOf,
+  buildClinicalSafetySummary,
   canonicalNavSection,
   canReadChartSection,
   canWriteChartSection,
-  CHART_SECTION_LABELS,
   clinicalIdentityLine,
+  defaultChartSectionForModules,
   findSectionPair,
   hasAnyClinicalRead,
   isAdolescentMedicineModuleEnabled,
@@ -50,11 +54,9 @@ import {
   isProfileHubSection,
   localTodayIso,
   resolveRequestedSection,
-  SEX_AT_BIRTH_LABELS,
   visibleChartSectionGroups,
   type ChartSectionId,
 } from "./record-helpers";
-import Select from "../../components/primitives/Select";
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -65,12 +67,17 @@ function fullPatientName(profile: ProfileState | null): string {
 /** T19–T21 · Ficha clínica del paciente con navegación agrupada y permisos independientes por sección. */
 export default function ClinicalRecordPage() {
   const { patientId = "" } = useParams<{ patientId: string }>();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const rawTransition = location.state as PatientRecordTransitionState | null;
+  const transition = rawTransition?.patientId === patientId ? rawTransition : null;
 
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [zone, setZone] = useState("UTC");
   const [role, setRole] = useState<string>("owner");
+  const [accountInfo, setAccountInfo] = useState<AccountView | null>(null);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
   const [enabledSpecialtyModules, setEnabledSpecialtyModules] = useState<SpecialtyModule[]>([]);
 
   const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
@@ -159,6 +166,8 @@ export default function ClinicalRecordPage() {
     setDentalFindings([]);
     setHasExtraPediatricHistory(false);
     setHasExtraDentalHistory(false);
+    setAccountInfo(null);
+    setPrintModalOpen(false);
     setEnabledSpecialtyModules([]);
     setAppointments([]);
     setLastVisit(null);
@@ -212,6 +221,7 @@ export default function ClinicalRecordPage() {
       const accountModules = accountRes?.account?.enabledSpecialtyModules ?? [];
       if (accountRes?.account) {
         setZone(accountRes.account.timeZone);
+        setAccountInfo(accountRes.account);
         setEnabledSpecialtyModules(accountModules);
       }
       if (accountRes?.viewerRole) {
@@ -508,16 +518,22 @@ export default function ClinicalRecordPage() {
     rawCreate === "informed_consent"
       ? rawCreate
       : null;
+  const defaultSection = defaultChartSectionForModules(permissions, clinicalDocumentPermissions, {
+    pediatricsModuleActive,
+    dentistryModuleActive,
+    showPediatric,
+    showDental,
+  });
   const { section: activeSection, denied: sectionDenied } = resolveRequestedSection(
     requestedSection,
     permissions,
     clinicalDocumentPermissions,
-    { showPediatric, showDental },
+    { showPediatric, showDental, defaultSection },
   );
 
   function selectSection(section: ChartSectionId, recordId?: string, fromHistory = false) {
     const next = new URLSearchParams();
-    if (section !== "overview") {
+    if (section !== defaultSection) {
       next.set("seccion", section);
     }
     if (recordId) {
@@ -551,14 +567,17 @@ export default function ClinicalRecordPage() {
     setSearchParams(next, { replace: true });
   }
 
-  const patientName = fullPatientName(patientProfile);
+  const patientName = patientProfile
+    ? fullPatientName(patientProfile)
+    : transition?.patientName ?? fullPatientName(null);
   const identityLine = clinicalIdentityLine(patientProfile, identifiers);
-  const birthDate = clinicalProfile?.birthDate ?? patientProfile?.birthDate ?? null;
+  const birthDate = clinicalProfile?.birthDate ?? patientProfile?.birthDate ?? transition?.birthDate ?? null;
   const navGroups = visibleChartSectionGroups(
     permissions,
     showPediatric,
     clinicalDocumentPermissions,
     showDental,
+    { pediatricsModuleActive, dentistryModuleActive },
   );
 
   const canWriteNotes = canWriteChartSection(permissions, "notes");
@@ -628,44 +647,26 @@ export default function ClinicalRecordPage() {
     setEncounterModalOpen(true);
   }
 
-  const activeAllergyNames = canReadAllergies
-    ? activeAllergiesOf(allergies)
-        .map((row) => api.visibleClinical(row)?.substance ?? "")
-        .filter(Boolean)
-    : [];
-  const activeConditionNames = canReadConditions
-    ? activeConditionsOf(conditions)
-        .map((row) => api.visibleClinical(row)?.name ?? "")
-        .filter(Boolean)
-    : [];
-  const safetySexLabel =
-    canReadBaseProfile && clinicalProfile?.sexAtBirth
-      ? SEX_AT_BIRTH_LABELS[clinicalProfile.sexAtBirth]
-      : null;
-  const allergyChipText =
-    activeAllergyNames.length > 0
-      ? `Alergias: ${activeAllergyNames.slice(0, 2).join(", ")}${activeAllergyNames.length > 2 ? ` +${activeAllergyNames.length - 2}` : ""}`
-      : allergyReview?.review.informationStatus === "none_known"
-        ? "Alergias: Ninguna conocida"
-        : "Alergias: Sin registrar";
-  const allergyChipTitle =
-    activeAllergyNames.length > 0
-      ? `Alergias: ${activeAllergyNames.join(", ")}`
-      : allergyChipText;
-  const conditionChipText =
-    activeConditionNames.length > 0
-      ? `Condiciones: ${activeConditionNames.slice(0, 2).join(", ")}${activeConditionNames.length > 2 ? ` +${activeConditionNames.length - 2}` : ""}`
-      : conditionReview?.review.informationStatus === "none_known"
-        ? "Condiciones: Ninguna conocida"
-        : "Condiciones: Sin registrar";
-  const conditionChipTitle =
-    activeConditionNames.length > 0
-      ? `Condiciones: ${activeConditionNames.join(", ")}`
-      : conditionChipText;
-  const showSafetyStrip =
-    loadState === "ready" &&
-    activeSection !== "overview" &&
-    Boolean(safetySexLabel || canReadAllergies || canReadConditions);
+  const {
+    safetySexLabel,
+    activeAllergyCount,
+    allergyChipText,
+    allergyChipTitle,
+    conditionChipText,
+    conditionChipTitle,
+    showSafetyStrip,
+  } = buildClinicalSafetySummary({
+    loadState,
+    activeSection,
+    canReadBaseProfile,
+    clinicalProfile,
+    canReadAllergies,
+    allergies,
+    allergyReview,
+    canReadConditions,
+    conditions,
+    conditionReview,
+  });
 
   const accessNote =
     role === "owner"
@@ -674,37 +675,50 @@ export default function ClinicalRecordPage() {
         ? "Acceso clínico según permisos de la cuenta"
         : "Solo lectura · Acceso según la sección";
 
+  const fallbackStrip = loadState === "loading" ? transition?.clinicalStrip ?? null : null;
+  const headerStripData =
+    fallbackStrip ??
+    buildClinicalHeaderStripData({
+      patientId,
+      loadReady: loadState === "ready",
+      pediatricsModuleActive,
+      showSafetyStrip,
+      birthDate,
+      gestationalAgeWeeks: canReadBaseProfile ? clinicalProfile?.gestationalAgeWeeks ?? null : null,
+      gestationalAgeDays: canReadBaseProfile ? clinicalProfile?.gestationalAgeDays ?? null : null,
+      latestWeight,
+      canReadMeasurements,
+      legalGuardianSummary,
+      safetySexLabel,
+      canReadAllergies,
+      activeAllergyCount,
+      allergyChipText,
+      allergyChipTitle,
+      canReadConditions,
+      conditionChipText,
+      conditionChipTitle,
+      zone,
+    });
+
   return (
     <article className="patient-profile" aria-labelledby="page-title">
       <ClinicalRecordHeader
         patientId={patientId}
         patientName={patientName}
-        identityLine={identityLine}
+        patientStatus={patientProfile?.status ?? transition?.patientStatus ?? null}
         canWriteNotes={canWriteNotes}
         canWriteEncounters={canWriteEncounters}
-        showSafetyStrip={showSafetyStrip}
-        safetySexLabel={safetySexLabel}
-        canReadAllergies={canReadAllergies}
-        activeAllergyCount={activeAllergyNames.length}
-        allergyChipText={allergyChipText}
-        allergyChipTitle={allergyChipTitle}
-        canReadConditions={canReadConditions}
-        conditionChipText={conditionChipText}
-        conditionChipTitle={conditionChipTitle}
-        pediatricsModuleActive={pediatricsModuleActive}
-        showPediatricStrip={loadState === "ready" && pediatricsModuleActive && Boolean(birthDate || latestWeight || legalGuardianSummary)}
-        birthDate={birthDate}
-        gestationalAgeWeeks={canReadBaseProfile ? clinicalProfile?.gestationalAgeWeeks ?? null : null}
-        gestationalAgeDays={canReadBaseProfile ? clinicalProfile?.gestationalAgeDays ?? null : null}
-        latestWeight={latestWeight}
-        canReadMeasurements={canReadMeasurements}
-        zone={zone}
-        legalGuardianSummary={legalGuardianSummary}
+        stripData={headerStripData}
         onOpenNewNote={() => {
           setEditingNoteRow(null);
           setNoteModalOpen(true);
         }}
         onOpenNewEncounter={() => openEncounterOrPediatric(null)}
+        onOpenPrintHistory={
+          loadState === "ready" && hasAnyClinicalRead(permissions, null)
+            ? () => setPrintModalOpen(true)
+            : undefined
+        }
         onSelectSection={(sec) => selectSection(sec)}
       />
 
@@ -720,9 +734,9 @@ export default function ClinicalRecordPage() {
           <p>No se pudo abrir el registro clínico.</p>
           <p className="muted">{fatalError}</p>
           <div className="group">
-            <Link className="btn" to={`/paciente/${patientId}`}>
+            <Link className="btn" to={`/paciente/${patientId}?vista=datos`}>
               <ArrowLeft size={16} aria-hidden="true" />
-              Volver al resumen
+              Datos y citas
             </Link>
             <button
               type="button"
@@ -742,9 +756,9 @@ export default function ClinicalRecordPage() {
           <p className="muted">
             El registro clínico requiere permiso de consulta clínica.
           </p>
-          <Link className="btn" to={`/paciente/${patientId}`}>
+          <Link className="btn" to={`/paciente/${patientId}?vista=datos`}>
             <ArrowLeft size={16} aria-hidden="true" />
-            Volver al resumen
+            Datos y citas
           </Link>
         </div>
       )}
@@ -753,83 +767,14 @@ export default function ClinicalRecordPage() {
         permissions &&
         hasAnyClinicalRead(permissions, clinicalDocumentPermissions) && (
         <div className="clinical-chart" data-clinical-workspace>
-          <nav
-            className="chart-navigation"
-            aria-label="Secciones del registro clínico"
-            data-onboarding-target="clinical-sections-nav"
-          >
-            <div className="chart-section-rail">
-              {(() => {
-                const firstSpecialtyId =
-                  enabledSpecialtyModules.length > 0
-                    ? navGroups
-                        .flatMap((g) => g.items)
-                        .find(
-                          (it) =>
-                            it.id === "pediatric" ||
-                            it.id === "dental" ||
-                            it.id === "specialtyTemplates",
-                        )?.id
-                    : undefined;
-                return navGroups.map((group, idx) => (
-                <div key={group.label ?? idx} className="chart-nav-group">
-                  {group.label && (
-                    <p className="chart-nav-group-label">{group.label}</p>
-                  )}
-                  {group.items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="btn chart-section-button"
-                      data-onboarding-target={item.id === firstSpecialtyId ? "clinical-specialty-section" : undefined}
-                      aria-current={
-                        !sectionDenied && navActiveSection === item.id ? "page" : undefined
-                      }
-                      onClick={() => selectSection(item.id)}
-                    >
-                      {renderSectionGlyph(item.glyph)}
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-                ));
-              })()}
-            </div>
-
-            <label className="field chart-section-select">
-              <span>Sección del registro</span>
-              <Select
-                id="clinical-section-select"
-                value={sectionDenied ? "" : navActiveSection}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    selectSection(e.target.value as ChartSectionId);
-                  }
-                }}
-              >
-                {sectionDenied && (
-                  <option value="">{CHART_SECTION_LABELS[activeSection]}</option>
-                )}
-                {navGroups.map((group, idx) =>
-                  group.label ? (
-                    <optgroup key={group.label} label={group.label}>
-                      {group.items.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : (
-                    group.items.map((item) => (
-                      <option key={`${idx}-${item.id}`} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))
-                  ),
-                )}
-              </Select>
-            </label>
-          </nav>
+          <ClinicalChartNav
+            navGroups={navGroups}
+            hasSpecialtyModules={enabledSpecialtyModules.length > 0}
+            activeSection={activeSection}
+            navActiveSection={navActiveSection}
+            sectionDenied={sectionDenied}
+            onSelectSection={(sec) => selectSection(sec)}
+          />
 
           <div className="chart-content">
             {accessNote && (
@@ -978,6 +923,37 @@ export default function ClinicalRecordPage() {
             onSaved={async () => {
               await loadClinicalRecord();
             }}
+          />
+
+          <ClinicalHistoryPrintModal
+            open={printModalOpen}
+            patientId={patientId}
+            patientName={patientName}
+            patientProfile={patientProfile}
+            identifiers={identifiers}
+            legalGuardianSummary={legalGuardianSummary}
+            account={accountInfo}
+            zone={zone}
+            role={role}
+            enabledSpecialtyModules={enabledSpecialtyModules}
+            hasPediatricHistory={hasPediatricHistory}
+            hasDentalHistory={hasDentalHistory}
+            permissions={permissions}
+            clinicalProfile={clinicalProfile}
+            allergies={allergies}
+            allergyReview={allergyReview}
+            conditions={conditions}
+            conditionReview={conditionReview}
+            antecedents={antecedents}
+            measurements={measurements}
+            immunizations={immunizations}
+            declaredMedications={declaredMedications}
+            carePlans={carePlans}
+            diagnosticReports={diagnosticReports}
+            encounters={encounters}
+            notes={notes}
+            dentalFindings={dentalFindings}
+            onClose={() => setPrintModalOpen(false)}
           />
         </>
       )}

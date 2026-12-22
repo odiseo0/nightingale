@@ -572,7 +572,7 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
               </button>
             )}
             <NavLink
-              to="/pacientes/nueva"
+              to="/pacientes?registrar=1"
               className="phone-sheet-item"
               onClick={() => setPhoneMenu(null)}
             >

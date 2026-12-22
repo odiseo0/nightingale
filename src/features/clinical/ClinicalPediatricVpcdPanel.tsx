@@ -82,11 +82,24 @@ export default function ClinicalPediatricVpcdPanel({
     (activeStage.id === "6_9y" && executiveNote.trim().length > 0);
 
   return (
-    <details className="cd-disclosure" open={ageDays !== null && ageDays <= 3650}>
-      <summary>
-        <CalendarCheck size={14} aria-hidden="true" /> Calendario VPCD e hitos interactivos (0–9 años)
-      </summary>
-      <div className="od-stack">
+    <div className="od-stack">
+      {currentCalendarStep && (
+        <div className="vpcd-current-stage">
+          <span className="badge" data-tone="amber">
+            <CheckCircle size={14} aria-hidden="true" />
+            Etapa actual · {currentCalendarStep.label}
+          </span>
+          <span className="small">{currentCalendarStep.focus}</span>
+        </div>
+      )}
+      <details className="cd-disclosure">
+        <summary>
+          <span className="cd-disclosure-label">
+            <CalendarCheck size={14} aria-hidden="true" />
+            Calendario VPCD e hitos interactivos (0–9 años)
+          </span>
+        </summary>
+        <div className="od-stack">
         <div
           className="pediatric-table-wrap"
           tabIndex={0}
@@ -199,5 +212,6 @@ export default function ClinicalPediatricVpcdPanel({
         </fieldset>
       </div>
     </details>
+    </div>
   );
 }

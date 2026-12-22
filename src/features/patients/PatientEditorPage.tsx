@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, CircleNotch, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
-import { avatarToneFor, initialsFor } from "../../app/navigation";
+import { CircleNotch, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
+import { PatientRecordHeader } from "./PatientRecordHeader";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
@@ -177,8 +177,9 @@ export default function PatientEditorPage() {
         if (cancelled) return;
 
         const resolvedZone = screen.account?.timeZone ?? "UTC";
+        const mods = screen.account?.enabledSpecialtyModules ?? [];
         const isPediatrics =
-          screen.account?.enabledSpecialtyModules?.includes("pediatrics") ?? false;
+          mods.includes("pediatrics") || mods.includes("pediatric_dentistry");
         setZone(resolvedZone);
         setPediatricsActive(isPediatrics);
 
@@ -833,7 +834,7 @@ export default function PatientEditorPage() {
         await maybePromoteCompletion(editPatientId);
         savedRef.current = true;
         sessionStorage.setItem(MESSAGE_KEY, "Cambios guardados en este equipo.");
-        navigate(`/paciente/${editPatientId}`);
+        navigate(`/paciente/${editPatientId}?vista=datos`);
         return;
       }
 
@@ -980,7 +981,6 @@ export default function PatientEditorPage() {
 
   const profileState = profileRow ? visibleOf(profileRow) : null;
   const patientDisplayName = formatPatientDisplayName(fullName.trim() || profileState?.fullName);
-  const isComplete = profileState?.completionStatus === "complete";
   const currentContactDisabled = contactMode === "current" && contactLoadFailed;
   const mrnInfo = profileState ? formatMedicalRecordNumber(profileState.medicalRecordNumber) : null;
   const ageStage = pediatricAgeStageOf(birthDate, todayCivil);
@@ -1407,67 +1407,40 @@ export default function PatientEditorPage() {
   return (
     <article className="patient-profile" aria-labelledby="page-title">
       {editMode && editPatientId ? (
-        <>
-          <header className="profile-header">
-            <div className="profile-identity">
-              <span
-                className={`avatar avatar--tone-${avatarToneFor(editPatientId)}`}
-                aria-hidden="true"
-              >
-                {initialsFor(patientDisplayName)}
+        <PatientRecordHeader
+          patientId={editPatientId}
+          patientName={patientDisplayName}
+          activeTab="administrative"
+          canReadClinical={canReadClinical}
+          actionsAriaLabel="Navegación de la ficha"
+          badges={
+            <div className="profile-badges">
+              <span className="badge" data-tone="neutral">
+                Editando datos
               </span>
-              <div>
-                <h1 id="page-title" tabIndex={-1}>
-                  {patientDisplayName}
-                </h1>
-                <div className="profile-badges">
-                  <span className="badge" data-tone="neutral">
-                    Editando datos
+              {pediatricsActive && birthDate && (
+                <>
+                  <span className="badge tabular" data-tone="neutral">
+                    {ageExact}
                   </span>
-                  {mrnInfo && (
-                    <span
-                      className="badge tabular"
-                      data-tone={mrnInfo.pending ? "amber" : "neutral"}
-                    >
-                      {mrnInfo.pending ? "Expediente pendiente de sincronizar" : mrnInfo.text}
-                    </span>
-                  )}
-                  {profileState && !isComplete && (
-                    <span className="badge" data-tone="amber">
-                      Ficha por completar
-                    </span>
-                  )}
-                  {profileState && profileState.status !== "active" && (
-                    <span className="badge" data-tone="neutral">
-                      Inactivo
-                    </span>
-                  )}
-                </div>
-              </div>
+                  <span className="badge" data-tone="neutral">
+                    {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
+                  </span>
+                </>
+              )}
+              {profileState && profileState.status !== "active" && (
+                <span className="badge" data-tone="neutral">
+                  Inactivo
+                </span>
+              )}
             </div>
-
-            <div className="toolbar" role="group" aria-label="Navegación de la ficha">
-              <Link className="btn profile-back-desktop" to="/pacientes">
-                <ArrowLeft size={16} aria-hidden="true" />
-                Directorio
-              </Link>
-              <Link className="btn" to={`/paciente/${editPatientId}`}>
-                Volver a la ficha
-              </Link>
-            </div>
-          </header>
-
-          <div className="record-tabs" role="group" aria-label="Ficha del paciente">
-            <button type="button" className="record-tab" aria-pressed="true">
-              Resumen
-            </button>
-            {canReadClinical && (
-              <Link className="record-tab" to={`/paciente/${editPatientId}/clinica`}>
-                Registro clínico
-              </Link>
-            )}
-          </div>
-        </>
+          }
+          actions={
+            <Link className="btn" to={`/paciente/${editPatientId}?vista=datos`}>
+              Volver a la ficha
+            </Link>
+          }
+        />
       ) : (
         <div className="page-header">
           <div>
@@ -1562,7 +1535,7 @@ export default function PatientEditorPage() {
               onClick={() =>
                 navigate(
                   editMode && editPatientId
-                    ? `/paciente/${editPatientId}`
+                    ? `/paciente/${editPatientId}?vista=datos`
                     : fromAppointment
                       ? "/cita/nueva"
                       : "/pacientes",

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft,
   ArrowRight,
   CaretLeft,
   CaretRight,
@@ -19,6 +18,14 @@ import {
 } from "../../shared/api/appointments";
 import { getClinicalAccess } from "../../shared/api/clinical";
 import {
+  ClinicalSafetyStrip,
+  type PatientRecordTransitionState,
+} from "../clinical/ClinicalSafetyStrip";
+import {
+  usePatientClinicalStrip,
+  type ClinicalAccessSnapshot,
+} from "../clinical/usePatientClinicalStrip";
+import {
   getPatient,
   listPatientContacts,
   listPatientIdentifiers,
@@ -29,7 +36,7 @@ import {
   type RelationshipView,
 } from "../../shared/api/patients";
 import { formatPatientDisplayName } from "../../shared/ui/format";
-import { avatarToneFor, initialsFor } from "../../app/navigation";
+import { PatientRecordHeader } from "./PatientRecordHeader";
 import { AGENDA_STATE_KEY } from "../appointments/booking-helpers";
 import {
   civilOfInstant,
@@ -87,11 +94,18 @@ type LoadState = "loading" | "ready" | "error";
 /** S06 · Resumen administrativo del paciente (Open Design + consultas locales reales). */
 export default function PatientRecordPage() {
   const { patientId } = useParams<{ patientId: string }>();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const wantsAdminView = searchParams.get("vista") === "datos";
   const navigate = useNavigate();
+  const rawTransition = location.state as PatientRecordTransitionState | null;
+  const transition = rawTransition?.patientId === patientId ? rawTransition : null;
   const [zone, setZone] = useState("UTC");
   const [pediatricsActive, setPediatricsActive] = useState(false);
   const [canBook, setCanBook] = useState(false);
   const [canReadClinical, setCanReadClinical] = useState(false);
+  const [clinicalAccess, setClinicalAccess] = useState<ClinicalAccessSnapshot | null>(null);
+  const [clinicalAccessChecked, setClinicalAccessChecked] = useState(false);
   const [profile, setProfile] = useState<EntityRow<ProfileState> | null>(null);
   const [profileState, setProfileState] = useState<LoadState>("loading");
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -106,6 +120,9 @@ export default function PatientRecordPage() {
 
   const HISTORY_SIZE = 5;
 
+  const shouldLoadAdminData =
+    Boolean(patientId) && (wantsAdminView || (clinicalAccessChecked && !canReadClinical));
+
   useEffect(() => {
     let cancelled = false;
     Promise.all([
@@ -116,8 +133,9 @@ export default function PatientRecordPage() {
       if (cancelled) return;
       if (screen?.account) {
         setZone(screen.account.timeZone);
+        const mods = screen.account.enabledSpecialtyModules ?? [];
         setPediatricsActive(
-          screen.account.enabledSpecialtyModules?.includes("pediatrics") ?? false,
+          mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
         );
       }
       if (booking) {
@@ -129,6 +147,7 @@ export default function PatientRecordPage() {
         setCanBook(hasProf && hasOffer);
       }
       if (clinical) {
+        setClinicalAccess(clinical);
         const hasAnyDocRead =
           clinical.clinicalDocumentPermissions?.clinicalDocumentsRead === "granted";
         const hasAnyRead =
@@ -136,6 +155,7 @@ export default function PatientRecordPage() {
           hasAnyDocRead;
         setCanReadClinical(hasAnyRead);
       }
+      setClinicalAccessChecked(true);
     });
     return () => {
       cancelled = true;
@@ -143,7 +163,13 @@ export default function PatientRecordPage() {
   }, []);
 
   useEffect(() => {
-    if (!patientId) return;
+    if (patientId && clinicalAccessChecked && canReadClinical && !wantsAdminView) {
+      navigate(`/paciente/${patientId}/clinica`, { replace: true });
+    }
+  }, [patientId, clinicalAccessChecked, canReadClinical, wantsAdminView, navigate]);
+
+  useEffect(() => {
+    if (!patientId || !shouldLoadAdminData) return;
     let cancelled = false;
     setProfileState("loading");
     getPatient(patientId)
@@ -162,10 +188,10 @@ export default function PatientRecordPage() {
     return () => {
       cancelled = true;
     };
-  }, [patientId]);
+  }, [patientId, shouldLoadAdminData]);
 
   useEffect(() => {
-    if (!patientId) return;
+    if (!patientId || !shouldLoadAdminData) return;
     let cancelled = false;
     setIdentifiersState("loading");
     setContactsState("loading");
@@ -192,10 +218,10 @@ export default function PatientRecordPage() {
     return () => {
       cancelled = true;
     };
-  }, [patientId]);
+  }, [patientId, shouldLoadAdminData]);
 
   useEffect(() => {
-    if (!patientId) return;
+    if (!patientId || !shouldLoadAdminData) return;
     let cancelled = false;
     setAppointmentsState("loading");
     const today = civilToday(zone);
@@ -219,7 +245,7 @@ export default function PatientRecordPage() {
     return () => {
       cancelled = true;
     };
-  }, [patientId, zone]);
+  }, [patientId, zone, shouldLoadAdminData]);
 
   if (!patientId) {
     return (
@@ -228,6 +254,15 @@ export default function PatientRecordPage() {
         <Link className="btn" to="/pacientes">
           Volver al directorio
         </Link>
+      </div>
+    );
+  }
+
+  if (!wantsAdminView && (!clinicalAccessChecked || canReadClinical)) {
+    return (
+      <div className="state-block" role="status">
+        <CircleNotch size={24} className="spin" aria-hidden="true" />
+        <p>Cargando la ficha…</p>
       </div>
     );
   }
@@ -246,7 +281,6 @@ export default function PatientRecordPage() {
 
   const state = profile ? visibleOf(profile) : null;
   const patientName = formatPatientDisplayName(state?.fullName);
-  const complete = state?.completionStatus === "complete";
   const today = civilToday(zone);
 
   const upcomingPart = partitionPatientAppointments(upcomingRows, zone, today);
@@ -267,10 +301,25 @@ export default function PatientRecordPage() {
   const activeContacts = (contacts ?? [])
     .map((row) => visibleOf(row))
     .filter((rel): rel is RelationshipView => rel !== null && rel.relationship.status === "active");
+  const responsibleRel = activeContacts.find((rel) => rel.relationship.isResponsibleContact) ?? null;
+  const legalGuardianSummary = responsibleRel
+    ? `${responsibleRel.contactFullName} (${relationshipKindLabel[responsibleRel.relationship.relationshipKind] ?? responsibleRel.relationship.relationshipKind})`
+    : null;
   const directPhone = state ? formatPatientPhone(state) : "";
   const mrnInfo = state ? formatMedicalRecordNumber(state.medicalRecordNumber) : null;
   const ageStage = pediatricAgeStageOf(state?.birthDate, today);
   const exactAge = formatAdministrativeExactAge(state?.birthDate, today);
+  const clinicalStrip = usePatientClinicalStrip({
+    patientId,
+    enabled: shouldLoadAdminData && canReadClinical,
+    clinicalAccess,
+    pediatricsActive,
+    birthDate: state?.birthDate ?? null,
+    legalGuardianSummary,
+    contactsReady: contactsState === "ready",
+    zone,
+    initialData: transition?.clinicalStrip ?? null,
+  });
 
   function renderVisitRow(visit: AppointmentState) {
     const tone = badgeToneForAppointment(visit.status, false);
@@ -304,14 +353,14 @@ export default function PatientRecordPage() {
 
   return (
     <>
-      {profileState === "loading" && (
+      {(profileState === "loading" || !clinicalAccessChecked) && (
         <div className="state-block" role="status">
           <CircleNotch size={24} className="spin" aria-hidden="true" />
           <p>Cargando la ficha…</p>
         </div>
       )}
 
-      {profileState === "error" && (
+      {clinicalAccessChecked && profileState === "error" && (
         <div className="state-block" role="alert">
           <p>No se pudo leer la ficha del paciente.</p>
           <p className="muted">{profileError}</p>
@@ -321,95 +370,79 @@ export default function PatientRecordPage() {
         </div>
       )}
 
-      {state && (
+      {clinicalAccessChecked && state && (
         <article className="patient-profile" aria-labelledby="page-title">
-          <header className="profile-header">
-            <div className="profile-identity">
-              <span
-                className={`avatar avatar--tone-${avatarToneFor(state.patientId)}`}
-                aria-hidden="true"
-              >
-                {initialsFor(patientName)}
-              </span>
-              <div>
-                <h1 id="page-title" tabIndex={-1}>
-                  {patientName}
-                </h1>
-                {(!complete || state.status !== "active" || pediatricsActive || mrnInfo) && (
-                  <div className="profile-badges">
-                    {pediatricsActive && (
-                      <>
-                        <span className="badge tabular" data-tone="neutral">
-                          {exactAge}
-                        </span>
-                        <span className="badge" data-tone="neutral">
-                          {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
-                        </span>
-                      </>
-                    )}
-                    {mrnInfo && (
-                      <span
-                        className="badge tabular"
-                        data-tone={mrnInfo.pending ? "amber" : "neutral"}
-                      >
-                        {mrnInfo.pending ? "Expediente pendiente de sincronizar" : mrnInfo.text}
+          <PatientRecordHeader
+            patientId={state.patientId}
+            patientName={patientName}
+            activeTab="administrative"
+            canReadClinical={canReadClinical}
+            actionsAriaLabel="Acciones de la ficha"
+            tabLinkState={{
+              patientId: state.patientId,
+              patientName,
+              birthDate: state.birthDate,
+              patientStatus: state.status,
+              clinicalStrip,
+            }}
+            badges={
+              state.status !== "active" || (pediatricsActive && Boolean(state.birthDate)) ? (
+                <div className="profile-badges">
+                  {pediatricsActive && state.birthDate && (
+                    <>
+                      <span className="badge tabular" data-tone="neutral">
+                        {exactAge}
                       </span>
-                    )}
-                    {!complete && (
-                      <span className="badge" data-tone="amber">
-                        Ficha por completar
-                      </span>
-                    )}
-                    {state.status !== "active" && (
                       <span className="badge" data-tone="neutral">
-                        Inactivo
+                        {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
                       </span>
-                    )}
-                  </div>
+                    </>
+                  )}
+                  {state.status !== "active" && (
+                    <span className="badge" data-tone="neutral">
+                      Inactivo
+                    </span>
+                  )}
+                </div>
+              ) : undefined
+            }
+            belowHeader={
+              clinicalStrip ? (
+                <ClinicalSafetyStrip
+                  data={clinicalStrip}
+                  onSelectSection={(sec) =>
+                    navigate(`/paciente/${state.patientId}/clinica?seccion=${sec}`, {
+                      state: {
+                        patientId: state.patientId,
+                        patientName,
+                        birthDate: state.birthDate,
+                        patientStatus: state.status,
+                        clinicalStrip,
+                      },
+                    })
+                  }
+                />
+              ) : undefined
+            }
+            actions={
+              <>
+                <Link className="btn" to={`/paciente/${patientId}/editar`}>
+                  <PencilSimple size={16} aria-hidden="true" />
+                  Editar datos
+                </Link>
+                {state.status === "active" && canBook && (
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => navigate(`/cita/nueva?paciente=${patientId}`)}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    Nueva cita
+                  </button>
                 )}
-              </div>
-            </div>
-
-            <div className="toolbar" role="group" aria-label="Acciones de la ficha">
-              <Link className="btn profile-back-desktop" to="/pacientes">
-                <ArrowLeft size={16} aria-hidden="true" />
-                Directorio
-              </Link>
-              <Link className="btn" to={`/paciente/${patientId}/editar`}>
-                <PencilSimple size={16} aria-hidden="true" />
-                Editar datos
-              </Link>
-              {state.status === "active" && canBook && (
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  onClick={() => navigate(`/cita/nueva?paciente=${patientId}`)}
-                >
-                  <Plus size={16} aria-hidden="true" />
-                  Nueva cita
-                </button>
-              )}
-            </div>
-          </header>
-
-          <div className="record-tabs" role="group" aria-label="Ficha del paciente">
-            <button type="button" className="record-tab" aria-pressed="true">
-              Resumen
-            </button>
-            {canReadClinical && (
-              <Link className="record-tab" to={`/paciente/${patientId}/clinica`}>
-                Registro clínico
-              </Link>
-            )}
-            {canReadClinical && pediatricsActive && (
-              <Link
-                className="record-tab"
-                to={`/paciente/${patientId}/clinica?seccion=pediatric`}
-              >
-                Abrir historia pediátrica
-              </Link>
-            )}
-          </div>
+              </>
+            }
+          />
 
           <div className="profile-grid">
             <section

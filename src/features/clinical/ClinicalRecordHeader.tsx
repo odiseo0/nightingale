@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import {
   Baby,
   ClipboardText,
@@ -6,25 +5,38 @@ import {
   Compass,
   Files,
   Flask,
-  Heartbeat,
   IdentificationCard,
   ListChecks,
   NotePencil,
   PencilSimple,
   Pill,
   Plus,
+  Printer,
   Pulse,
-  ShieldWarning,
   SquaresFour,
   Stethoscope,
   Tooth,
-  UserCircle,
 } from "@phosphor-icons/react";
-import { avatarToneFor, initialsFor } from "../../app/navigation";
+import Select from "../../components/primitives/Select";
+import { civilToday } from "../appointments/presentation";
+import { PatientRecordHeader } from "../patients/PatientRecordHeader";
+import {
+  formatAdministrativeExactAge,
+  PEDIATRIC_AGE_STAGE_LABELS,
+  pediatricAgeStageOf,
+} from "../patients/directory-helpers";
 import { useOptionalOnboarding } from "../onboarding/OnboardingContext";
-import type { MeasurementState } from "../../shared/api/clinical";
-import { formatCorrectedAgeBadge, formatExactClinicalAge } from "./pediatric-helpers";
-import { formatClinicalKnownDate, localTodayIso, type ChartGlyph, type ChartSectionId } from "./record-helpers";
+import {
+  ClinicalSafetyStrip,
+  type ClinicalSafetyStripData,
+  type PatientRecordTransitionState,
+} from "./ClinicalSafetyStrip";
+import {
+  CHART_SECTION_LABELS,
+  type ChartGlyph,
+  type ChartSectionGroup,
+  type ChartSectionId,
+} from "./record-helpers";
 
 export function renderSectionGlyph(glyph: ChartGlyph) {
   const props = { size: 16, "aria-hidden": true as const };
@@ -61,68 +73,39 @@ export function renderSectionGlyph(glyph: ChartGlyph) {
 interface ClinicalRecordHeaderProps {
   patientId: string;
   patientName: string;
-  identityLine: string;
+  patientStatus?: string | null;
   canWriteNotes: boolean;
   canWriteEncounters: boolean;
-  showSafetyStrip: boolean;
-  safetySexLabel: string | null;
-  canReadAllergies: boolean;
-  activeAllergyCount: number;
-  allergyChipText: string;
-  allergyChipTitle: string;
-  canReadConditions: boolean;
-  conditionChipText: string;
-  conditionChipTitle: string;
-  pediatricsModuleActive?: boolean;
-  showPediatricStrip?: boolean;
-  birthDate?: string | null;
-  gestationalAgeWeeks?: number | null;
-  gestationalAgeDays?: number | null;
-  latestWeight?: MeasurementState | null;
-  canReadMeasurements?: boolean;
-  zone?: string;
-  legalGuardianSummary?: string | null;
+  stripData: ClinicalSafetyStripData;
   onOpenNewNote: () => void;
   onOpenNewEncounter: () => void;
+  onOpenPrintHistory?: () => void;
   onSelectSection: (section: ChartSectionId) => void;
 }
 
 export function ClinicalRecordHeader({
   patientId,
   patientName,
-  identityLine,
+  patientStatus = null,
   canWriteNotes,
   canWriteEncounters,
-  showSafetyStrip,
-  safetySexLabel,
-  canReadAllergies,
-  activeAllergyCount,
-  allergyChipText,
-  allergyChipTitle,
-  canReadConditions,
-  conditionChipText,
-  conditionChipTitle,
-  pediatricsModuleActive = false,
-  showPediatricStrip = false,
-  birthDate = null,
-  gestationalAgeWeeks = null,
-  gestationalAgeDays = null,
-  latestWeight = null,
-  canReadMeasurements = false,
-  zone = "UTC",
-  legalGuardianSummary = null,
+  stripData,
   onOpenNewNote,
   onOpenNewEncounter,
+  onOpenPrintHistory,
   onSelectSection,
 }: ClinicalRecordHeaderProps) {
-  const todayIso = localTodayIso();
-  const pediatricExactAge = showPediatricStrip
-    ? formatExactClinicalAge(birthDate, todayIso)
+  const todayIso = civilToday(stripData.zone);
+  const renderSafetyStrip = stripData.showSafetyStrip || stripData.showPediatricStrip;
+  const showPedBadges = stripData.pediatricsModuleActive && Boolean(stripData.birthDate);
+  const adminExactAge = showPedBadges
+    ? formatAdministrativeExactAge(stripData.birthDate, todayIso)
     : null;
-  const correctedAgeBadge = showPediatricStrip
-    ? formatCorrectedAgeBadge(birthDate, gestationalAgeWeeks, todayIso, gestationalAgeDays)
+  const ageStage = showPedBadges
+    ? pediatricAgeStageOf(stripData.birthDate, todayIso)
     : null;
-  const renderSafetyStrip = showSafetyStrip || showPediatricStrip;
+  const isInactive = patientStatus !== null && patientStatus !== "active";
+  const hasBadges = Boolean((showPedBadges && adminExactAge && ageStage) || isInactive);
   const onboarding = useOptionalOnboarding();
   const clinicalTour = onboarding?.availableTours.find((tour) => tour.id === "clinical");
   const canStartClinicalTour = Boolean(
@@ -131,35 +114,47 @@ export function ClinicalRecordHeader({
       onboarding.isTourAvailableHere(clinicalTour),
   );
 
+  const tabLinkState: PatientRecordTransitionState = {
+    patientId,
+    patientName,
+    birthDate: stripData.birthDate,
+    patientStatus,
+    clinicalStrip: renderSafetyStrip ? stripData : null,
+  };
+
   return (
-    <div
-      className="clinical-patient-bar"
-      data-onboarding-target={!renderSafetyStrip ? "clinical-safety-strip" : undefined}
-    >
-      <header className="profile-header">
-        <div className="profile-identity">
-          <span
-            className={`avatar avatar--tone-${avatarToneFor(patientId)}`}
-            aria-hidden="true"
-          >
-            {initialsFor(patientName)}
-          </span>
-          <div>
-            <h1 id="page-title" tabIndex={-1}>
-              {patientName}
-            </h1>
-            {identityLine && (
-              <p className="clinical-identity-meta">{identityLine}</p>
+    <PatientRecordHeader
+      patientId={patientId}
+      patientName={patientName}
+      activeTab="clinical"
+      canReadClinical
+      sticky
+      barOnboardingTarget={!renderSafetyStrip ? "clinical-safety-strip" : undefined}
+      actionsAriaLabel="Acciones clínicas"
+      tabLinkState={tabLinkState}
+      badges={
+        hasBadges ? (
+          <div className="profile-badges">
+            {showPedBadges && adminExactAge && ageStage && (
+              <>
+                <span className="badge tabular" data-tone="neutral">
+                  {adminExactAge}
+                </span>
+                <span className="badge" data-tone="neutral">
+                  {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
+                </span>
+              </>
+            )}
+            {isInactive && (
+              <span className="badge" data-tone="neutral">
+                Inactivo
+              </span>
             )}
           </div>
-        </div>
-
-        <div
-          className="toolbar"
-          role="group"
-          aria-label="Acciones clínicas"
-          data-onboarding-target="clinical-quick-actions"
-        >
+        ) : undefined
+      }
+      actions={
+        <div className="group" data-onboarding-target="clinical-quick-actions">
           {canStartClinicalTour && (
             <button
               type="button"
@@ -168,6 +163,16 @@ export function ClinicalRecordHeader({
             >
               <Compass size={16} aria-hidden="true" />
               Guía clínica
+            </button>
+          )}
+          {onOpenPrintHistory && (
+            <button
+              type="button"
+              className="btn"
+              onClick={onOpenPrintHistory}
+            >
+              <Printer size={16} aria-hidden="true" />
+              Historia clínica
             </button>
           )}
           {canWriteNotes && (
@@ -191,87 +196,112 @@ export function ClinicalRecordHeader({
             </button>
           )}
         </div>
-      </header>
+      }
+      belowHeader={
+        renderSafetyStrip ? (
+          <ClinicalSafetyStrip
+            data={stripData}
+            onSelectSection={onSelectSection}
+            withOnboardingTarget
+          />
+        ) : undefined
+      }
+    />
+  );
+}
 
-      {renderSafetyStrip && (
-        <div
-          className="clinical-safety-strip"
-          aria-label={
-            pediatricsModuleActive
-              ? "Resumen rápido de seguridad clínica pediátrica"
-              : "Resumen rápido de seguridad clínica"
-          }
-          data-onboarding-target="clinical-safety-strip"
+interface ClinicalChartNavProps {
+  navGroups: ChartSectionGroup[];
+  hasSpecialtyModules: boolean;
+  activeSection: ChartSectionId;
+  navActiveSection: ChartSectionId;
+  sectionDenied: boolean;
+  onSelectSection: (section: ChartSectionId) => void;
+}
+
+export function ClinicalChartNav({
+  navGroups,
+  hasSpecialtyModules,
+  activeSection,
+  navActiveSection,
+  sectionDenied,
+  onSelectSection,
+}: ClinicalChartNavProps) {
+  const firstSpecialtyId = hasSpecialtyModules
+    ? navGroups
+        .flatMap((g) => g.items)
+        .find(
+          (it) =>
+            it.id === "pediatric" ||
+            it.id === "dental" ||
+            it.id === "specialtyTemplates",
+        )?.id
+    : undefined;
+
+  return (
+    <nav
+      className="chart-navigation"
+      aria-label="Secciones del registro clínico"
+      data-onboarding-target="clinical-sections-nav"
+    >
+      <div className="chart-section-rail">
+        {navGroups.map((group, idx) => (
+          <div key={group.label ?? idx} className="chart-nav-group">
+            {group.label && <p className="chart-nav-group-label">{group.label}</p>}
+            {group.items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="btn chart-section-button"
+                data-onboarding-target={
+                  item.id === firstSpecialtyId ? "clinical-specialty-section" : undefined
+                }
+                aria-current={
+                  !sectionDenied && navActiveSection === item.id ? "page" : undefined
+                }
+                onClick={() => onSelectSection(item.id)}
+              >
+                {renderSectionGlyph(item.glyph)}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <label className="field chart-section-select">
+        <span>Sección del registro</span>
+        <Select
+          id="clinical-section-select"
+          value={sectionDenied ? "" : navActiveSection}
+          onChange={(e) => {
+            if (e.target.value) {
+              onSelectSection(e.target.value as ChartSectionId);
+            }
+          }}
         >
-          {showPediatricStrip && pediatricExactAge && (
-            <span className="clinical-safety-chip tabular">
-              <Baby size={14} aria-hidden="true" />
-              <span>{pediatricExactAge}</span>
-            </span>
+          {sectionDenied && (
+            <option value="">{CHART_SECTION_LABELS[activeSection]}</option>
           )}
-          {showPediatricStrip && correctedAgeBadge && (
-            <span className="badge" data-tone="amber">
-              {correctedAgeBadge}
-            </span>
+          {navGroups.map((group, idx) =>
+            group.label ? (
+              <optgroup key={group.label} label={group.label}>
+                {group.items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </optgroup>
+            ) : (
+              group.items.map((item) => (
+                <option key={`${idx}-${item.id}`} value={item.id}>
+                  {item.label}
+                </option>
+              ))
+            ),
           )}
-          {showPediatricStrip && canReadMeasurements && latestWeight && latestWeight.value !== null && (
-            <button
-              type="button"
-              className="clinical-safety-chip clinical-safety-chip--btn tabular"
-              onClick={() => onSelectSection("measurements")}
-            >
-              <Pulse size={14} aria-hidden="true" />
-              <span>
-                Peso: {latestWeight.value} {latestWeight.unit} ·{" "}
-                {formatClinicalKnownDate(latestWeight.measuredAt, zone)}
-              </span>
-            </button>
-          )}
-          {showPediatricStrip && legalGuardianSummary && (
-            <span className="clinical-safety-chip">
-              <UserCircle size={14} aria-hidden="true" />
-              <span>Representante: {legalGuardianSummary}</span>
-            </span>
-          )}
-          {showSafetyStrip && safetySexLabel && (
-            <span className="clinical-safety-chip">
-              <UserCircle size={14} aria-hidden="true" />
-              <span>{safetySexLabel}</span>
-            </span>
-          )}
-          {showSafetyStrip && canReadAllergies && (
-            <button
-              type="button"
-              className={`clinical-safety-chip clinical-safety-chip--btn${activeAllergyCount > 0 ? " is-alert" : ""}`}
-              title={allergyChipTitle}
-              onClick={() => onSelectSection("allergies")}
-            >
-              <ShieldWarning size={14} aria-hidden="true" />
-              <span>{allergyChipText}</span>
-            </button>
-          )}
-          {showSafetyStrip && canReadConditions && (
-            <button
-              type="button"
-              className="clinical-safety-chip clinical-safety-chip--btn"
-              title={conditionChipTitle}
-              onClick={() => onSelectSection("conditions")}
-            >
-              <Heartbeat size={14} aria-hidden="true" />
-              <span>{conditionChipText}</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      <nav className="record-tabs" aria-label="Vistas de la ficha del paciente">
-        <Link className="btn record-tab" to={`/paciente/${patientId}`}>
-          Resumen
-        </Link>
-        <span className="btn record-tab" aria-current="page">
-          Registro clínico
-        </span>
-      </nav>
-    </div>
+        </Select>
+      </label>
+    </nav>
   );
 }

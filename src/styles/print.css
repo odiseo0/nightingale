@@ -23,8 +23,12 @@
   .chart-section-select,
   .clinical-patient-bar .profile-actions,
   .clinical-patient-bar .record-tabs,
+  .patient-header-shell .record-tabs,
+  .profile-header .toolbar,
   .dental-tablist,
+  .pediatric-subtabs,
   .pediatric-tabs,
+  .growth-ref-controls,
   .onboarding-banner,
   .onboarding-spotlight-ring,
   .onboarding-popover,
@@ -88,5 +92,78 @@
   .table-scroll,
   .vad-table-wrapper {
     overflow: visible;
+  }
+
+  /* ---- Historia clínica imprimible formal (T10) ---- */
+
+  @page {
+    margin: 14mm 14mm 16mm;
+  }
+
+  body.ch-printing-history > *:not(.ch-print-portal) {
+    display: none !important;
+  }
+
+  body.ch-printing-history dialog.modal,
+  body.ch-printing-history dialog.modal::backdrop {
+    display: none !important;
+  }
+
+  body.ch-printing-history .ch-print-portal {
+    display: block !important;
+    position: static !important;
+    inline-size: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .ch-sheet {
+    display: block;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .ch-header {
+    margin-block-end: 16px;
+  }
+
+  .ch-section {
+    display: block;
+    margin-block-end: 16px;
+  }
+
+  .ch-subsection {
+    display: block;
+    margin-block-start: 10px;
+  }
+
+  .ch-encounter-list {
+    display: block;
+  }
+
+  .ch-encounter-card {
+    margin-block-end: 8px;
+  }
+
+  .ch-section-title,
+  .ch-subsection h4 {
+    break-after: avoid;
+  }
+
+  .ch-encounter-card,
+  .ch-safety-card,
+  .ch-footer,
+  .ch-table tr {
+    break-inside: avoid;
+  }
+
+  .ch-signature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ch-table thead {
+    display: table-header-group;
   }
 }

@@ -5,6 +5,7 @@ import {
   CircleNotch,
   ClipboardText,
   Info,
+  Plus,
   Warning,
 } from "@phosphor-icons/react";
 import {
@@ -23,12 +24,12 @@ import {
   type ScreeningRiskBand,
   type SphereStatus,
 } from "../../shared/api/clinical";
+import { civilToday } from "../appointments/presentation";
 import ClinicalPediatricVpcdPanel from "./ClinicalPediatricVpcdPanel";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
   formatClinicalKnownDate,
-  localTodayIso,
 } from "./record-helpers";
 import {
   ageDaysOn,
@@ -52,8 +53,7 @@ interface Props {
 }
 
 function SphereStatusBadge({ status }: { status: SphereStatus }) {
-  const tone =
-    status === "concern" || status === "monitor" ? "amber" : "neutral";
+  const tone = status === "concern" || status === "monitor" ? "amber" : "neutral";
   return (
     <span className="badge" data-tone={tone}>
       {status === "expected" ? (
@@ -66,7 +66,10 @@ function SphereStatusBadge({ status }: { status: SphereStatus }) {
   );
 }
 
-/** 2C · Flujo contextual Niño Sano por edad, neurodesarrollo (4 esferas) y tamizajes puntuados. */
+const SPHERE_KEYS = Object.keys(SPHERE_STATUS_LABELS) as SphereStatus[];
+const RISK_BAND_KEYS = Object.keys(SCREENING_RISK_BAND_LABELS) as ScreeningRiskBand[];
+
+/** Flujo contextual Niño Sano por edad, neurodesarrollo (4 esferas) y tamizajes puntuados en modales. */
 export default function ClinicalPediatricDevelopmentPanel({
   patientId,
   birthDate,
@@ -85,7 +88,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     activeEncounters[0]?.accepted?.state?.encounterId ??
     "";
   const [selectedEncounterId, setSelectedEncounterId] = useState(latestEncounterId);
-  const todayIso = localTodayIso();
+  const todayIso = civilToday(zone);
   const ageDays = ageDaysOn(birthDate, todayIso);
   const stage = wellChildAgeStage(ageDays);
   const defaultMonths =
@@ -93,30 +96,23 @@ export default function ClinicalPediatricDevelopmentPanel({
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [assessments, setAssessments] = useState<
-    EntityView<PediatricDevelopmentState>[]
-  >([]);
-  const [screenings, setScreenings] = useState<
-    EntityView<PediatricScreeningState>[]
-  >([]);
+  const [assessments, setAssessments] = useState<EntityView<PediatricDevelopmentState>[]>([]);
+  const [screenings, setScreenings] = useState<EntityView<PediatricScreeningState>[]>([]);
+  const [devModalOpen, setDevModalOpen] = useState(false);
+  const [scrModalOpen, setScrModalOpen] = useState(false);
 
-  // 4-sphere development form
   const [ageMonthsText, setAgeMonthsText] = useState(defaultMonths);
   const [grossMotor, setGrossMotor] = useState<SphereStatus>("expected");
   const [fineMotor, setFineMotor] = useState<SphereStatus>("expected");
-  const [languageHearing, setLanguageHearing] =
-    useState<SphereStatus>("expected");
-  const [socialAdaptive, setSocialAdaptive] =
-    useState<SphereStatus>("expected");
+  const [languageHearing, setLanguageHearing] = useState<SphereStatus>("expected");
+  const [socialAdaptive, setSocialAdaptive] = useState<SphereStatus>("expected");
   const [regressionDetected, setRegressionDetected] = useState(false);
   const [regressionNotes, setRegressionNotes] = useState("");
   const [summaryNotes, setSummaryNotes] = useState("");
   const [devError, setDevError] = useState<string | null>(null);
   const [savingDev, setSavingDev] = useState(false);
 
-  // Scored screening form
-  const [instrumentCode, setInstrumentCode] =
-    useState<ScreeningInstrumentCode>("mchat_rf");
+  const [instrumentCode, setInstrumentCode] = useState<ScreeningInstrumentCode>("mchat_rf");
   const [rawScoreText, setRawScoreText] = useState("");
   const [riskBand, setRiskBand] = useState<ScreeningRiskBand>("low");
   const [domainSummary, setDomainSummary] = useState("");
@@ -136,7 +132,6 @@ export default function ClinicalPediatricDevelopmentPanel({
   const cancelInvalidateBtnRef = useRef<HTMLButtonElement>(null);
   const invalidateModalId = useId();
   const loadGenRef = useRef(0);
-
   const activePatientIdRef = useRef(patientId);
   activePatientIdRef.current = patientId;
   const ageMonthsTouchedRef = useRef(false);
@@ -145,6 +140,11 @@ export default function ClinicalPediatricDevelopmentPanel({
 
   useEffect(() => {
     ageMonthsTouchedRef.current = false;
+    setDevModalOpen(false);
+    setScrModalOpen(false);
+    setInvalidateTarget(null);
+    setInvalidateReason("");
+    setInvalidateModalError(null);
     setAgeMonthsText(defaultMonths);
     setAssessments([]);
     setScreenings([]);
@@ -169,10 +169,22 @@ export default function ClinicalPediatricDevelopmentPanel({
   }, [patientId]);
 
   useEffect(() => {
-    if (!ageMonthsTouchedRef.current) {
-      setAgeMonthsText(defaultMonths);
-    }
+    if (!ageMonthsTouchedRef.current) setAgeMonthsText(defaultMonths);
   }, [defaultMonths]);
+
+  useEffect(() => {
+    if (!latestEncounterId) {
+      if (selectedEncounterId) setSelectedEncounterId("");
+      return;
+    }
+    const stillValid = activeEncounters.some((row) => {
+      const s = row.provisional?.state ?? row.accepted?.state;
+      return s?.encounterId === selectedEncounterId;
+    });
+    if (!selectedEncounterId || !stillValid) {
+      setSelectedEncounterId(latestEncounterId);
+    }
+  }, [activeEncounters, latestEncounterId, selectedEncounterId]);
 
   const loadAll = useCallback(async () => {
     const targetPatient = patientId;
@@ -242,8 +254,8 @@ export default function ClinicalPediatricDevelopmentPanel({
       setRegressionDetected(false);
       setRegressionNotes("");
       setSummaryNotes("");
+      setDevModalOpen(false);
       await loadAll();
-      if (activePatientIdRef.current !== patientId) return;
     } catch (err: unknown) {
       if (activePatientIdRef.current === patientId) {
         setDevError(clinicalErrorMessage(err));
@@ -256,10 +268,7 @@ export default function ClinicalPediatricDevelopmentPanel({
   async function handleSaveScreening(e: FormEvent) {
     e.preventDefault();
     if (!writable || savingScr) return;
-    const check = validatePediatricScreeningDraft({
-      instrumentCode,
-      rawScoreText,
-    });
+    const check = validatePediatricScreeningDraft({ instrumentCode, rawScoreText });
     if (!check.ok) {
       setScrError(check.error);
       return;
@@ -281,8 +290,8 @@ export default function ClinicalPediatricDevelopmentPanel({
       setRiskBand("low");
       setDomainSummary("");
       setFollowUpNote("");
+      setScrModalOpen(false);
       await loadAll();
-      if (activePatientIdRef.current !== patientId) return;
     } catch (err: unknown) {
       if (activePatientIdRef.current === patientId) {
         setScrError(clinicalErrorMessage(err));
@@ -340,13 +349,35 @@ export default function ClinicalPediatricDevelopmentPanel({
     }
   }
 
-  const selectedInstrument =
-    SCREENING_INSTRUMENTS.find((item) => item.code === instrumentCode) ??
-    SCREENING_INSTRUMENTS[0];
-
-  if (!canReadEncounters) {
-    return null;
+  function renderEncounterSelect(id: string) {
+    if (activeEncounters.length === 0) return null;
+    return (
+      <div className="field">
+        <label htmlFor={id}>Atención vinculada (opcional)</label>
+        <Select
+          id={id}
+          value={selectedEncounterId}
+          onChange={(e) => setSelectedEncounterId(e.target.value)}
+        >
+          <option value="">Sin atención asociada</option>
+          {activeEncounters.map((row) => {
+            const s = row.provisional?.state ?? row.accepted?.state;
+            if (!s) return null;
+            return (
+              <option key={s.encounterId} value={s.encounterId}>
+                {formatClinicalKnownDate(s.occurredAt, zone)} · {s.reason || "Atención"}
+              </option>
+            );
+          })}
+        </Select>
+      </div>
+    );
   }
+
+  const selectedInstrument =
+    SCREENING_INSTRUMENTS.find((item) => item.code === instrumentCode) ?? SCREENING_INSTRUMENTS[0];
+
+  if (!canReadEncounters) return null;
 
   return (
     <section
@@ -357,21 +388,43 @@ export default function ClinicalPediatricDevelopmentPanel({
       <div className="pediatric-growth-header">
         <div>
           <h3 id="pediatric-development-title" tabIndex={-1}>
-            <ClipboardText size={16} aria-hidden="true" /> Niño Sano:
-            neurodesarrollo y tamizajes
+            <ClipboardText size={16} aria-hidden="true" /> Niño Sano: neurodesarrollo y tamizajes
           </h3>
           <p className="muted">
-            Etapa contextual: <strong>{stage.stageLabel}</strong> ·{" "}
-            {stage.focus}
+            Etapa contextual: <strong>{stage.stageLabel}</strong> · {stage.focus}
           </p>
         </div>
+        {writable && (
+          <div className="group">
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() => {
+                setDevError(null);
+                setDevModalOpen(true);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Neurodesarrollo
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() => {
+                setScrError(null);
+                setScrModalOpen(true);
+              }}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Tamizaje
+            </button>
+          </div>
+        )}
       </div>
 
       <p className="notice" role="status">
         <Info size={14} aria-hidden="true" />
-        <span>
-          Tamizajes sugeridos para esta etapa: {stage.recommendedScreenings}
-        </span>
+        <span>Tamizajes sugeridos para esta etapa: {stage.recommendedScreenings}</span>
       </p>
 
       {error && (
@@ -381,327 +434,21 @@ export default function ClinicalPediatricDevelopmentPanel({
       )}
 
       {writable && (
-        <div className="pediatric-forms-stack">
-          {activeEncounters.length > 0 && (
-            <div className="field">
-              <label htmlFor="ped-dev-encounter">Atención vinculada (opcional)</label>
-              <Select
-                id="ped-dev-encounter"
-                value={selectedEncounterId}
-                onChange={(e) => setSelectedEncounterId(e.target.value)}
-              >
-                <option value="">Sin atención asociada</option>
-                {activeEncounters.map((row) => {
-                  const s = row.provisional?.state ?? row.accepted?.state;
-                  if (!s) return null;
-                  return (
-                    <option key={s.encounterId} value={s.encounterId}>
-                      {formatClinicalKnownDate(s.occurredAt, zone)} · {s.reason || "Atención"}
-                    </option>
-                  );
-                })}
-              </Select>
-            </div>
-          )}
-
-          <ClinicalPediatricVpcdPanel
-            patientId={patientId}
-            ageDays={ageDays}
-            onInsertSummary={(text) =>
-              setSummaryNotes((prev) =>
-                (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, 2000),
-              )
-            }
-          />
-
-          <form onSubmit={(e) => void handleSaveDevelopment(e)} noValidate>
-            <fieldset className="specialty-modules-group">
-              <legend>Evaluación de neurodesarrollo (4 esferas)</legend>
-
-              <div className="pediatric-form-grid">
-                <div className="field">
-                  <label htmlFor="ped-dev-age-months">Edad (meses)</label>
-                  <input
-                    id="ped-dev-age-months"
-                    type="number"
-                    min={0}
-                    max={240}
-                    className="tabular-nums"
-                    value={ageMonthsText}
-                    aria-invalid={devError ? true : undefined}
-                    aria-describedby={devError ? "ped-dev-error" : undefined}
-                    onChange={(e) => {
-                      ageMonthsTouchedRef.current = true;
-                      setAgeMonthsText(e.target.value);
-                      if (devError) setDevError(null);
-                    }}
-                  />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="ped-dev-gross">Motor grueso</label>
-                  <Select
-                    id="ped-dev-gross"
-                    value={grossMotor}
-                    onChange={(e) =>
-                      setGrossMotor(e.target.value as SphereStatus)
-                    }
-                  >
-                    {(Object.keys(SPHERE_STATUS_LABELS) as SphereStatus[]).map(
-                      (k) => (
-                        <option key={k} value={k}>
-                          {SPHERE_STATUS_LABELS[k]}
-                        </option>
-                      ),
-                    )}
-                  </Select>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="ped-dev-fine">Motor fino</label>
-                  <Select
-                    id="ped-dev-fine"
-                    value={fineMotor}
-                    onChange={(e) =>
-                      setFineMotor(e.target.value as SphereStatus)
-                    }
-                  >
-                    {(Object.keys(SPHERE_STATUS_LABELS) as SphereStatus[]).map(
-                      (k) => (
-                        <option key={k} value={k}>
-                          {SPHERE_STATUS_LABELS[k]}
-                        </option>
-                      ),
-                    )}
-                  </Select>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="ped-dev-lang">Lenguaje y audición</label>
-                  <Select
-                    id="ped-dev-lang"
-                    value={languageHearing}
-                    onChange={(e) =>
-                      setLanguageHearing(e.target.value as SphereStatus)
-                    }
-                  >
-                    {(Object.keys(SPHERE_STATUS_LABELS) as SphereStatus[]).map(
-                      (k) => (
-                        <option key={k} value={k}>
-                          {SPHERE_STATUS_LABELS[k]}
-                        </option>
-                      ),
-                    )}
-                  </Select>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="ped-dev-social">Social / adaptativo</label>
-                  <Select
-                    id="ped-dev-social"
-                    value={socialAdaptive}
-                    onChange={(e) =>
-                      setSocialAdaptive(e.target.value as SphereStatus)
-                    }
-                  >
-                    {(Object.keys(SPHERE_STATUS_LABELS) as SphereStatus[]).map(
-                      (k) => (
-                        <option key={k} value={k}>
-                          {SPHERE_STATUS_LABELS[k]}
-                        </option>
-                      ),
-                    )}
-                  </Select>
-                </div>
-              </div>
-
-              <label className="checkbox-field">
-                <input
-                  id="ped-dev-regression"
-                  type="checkbox"
-                  checked={regressionDetected}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setRegressionDetected(checked);
-                    if (!checked) setRegressionNotes("");
-                  }}
-                />
-                <span>Regresión de hitos detectada</span>
-              </label>
-
-              {regressionDetected && (
-                <>
-                  <p className="notice" role="status">
-                    <Warning size={14} aria-hidden="true" />
-                    <span>
-                      Bandera roja informativa: la regresión de hitos requiere evaluación clínica prioritaria (aviso no bloqueante).
-                    </span>
-                  </p>
-                  <div className="field">
-                    <label htmlFor="ped-dev-reg-notes">
-                      Notas de regresión
-                    </label>
-                    <input
-                      id="ped-dev-reg-notes"
-                      type="text"
-                      maxLength={1000}
-                      value={regressionNotes}
-                      onChange={(e) => setRegressionNotes(e.target.value)}
-                    />
-                  </div>
-                </>
-              )}
-
-              <div className="field">
-                <label htmlFor="ped-dev-summary">Observaciones</label>
-                <input
-                  id="ped-dev-summary"
-                  type="text"
-                  maxLength={2000}
-                  value={summaryNotes}
-                  onChange={(e) => setSummaryNotes(e.target.value)}
-                />
-              </div>
-
-              {devError && (
-                <p id="ped-dev-error" className="field-error small" role="alert">
-                  {devError}
-                </p>
-              )}
-
-              <div>
-                <button
-                  type="submit"
-                  className="btn btn--primary small-button"
-                  disabled={savingDev}
-                >
-                  {savingDev
-                    ? "Guardando..."
-                    : "Registrar evaluación de neurodesarrollo"}
-                </button>
-              </div>
-            </fieldset>
-          </form>
-
-          <form onSubmit={(e) => void handleSaveScreening(e)} noValidate>
-            <fieldset className="specialty-modules-group">
-              <legend>Tamizajes pediátricos puntuados</legend>
-
-              <div className="pediatric-form-grid">
-                <div className="field">
-                  <label htmlFor="ped-scr-instrument">Instrumento</label>
-                  <Select
-                    id="ped-scr-instrument"
-                    value={instrumentCode}
-                    onChange={(e) => {
-                      setInstrumentCode(
-                        e.target.value as ScreeningInstrumentCode,
-                      );
-                      if (scrError) setScrError(null);
-                    }}
-                  >
-                    {SCREENING_INSTRUMENTS.map((inst) => (
-                      <option key={inst.code} value={inst.code}>
-                        {inst.label}
-                      </option>
-                    ))}
-                  </Select>
-                  <small className="muted">
-                    {selectedInstrument.recommendedAge} ·{" "}
-                    {selectedInstrument.note}
-                  </small>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="ped-scr-score">
-                    Puntaje bruto
-                    {selectedInstrument.maxScore !== null
-                      ? ` (0–${selectedInstrument.maxScore})`
-                      : " (opcional)"}
-                  </label>
-                  <input
-                    id="ped-scr-score"
-                    type="text"
-                    inputMode="decimal"
-                    className="tabular-nums"
-                    value={rawScoreText}
-                    aria-invalid={scrError ? true : undefined}
-                    aria-describedby={scrError ? "ped-scr-error" : undefined}
-                    onChange={(e) => {
-                      setRawScoreText(e.target.value);
-                      if (scrError) setScrError(null);
-                    }}
-                  />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="ped-scr-risk">Resultado / banda</label>
-                  <Select
-                    id="ped-scr-risk"
-                    value={riskBand}
-                    onChange={(e) =>
-                      setRiskBand(e.target.value as ScreeningRiskBand)
-                    }
-                  >
-                    {(
-                      Object.keys(
-                        SCREENING_RISK_BAND_LABELS,
-                      ) as ScreeningRiskBand[]
-                    ).map((k) => (
-                      <option key={k} value={k}>
-                        {SCREENING_RISK_BAND_LABELS[k]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-
-              <div className="pediatric-form-grid">
-                <div className="field">
-                  <label htmlFor="ped-scr-summary">Resumen por dominio</label>
-                  <input
-                    id="ped-scr-summary"
-                    type="text"
-                    maxLength={1000}
-                    value={domainSummary}
-                    onChange={(e) => setDomainSummary(e.target.value)}
-                  />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="ped-scr-followup">Plan / seguimiento</label>
-                  <input
-                    id="ped-scr-followup"
-                    type="text"
-                    maxLength={1000}
-                    value={followUpNote}
-                    onChange={(e) => setFollowUpNote(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              {scrError && (
-                <p id="ped-scr-error" className="field-error small" role="alert">
-                  {scrError}
-                </p>
-              )}
-
-              <div>
-                <button
-                  type="submit"
-                  className="btn btn--primary small-button"
-                  disabled={savingScr}
-                >
-                  {savingScr ? "Guardando..." : "Registrar tamizaje"}
-                </button>
-              </div>
-            </fieldset>
-          </form>
-        </div>
+        <ClinicalPediatricVpcdPanel
+          patientId={patientId}
+          ageDays={ageDays}
+          onInsertSummary={(text) => {
+            setSummaryNotes((prev) =>
+              (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, 2000),
+            );
+            setDevError(null);
+            setDevModalOpen(true);
+          }}
+        />
       )}
 
       {loading ? (
-        <p className="muted">
+        <p className="muted" role="status">
           <CircleNotch size={14} className="spin" aria-hidden="true" /> Cargando evaluaciones de
           neurodesarrollo y tamizajes...
         </p>
@@ -747,24 +494,10 @@ export default function ClinicalPediatricDevelopmentPanel({
                         </td>
                         <td data-label="Esferas">
                           <div className="pediatric-sphere-grid">
-                            <span>
-                              MG: <SphereStatusBadge status={item.grossMotorStatus} />
-                            </span>
-                            <span>
-                              MF: <SphereStatusBadge status={item.fineMotorStatus} />
-                            </span>
-                            <span>
-                              LA:{" "}
-                              <SphereStatusBadge
-                                status={item.languageHearingStatus}
-                              />
-                            </span>
-                            <span>
-                              SA:{" "}
-                              <SphereStatusBadge
-                                status={item.socialAdaptiveStatus}
-                              />
-                            </span>
+                            <span>MG: <SphereStatusBadge status={item.grossMotorStatus} /></span>
+                            <span>MF: <SphereStatusBadge status={item.fineMotorStatus} /></span>
+                            <span>LA: <SphereStatusBadge status={item.languageHearingStatus} /></span>
+                            <span>SA: <SphereStatusBadge status={item.socialAdaptiveStatus} /></span>
                           </div>
                         </td>
                         <td data-label="Señales y notas">
@@ -776,12 +509,8 @@ export default function ClinicalPediatricDevelopmentPanel({
                                   <span>{item.redFlagSignal}</span>
                                 </p>
                               )}
-                              {item.regressionNotes && (
-                                <p className="small">{item.regressionNotes}</p>
-                              )}
-                              {item.summaryNotes && (
-                                <p className="small muted">{item.summaryNotes}</p>
-                              )}
+                              {item.regressionNotes && <p className="small">{item.regressionNotes}</p>}
+                              {item.summaryNotes && <p className="small muted">{item.summaryNotes}</p>}
                             </div>
                           ) : (
                             <span className="muted">—</span>
@@ -845,9 +574,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                   screenings.map((row) => {
                     const item = visibleClinical(row);
                     if (!item) return null;
-                    const inst = SCREENING_INSTRUMENTS.find(
-                      (i) => i.code === item.instrumentCode,
-                    );
+                    const inst = SCREENING_INSTRUMENTS.find((i) => i.code === item.instrumentCode);
                     const tone =
                       item.riskBand === "high" ||
                       item.riskBand === "medium" ||
@@ -859,12 +586,8 @@ export default function ClinicalPediatricDevelopmentPanel({
                         <th scope="row" className="tabular-nums">
                           {formatClinicalKnownDate(item.screenedAt, zone)}
                         </th>
-                        <td data-label="Instrumento">
-                          {inst?.label ?? item.instrumentCode}
-                        </td>
-                        <td className="tabular-nums" data-label="Puntaje">
-                          {item.rawScore ?? "—"}
-                        </td>
+                        <td data-label="Instrumento">{inst?.label ?? item.instrumentCode}</td>
+                        <td className="tabular-nums" data-label="Puntaje">{item.rawScore ?? "—"}</td>
                         <td data-label="Banda / resultado">
                           <span className="badge" data-tone={tone}>
                             {tone === "amber" ? (
@@ -878,12 +601,8 @@ export default function ClinicalPediatricDevelopmentPanel({
                         <td data-label="Seguimiento">
                           {item.domainSummary || item.followUpNote ? (
                             <div className="pediatric-cell-stack">
-                              {item.domainSummary && (
-                                <p className="small">{item.domainSummary}</p>
-                              )}
-                              {item.followUpNote && (
-                                <p className="small muted">{item.followUpNote}</p>
-                              )}
+                              {item.domainSummary && <p className="small">{item.domainSummary}</p>}
+                              {item.followUpNote && <p className="small muted">{item.followUpNote}</p>}
                             </div>
                           ) : (
                             <span className="muted">—</span>
@@ -917,6 +636,207 @@ export default function ClinicalPediatricDevelopmentPanel({
           </div>
         </>
       )}
+
+      <Modal
+        open={devModalOpen}
+        title="Registrar evaluación de neurodesarrollo"
+        onClose={() => { if (!savingDev) setDevModalOpen(false); }}
+        maxWidth={680}
+      >
+        <form className="clinical-editor-form" onSubmit={(e) => void handleSaveDevelopment(e)} noValidate>
+          {renderEncounterSelect("ped-dev-encounter")}
+          <fieldset className="specialty-modules-group">
+            <legend>Evaluación de neurodesarrollo (4 esferas)</legend>
+            <div className="pediatric-form-grid">
+              <div className="field">
+                <label htmlFor="ped-dev-age-months">Edad (meses)</label>
+                <input
+                  id="ped-dev-age-months"
+                  type="number"
+                  min={0}
+                  max={240}
+                  className="tabular-nums"
+                  value={ageMonthsText}
+                  aria-invalid={devError ? true : undefined}
+                  aria-describedby={devError ? "ped-dev-error" : undefined}
+                  onChange={(e) => {
+                    ageMonthsTouchedRef.current = true;
+                    setAgeMonthsText(e.target.value);
+                    if (devError) setDevError(null);
+                  }}
+                />
+              </div>
+              {([
+                ["ped-dev-gross", "Motor grueso", grossMotor, setGrossMotor],
+                ["ped-dev-fine", "Motor fino", fineMotor, setFineMotor],
+                ["ped-dev-lang", "Lenguaje y audición", languageHearing, setLanguageHearing],
+                ["ped-dev-social", "Social / adaptativo", socialAdaptive, setSocialAdaptive],
+              ] as const).map(([id, label, value, setter]) => (
+                <div key={id} className="field">
+                  <label htmlFor={id}>{label}</label>
+                  <Select id={id} value={value} onChange={(e) => setter(e.target.value as SphereStatus)}>
+                    {SPHERE_KEYS.map((k) => (
+                      <option key={k} value={k}>{SPHERE_STATUS_LABELS[k]}</option>
+                    ))}
+                  </Select>
+                </div>
+              ))}
+            </div>
+            <label className="checkbox-field">
+              <input
+                id="ped-dev-regression"
+                type="checkbox"
+                checked={regressionDetected}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setRegressionDetected(checked);
+                  if (!checked) setRegressionNotes("");
+                }}
+              />
+              <span>Regresión de hitos detectada</span>
+            </label>
+            {regressionDetected && (
+              <>
+                <p className="notice" role="status">
+                  <Warning size={14} aria-hidden="true" />
+                  <span>
+                    Bandera roja informativa: la regresión de hitos requiere evaluación clínica prioritaria (aviso no bloqueante).
+                  </span>
+                </p>
+                <div className="field">
+                  <label htmlFor="ped-dev-reg-notes">Notas de regresión</label>
+                  <input
+                    id="ped-dev-reg-notes"
+                    type="text"
+                    maxLength={1000}
+                    value={regressionNotes}
+                    onChange={(e) => setRegressionNotes(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+            <div className="field">
+              <label htmlFor="ped-dev-summary">Observaciones</label>
+              <input
+                id="ped-dev-summary"
+                type="text"
+                maxLength={2000}
+                value={summaryNotes}
+                onChange={(e) => setSummaryNotes(e.target.value)}
+              />
+            </div>
+            {devError && (
+              <p id="ped-dev-error" className="field-error small" role="alert">
+                {devError}
+              </p>
+            )}
+          </fieldset>
+          <div className="form-actions">
+            <button type="button" className="btn" disabled={savingDev} onClick={() => setDevModalOpen(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--primary" disabled={savingDev}>
+              {savingDev ? "Guardando..." : "Guardar evaluación"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={scrModalOpen}
+        title="Registrar tamizaje pediátrico"
+        onClose={() => { if (!savingScr) setScrModalOpen(false); }}
+        maxWidth={680}
+      >
+        <form className="clinical-editor-form" onSubmit={(e) => void handleSaveScreening(e)} noValidate>
+          {renderEncounterSelect("ped-scr-encounter")}
+          <fieldset className="specialty-modules-group">
+            <legend>Tamizajes pediátricos puntuados</legend>
+            <div className="pediatric-form-grid">
+              <div className="field">
+                <label htmlFor="ped-scr-instrument">Instrumento</label>
+                <Select
+                  id="ped-scr-instrument"
+                  value={instrumentCode}
+                  onChange={(e) => {
+                    setInstrumentCode(e.target.value as ScreeningInstrumentCode);
+                    if (scrError) setScrError(null);
+                  }}
+                >
+                  {SCREENING_INSTRUMENTS.map((inst) => (
+                    <option key={inst.code} value={inst.code}>{inst.label}</option>
+                  ))}
+                </Select>
+                <small className="muted">
+                  {selectedInstrument.recommendedAge} · {selectedInstrument.note}
+                </small>
+              </div>
+              <div className="field">
+                <label htmlFor="ped-scr-score">
+                  Puntaje bruto
+                  {selectedInstrument.maxScore !== null ? ` (0–${selectedInstrument.maxScore})` : " (opcional)"}
+                </label>
+                <input
+                  id="ped-scr-score"
+                  type="text"
+                  inputMode="decimal"
+                  className="tabular-nums"
+                  value={rawScoreText}
+                  aria-invalid={scrError ? true : undefined}
+                  aria-describedby={scrError ? "ped-scr-error" : undefined}
+                  onChange={(e) => {
+                    setRawScoreText(e.target.value);
+                    if (scrError) setScrError(null);
+                  }}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="ped-scr-risk">Resultado / banda</label>
+                <Select id="ped-scr-risk" value={riskBand} onChange={(e) => setRiskBand(e.target.value as ScreeningRiskBand)}>
+                  {RISK_BAND_KEYS.map((k) => (
+                    <option key={k} value={k}>{SCREENING_RISK_BAND_LABELS[k]}</option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+            <div className="pediatric-form-grid">
+              <div className="field">
+                <label htmlFor="ped-scr-summary">Resumen por dominio</label>
+                <input
+                  id="ped-scr-summary"
+                  type="text"
+                  maxLength={1000}
+                  value={domainSummary}
+                  onChange={(e) => setDomainSummary(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="ped-scr-followup">Plan / seguimiento</label>
+                <input
+                  id="ped-scr-followup"
+                  type="text"
+                  maxLength={1000}
+                  value={followUpNote}
+                  onChange={(e) => setFollowUpNote(e.target.value)}
+                />
+              </div>
+            </div>
+            {scrError && (
+              <p id="ped-scr-error" className="field-error small" role="alert">
+                {scrError}
+              </p>
+            )}
+          </fieldset>
+          <div className="form-actions">
+            <button type="button" className="btn" disabled={savingScr} onClick={() => setScrModalOpen(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--primary" disabled={savingScr}>
+              {savingScr ? "Guardando..." : "Guardar tamizaje"}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={Boolean(invalidateTarget)}
@@ -975,11 +895,7 @@ export default function ClinicalPediatricDevelopmentPanel({
             >
               Cancelar
             </button>
-            <button
-              type="submit"
-              className="btn btn--danger"
-              disabled={invalidatingId !== null}
-            >
+            <button type="submit" className="btn btn--danger" disabled={invalidatingId !== null}>
               {invalidatingId ? "Anulando..." : "Anular por error"}
             </button>
           </div>

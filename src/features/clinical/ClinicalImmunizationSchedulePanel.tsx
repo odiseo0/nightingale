@@ -3,7 +3,6 @@ import {
   CheckCircle,
   CircleNotch,
   Clock,
-  Info,
   Plus,
   Syringe,
   Warning,
@@ -23,7 +22,9 @@ import {
   type ImmunizationScheduleProfile,
   type ImmunizationSeriesStatus,
 } from "../../shared/api/clinical";
+import { civilToday } from "../appointments/presentation";
 import { isStrictCivilDate } from "../../shared/ui/format";
+import { shouldAcceptRemoteImmunizationSchedule } from "./pediatric-helpers";
 import { clinicalErrorMessage } from "./presentation";
 import { formatClinicalKnownDate } from "./record-helpers";
 import { encounterLinkFromRow } from "./visit-helpers";
@@ -89,11 +90,6 @@ function isAuthOrPermissionError(error: unknown): boolean {
   return false;
 }
 
-function localTodayIso(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
-
 function SeriesIcon({ kind }: { kind: "done" | "warn" | "wait" }) {
   if (kind === "done") return <CheckCircle size={14} aria-hidden="true" />;
   if (kind === "warn") return <Warning size={14} aria-hidden="true" />;
@@ -111,10 +107,13 @@ export default function ClinicalImmunizationSchedulePanel({
   onChanged,
 }: Props) {
   const formId = useId();
+  const todayIso = civilToday(zone);
   const [scheduleProfile, setScheduleProfile] =
     useState<ImmunizationScheduleProfile>("ve_pai_svpp");
   const [loading, setLoading] = useState(true);
-  const [offlineFallback, setOfflineFallback] = useState(false);
+  const [filterMode, setFilterMode] = useState<"pending" | "all">("pending");
+  const filterTouchedRef = useRef(false);
+  const prevPatientIdRef = useRef(patientId);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] =
     useState<ImmunizationScheduleEvaluationResponse | null>(null);
@@ -123,7 +122,7 @@ export default function ClinicalImmunizationSchedulePanel({
   const [activeSeries, setActiveSeries] = useState<AntigenSeriesEvaluation | null>(null);
   const [vaccineName, setVaccineName] = useState("");
   const [cvxCode, setCvxCode] = useState("");
-  const [occurrenceDate, setOccurrenceDate] = useState(localTodayIso());
+  const [occurrenceDate, setOccurrenceDate] = useState(() => civilToday(zone));
   const [fundingSource, setFundingSource] = useState<"public" | "private" | "unknown">("public");
   const [recordKind, setRecordKind] = useState<"reported" | "administered_here">("reported");
   const [encounterId, setEncounterId] = useState("");
@@ -146,13 +145,47 @@ export default function ClinicalImmunizationSchedulePanel({
 
   const loadSchedule = useCallback(async () => {
     const gen = ++generationRef.current;
-    setLoading(true);
+    const switchedPatient = prevPatientIdRef.current !== patientId;
+    prevPatientIdRef.current = patientId;
     setError(null);
-    setOfflineFallback(false);
+    if (switchedPatient) {
+      setData(null);
+      setLoading(true);
+    }
+    const applyFilterDefault = (res: ImmunizationScheduleEvaluationResponse) => {
+      if (!filterTouchedRef.current) {
+        const hasPending = res.series.some(
+          (item) => item.status !== "complete" && item.status !== "aged_out",
+        );
+        setFilterMode(hasPending ? "pending" : "all");
+      }
+    };
+    let localRes: ImmunizationScheduleEvaluationResponse | null = null;
+    try {
+      localRes = await evaluateLocalImmunizationSchedule(
+        patientId,
+        scheduleProfile,
+      );
+      if (gen !== generationRef.current) return;
+      setData(localRes);
+      applyFilterDefault(localRes);
+      setLoading(false);
+    } catch {
+      // Fallback to remote lookup when local data is unavailable.
+    }
+
+    if (!localRes) {
+      setLoading(true);
+    }
+
     try {
       const res = await evaluateImmunizationSchedule(patientId, scheduleProfile);
       if (gen !== generationRef.current) return;
-      setData(res);
+      if (shouldAcceptRemoteImmunizationSchedule(localRes, res)) {
+        setData(res);
+        applyFilterDefault(res);
+      }
+      setError(null);
     } catch (onlineErr: unknown) {
       if (gen !== generationRef.current) return;
       if (isAuthOrPermissionError(onlineErr)) {
@@ -160,16 +193,7 @@ export default function ClinicalImmunizationSchedulePanel({
         setError(clinicalErrorMessage(onlineErr));
         return;
       }
-      try {
-        const localRes = await evaluateLocalImmunizationSchedule(
-          patientId,
-          scheduleProfile,
-        );
-        if (gen !== generationRef.current) return;
-        setData(localRes);
-        setOfflineFallback(true);
-      } catch {
-        if (gen !== generationRef.current) return;
+      if (!localRes) {
         setData(null);
         setError(clinicalErrorMessage(onlineErr));
       }
@@ -188,6 +212,7 @@ export default function ClinicalImmunizationSchedulePanel({
   }, [loadSchedule]);
 
   useEffect(() => {
+    filterTouchedRef.current = false;
     setActiveSeries(null);
     setDoseError(null);
     setDoseNotice(null);
@@ -200,7 +225,7 @@ export default function ClinicalImmunizationSchedulePanel({
     setActiveSeries(item);
     setVaccineName(preset?.vaccineName ?? item.label);
     setCvxCode(preset?.cvxCode ?? "");
-    setOccurrenceDate(localTodayIso());
+    setOccurrenceDate(todayIso);
     setFundingSource(
       item.programTier === "pai_mpps"
         ? "public"
@@ -229,7 +254,6 @@ export default function ClinicalImmunizationSchedulePanel({
     if (!activeSeries || doseSaving) return;
     const cleanName = vaccineName.trim();
     const cleanDate = occurrenceDate.trim();
-    const todayIso = localTodayIso();
 
     if (!cleanName) {
       setDoseError("Indique el nombre de la vacuna.");
@@ -278,7 +302,7 @@ export default function ClinicalImmunizationSchedulePanel({
         capturedAtLocal: new Date().toISOString(),
       });
       setActiveSeries(null);
-      setDoseNotice(`Dosis de ${cleanName} registrada en local (pendiente de sincronización si está offline).`);
+      setDoseNotice(`Dosis de ${cleanName} registrada.`);
       await loadSchedule();
       await onChanged?.();
     } catch (err: unknown) {
@@ -292,6 +316,11 @@ export default function ClinicalImmunizationSchedulePanel({
     scheduleProfile === "ve_pai_svpp"
       ? "PAI Venezuela + SVPP (2026)"
       : "CDC CDSi (2026)";
+  const pendingSeries = (data?.series ?? []).filter(
+    (item) => item.status !== "complete" && item.status !== "aged_out",
+  );
+  const visibleSeries =
+    filterMode === "pending" ? pendingSeries : (data?.series ?? []);
 
   return (
     <section
@@ -305,12 +334,36 @@ export default function ClinicalImmunizationSchedulePanel({
             <Syringe size={16} aria-hidden="true" /> Esquema de vacunación ({profileLabel})
           </h3>
           <p className="muted">
-            {offlineFallback
-              ? "Evaluación local offline con reglas actualizadas (series Polio y Pentavalente separadas en VE, influenza anual móvil, sin reinicio y separación de vivas)."
-              : "Evaluación orientativa de dosis pendientes, cobertura por programa y alertas de farmacovigilancia."}
+            Evaluación orientativa de dosis pendientes y alertas de farmacovigilancia.
           </p>
         </div>
         <div className="group">
+          {data && (
+            <div className="clinical-filter" role="group" aria-label="Filtrar vacunas">
+              <button
+                type="button"
+                className="btn small-button"
+                aria-pressed={filterMode === "pending"}
+                onClick={() => {
+                  filterTouchedRef.current = true;
+                  setFilterMode("pending");
+                }}
+              >
+                Pendientes ({pendingSeries.length})
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                aria-pressed={filterMode === "all"}
+                onClick={() => {
+                  filterTouchedRef.current = true;
+                  setFilterMode("all");
+                }}
+              >
+                Todas ({data.series.length})
+              </button>
+            </div>
+          )}
           <label className="field">
             <span className="sr-only">Perfil del esquema de vacunación</span>
             <Select
@@ -324,12 +377,6 @@ export default function ClinicalImmunizationSchedulePanel({
               <option value="cdc_cdsi">CDC CDSi (2026)</option>
             </Select>
           </label>
-          {offlineFallback && (
-            <span className="badge" data-tone="neutral">
-              <Info size={14} aria-hidden="true" />
-              Evaluación local offline
-            </span>
-          )}
         </div>
       </div>
 
@@ -393,7 +440,14 @@ export default function ClinicalImmunizationSchedulePanel({
                 </tr>
               </thead>
               <tbody>
-                {data.series.map((item) => {
+                {visibleSeries.length === 0 ? (
+                  <tr>
+                    <td colSpan={canQuickRecord ? 6 : 5} className="muted">
+                      Sin dosis pendientes en este esquema.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleSeries.map((item) => {
                   const meta = SERIES_STATUS_META[item.status] ?? {
                     label: item.status || "Pendiente",
                     tone: "neutral" as const,
@@ -442,7 +496,7 @@ export default function ClinicalImmunizationSchedulePanel({
                       )}
                     </tr>
                   );
-                })}
+                }))}
               </tbody>
             </table>
           </div>
@@ -495,7 +549,7 @@ export default function ClinicalImmunizationSchedulePanel({
                   id={`${formId}-date`}
                   className="tabular-nums"
                   value={occurrenceDate}
-                  max={localTodayIso()}
+                  max={todayIso}
                   onChange={setOccurrenceDate}
                   required
                 />
@@ -607,7 +661,7 @@ export default function ClinicalImmunizationSchedulePanel({
               </div>
             </div>
 
-            <div className="modal-actions">
+            <div className="form-actions">
               <button
                 type="button"
                 className="btn"

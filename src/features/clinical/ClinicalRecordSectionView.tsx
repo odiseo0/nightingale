@@ -391,6 +391,7 @@ export function ClinicalRecordSectionView({
         patientName={patientName}
         identityLine={identityLine}
         birthDate={birthDate}
+        sexAtBirth={clinicalProfile?.sexAtBirth ?? null}
         zone={zone}
         canReadEncounters={canReadSection(permissions.encounters)}
         canWriteEncounters={

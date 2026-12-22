@@ -275,7 +275,7 @@ export default function ClinicalTemplateSettingsPage() {
           {originPatientId && (
             <Link
               className="btn small-button"
-              to={`/paciente/${originPatientId}/clinica?section=${encodeURIComponent(originSection)}`}
+              to={`/paciente/${originPatientId}/clinica?seccion=${encodeURIComponent(originSection)}`}
             >
               <ArrowLeft size={14} aria-hidden="true" />
               Volver a la ficha

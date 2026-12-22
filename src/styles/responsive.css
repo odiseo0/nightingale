@@ -739,11 +739,13 @@
   }
 
   .dental-tablist,
+  .pediatric-subtabs,
   .cd-tablist {
     scrollbar-width: none;
   }
 
   .dental-tablist::-webkit-scrollbar,
+  .pediatric-subtabs::-webkit-scrollbar,
   .cd-tablist::-webkit-scrollbar {
     display: none;
   }

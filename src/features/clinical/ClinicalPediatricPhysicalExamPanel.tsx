@@ -367,7 +367,7 @@ export default function ClinicalPediatricPhysicalExamPanel({
             <Stethoscope size={16} aria-hidden="true" /> Examen físico pediátrico estructurado
           </h3>
           <p className="muted">
-            Por seguridad clínica (R17), cada sistema inicia en «No examinado». Nunca se prellenan hallazgos normales.
+            Cada sistema inicia en «No examinado». Nunca se prellenan hallazgos normales.
           </p>
         </div>
         {canWrite && (
@@ -551,7 +551,7 @@ export default function ClinicalPediatricPhysicalExamPanel({
           )}
 
           <fieldset className="clinical-editor-group">
-            <legend>Evaluación por sistemas (default: «No examinado»)</legend>
+            <legend>Evaluación por sistemas (por defecto: «No examinado»)</legend>
             {SYSTEM_FIELDS.map(({ key, label }) => {
               const entry = draft.systems[key];
               const isUnexamined = entry.status === "not_examined";
@@ -744,8 +744,6 @@ export default function ClinicalPediatricPhysicalExamPanel({
               />
             </label>
           )}
-
-          <p className="small muted">Guardar confirma persistencia local, no aceptación remota.</p>
 
           {formError && (
             <p className="field-error small" role="alert">

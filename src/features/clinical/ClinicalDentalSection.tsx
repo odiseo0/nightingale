@@ -1,5 +1,6 @@
 import { KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Plus } from "@phosphor-icons/react";
+import { civilToday } from "../appointments/presentation";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
   getRemoteDentalFindingHistory,
@@ -65,14 +66,13 @@ interface Props {
   onChanged: () => Promise<void>;
 }
 
-function isPediatricPatient(birthDate: string | null | undefined): boolean {
-  if (!birthDate) return false;
-  const parsed = new Date(`${birthDate.slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return false;
-  const today = new Date();
-  let age = today.getFullYear() - parsed.getFullYear();
-  const m = today.getMonth() - parsed.getMonth();
-  if (m < 0 || (m === 0 && today.getDate() < parsed.getDate())) age -= 1;
+function isPediatricPatient(birthDate: string | null | undefined, todayIso: string): boolean {
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}/.test(birthDate)) return false;
+  const [by, bm, bd] = birthDate.slice(0, 10).split("-").map(Number);
+  const [ty, tm, td] = todayIso.slice(0, 10).split("-").map(Number);
+  if (!Number.isFinite(by) || !Number.isFinite(ty)) return false;
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) age -= 1;
   return age >= 0 && age < 18;
 }
 
@@ -175,7 +175,7 @@ export default function ClinicalDentalSection({
     setTreatmentModal(null);
     setInvalidateTarget(null);
     if (!selectedFindingId) {
-      if (pediatricDentistryActive && isPediatricPatient(patientBirthDate)) {
+      if (pediatricDentistryActive && isPediatricPatient(patientBirthDate, civilToday(zone))) {
         setDentition("mixed");
         setSelectedTooth(51);
         setFocusedTooth(51);
@@ -190,7 +190,7 @@ export default function ClinicalDentalSection({
 
   useEffect(() => {
     if (selectedFindingId || userTouchedDentitionRef.current) return;
-    if (pediatricDentistryActive && isPediatricPatient(patientBirthDate)) {
+    if (pediatricDentistryActive && isPediatricPatient(patientBirthDate, civilToday(zone))) {
       setDentition("mixed");
       setSelectedTooth(51);
       setFocusedTooth(51);
@@ -199,7 +199,7 @@ export default function ClinicalDentalSection({
       setSelectedTooth(11);
       setFocusedTooth(11);
     }
-  }, [pediatricDentistryActive, patientBirthDate, selectedFindingId]);
+  }, [pediatricDentistryActive, patientBirthDate, selectedFindingId, zone]);
 
   // Sync dentition & tooth when jumping from clinical history or overview to a specific findingId.
   useEffect(() => {
@@ -407,75 +407,75 @@ export default function ClinicalDentalSection({
         <h2 id="clinical-section-title" tabIndex={-1}>
           Odontología
         </h2>
-        <div
-          className="dental-tablist"
-          role="tablist"
-          aria-label="Submódulos de odontología"
-          onKeyDown={handleTabListKeyDown}
+      </div>
+      <div
+        className="dental-tablist"
+        role="tablist"
+        aria-label="Submódulos de odontología"
+        onKeyDown={handleTabListKeyDown}
+      >
+        <button
+          ref={tabOdontogramRef}
+          id="dental-tab-odontogram"
+          type="button"
+          role="tab"
+          className="dental-tab"
+          aria-selected={activeTab === "odontogram"}
+          tabIndex={activeTab === "odontogram" ? 0 : -1}
+          onClick={() => setActiveTab("odontogram")}
         >
+          Odontograma
+        </button>
+        <button
+          ref={tabPerioRef}
+          id="dental-tab-periodontogram"
+          type="button"
+          role="tab"
+          className="dental-tab"
+          aria-selected={activeTab === "periodontogram"}
+          tabIndex={activeTab === "periodontogram" ? 0 : -1}
+          onClick={() => setActiveTab("periodontogram")}
+        >
+          Periodontograma
+        </button>
+        <button
+          ref={tabSessionsRef}
+          id="dental-tab-sessions"
+          type="button"
+          role="tab"
+          className="dental-tab"
+          aria-selected={activeTab === "sessions"}
+          tabIndex={activeTab === "sessions" ? 0 : -1}
+          onClick={() => setActiveTab("sessions")}
+        >
+          Sesiones técnicas
+        </button>
+        <button
+          ref={tabLabRef}
+          id="dental-tab-lab"
+          type="button"
+          role="tab"
+          className="dental-tab"
+          aria-selected={activeTab === "lab"}
+          tabIndex={activeTab === "lab" ? 0 : -1}
+          onClick={() => setActiveTab("lab")}
+        >
+          Laboratorio
+        </button>
+        {showPediatricDentistryTab ? (
           <button
-            ref={tabOdontogramRef}
-            id="dental-tab-odontogram"
+            ref={tabPediatricRef}
+            id="dental-tab-pediatric"
             type="button"
             role="tab"
-            className="btn small-button"
-            aria-selected={activeTab === "odontogram"}
-            tabIndex={activeTab === "odontogram" ? 0 : -1}
-            onClick={() => setActiveTab("odontogram")}
+            className="dental-tab"
+            aria-selected={activeTab === "pediatric_dentistry"}
+            tabIndex={activeTab === "pediatric_dentistry" ? 0 : -1}
+            onClick={() => setActiveTab("pediatric_dentistry")}
           >
-            Odontograma
+            Odontopediatría
           </button>
-          <button
-            ref={tabPerioRef}
-            id="dental-tab-periodontogram"
-            type="button"
-            role="tab"
-            className="btn small-button"
-            aria-selected={activeTab === "periodontogram"}
-            tabIndex={activeTab === "periodontogram" ? 0 : -1}
-            onClick={() => setActiveTab("periodontogram")}
-          >
-            Periodontograma
-          </button>
-          <button
-            ref={tabSessionsRef}
-            id="dental-tab-sessions"
-            type="button"
-            role="tab"
-            className="btn small-button"
-            aria-selected={activeTab === "sessions"}
-            tabIndex={activeTab === "sessions" ? 0 : -1}
-            onClick={() => setActiveTab("sessions")}
-          >
-            Sesiones técnicas
-          </button>
-          <button
-            ref={tabLabRef}
-            id="dental-tab-lab"
-            type="button"
-            role="tab"
-            className="btn small-button"
-            aria-selected={activeTab === "lab"}
-            tabIndex={activeTab === "lab" ? 0 : -1}
-            onClick={() => setActiveTab("lab")}
-          >
-            Laboratorio
-          </button>
-          {showPediatricDentistryTab ? (
-            <button
-              ref={tabPediatricRef}
-              id="dental-tab-pediatric"
-              type="button"
-              role="tab"
-              className="btn small-button"
-              aria-selected={activeTab === "pediatric_dentistry"}
-              tabIndex={activeTab === "pediatric_dentistry" ? 0 : -1}
-              onClick={() => setActiveTab("pediatric_dentistry")}
-            >
-              Odontopediatría
-            </button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
 
       <ClinicalDentalSystemicBanner patientId={patientId} refreshSignal={rows.length} />

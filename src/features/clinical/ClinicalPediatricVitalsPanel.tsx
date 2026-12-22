@@ -16,7 +16,24 @@ import {
   type VitalBoundStatus,
 } from "../../shared/api/clinical";
 import { clinicalErrorMessage } from "./presentation";
+import { shouldAcceptRemotePediatricVitals } from "./pediatric-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
+
+function isAuthOrPermissionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { code?: unknown; status?: unknown };
+  if (record.status === 401 || record.status === 403) return true;
+  if (typeof record.code === "string") {
+    const c = record.code.toUpperCase();
+    return (
+      c === "PERMISSION_DENIED" ||
+      c === "ACCESS_DENIED" ||
+      c === "UNAUTHORIZED" ||
+      c === "FORBIDDEN"
+    );
+  }
+  return false;
+}
 
 interface Props {
   patientId: string;
@@ -62,29 +79,40 @@ export default function ClinicalPediatricVitalsPanel({
   zone,
 }: Props) {
   const [loading, setLoading] = useState(true);
-  const [offlineFallback, setOfflineFallback] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<PediatricVitalsResponse | null>(null);
   const generationRef = useRef(0);
 
   const loadVitals = useCallback(async () => {
     const gen = ++generationRef.current;
+    setData(null);
     setLoading(true);
     setError(null);
-    setOfflineFallback(false);
+    let localRes: PediatricVitalsResponse | null = null;
+    try {
+      localRes = await computeLocalPediatricVitals(patientId);
+      if (gen !== generationRef.current) return;
+      setData(localRes);
+      setLoading(false);
+    } catch {
+      // Fallback to remote lookup when local data is unavailable.
+    }
+
     try {
       const res = await getPediatricVitals(patientId);
       if (gen !== generationRef.current) return;
-      setData(res);
+      if (shouldAcceptRemotePediatricVitals(localRes, res)) {
+        setData(res);
+      }
+      setError(null);
     } catch (onlineErr: unknown) {
       if (gen !== generationRef.current) return;
-      try {
-        const localRes = await computeLocalPediatricVitals(patientId);
-        if (gen !== generationRef.current) return;
-        setData(localRes);
-        setOfflineFallback(true);
-      } catch {
-        if (gen !== generationRef.current) return;
+      if (isAuthOrPermissionError(onlineErr)) {
+        setData(null);
+        setError(clinicalErrorMessage(onlineErr));
+        return;
+      }
+      if (!localRes) {
         setData(null);
         setError(clinicalErrorMessage(onlineErr));
       }
@@ -124,9 +152,7 @@ export default function ClinicalPediatricVitalsPanel({
             Signos vitales y presión arterial pediátrica
           </h3>
           <p className="muted">
-            {offlineFallback
-              ? "Evaluación local offline con tablas AAP 2017 verificadas (SHA-256) y rangos orientativos por edad."
-              : "Rangos orientativos de FC/FR por edad y percentiles AAP 2017 de PA (3–17 años)."}
+            Rangos orientativos de FC/FR por edad y percentiles AAP 2017 de PA (3–17 años).
           </p>
         </div>
         {data && (

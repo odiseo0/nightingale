@@ -1,7 +1,7 @@
 # Task List: P-20261221-02-registration-wizard-desktop
 
 **Plan:** [plan.md](plan.md)
-**Updated:** 2026-12-21
+**Updated:** 2026-12-22
 
 ## T01: Importar contrato oficial `docs/contracts/api-v1/` y actualizar tests contractuales Rust
 
@@ -325,5 +325,5 @@
 
 ## C04: Aceptación final Escritorio y Móvil
 - [x] Compuerta automatizada completa en verde y verificación E2E documentada
-- [ ] Revisión visual interactiva en escritorio y móvil completada por el usuario
-- [ ] User review is complete
+- [x] Revisión visual interactiva en escritorio y móvil completada por el usuario
+- [x] User review is complete (2026-12-22)

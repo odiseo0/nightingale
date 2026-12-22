@@ -351,15 +351,15 @@ export default function ClinicalMeasurementsSection({
               ) : (
                 <CloudArrowDown size={14} aria-hidden="true" />
               )}
-              {remoteLoading ? "Consultando…" : "Consultar serie completa en línea"}
+              {remoteLoading ? "Cargando…" : "Cargar historial completo"}
             </button>
           </div>
 
-          <p className="small muted">
-            {remoteSeries !== null
-              ? `Serie en línea cargada (${remoteSeries.length} tomas).`
-              : "Cobertura actual local en este equipo."}
-          </p>
+          {remoteSeries !== null && (
+            <p className="small muted">
+              Historial completo cargado ({remoteSeries.length} tomas).
+            </p>
+          )}
 
           {remoteError && (
             <p className="notice" role="alert">
@@ -408,7 +408,6 @@ export default function ClinicalMeasurementsSection({
                     </div>
                     <svg
                       viewBox="0 0 600 172"
-                      preserveAspectRatio="none"
                       focusable="false"
                       role="img"
                       aria-label={`Gráfico de evolución de ${def.label}`}

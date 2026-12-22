@@ -5,6 +5,9 @@ import type {
   GrowthIndicator,
   GrowthPoint,
   GrowthReferenceBandPoint,
+  GrowthResponse,
+  ImmunizationScheduleEvaluationResponse,
+  PediatricVitalsResponse,
   ScreeningInstrumentCode,
   ScreeningRiskBand,
   SphereStatus,
@@ -637,19 +640,106 @@ export interface GrowthPlotPoint {
   yPct: number;
 }
 
-export interface GrowthChartGeometry {
-  minAge: number;
-  maxAge: number;
-  minVal: number;
-  maxVal: number;
-  plotted: GrowthPlotPoint[];
-  polyline: string;
+export type GrowthXAxisMode = "age_days" | "cm" | "pma_days";
+
+export function formatGrowthXAxisValue(x: number, mode: GrowthXAxisMode): string {
+  if (!Number.isFinite(x)) return "";
+  if (mode === "cm") {
+    return `${Number(x.toFixed(1))} cm`;
+  }
+  if (mode === "pma_days") {
+    return `${Math.round(x / 7)} sem`;
+  }
+  if (x < 60) {
+    return `${Math.round(x)} d`;
+  }
+  if (x < 730) {
+    const months = x / 30.4375;
+    return `${Number(months.toFixed(x < 365 ? 1 : 0)).toString().replace(/\.0$/, "")} m`;
+  }
+  const years = x / 365.25;
+  return `${Number(years.toFixed(1)).toString().replace(/\.0$/, "")} a`;
+}
+
+export function shouldAcceptRemoteGrowth(
+  local: GrowthResponse | null,
+  remote: GrowthResponse,
+): boolean {
+  if (!local) return true;
+  if (remote.points.length < local.points.length) return false;
+  const maxAt = (pts: GrowthPoint[]) =>
+    pts.reduce((acc, p) => (p.measuredAt > acc ? p.measuredAt : acc), "");
+  const localLatest = maxAt(local.points);
+  const remoteLatest = maxAt(remote.points);
+  if (localLatest && remoteLatest < localLatest) return false;
+  if (
+    remote.points.length === local.points.length &&
+    (remote.referenceBands?.length ?? 0) < (local.referenceBands?.length ?? 0)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function shouldAcceptRemoteImmunizationSchedule(
+  local: ImmunizationScheduleEvaluationResponse | null,
+  remote: ImmunizationScheduleEvaluationResponse,
+): boolean {
+  if (!local) return true;
+  if (remote.series.length === 0 && local.series.length > 0) return false;
+  const sumDoses = (res: ImmunizationScheduleEvaluationResponse) =>
+    res.series.reduce((acc, item) => acc + (item.validDosesRecorded ?? 0), 0);
+  return sumDoses(remote) >= sumDoses(local);
+}
+
+export function shouldAcceptRemotePediatricVitals(
+  local: PediatricVitalsResponse | null,
+  remote: PediatricVitalsResponse,
+): boolean {
+  if (!local) return true;
+  const stats = (res: PediatricVitalsResponse) => {
+    const entries = [res.heartRate, res.respiratoryRate, res.bloodPressure].filter(
+      (item): item is NonNullable<typeof item> => Boolean(item),
+    );
+    const maxAt = entries.reduce(
+      (acc, item) => (item.measuredAt > acc ? item.measuredAt : acc),
+      "",
+    );
+    return { count: entries.length, maxAt };
+  };
+  const l = stats(local);
+  const r = stats(remote);
+  if (r.count < l.count) return false;
+  if (l.maxAt && (!r.maxAt || r.maxAt < l.maxAt)) return false;
+  return true;
+}
+
+export function dedupeGrowthAxisTicks(
+  ticks: { value: number; x: number }[],
+  mode: GrowthXAxisMode,
+): { value: number; x: number; label: string }[] {
+  const out: { value: number; x: number; label: string }[] = [];
+  for (const tick of ticks) {
+    const label = formatGrowthXAxisValue(tick.value, mode);
+    if (out.length === 0 || out[out.length - 1].label !== label) {
+      out.push({ value: tick.value, x: tick.x, label });
+    }
+  }
+  return out;
 }
 
 export interface GrowthBandPolyline {
   key: "p3" | "p15" | "p50" | "p85" | "p97";
   label: string;
   points: string;
+  endX: number;
+  endY: number;
+  labelY: number;
+}
+
+export interface GrowthAxisTick {
+  value: number;
+  pos: number;
 }
 
 export interface GrowthChartGeometry {
@@ -660,6 +750,15 @@ export interface GrowthChartGeometry {
   plotted: GrowthPlotPoint[];
   polyline: string;
   bandLines: GrowthBandPolyline[];
+  viewBoxWidth: number;
+  viewBoxHeight: number;
+  plotLeft: number;
+  plotRight: number;
+  plotTop: number;
+  plotBottom: number;
+  yTicks: { value: number; y: number }[];
+  xTicks: { value: number; x: number }[];
+  corridors: { outerPolygon: string; innerPolygon: string } | null;
 }
 
 const BAND_KEYS: Array<{ key: GrowthBandPolyline["key"]; label: string }> = [
@@ -676,8 +775,8 @@ const BAND_KEYS: Array<{ key: GrowthBandPolyline["key"]; label: string }> = [
  */
 export function buildGrowthChartGeometry(
   points: GrowthPoint[],
-  width = 720,
-  height = 240,
+  width = 760,
+  height = 320,
   referenceBands: GrowthReferenceBandPoint[] = [],
 ): GrowthChartGeometry | null {
   const numeric = points
@@ -753,14 +852,14 @@ export function buildGrowthChartGeometry(
     maxVal = maxVal + pad;
   }
 
-  const left = 52;
-  const right = width - 24;
-  const top = 16;
-  const bottom = height - 32;
+  const plotLeft = 56;
+  const plotRight = width - 48;
+  const plotTop = 20;
+  const plotBottom = height - 40;
   const toX = (x: number) =>
-    left + ((x - minAge) / (maxAge - minAge)) * (right - left);
+    plotLeft + ((x - minAge) / (maxAge - minAge)) * (plotRight - plotLeft);
   const toY = (v: number) =>
-    bottom - ((v - minVal) / (maxVal - minVal)) * (bottom - top);
+    plotBottom - ((v - minVal) / (maxVal - minVal)) * (plotBottom - plotTop);
 
   const plotted = numeric.map(({ point, num, xNum }) => {
     const cx = toX(xNum);
@@ -780,16 +879,78 @@ export function buildGrowthChartGeometry(
 
   const bandLines: GrowthBandPolyline[] =
     parsedBands.length > 1
-      ? BAND_KEYS.map(({ key, label }) => ({
-          key,
-          label,
-          points: parsedBands
-            .map((b) => `${toX(b.x).toFixed(1)},${toY(b[key]).toFixed(1)}`)
-            .join(" "),
-        }))
+      ? (() => {
+          const last = parsedBands[parsedBands.length - 1];
+          const minGap = 13;
+          const minY = plotTop + 10;
+          const maxY = plotBottom - 2;
+          const raw = BAND_KEYS.map(({ key, label }) => ({
+            key,
+            label,
+            points: parsedBands
+              .map((b) => `${toX(b.x).toFixed(1)},${toY(b[key]).toFixed(1)}`)
+              .join(" "),
+            endX: toX(last.x),
+            endY: toY(last[key]),
+          }));
+          const labelYs = raw.map((item) => Math.max(minY, Math.min(maxY, item.endY)));
+          for (let i = 1; i < labelYs.length; i += 1) {
+            labelYs[i] = Math.max(labelYs[i], labelYs[i - 1] + minGap);
+          }
+          if (labelYs[labelYs.length - 1] > maxY) {
+            labelYs[labelYs.length - 1] = maxY;
+            for (let i = labelYs.length - 2; i >= 0; i -= 1) {
+              labelYs[i] = Math.max(minY, Math.min(labelYs[i], labelYs[i + 1] - minGap));
+            }
+          }
+          return raw.map((item, i) => ({ ...item, labelY: labelYs[i] }));
+        })()
       : [];
 
-  return { minAge, maxAge, minVal, maxVal, plotted, polyline, bandLines };
+  const corridors =
+    parsedBands.length > 1
+      ? {
+          outerPolygon: [
+            ...parsedBands.map((b) => `${toX(b.x).toFixed(1)},${toY(b.p97).toFixed(1)}`),
+            ...[...parsedBands].reverse().map((b) => `${toX(b.x).toFixed(1)},${toY(b.p3).toFixed(1)}`),
+          ].join(" "),
+          innerPolygon: [
+            ...parsedBands.map((b) => `${toX(b.x).toFixed(1)},${toY(b.p85).toFixed(1)}`),
+            ...[...parsedBands].reverse().map((b) => `${toX(b.x).toFixed(1)},${toY(b.p15).toFixed(1)}`),
+          ].join(" "),
+        }
+      : null;
+
+  const yTickCount = 4;
+  const yTicks = Array.from({ length: yTickCount + 1 }, (_, i) => {
+    const value = minVal + ((maxVal - minVal) * i) / yTickCount;
+    return { value: Number(value.toFixed(1)), y: toY(value) };
+  });
+
+  const xTickCount = 4;
+  const xTicks = Array.from({ length: xTickCount + 1 }, (_, i) => {
+    const value = minAge + ((maxAge - minAge) * i) / xTickCount;
+    return { value, x: toX(value) };
+  });
+
+  return {
+    minAge,
+    maxAge,
+    minVal,
+    maxVal,
+    plotted,
+    polyline,
+    bandLines,
+    viewBoxWidth: width,
+    viewBoxHeight: height,
+    plotLeft,
+    plotRight,
+    plotTop,
+    plotBottom,
+    yTicks,
+    xTicks,
+    corridors,
+  };
 }
 
 export const SPHERE_STATUS_LABELS: Record<SphereStatus, string> = {

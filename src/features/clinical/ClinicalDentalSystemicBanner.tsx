@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CaretDown, CaretUp, Info, ShieldCheck, WarningCircle } from "@phosphor-icons/react";
+import { CaretDown, CaretUp, Info, WarningCircle } from "@phosphor-icons/react";
 import {
   evaluateLocalDentalSystemicCrossCheck,
   type DentalSystemicCrossCheckResult,
@@ -70,14 +70,7 @@ export default function ClinicalDentalSystemicBanner({
   const missingCount = result.missingReadSections.length;
 
   if (alertCount === 0 && missingCount === 0) {
-    return (
-      <div className="notice small" role="status" aria-label="Cruce sistémico odontológico">
-        <ShieldCheck size={16} aria-hidden="true" />{" "}
-        <span>
-          Cruce sistémico local sin alertas activas en alergias, medicamentos, condiciones ni antecedentes.
-        </span>
-      </div>
-    );
+    return null;
   }
 
   return (

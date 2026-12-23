@@ -1,7 +1,7 @@
 import type { AccountScreen } from "../shared/api/account";
 import type { CoreStatus } from "../shared/api/identity";
 
-export type WorkArea = "agenda" | "pacientes" | "inventario" | "vademecum" | "configuracion" | null;
+export type WorkArea = "agenda" | "pacientes" | "facturacion" | "inventario" | "vademecum" | "configuracion" | null;
 
 export interface Breadcrumb {
   parent?: { label: string; to: string };
@@ -22,6 +22,7 @@ export interface IdentitySummary {
 export function activeWorkArea(pathname: string): WorkArea {
   if (/^\/(agenda|cita)(\/|$)/.test(pathname)) return "agenda";
   if (/^\/(pacientes|paciente)(\/|$)/.test(pathname)) return "pacientes";
+  if (/^\/facturacion(\/|$)/.test(pathname)) return "facturacion";
   if (/^\/inventario(\/|$)/.test(pathname)) return "inventario";
   if (/^\/vademecum(\/|$)/.test(pathname)) return "vademecum";
   if (/^\/configuracion(\/|$)/.test(pathname)) return "configuracion";
@@ -59,6 +60,7 @@ export function breadcrumbFor(pathname: string): Breadcrumb {
     return { parent: { label: "Inventario", to: "/inventario" }, current: "Detalle de artículo" };
   }
   if (/^\/inventario(\/|$)/.test(pathname)) return { current: "Inventario" };
+  if (/^\/facturacion(\/|$)/.test(pathname)) return { current: "Facturación" };
   if (/^\/vademecum\/monografia\//.test(pathname)) {
     return { parent: { label: "Vademecum", to: "/vademecum" }, current: "Monografía" };
   }

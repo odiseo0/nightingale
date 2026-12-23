@@ -40,6 +40,7 @@ interface Props {
   antecedents: EntityView<AntecedentState>[];
   immunizations: EntityView<ImmunizationState>[];
   appointments: AppointmentRow<AppointmentState>[];
+  informantLabels?: Record<string, string>;
   error: string | null;
   selectedId: string | null;
   onSelectId: (id: string | null) => void;
@@ -81,6 +82,7 @@ export default function ClinicalVisitsSection({
   antecedents,
   immunizations,
   appointments,
+  informantLabels,
   error,
   selectedId,
   onSelectId,
@@ -689,9 +691,29 @@ export default function ClinicalVisitsSection({
           ) : (
             (() => {
               const parsedIndications = parseEncounterIndications(selectedState.indications);
+              const kindLabel =
+                selectedState.encounterKind === "well_child"
+                  ? "Control de niño sano"
+                  : selectedState.encounterKind === "morbidity"
+                    ? "Morbilidad"
+                    : selectedState.encounterKind === "general"
+                      ? "General"
+                      : null;
               const fields = [
+                ["Tipo de atención", kindLabel],
+                [
+                  "Informante",
+                  selectedState.informantContactId
+                    ? informantLabels?.[selectedState.informantContactId] ?? "Contacto registrado"
+                    : null,
+                ],
                 ["Motivo", selectedState.reason],
                 ["Historia actual", selectedState.historyPresentIllness],
+                ["ICE — Ideas", selectedState.iceIdeas ?? null],
+                ["ICE — Preocupaciones", selectedState.iceConcerns ?? null],
+                ["ICE — Expectativas", selectedState.iceExpectations ?? null],
+                ["¿Por qué acude hoy?", selectedState.whyNowNote ?? null],
+                ["Resumen SOCRATES", selectedState.socratesSummary ?? null],
                 ["Hallazgos", selectedState.findings],
                 ["Valoración", selectedState.assessment],
                 ["Indicaciones", parsedIndications.generalIndications || null],

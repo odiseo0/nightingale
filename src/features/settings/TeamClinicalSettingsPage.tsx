@@ -23,6 +23,7 @@ import {
 } from "../clinical/presentation";
 import TeamInvitationsSection from "./TeamInvitationsSection";
 import TeamInventoryPermissionsSection from "./TeamInventoryPermissionsSection";
+import TeamBillingPermissionsSection from "./TeamBillingPermissionsSection";
 import Select from "../../components/primitives/Select";
 import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
 
@@ -486,6 +487,24 @@ export default function TeamClinicalSettingsPage() {
         userId={userId}
         version={version}
         onRefresh={loadTeam}
+        onNotice={(msg) => {
+          setError("");
+          setPendingOperationId(null);
+          setMessage(msg);
+        }}
+        onError={(msg, opId) => {
+          setMessage("");
+          setPendingOperationId(opId ?? null);
+          setError(msg);
+        }}
+      />
+
+      <TeamBillingPermissionsSection
+        role={role}
+        userId={userId}
+        version={version}
+        onRefresh={loadTeam}
+        onVersionSynced={(nextVersion) => setVersion(nextVersion)}
         onNotice={(msg) => {
           setError("");
           setPendingOperationId(null);

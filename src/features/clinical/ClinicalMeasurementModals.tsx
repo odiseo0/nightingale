@@ -69,7 +69,9 @@ export function ClinicalMeasurementEditorModal({
     .map((row) => ({ row, state: visibleClinical(row) }))
     .filter(
       (item): item is { row: EntityView<EncounterState>; state: EncounterState } =>
-        item.state !== null && item.state.recordStatus !== "entered-in-error",
+        item.state !== null &&
+        item.state.recordStatus !== "entered-in-error" &&
+        !item.state.isAdolescentConfidential,
     )
     .sort((a, b) => b.state.occurredAt.localeCompare(a.state.occurredAt));
 
@@ -114,7 +116,11 @@ export function ClinicalMeasurementEditorModal({
       return;
     }
 
-    const measuredIso = fromLocalDateTimeInput(measuredLocal, zone);
+    const origLocal = current ? toLocalDateTimeInput(current.measuredAt, zone) : "";
+    const measuredIso =
+      isEditing && current && measuredLocal === origLocal
+        ? current.measuredAt
+        : fromLocalDateTimeInput(measuredLocal, zone);
     if (!measuredIso || Date.parse(measuredIso) > Date.now()) {
       setError("Indica una fecha y hora de toma ya ocurrida.");
       return;
@@ -148,6 +154,10 @@ export function ClinicalMeasurementEditorModal({
         if (cleanMethod !== (current.method ?? null)) patch.method = cleanMethod;
         const cleanSite = bodySite.trim() || null;
         if (cleanSite !== (current.bodySite ?? null)) patch.bodySite = cleanSite;
+        if (Object.keys(patch).length <= 1) {
+          setError("Cambia al menos un dato de la medición antes de guardar.");
+          return;
+        }
 
         await correctMeasurement(current.measurementId, base, patch);
         onClose();

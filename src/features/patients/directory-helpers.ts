@@ -113,9 +113,9 @@ export type PediatricAgeStage =
   | "unknown";
 
 export const PEDIATRIC_AGE_STAGE_LABELS: Record<PediatricAgeStage, string> = {
-  neonate: "Neonato (<28 d)",
+  neonate: "Neonato (0–27 d)",
   infant: "Lactante menor (1–11 m)",
-  toddler: "Lactante mayor (1–2 a)",
+  toddler: "Lactante mayor (12–23 m)",
   preschool: "Preescolar (2–5 a)",
   school: "Escolar (6–11 a)",
   adolescent: "Adolescente (12–17 a)",

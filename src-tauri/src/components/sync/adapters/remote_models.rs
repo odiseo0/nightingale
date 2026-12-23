@@ -779,6 +779,70 @@ pub struct ClinicalDocumentResponse {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceOfferPriceResponse {
+    pub account_id: ProjectionId,
+    pub professional_id: ProjectionId,
+    pub service_id: ProjectionId,
+    pub amount: String,
+    pub currency: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub created_at: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub updated_at: Option<String>,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillingBalanceView {
+    pub paid: String,
+    pub outstanding: String,
+    pub state: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillingChargeResponse {
+    pub charge_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(default)]
+    pub appointment_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub encounter_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub service_id: Option<ProjectionId>,
+    pub description: String,
+    pub amount: String,
+    pub currency: String,
+    pub price_source: String,
+    pub status: String,
+    pub balance: BillingBalanceView,
+    #[serde(default)]
+    pub issued_at: Option<String>,
+    #[serde(default)]
+    pub cancelled_at: Option<String>,
+    pub created_at: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillingPaymentProjection {
+    pub payment_id: ProjectionId,
+    pub charge_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    pub origin: String,
+    pub amount: String,
+    pub currency: String,
+    pub status: String,
+    pub paid_on: String,
+    pub registered_by: ProjectionId,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "entityType", content = "state", rename_all = "snake_case")]
 pub enum RemoteState {
     Account(AccountResponse),
@@ -835,6 +899,9 @@ pub enum RemoteState {
     InventoryBatch(InventoryBatchResponse),
     InventoryMovement(InventoryMovementResponse),
     InventoryRestockOrder(RestockOrderResponse),
+    ServiceOfferPrice(ServiceOfferPriceResponse),
+    BillingCharge(Box<BillingChargeResponse>),
+    BillingPayment(BillingPaymentProjection),
 }
 
 impl RemoteState {
@@ -894,6 +961,9 @@ impl RemoteState {
             Self::InventoryBatch(state) => state.version,
             Self::InventoryMovement(_) => 1,
             Self::InventoryRestockOrder(state) => state.version,
+            Self::ServiceOfferPrice(state) => state.version,
+            Self::BillingCharge(state) => state.version,
+            Self::BillingPayment(state) => state.version,
         }
     }
 
@@ -961,6 +1031,11 @@ impl RemoteState {
             Self::InventoryBatch(state) => serde_json::json!(state.id),
             Self::InventoryMovement(state) => serde_json::json!(state.id),
             Self::InventoryRestockOrder(state) => serde_json::json!(state.id),
+            Self::ServiceOfferPrice(state) => {
+                serde_json::json!({"professionalId": state.professional_id, "serviceId": state.service_id})
+            }
+            Self::BillingCharge(state) => serde_json::json!(state.charge_id),
+            Self::BillingPayment(state) => serde_json::json!(state.payment_id),
         }
     }
 }

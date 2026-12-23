@@ -1,0 +1,302 @@
+/* ---- Facturación de pacientes ---- */
+
+.billing-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.billing-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  font-size: var(--type-small);
+  line-height: 1.67;
+}
+
+.billing-notice > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.billing-notice--error {
+  border-color: var(--color-status-red);
+  color: var(--color-status-red);
+  background: var(--color-surface-elevated);
+}
+
+.billing-notice--warn {
+  border-color: var(--color-status-amber);
+  color: var(--color-text-primary);
+  background: var(--color-surface-elevated);
+}
+
+.billing-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 0;
+}
+
+.billing-tab {
+  appearance: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 10px 14px;
+  min-block-size: 44px;
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.billing-tab:hover {
+  color: var(--color-text-primary);
+}
+
+.billing-tab[aria-selected="true"] {
+  color: var(--color-accent);
+  border-bottom-color: var(--color-accent);
+  font-weight: 600;
+}
+
+.billing-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.billing-metrics-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+
+.billing-currency-panel {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.billing-currency-panel h2,
+.billing-currency-panel h3 {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.billing-kpi-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+}
+
+.billing-kpi-row:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.billing-kpi-label {
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+}
+
+.billing-kpi-value {
+  font-size: var(--type-mid);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+.billing-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+}
+
+.billing-kpi-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.billing-basis-note {
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+  line-height: 1.67;
+  max-width: 65ch;
+}
+
+.billing-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+}
+
+.billing-compare-box {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.billing-compare-box h3 {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.billing-kv {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--type-small);
+}
+
+.billing-kv dt {
+  color: var(--color-text-secondary);
+}
+
+.billing-kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  text-align: right;
+}
+
+.billing-preview-frame {
+  width: 100%;
+  height: 440px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+}
+
+.billing-preview-image {
+  max-width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-elevated);
+}
+
+.billing-secret-box {
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-secondary);
+  word-break: break-all;
+  user-select: all;
+  font-size: var(--type-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.billing-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+}
+
+.billing-checkbox-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 8px;
+}
+
+.billing-checkbox-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--type-small);
+  color: var(--color-text-primary);
+}
+
+.billing-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.billing-history-item {
+  border-left: 2px solid var(--color-border);
+  padding: 4px 0 4px 12px;
+  font-size: var(--type-small);
+  color: var(--color-text-secondary);
+}
+
+.billing-history-item strong {
+  color: var(--color-text-primary);
+}
+
+.billing-section-title {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.billing-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.billing-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .billing-checkbox-item {
+    min-block-size: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

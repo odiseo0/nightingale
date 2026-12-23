@@ -218,6 +218,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatric_dentistry_enabled()?;
         let id = ids.new_id().to_string();
         let record = PediatricDentalPreventiveRecord {
             record_id: id.clone(),
@@ -244,13 +245,11 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
         validate_preventive_record(&record, chrono::DateTime::<chrono::Utc>::from(clock.now()))?;
-        let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(
-                Section::Encounters,
-                record.encounter_id.as_deref(),
-            )?
-            .into_iter()
-            .collect();
+        let depends_on = self.validate_linked_encounter(
+            &record.patient_id,
+            record.encounter_id.as_deref(),
+            false,
+        )?;
         let payload = json!({
             "patientId": record.patient_id,
             "encounterId": record.encounter_id,
@@ -295,6 +294,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatric_dentistry_enabled()?;
         let mut record = self.visible_preventive_record(record_id)?;
         if record.record_status == RecordStatus::EnteredInError {
             return Err(ClinicalError::new(
@@ -382,6 +382,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatric_dentistry_enabled()?;
         let mut record = self.visible_preventive_record(record_id)?;
         if record.record_status == RecordStatus::EnteredInError {
             return Err(ClinicalError::new(

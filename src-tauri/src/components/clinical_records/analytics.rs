@@ -123,6 +123,8 @@ pub struct GrowthResponseDto {
     #[serde(default)]
     pub velocity_g_per_day: Option<String>,
     #[serde(default)]
+    pub neonatology_module_active: Option<bool>,
+    #[serde(default)]
     pub signals: Vec<GrowthSignalDto>,
     #[serde(default)]
     pub reference_bands: Vec<GrowthReferenceBandPointDto>,
@@ -156,6 +158,8 @@ pub struct PediatricBpEvaluationDto {
     #[serde(default)]
     pub height_percentile_used: Option<String>,
     #[serde(default)]
+    pub height_percentile_reference: Option<String>,
+    #[serde(default)]
     pub p90_sbp: Option<String>,
     #[serde(default)]
     pub p90_dbp: Option<String>,
@@ -176,6 +180,8 @@ pub struct PediatricBpEvaluationDto {
     pub message: String,
     #[serde(default)]
     pub limit_explanation: Option<String>,
+    #[serde(default)]
+    pub reference_note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

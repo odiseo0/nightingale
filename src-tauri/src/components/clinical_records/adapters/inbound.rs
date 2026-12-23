@@ -457,10 +457,14 @@ pub fn clinical_evaluate_local_immunization_schedule(
     ClinicalError,
 > {
     with(&connection, |records| {
+        let tz = super::outbound::read_account_time_zone(records.connection, &records.access.context)
+            .ok()
+            .flatten();
+        let today = crate::shared_kernel::clock::civil_today_in_tz(tz.as_deref());
         super::super::immunization_rules::evaluate_local_immunization_schedule(
             records,
             &request.patient_id,
-            chrono::Utc::now().date_naive(),
+            today,
             request.schedule_profile.as_deref(),
         )
     })

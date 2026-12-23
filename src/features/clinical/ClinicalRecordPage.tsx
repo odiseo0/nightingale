@@ -138,6 +138,7 @@ export default function ClinicalRecordPage() {
     "well_child" | "morbidity"
   >("well_child");
   const [legalGuardianSummary, setLegalGuardianSummary] = useState<string | null>(null);
+  const [informantLabels, setInformantLabels] = useState<Record<string, string>>({});
   const loadGenRef = useRef(0);
 
   const resetAllPatientState = useCallback(() => {
@@ -183,6 +184,7 @@ export default function ClinicalRecordPage() {
     setPediatricVisitModalOpen(false);
     setPediatricVisitInitialKind("well_child");
     setLegalGuardianSummary(null);
+    setInformantLabels({});
   }, []);
 
   const loadClinicalRecord = useCallback(async () => {
@@ -212,6 +214,14 @@ export default function ClinicalRecordPage() {
       const activeGuardian = contactsRes
         .map((row) => visiblePatientOf(row))
         .find((rel) => rel?.relationship.status === "active" && rel.relationship.isResponsibleContact);
+      const nextInformants: Record<string, string> = {};
+      for (const row of contactsRes) {
+        const rel = visiblePatientOf(row);
+        if (!rel) continue;
+        const kindLbl = relationshipKindLabel[rel.relationship.relationshipKind] ?? rel.relationship.relationshipKind;
+        nextInformants[rel.relationship.contactPersonId] = `${rel.contactFullName} (${kindLbl})`;
+      }
+      setInformantLabels(nextInformants);
       setLegalGuardianSummary(
         activeGuardian
           ? `${activeGuardian.contactFullName} (${relationshipKindLabel[activeGuardian.relationship.relationshipKind] ?? activeGuardian.relationship.relationshipKind})`
@@ -301,17 +311,20 @@ export default function ClinicalRecordPage() {
       if (canReadSection(perms.encounters)) {
         try {
           const checkExtraPed = !isPediatricsModuleEnabled(accountModules) || !isAdolescentMedicineModuleEnabled(accountModules);
-          const [encRows, last, devRows, scrRows, adoRows] = await Promise.all([
+          const [encRows, last, devRows, scrRows, adoRows, peRows] = await Promise.all([
             api.listEncounters(patientId) as Promise<api.EntityView<api.EncounterState>[]>,
             api.getLastVisit(patientId) as Promise<api.LastVisitState>,
             checkExtraPed ? api.listPediatricDevelopment(patientId).catch(() => []) : Promise.resolve([]),
             checkExtraPed ? api.listPediatricScreenings(patientId).catch(() => []) : Promise.resolve([]),
             checkExtraPed ? api.listPediatricAdolescentAssessments(patientId).catch(() => []) : Promise.resolve([]),
+            checkExtraPed ? api.listPediatricPhysicalExams(patientId).catch(() => []) : Promise.resolve([]),
           ]);
           if (stale()) return;
           setEncounters(encRows);
           setLastVisit(last);
-          setHasExtraPediatricHistory(devRows.length > 0 || scrRows.length > 0 || adoRows.length > 0);
+          setHasExtraPediatricHistory(
+            devRows.length > 0 || scrRows.length > 0 || adoRows.length > 0 || peRows.length > 0,
+          );
         } catch (err: unknown) {
           if (stale()) return;
           nextErrors.encounters = clinicalErrorMessage(err);
@@ -496,7 +509,7 @@ export default function ClinicalRecordPage() {
 
   const pediatricsModuleActive = isPediatricsModuleEnabled(enabledSpecialtyModules);
   const adolescentModuleActive = isAdolescentMedicineModuleEnabled(enabledSpecialtyModules);
-  const canMarkConfidential = role === "owner" && (pediatricsModuleActive || adolescentModuleActive);
+  const canMarkConfidential = role === "owner" && adolescentModuleActive;
   const dentistryModuleActive = isDentistryModuleEnabled(enabledSpecialtyModules);
   const pediatricDentistryActive = isPediatricDentistryComposed(enabledSpecialtyModules);
   const hasPediatricHistory = findPediatricEncounters(encounters).length > 0 || hasExtraPediatricHistory;
@@ -516,6 +529,7 @@ export default function ClinicalRecordPage() {
     rawCreate === "prescription" ||
     rawCreate === "diagnostic_order" ||
     rawCreate === "parent_guidance" ||
+    rawCreate === "vaccination_certificate" ||
     rawCreate === "informed_consent"
       ? rawCreate
       : null;
@@ -812,6 +826,7 @@ export default function ClinicalRecordPage() {
               identityLine={identityLine}
               birthDate={birthDate}
               zone={zone}
+              locationCountry={accountInfo?.locationCountry ?? null}
               role={role}
               permissions={permissions}
               clinicalDocumentPermissions={clinicalDocumentPermissions}
@@ -849,6 +864,7 @@ export default function ClinicalRecordPage() {
               dentistryModuleActive={dentistryModuleActive}
               pediatricDentistryActive={pediatricDentistryActive}
               hasPediatricHistory={hasPediatricHistory}
+              informantLabels={informantLabels}
               onSelectSection={selectSection}
               onSelectRecordInCurrentSection={selectRecordInCurrentSection}
               onClearCreateIntent={clearCreateIntent}
@@ -893,6 +909,7 @@ export default function ClinicalRecordPage() {
             zone={zone}
             canReadAllergies={canReadSection(permissions.allergies)}
             canMarkConfidential={canMarkConfidential}
+            pediatricsModuleActive={pediatricsModuleActive}
             allergies={allergies}
             appointments={appointments}
             editingRow={editingEncounterRow}

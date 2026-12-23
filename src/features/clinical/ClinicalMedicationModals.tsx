@@ -68,7 +68,9 @@ export function DeclaredMedicationEditorModal({
     .map((row) => visibleClinical(row))
     .filter(
       (enc): enc is EncounterState =>
-        enc !== null && enc.recordStatus !== "entered-in-error",
+        enc !== null &&
+        enc.recordStatus !== "entered-in-error" &&
+        !enc.isAdolescentConfidential,
     )
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 

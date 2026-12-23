@@ -109,12 +109,15 @@ export default function ClinicalPediatricDentistryPanel({
   const invalidateReasonRef = useRef<HTMLTextAreaElement>(null);
   const cancelInvalidateBtnRef = useRef<HTMLButtonElement>(null);
 
+  const prevPatientRef = useRef(patientId);
   useEffect(() => {
+    prevPatientRef.current = patientId;
     setWeightOverride("");
     setCartridgeVolume("1.8");
     setCeiling(null);
     setCeilingError(null);
     setRows([]);
+    setShowInvalidated(false);
     setError(null);
     setStatusFeedback(null);
     setEditorOpen(false);
@@ -126,12 +129,13 @@ export default function ClinicalPediatricDentistryPanel({
 
   const loadCeiling = useCallback(async () => {
     const targetPatient = patientId;
+    const isFreshSwitch = prevPatientRef.current !== targetPatient;
     const gen = ++ceilingGenRef.current;
     setCeilingError(null);
     try {
       const res = await evaluateLocalDentalAnestheticCeiling(targetPatient, {
-        weightKgOverride: weightOverride.trim() || null,
-        cartridgeVolumeMl: cartridgeVolume.trim() || "1.8",
+        weightKgOverride: isFreshSwitch ? null : weightOverride.trim() || null,
+        cartridgeVolumeMl: isFreshSwitch ? "1.8" : cartridgeVolume.trim() || "1.8",
       });
       if (gen !== ceilingGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setCeiling(res);

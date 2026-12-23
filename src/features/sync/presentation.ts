@@ -33,6 +33,13 @@ export const actionLabel: Record<string, string> = {
   CreateContactPerson: "Registrar contacto",
   CreatePatientContactRelationship: "Vincular responsable",
   SetServicePrice: "Actualizar precio de servicio",
+  SetServiceOfferPrice: "Actualizar precio de oferta",
+  RemoveServiceOfferPrice: "Quitar precio de oferta",
+  CreatePatientCharge: "Crear borrador de cargo",
+  UpdatePatientCharge: "Editar borrador de cargo",
+  IssuePatientCharge: "Emitir cargo",
+  CancelPatientCharge: "Cancelar cargo",
+  SetMemberBillingPermissions: "Actualizar permisos de facturación",
   CreateInventoryLocation: "Crear ubicación de inventario",
   UpdateInventoryLocation: "Editar ubicación de inventario",
   SetInventoryLocationStatus: "Cambiar estado de ubicación",
@@ -64,7 +71,10 @@ export const entityLabel: Record<string, string> = {
   patient_contact_relationship: "Vínculo",
   service: "Servicio",
   service_price: "Precio de servicio",
+  service_offer_price: "Precio de oferta",
   service_offer: "Oferta",
+  billing_charge: "Cargo de paciente",
+  billing_payment: "Pago de paciente",
   schedule_rule: "Horario",
   inventory_item: "Artículo de inventario",
   inventory_location: "Ubicación de inventario",
@@ -85,6 +95,9 @@ export function needsIntervention(status: string): boolean {
  * ruta específica (la salida segura será su sección o Ayuda). No inventa
  * enlaces para entidades sin recorrido contratado. */
 export function reviewRoute(entityType: string, entityKey: unknown): string | null {
+  if (entityType === "service_offer_price" || entityType === "service_price") {
+    return "/configuracion/servicios";
+  }
   const key = typeof entityKey === "string" && entityKey !== ""
     ? entityKey
     : typeof entityKey === "object" && entityKey !== null
@@ -105,6 +118,9 @@ export function reviewRoute(entityType: string, entityKey: unknown): string | nu
     entityType === "inventory_batch"
   ) {
     return "/inventario";
+  }
+  if (entityType === "billing_charge" || entityType === "billing_payment") {
+    return "/facturacion";
   }
   return null;
 }

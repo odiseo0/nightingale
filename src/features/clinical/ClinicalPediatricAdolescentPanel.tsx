@@ -12,6 +12,7 @@ import {
   type EncounterState,
   type EntityView,
   type PediatricAdolescentAssessmentState,
+  type SexAtBirth,
 } from "../../shared/api/clinical";
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
@@ -20,6 +21,7 @@ import { validatePediatricAdolescentDraft } from "./pediatric-helpers";
 interface Props {
   patientId: string;
   zone: string;
+  sexAtBirth?: SexAtBirth | null;
   encounters: EntityView<EncounterState>[];
   role: string;
   canReadEncounters: boolean;
@@ -80,6 +82,7 @@ const EMPTY_HEADSSS = {
 export default function ClinicalPediatricAdolescentPanel({
   patientId,
   zone,
+  sexAtBirth = null,
   encounters,
   role,
   canReadEncounters,
@@ -97,11 +100,15 @@ export default function ClinicalPediatricAdolescentPanel({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] =
     useState<EntityView<PediatricAdolescentAssessmentState> | null>(null);
+  const [viewingRow, setViewingRow] =
+    useState<EntityView<PediatricAdolescentAssessmentState> | null>(null);
   const [invalidateRow, setInvalidateRow] =
     useState<EntityView<PediatricAdolescentAssessmentState> | null>(null);
   const [invalidateReason, setInvalidateReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const cancelInvalidateRef = useRef<HTMLButtonElement | null>(null);
 
   const [encounterId, setEncounterId] = useState("");
   const [isConfidential, setIsConfidential] = useState(isOwner);
@@ -121,9 +128,13 @@ export default function ClinicalPediatricAdolescentPanel({
     () =>
       encounters.filter((row) => {
         const s = visibleClinical(row);
-        return Boolean(s && s.recordStatus !== "entered-in-error");
+        return Boolean(
+          s &&
+            s.recordStatus !== "entered-in-error" &&
+            (!s.isAdolescentConfidential || isConfidential),
+        );
       }),
-    [encounters],
+    [encounters, isConfidential],
   );
 
   const loadRows = useCallback(async () => {
@@ -147,8 +158,10 @@ export default function ClinicalPediatricAdolescentPanel({
   }, [patientId, canReadEncounters]);
 
   useEffect(() => {
+    setRows([]);
     setModalOpen(false);
     setEditingRow(null);
+    setViewingRow(null);
     setInvalidateRow(null);
     setInvalidateReason("");
     setFormError(null);
@@ -215,7 +228,7 @@ export default function ClinicalPediatricAdolescentPanel({
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || busyRef.current) return;
     const check = validatePediatricAdolescentDraft({
       tannerBreastGenital,
       tannerPubicHair,
@@ -231,6 +244,7 @@ export default function ClinicalPediatricAdolescentPanel({
     }
     const cleanOpt = (v: string) => v.trim() || null;
 
+    busyRef.current = true;
     setSaving(true);
     setFormError(null);
     try {
@@ -278,13 +292,14 @@ export default function ClinicalPediatricAdolescentPanel({
     } catch (err: unknown) {
       setFormError(clinicalErrorMessage(err));
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   }
 
   async function handleInvalidate(event: FormEvent) {
     event.preventDefault();
-    if (!invalidateRow || saving) return;
+    if (!invalidateRow || saving || busyRef.current) return;
     const current = visibleClinical(invalidateRow);
     const base = baseOfClinical(invalidateRow);
     if (!current || !base) return;
@@ -292,6 +307,7 @@ export default function ClinicalPediatricAdolescentPanel({
       setFormError("Indique el motivo de anulación.");
       return;
     }
+    busyRef.current = true;
     setSaving(true);
     setFormError(null);
     try {
@@ -307,6 +323,7 @@ export default function ClinicalPediatricAdolescentPanel({
     } catch (err: unknown) {
       setFormError(clinicalErrorMessage(err));
     } finally {
+      busyRef.current = false;
       setSaving(false);
     }
   }
@@ -391,28 +408,39 @@ export default function ClinicalPediatricAdolescentPanel({
                       </>
                     )}
                   </div>
-                  {canCreate && (!item.isConfidential || isOwner) && (
+                  {(!item.isConfidential || isOwner) && (
                     <div className="group">
                       <button
                         type="button"
                         className="btn btn--subtle small-button"
-                        onClick={() => openEdit(row)}
+                        onClick={() => setViewingRow(row)}
                       >
-                        <PencilSimple size={14} aria-hidden="true" />
-                        Editar
+                        Ver detalle
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn--subtle small-button"
-                        onClick={() => {
-                          setFormError(null);
-                          setInvalidateReason("");
-                          setInvalidateRow(row);
-                        }}
-                      >
-                        <Trash size={14} aria-hidden="true" />
-                        Anular
-                      </button>
+                      {canCreate && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn--subtle small-button"
+                            onClick={() => openEdit(row)}
+                          >
+                            <PencilSimple size={14} aria-hidden="true" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--subtle small-button"
+                            onClick={() => {
+                              setFormError(null);
+                              setInvalidateReason("");
+                              setInvalidateRow(row);
+                            }}
+                          >
+                            <Trash size={14} aria-hidden="true" />
+                            Anular
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -463,7 +491,20 @@ export default function ClinicalPediatricAdolescentPanel({
                 type="checkbox"
                 checked={isOwner ? isConfidential : false}
                 disabled={!isOwner}
-                onChange={(e) => setIsConfidential(e.target.checked)}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setIsConfidential(next);
+                  if (
+                    !next &&
+                    encounterId &&
+                    encounters.some((r) => {
+                      const s = visibleClinical(r);
+                      return s?.encounterId === encounterId && s.isAdolescentConfidential;
+                    })
+                  ) {
+                    setEncounterId("");
+                  }
+                }}
               />
               <span>
                 <Lock size={14} aria-hidden="true" /> Registro confidencial (LOPNNA) — visible solo para el titular
@@ -502,7 +543,13 @@ export default function ClinicalPediatricAdolescentPanel({
             <legend>Estadios de Tanner (I–V)</legend>
             <div className="clinical-editor-grid">
               <div className="field">
-                <label htmlFor={`${formId}-tbg`}>Mamario / Genital</label>
+                <label htmlFor={`${formId}-tbg`}>
+                  {sexAtBirth === "female"
+                    ? "Estadio mamario (Tanner M)"
+                    : sexAtBirth === "male"
+                      ? "Estadio genital (Tanner G)"
+                      : "Mamario / Genital"}
+                </label>
                 <Select
                   id={`${formId}-tbg`}
                   value={tannerBreastGenital}
@@ -647,7 +694,7 @@ export default function ClinicalPediatricAdolescentPanel({
             </div>
           )}
 
-          <div className="modal-actions">
+          <div className="dialog-actions">
             <button
               type="button"
               className="btn"
@@ -666,6 +713,8 @@ export default function ClinicalPediatricAdolescentPanel({
       <Modal
         open={invalidateRow !== null}
         title="Anular evaluación adolescente"
+        alert
+        initialFocusRef={cancelInvalidateRef}
         onClose={() => {
           if (!saving) {
             setFormError(null);
@@ -674,7 +723,7 @@ export default function ClinicalPediatricAdolescentPanel({
         }}
         maxWidth={480}
       >
-        <form className="clinical-editor-form" onSubmit={(e) => void handleInvalidate(e)}>
+        <form className="clinical-editor-form" onSubmit={(e) => void handleInvalidate(e)} noValidate>
           {formError && (
             <p className="notice small" role="alert">
               <Warning size={14} aria-hidden="true" /> {formError}
@@ -691,8 +740,9 @@ export default function ClinicalPediatricAdolescentPanel({
               onChange={(e) => setInvalidateReason(e.target.value)}
             />
           </div>
-          <div className="modal-actions">
+          <div className="dialog-actions">
             <button
+              ref={cancelInvalidateRef}
               type="button"
               className="btn"
               disabled={saving}
@@ -708,6 +758,46 @@ export default function ClinicalPediatricAdolescentPanel({
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={viewingRow !== null}
+        title="Detalle de evaluación adolescente"
+        onClose={() => setViewingRow(null)}
+        maxWidth={680}
+      >
+        {viewingRow && (() => {
+          const s = visibleClinical(viewingRow);
+          if (!s) return null;
+          return (
+            <div className="fields">
+              <p className="small muted tabular-nums">
+                Fecha: {formatClinicalKnownDate(s.assessedAt, zone)}
+                {s.isConfidential ? " · Confidencial LOPNNA" : ""}
+              </p>
+              <dl className="clinical-entry-fields tabular-nums">
+                {s.tannerBreastGenital != null && <div><dt>Tanner M/G</dt><dd>{ROMAN_TANNER[s.tannerBreastGenital] ?? s.tannerBreastGenital}</dd></div>}
+                {s.tannerPubicHair != null && <div><dt>Vello púbico</dt><dd>{ROMAN_TANNER[s.tannerPubicHair] ?? s.tannerPubicHair}</dd></div>}
+                {s.tannerTesticularVolumeMl != null && <div><dt>Vol. testicular</dt><dd>{s.tannerTesticularVolumeMl} ml</dd></div>}
+                {s.thelarcheAgeYears != null && <div><dt>Telarquia</dt><dd>{s.thelarcheAgeYears} a</dd></div>}
+                {s.pubarcheAgeYears != null && <div><dt>Pubarquia</dt><dd>{s.pubarcheAgeYears} a</dd></div>}
+                {s.menarcheAgeYears != null && <div><dt>Menarquia</dt><dd>{s.menarcheAgeYears} a</dd></div>}
+                {s.lastMenstrualPeriodDate && <div><dt>FUM</dt><dd>{s.lastMenstrualPeriodDate}</dd></div>}
+                {s.menstrualCycleNotes && <div><dt>Ciclo menstrual</dt><dd>{s.menstrualCycleNotes}</dd></div>}
+              </dl>
+              <dl className="clinical-entry-fields">
+                {HEADSSS_FIELDS.map((f) => {
+                  const val = s[f.key];
+                  return val ? <div key={f.key}><dt>{f.label}</dt><dd>{val}</dd></div> : null;
+                })}
+              </dl>
+              {s.summaryNotes && <p className="small"><strong>Resumen:</strong> {s.summaryNotes}</p>}
+              <div className="dialog-actions">
+                <button type="button" className="btn" onClick={() => setViewingRow(null)}>Cerrar</button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </section>
   );

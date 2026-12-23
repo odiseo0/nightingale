@@ -248,11 +248,16 @@ export default function ClinicalPediatricVitalsPanel({
                 {data.bloodPressure.systolicMmhg ?? "—"} /{" "}
                 {data.bloodPressure.diastolicMmhg ?? "—"} mmHg
               </p>
-              {data.bloodPressure.mapMmhg && (
+              {(data.bloodPressure.mapMmhg || data.bloodPressure.hypotensionThresholdSbp) && (
                 <p className="muted tabular-nums">
-                  PAM calculada: {data.bloodPressure.mapMmhg} mmHg
+                  {data.bloodPressure.mapMmhg
+                    ? `PAM calculada: ${data.bloodPressure.mapMmhg} mmHg`
+                    : ""}
+                  {data.bloodPressure.mapMmhg && data.bloodPressure.hypotensionThresholdSbp
+                    ? " · "
+                    : ""}
                   {data.bloodPressure.hypotensionThresholdSbp
-                    ? ` · Umbral hipotensión PALS/OMS-OPS: <${data.bloodPressure.hypotensionThresholdSbp} mmHg PAS`
+                    ? `Umbral hipotensión PALS/OMS-OPS: <${data.bloodPressure.hypotensionThresholdSbp} mmHg PAS`
                     : ""}
                 </p>
               )}
@@ -272,10 +277,16 @@ export default function ClinicalPediatricVitalsPanel({
               )}
               {data.bloodPressure.p90Sbp && data.bloodPressure.p95Sbp && (
                 <p className="muted tabular-nums">
-                  Talla P{data.bloodPressure.heightPercentileUsed ?? "—"} · P90:{" "}
-                  {data.bloodPressure.p90Sbp}/{data.bloodPressure.p90Dbp} · P95:{" "}
+                  Talla P{data.bloodPressure.heightPercentileUsed ?? "—"}
+                  {data.bloodPressure.heightPercentileReference
+                    ? ` (${data.bloodPressure.heightPercentileReference === "who2007" ? "OMS 2007" : "OMS 2006"})`
+                    : ""}{" "}
+                  · P90: {data.bloodPressure.p90Sbp}/{data.bloodPressure.p90Dbp} · P95:{" "}
                   {data.bloodPressure.p95Sbp}/{data.bloodPressure.p95Dbp} mmHg
                 </p>
+              )}
+              {data.bloodPressure.referenceNote && (
+                <p className="muted small">{data.bloodPressure.referenceNote}</p>
               )}
               <p className="pediatric-vital-note">
                 {data.bloodPressure.message}

@@ -23,17 +23,42 @@ where
     let value: Option<Value> = Option::deserialize(deserializer)?;
     match value {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Number(n)) => n
-            .as_f64()
-            .ok_or_else(|| serde::de::Error::custom("número inválido"))
-            .map(Some),
-        Some(Value::String(s)) => s
-            .trim()
-            .parse::<f64>()
+        Some(Value::Number(n)) => {
+            let s = n.to_string();
+            parse_strict_decimal_4_2(&s)
+                .map(Some)
+                .map_err(serde::de::Error::custom)
+        }
+        Some(Value::String(s)) => parse_strict_decimal_4_2(&s)
             .map(Some)
-            .map_err(|_| serde::de::Error::custom("decimal inválido")),
+            .map_err(serde::de::Error::custom),
         Some(_) => Err(serde::de::Error::custom("tipo decimal inválido")),
     }
+}
+
+/// AUD-36: strict Decimal(4,2) — rejects scientific notation, '+', and >2 fractional digits.
+fn parse_strict_decimal_4_2(raw: &str) -> std::result::Result<f64, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || !trimmed.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    {
+        return Err("decimal inválido");
+    }
+    let mut parts = trimmed.split('.');
+    let int_part = parts.next().unwrap_or("");
+    let frac_part = parts.next();
+    if parts.next().is_some()
+        || int_part.is_empty()
+        || int_part.len() > 2
+        || frac_part.is_some_and(|f| f.is_empty() || f.len() > 2)
+    {
+        return Err("decimal fuera de precisión (4,2)");
+    }
+    let parsed: f64 = trimmed.parse().map_err(|_| "decimal inválido")?;
+    if !parsed.is_finite() {
+        return Err("decimal no finito");
+    }
+    Ok(parsed)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -149,7 +174,10 @@ fn validate_text_len(value: Option<&str>, max_len: usize) -> Result<()> {
 
 fn validate_age(value: Option<f64>, min: f64, max: f64) -> Result<()> {
     if let Some(v) = value
-        && (!v.is_finite() || v < min || v > max)
+        && (!v.is_finite()
+            || v < min
+            || v > max
+            || parse_strict_decimal_4_2(&v.to_string()).is_err())
     {
         return Err(ClinicalError::validation());
     }
@@ -169,9 +197,15 @@ fn validate_assessment(item: &PediatricAdolescentAssessment) -> Result<()> {
     {
         return Err(ClinicalError::validation());
     }
-    validate_age(item.thelarche_age_years, 4.0, 20.0)?;
-    validate_age(item.pubarche_age_years, 4.0, 20.0)?;
+    // AUD-29: precocious puberty allowed down to 1.0y; menarche cannot precede thelarche.
+    validate_age(item.thelarche_age_years, 1.0, 20.0)?;
+    validate_age(item.pubarche_age_years, 1.0, 20.0)?;
     validate_age(item.menarche_age_years, 7.0, 20.0)?;
+    if let (Some(thel), Some(men)) = (item.thelarche_age_years, item.menarche_age_years)
+        && men < thel
+    {
+        return Err(ClinicalError::validation());
+    }
     for text in [
         item.menstrual_cycle_notes.as_deref(),
         item.headsss_home.as_deref(),
@@ -317,10 +351,12 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
         validate_assessment(&item)?;
-        let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::Encounters, item.encounter_id.as_deref())?
-            .into_iter()
-            .collect();
+        self.validate_adolescent_chronology(&item, clock)?;
+        let depends_on = self.validate_linked_encounter(
+            &item.patient_id,
+            item.encounter_id.as_deref(),
+            item.is_confidential,
+        )?;
         self.mutate(
             Mutation {
                 section: Section::Encounters,
@@ -390,7 +426,24 @@ impl ClinicalRecords<'_> {
         } else if was_confidential || current.is_confidential {
             self.require_owner_role()?;
         }
+        // AUD-33: assistants cannot mutate even non-confidential adolescent assessments
+        // when adolescent_medicine submodule is disabled.
+        if self.access.role != AccessRole::Owner {
+            self.require_adolescent_medicine_enabled()?;
+        }
+        // D58/O5: block de-escalation true -> false while linked to a confidential encounter.
+        if was_confidential
+            && !current.is_confidential
+            && self.is_encounter_confidential(current.encounter_id.as_deref())
+        {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "no se puede quitar la confidencialidad mientras esté vinculada a una atención confidencial",
+            ));
+        }
         validate_assessment(&current)?;
+        // AUD-29: LMP cannot be future or pre-birth; puberty milestones <= patient age + 0.25y.
+        self.validate_adolescent_chronology(&current, clock)?;
         current.version = next_version(current.version, &Some(base.clone()))?;
         self.mutate(
             Mutation {
@@ -410,6 +463,66 @@ impl ClinicalRecords<'_> {
         )
     }
 
+    fn validate_adolescent_chronology(
+        &self,
+        current: &PediatricAdolescentAssessment,
+        clock: &impl Clock,
+    ) -> Result<()> {
+        let tz = super::adapters::outbound::read_account_time_zone(
+            self.connection,
+            &self.access.context,
+        )
+        .ok()
+        .flatten();
+        let now_rfc3339 = chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339();
+        let today = crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(
+            &now_rfc3339,
+            tz.as_deref(),
+        )
+        .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).date_naive());
+        let birth_date = self
+            .patient_reference(&current.patient_id)
+            .ok()
+            .and_then(|(bd, _)| bd)
+            .and_then(|s| chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok());
+        if let Some(lmp) = current
+            .last_menstrual_period_date
+            .as_ref()
+            .map(|d| d.as_str())
+        {
+            let today_s = today.to_string();
+            let prefix_len = lmp.len().min(today_s.len());
+            if lmp > &today_s[..prefix_len] {
+                return Err(ClinicalError::validation());
+            }
+            if let Some(bd) = birth_date {
+                let bd_s = bd.to_string();
+                let bd_prefix = lmp.len().min(bd_s.len());
+                if lmp < &bd_s[..bd_prefix] {
+                    return Err(ClinicalError::validation());
+                }
+            }
+        }
+        if let Some(bd) = birth_date
+            && today >= bd
+        {
+            let max_age_y = (today - bd).num_days() as f64 / 365.25 + 0.25;
+            for v in [
+                current.thelarche_age_years,
+                current.pubarche_age_years,
+                current.menarche_age_years,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if v > max_age_y {
+                    return Err(ClinicalError::validation());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn invalidate_pediatric_adolescent_assessment(
         &mut self,
         assessment_id: &str,
@@ -421,6 +534,9 @@ impl ClinicalRecords<'_> {
         let mut current = self.visible_adolescent(assessment_id)?;
         if current.is_confidential {
             self.require_owner_role()?;
+        }
+        if self.access.role != AccessRole::Owner {
+            self.require_adolescent_medicine_enabled()?;
         }
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());

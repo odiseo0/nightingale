@@ -997,6 +997,38 @@ impl ClinicalOnline<'_> {
         .await
     }
 
+    pub async fn pediatric_physical_exam_history(
+        &self,
+        patient: &str,
+        exam_id: &str,
+    ) -> APIResult<Value> {
+        self.get(
+            Section::Encounters,
+            format!(
+                "{}/pediatric-physical-exams/{}/history",
+                Self::id(patient)?,
+                Self::id(exam_id)?
+            ),
+        )
+        .await
+    }
+
+    pub async fn pediatric_adolescent_history(
+        &self,
+        patient: &str,
+        assessment_id: &str,
+    ) -> APIResult<Value> {
+        self.get(
+            Section::Encounters,
+            format!(
+                "{}/pediatric-adolescent/{}/history",
+                Self::id(patient)?,
+                Self::id(assessment_id)?
+            ),
+        )
+        .await
+    }
+
     pub async fn review_history(&self, section: Section, patient: &str) -> APIResult<Value> {
         let key = match section {
             Section::Conditions => "conditions",

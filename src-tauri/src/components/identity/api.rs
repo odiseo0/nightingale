@@ -1,5 +1,5 @@
 use super::domain::{
-    AccessRole, AccessStatus, ClinicalDocumentPermissions, ClinicalPermissions,
+    AccessRole, AccessStatus, BillingPermissions, ClinicalDocumentPermissions, ClinicalPermissions,
     InventoryPermissions,
 };
 use crate::platform::http::{APICode, APIFailure, APIResponse, APIResult, APITransport};
@@ -329,6 +329,8 @@ pub struct AccountAccessResponse {
     pub clinical_document_permissions: Option<ClinicalDocumentPermissions>,
     #[serde(default)]
     pub inventory_permissions: Option<InventoryPermissions>,
+    #[serde(default)]
+    pub billing_permissions: Option<BillingPermissions>,
 }
 
 pub struct IdentityAPI<'a>(pub &'a APITransport);

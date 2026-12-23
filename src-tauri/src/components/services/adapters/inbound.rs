@@ -88,6 +88,24 @@ pub struct SetServicePriceRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetServiceOfferPriceRequest {
+    pub professional_id: String,
+    pub service_id: String,
+    pub expected_version: i64,
+    pub amount: String,
+    pub currency: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RemoveServiceOfferPriceRequest {
+    pub professional_id: String,
+    pub service_id: String,
+    pub expected_version: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OfferServiceRequest {
     pub professional_id: String,
     pub service_id: String,
@@ -187,6 +205,34 @@ pub fn services_set_service_price(
             request.expected_version,
             ServicePriceAmount::parse(&request.amount)?,
             Currency::try_from(request.currency.as_str())?,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn services_set_service_offer_price(
+    connection: State<Mutex<Connection>>,
+    request: SetServiceOfferPriceRequest,
+) -> Result<LocalMutationResult> {
+    run(&mut *connection.lock().map_err(|_| locked())?, |cases| {
+        cases.set_service_offer_price(
+            OfferKey::new(request.professional_id, request.service_id)?,
+            request.expected_version,
+            ServicePriceAmount::parse(&request.amount)?,
+            Currency::try_from(request.currency.as_str())?,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn services_remove_service_offer_price(
+    connection: State<Mutex<Connection>>,
+    request: RemoveServiceOfferPriceRequest,
+) -> Result<LocalMutationResult> {
+    run(&mut *connection.lock().map_err(|_| locked())?, |cases| {
+        cases.remove_service_offer_price(
+            OfferKey::new(request.professional_id, request.service_id)?,
+            request.expected_version,
         )
     })
 }

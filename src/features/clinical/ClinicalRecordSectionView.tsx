@@ -30,6 +30,7 @@ interface ClinicalRecordSectionViewProps {
   identityLine: string;
   birthDate: string | null;
   zone: string;
+  locationCountry?: string | null;
   role: string;
   permissions: api.ClinicalPermissions;
   clinicalDocumentPermissions: api.ClinicalDocumentPermissions | null;
@@ -67,6 +68,7 @@ interface ClinicalRecordSectionViewProps {
   dentistryModuleActive: boolean;
   pediatricDentistryActive: boolean;
   hasPediatricHistory: boolean;
+  informantLabels?: Record<string, string>;
   onSelectSection: (section: ChartSectionId, recordId?: string, fromHistory?: boolean) => void;
   onSelectRecordInCurrentSection: (recordId: string | null, options?: { replace?: boolean }) => void;
   onClearCreateIntent: () => void;
@@ -84,6 +86,7 @@ export function ClinicalRecordSectionView({
   identityLine,
   birthDate,
   zone,
+  locationCountry = null,
   role,
   permissions,
   clinicalDocumentPermissions,
@@ -121,6 +124,7 @@ export function ClinicalRecordSectionView({
   dentistryModuleActive,
   pediatricDentistryActive,
   hasPediatricHistory,
+  informantLabels,
   onSelectSection,
   onSelectRecordInCurrentSection,
   onClearCreateIntent,
@@ -172,6 +176,7 @@ export function ClinicalRecordSectionView({
   if (activeSection === "history") {
     return (
       <ClinicalHistoryPanel
+        key={patientId}
         patientId={patientId}
         zone={zone}
         permissions={permissions}
@@ -229,6 +234,7 @@ export function ClinicalRecordSectionView({
         antecedents={antecedents}
         immunizations={immunizations}
         appointments={appointments}
+        informantLabels={informantLabels}
         error={sectionErrors[activeSection] ?? null}
         selectedId={selectedRecordId}
         onSelectId={onSelectRecordInCurrentSection}
@@ -338,11 +344,13 @@ export function ClinicalRecordSectionView({
   if (activeSection === "clinicalDocuments") {
     return (
       <ClinicalDocumentsSection
+        key={patientId}
         patientId={patientId}
         patientName={patientName}
         identityLine={identityLine}
         birthDate={birthDate}
         zone={zone}
+        locationCountry={locationCountry}
         role={role}
         canDraft={clinicalDocumentPermissions?.clinicalDocumentsDraft === "granted"}
         pediatricsModuleActive={pediatricsModuleActive}
@@ -393,6 +401,7 @@ export function ClinicalRecordSectionView({
         birthDate={birthDate}
         sexAtBirth={clinicalProfile?.sexAtBirth ?? null}
         zone={zone}
+        locationCountry={locationCountry}
         canReadEncounters={canReadSection(permissions.encounters)}
         canWriteEncounters={
           pediatricsModuleActive && canWriteChartSection(permissions, "encounters")

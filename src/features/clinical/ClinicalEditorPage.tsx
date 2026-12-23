@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { CircleNotch } from "@phosphor-icons/react";
+import { CircleNotch, Lock } from "@phosphor-icons/react";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
 import { getAccountView } from "../../shared/api/account";
 import {
@@ -35,6 +35,7 @@ import {
   updateLegacyClinicalRecord,
 } from "./ClinicalEditorLegacyFields";
 import { ClinicalEditorModals } from "./ClinicalEditorModals";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage, sectionLabels, type ClinicalSectionKey } from "./presentation";
 import {
   activeAllergiesOf,
@@ -44,6 +45,8 @@ import {
   canWriteChartSection,
   clinicalIdentityLine,
   formatClinicalKnownDate,
+  isAdolescentMedicineModuleEnabled,
+  isPediatricsModuleEnabled,
   SOURCE_TYPE_LABELS,
 } from "./record-helpers";
 import {
@@ -70,6 +73,8 @@ export default function ClinicalEditorPage() {
   const initialRow = (location.state as { row?: api.EntityView<Record<string, unknown>> } | null)?.row ?? null;
 
   const [zone, setZone] = useState("UTC");
+  const [canMarkConfidential, setCanMarkConfidential] = useState(false);
+  const [pediatricsModuleActive, setPediatricsModuleActive] = useState(false);
   const editorBaseId = useId();
   const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
   const [identifiers, setIdentifiers] = useState<IdentifierState[]>([]);
@@ -148,6 +153,13 @@ export default function ClinicalEditorPage() {
       if (cancelled) return;
       const activeZone = accountRes?.account?.timeZone ?? "UTC";
       setZone(activeZone);
+      setCanMarkConfidential(
+        accountRes?.viewerRole === "owner" &&
+          isAdolescentMedicineModuleEnabled(accountRes?.account?.enabledSpecialtyModules),
+      );
+      setPediatricsModuleActive(
+        isPediatricsModuleEnabled(accountRes?.account?.enabledSpecialtyModules),
+      );
       if (patientRes) setPatientProfile(visiblePatientOf(patientRes));
       setIdentifiers(
         idsRes
@@ -416,6 +428,13 @@ export default function ClinicalEditorPage() {
           assessment: value("assessment").trim(),
           generalIndications: generalIndicationsNext,
           medicationInstructions: formatMedicationInstructionsSummary(medicationInstructions),
+          encounterKind: value("encounterKind").trim(),
+          iceIdeas: value("iceIdeas").trim(),
+          iceConcerns: value("iceConcerns").trim(),
+          iceExpectations: value("iceExpectations").trim(),
+          whyNowNote: value("whyNowNote").trim(),
+          socratesSummary: value("socratesSummary").trim(),
+          isAdolescentConfidential: value("isAdolescentConfidential") === "true" ? "true" : "false",
         };
         const origMap: Record<string, string> = {
           occurredAt: String(current.occurredAt ?? ""),
@@ -429,6 +448,13 @@ export default function ClinicalEditorPage() {
           medicationInstructions: formatMedicationInstructionsSummary(
             parsedOrig.medicationInstructions,
           ),
+          encounterKind: current.encounterKind ? String(current.encounterKind) : "",
+          iceIdeas: current.iceIdeas ? String(current.iceIdeas) : "",
+          iceConcerns: current.iceConcerns ? String(current.iceConcerns) : "",
+          iceExpectations: current.iceExpectations ? String(current.iceExpectations) : "",
+          whyNowNote: current.whyNowNote ? String(current.whyNowNote) : "",
+          socratesSummary: current.socratesSummary ? String(current.socratesSummary) : "",
+          isAdolescentConfidential: current.isAdolescentConfidential ? "true" : "false",
         };
         const diff = buildCorrectionDiff(origMap, nextMap, [
           { key: "occurredAt", label: "Fecha y hora", format: (v) => formatClinicalKnownDate(v, zone) },
@@ -440,6 +466,13 @@ export default function ClinicalEditorPage() {
           { key: "assessment", label: "Valoración" },
           { key: "generalIndications", label: "Indicaciones" },
           { key: "medicationInstructions", label: "Indicaciones de medicación" },
+          { key: "encounterKind", label: "Tipo de atención" },
+          { key: "iceIdeas", label: "Ideas (ICE)" },
+          { key: "iceConcerns", label: "Preocupaciones (ICE)" },
+          { key: "iceExpectations", label: "Expectativas (ICE)" },
+          { key: "whyNowNote", label: "¿Por qué hoy?" },
+          { key: "socratesSummary", label: "Resumen SOCRATES" },
+          { key: "isAdolescentConfidential", label: "Confidencial LOPNNA" },
         ]);
         if (diff.length === 0) {
           setStatus("error");
@@ -449,7 +482,13 @@ export default function ClinicalEditorPage() {
         const patch: Record<string, unknown> = { correctionReason };
         for (const item of diff) {
           if (item.key === "generalIndications" || item.key === "medicationInstructions") continue;
-          patch[item.key] = nextMap[item.key] || null;
+          if (item.key === "isAdolescentConfidential") {
+            patch.isAdolescentConfidential = nextMap.isAdolescentConfidential === "true";
+          } else if (item.key === "encounterKind") {
+            patch.encounterKind = nextMap.encounterKind || "general";
+          } else {
+            patch[item.key] = nextMap[item.key] || null;
+          }
         }
         if (combinedIndicationsNext !== origCombinedIndications) {
           patch.indications = combinedIndicationsNext || null;
@@ -487,6 +526,15 @@ export default function ClinicalEditorPage() {
             findings: value("findings").trim() || null,
             assessment: value("assessment").trim() || null,
             indications: serializeEncounterIndications(value("indications"), medicationInstructions),
+            encounterKind: (value("encounterKind") || "general") as api.EncounterKind,
+            iceIdeas: value("iceIdeas").trim() || null,
+            iceConcerns: value("iceConcerns").trim() || null,
+            iceExpectations: value("iceExpectations").trim() || null,
+            whyNowNote: value("whyNowNote").trim() || null,
+            socratesSummary: value("socratesSummary").trim() || null,
+            ...(canMarkConfidential && value("isAdolescentConfidential") === "true"
+              ? { isAdolescentConfidential: true }
+              : {}),
           });
           if (outcome !== "noChanges" && "saved" in outcome) {
             opId = outcome.saved.operationId;
@@ -552,18 +600,26 @@ export default function ClinicalEditorPage() {
           return;
         }
         const origBody = String(current.body ?? "");
+        const origConf = current.isAdolescentConfidential ? "true" : "false";
+        const nextConf = value("isAdolescentConfidential") === "true" ? "true" : "false";
         const diff = buildCorrectionDiff(
-          { body: origBody },
-          { body: noteBody },
-          [{ key: "body", label: "Nota clínica" }],
+          { body: origBody, isAdolescentConfidential: origConf },
+          { body: noteBody, isAdolescentConfidential: nextConf },
+          [
+            { key: "body", label: "Nota clínica" },
+            { key: "isAdolescentConfidential", label: "Confidencial LOPNNA" },
+          ],
         );
         if (diff.length === 0) {
           setStatus("error");
           setError("Cambia al menos un dato del registro antes de continuar.");
           return;
         }
+        const notePatch: Record<string, unknown> = { correctionReason };
+        if (noteBody !== origBody) notePatch.body = noteBody;
+        if (nextConf !== origConf) notePatch.isAdolescentConfidential = nextConf === "true";
         setCorrectionDiff(diff);
-        setPendingPatch({ body: noteBody, correctionReason });
+        setPendingPatch(notePatch);
         setReviewModalOpen(true);
         return;
       }
@@ -580,6 +636,9 @@ export default function ClinicalEditorPage() {
           body: noteBody,
           encounter: encounterLinkFromRow(matchedEnc),
           capturedAtLocal: new Date().toISOString(),
+          ...(canMarkConfidential && value("isAdolescentConfidential") === "true"
+            ? { isAdolescentConfidential: true }
+            : {}),
         });
         setStatus("saved");
         setDirty(false);
@@ -600,9 +659,9 @@ export default function ClinicalEditorPage() {
         await api.setSexAtBirth(
           {
             patientId,
-            sex: value("sexAtBirth") || null,
-            source: value("sourceType") || null,
-            asOf: new Date().toISOString().slice(0, 10),
+            sex: (value("sexAtBirth") || null) as api.SexAtBirth | null,
+            source: (value("sourceType") || null) as api.SourceType | null,
+            asOf: civilToday(zone),
           },
           base,
         );
@@ -738,73 +797,96 @@ export default function ClinicalEditorPage() {
               )}
 
               {key === "encounters" ? (
-                <ClinicalEditorEncounterFields
-                  editorBaseId={editorBaseId}
-                  zone={zone}
-                  isEditing={isEditing}
-                  current={current}
-                  defaultOccurredLocal={defaultOccurredLocal}
-                  activeProfessionals={activeProfessionals}
-                  eligibleVisits={eligibleVisits}
-                  medicationInstructions={medicationInstructions}
-                  canWriteMeasurements={canWriteMeasurements}
-                  draftMeasurements={draftMeasurements}
-                  value={value}
-                  set={set}
-                  onOpenInstructionModal={openInstructionModal}
-                  onRemoveInstruction={(idx) => {
-                    setMedicationInstructions((prev) => prev.filter((_, i) => i !== idx));
-                    setDirty(true);
-                    setStatus("idle");
-                  }}
-                  onOpenMeasurementModal={openMeasurementModal}
-                  onRemoveMeasurement={(idx) =>
-                    setDraftMeasurements((prev) => prev.filter((_, i) => i !== idx))
-                  }
-                />
+                <>
+                  <ClinicalEditorEncounterFields
+                    editorBaseId={editorBaseId}
+                    zone={zone}
+                    isEditing={isEditing}
+                    current={current}
+                    defaultOccurredLocal={defaultOccurredLocal}
+                    activeProfessionals={activeProfessionals}
+                    eligibleVisits={eligibleVisits}
+                    medicationInstructions={medicationInstructions}
+                    canWriteMeasurements={canWriteMeasurements}
+                    pediatricsModuleActive={pediatricsModuleActive}
+                    draftMeasurements={draftMeasurements}
+                    value={value}
+                    set={set}
+                    onOpenInstructionModal={openInstructionModal}
+                    onRemoveInstruction={(idx) => {
+                      setMedicationInstructions((prev) => prev.filter((_, i) => i !== idx));
+                      setDirty(true);
+                      setStatus("idle");
+                    }}
+                    onOpenMeasurementModal={openMeasurementModal}
+                    onRemoveMeasurement={(idx) =>
+                      setDraftMeasurements((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                  />
+                  {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
+                    <div className="notice small" role="status">
+                      <label className="checkbox-field">
+                        <input
+                          type="checkbox"
+                          checked={value("isAdolescentConfidential") === "true"}
+                          disabled={!canMarkConfidential}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            set("isAdolescentConfidential", checked ? "true" : "false");
+                            if (!checked && encounters.some((r) => { const v = api.visibleClinical(r); return v?.encounterId === value("encounterId") && v.isAdolescentConfidential; })) set("encounterId", "");
+                          }}
+                        />
+                        <span>
+                          <Lock size={14} aria-hidden="true" /> Atención confidencial adolescente (LOPNNA) — oculta a asistentes
+                        </span>
+                      </label>
+                    </div>
+                  )}
+                </>
               ) : key === "notes" ? (
                 <>
                   {!isEditing && encounters.length > 0 && (
                     <label className="field">
-                      <span>
-                        Atención vinculada <small>(opcional)</small>
-                      </span>
-                      <Select
-                        name="encounterId"
-                        value={value("encounterId")}
-                        onChange={(e) => set("encounterId", e.target.value)}
-                      >
+                      <span>Atención vinculada <small>(opcional)</small></span>
+                      <Select name="encounterId" value={value("encounterId")} onChange={(e) => set("encounterId", e.target.value)}>
                         <option value="">Sin vincular</option>
                         {encounters
                           .map((r) => api.visibleClinical(r))
-                          .filter(
-                            (e): e is api.EncounterState =>
-                              e !== null && e.recordStatus !== "entered-in-error",
-                          )
+                          .filter((e): e is api.EncounterState => e !== null && e.recordStatus !== "entered-in-error" && (!e.isAdolescentConfidential || (canMarkConfidential && value("isAdolescentConfidential") === "true")))
                           .map((enc) => (
                             <option key={enc.encounterId} value={enc.encounterId}>
-                              {formatClinicalKnownDate(enc.occurredAt, zone)} ·{" "}
-                              {enc.reason || "Atención clínica"}
+                              {formatClinicalKnownDate(enc.occurredAt, zone)} · {enc.reason || "Atención clínica"}
                             </option>
                           ))}
                       </Select>
                     </label>
                   )}
-
                   <label className="field">
                     <span>Nota clínica</span>
-                    <textarea
-                      name="body"
-                      rows={5}
-                      maxLength={3000}
-                      value={value("body")}
-                      onChange={(e) => set("body", e.target.value)}
-                      required
-                    />
+                    <textarea name="body" rows={5} maxLength={3000} value={value("body")} onChange={(e) => set("body", e.target.value)} required />
                   </label>
+                  {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
+                    <div className="notice small" role="status">
+                      <label className="checkbox-field">
+                        <input
+                          type="checkbox"
+                          checked={value("isAdolescentConfidential") === "true"}
+                          disabled={!canMarkConfidential}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            set("isAdolescentConfidential", checked ? "true" : "false");
+                            if (!checked && encounters.some((r) => { const v = api.visibleClinical(r); return v?.encounterId === value("encounterId") && v.isAdolescentConfidential; })) set("encounterId", "");
+                          }}
+                        />
+                        <span>
+                          <Lock size={14} aria-hidden="true" /> Nota confidencial adolescente (LOPNNA) — visible solo para el titular
+                        </span>
+                      </label>
+                    </div>
+                  )}
                 </>
               ) : (
-                <LegacyFields section={key} value={value} set={set} />
+                <LegacyFields section={key} value={value} set={set} zone={zone} />
               )}
 
               {isEditing && (key === "encounters" || key === "notes") && (

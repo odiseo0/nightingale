@@ -74,7 +74,7 @@ export function SpecialtyRecordEditorModal({
 
   const validEncounters = encounters
     .map((r) => visibleClinical(r))
-    .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error");
+    .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error" && !e.isAdolescentConfidential);
 
   useEffect(() => {
     if (!open) return;

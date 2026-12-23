@@ -375,7 +375,7 @@ export default function PatientRegistrationWizardModal({
         return;
       }
     }
-    const detailsErr = validateWizardDetailsStep({ identifiers });
+    const detailsErr = validateWizardDetailsStep({ homeAddress, identifiers });
     if (detailsErr) {
       setStepError(detailsErr);
       return;
@@ -909,6 +909,7 @@ export default function PatientRegistrationWizardModal({
               <input
                 id={`${formId}-address`}
                 type="text"
+                maxLength={500}
                 value={homeAddress}
                 onChange={(e) => setHomeAddress(e.target.value)}
               />

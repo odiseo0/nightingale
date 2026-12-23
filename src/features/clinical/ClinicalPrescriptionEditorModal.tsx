@@ -147,9 +147,15 @@ function optTrim(value: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function normDecimal(value: string): string | null {
+  const trimmed = value.trim().replace(",", ".");
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function toPayloadItems(rows: RxRowDraft[]): PrescriptionItemInput[] {
   return rows.map((row) => {
-    const bottlesNum = Number(row.bottlesCount.trim());
+    const rawBottles = row.bottlesCount.trim();
+    const bottlesNum = Number(rawBottles);
     return {
       medicationName: row.medicationName.trim(),
       dosageInstructions: row.dosageInstructions.trim(),
@@ -160,14 +166,14 @@ function toPayloadItems(rows: RxRowDraft[]): PrescriptionItemInput[] {
       duration: optTrim(row.duration),
       quantity: optTrim(row.quantity),
       itemNotes: optTrim(row.itemNotes),
-      weightKgBasis: optTrim(row.weightKgBasis),
-      mgPerKgBasis: optTrim(row.mgPerKgBasis),
+      weightKgBasis: normDecimal(row.weightKgBasis),
+      mgPerKgBasis: normDecimal(row.mgPerKgBasis),
       doseBasisMode: row.doseBasisMode,
       scheduleKind: row.scheduleKind,
       conditionText:
         row.scheduleKind === "conditional" ? optTrim(row.conditionText) : null,
       bottlesCount:
-        row.bottlesCount.trim() && Number.isInteger(bottlesNum) && bottlesNum >= 1
+        rawBottles && Number.isInteger(bottlesNum) && bottlesNum >= 1 && bottlesNum <= 99
           ? bottlesNum
           : null,
     };
@@ -211,10 +217,12 @@ export default function ClinicalPrescriptionEditorModal({
         snap.measuredAt,
         todayCivil,
         patientAgeMonths,
+        zone,
       ),
     };
-  }, [measurements, todayCivil, patientAgeMonths]);
-  const defaultWeightForNew = mode === "create" && !prefillFrom ? latestWeight?.valueKg ?? "" : "";
+  }, [measurements, todayCivil, patientAgeMonths, zone]);
+  // AUD-52: do not silently pre-fill weightKgBasis on every new row without opening the calculator.
+  const defaultWeightForNew = "";
   const busyRef = useRef(false);
   const dirtyNoticeId = `${formId}-dirty-notice`;
   const discardBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -725,14 +733,7 @@ export default function ClinicalPrescriptionEditorModal({
                   </div>
                 </details>
 
-                <details
-                  className="cd-disclosure"
-                  open={
-                    row.scheduleKind === "conditional" ||
-                    Boolean(errors[`row-${idx}-cond`]) ||
-                    undefined
-                  }
-                >
+                <details className="cd-disclosure">
                   <summary>
                     Calculadora ponderal editable (4 pasos · referencia sin auto-llenado)
                   </summary>
@@ -854,16 +855,25 @@ export default function ClinicalPrescriptionEditorModal({
                 }}
               >
                 <option value="">Sin atención vinculada</option>
-                {encounters.map((enc) => {
-                  const st = enc.provisional?.state ?? enc.accepted?.state;
-                  if (!st) return null;
-                  return (
-                    <option key={st.encounterId} value={st.encounterId}>
-                      {formatClinicalKnownDate(st.occurredAt, zone)}
-                      {st.reason ? ` · ${st.reason}` : ""}
-                    </option>
-                  );
-                })}
+                {encounters
+                  .filter((enc) => {
+                    const st = enc.provisional?.state ?? enc.accepted?.state;
+                    return Boolean(
+                      st &&
+                        st.recordStatus !== "entered-in-error" &&
+                        !st.isAdolescentConfidential,
+                    );
+                  })
+                  .map((enc) => {
+                    const st = enc.provisional?.state ?? enc.accepted?.state;
+                    if (!st) return null;
+                    return (
+                      <option key={st.encounterId} value={st.encounterId}>
+                        {formatClinicalKnownDate(st.occurredAt, zone)}
+                        {st.reason ? ` · ${st.reason}` : ""}
+                      </option>
+                    );
+                  })}
               </Select>
             </div>
           </div>

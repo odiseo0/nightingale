@@ -1,4 +1,4 @@
-import { FormEvent, useId, useState } from "react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, CaretLeft, CaretRight, CircleNotch, CloudArrowDown } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Select from "../../components/primitives/Select";
@@ -70,6 +70,22 @@ export default function ClinicalHistoryPanel({
   const [remoteItems, setRemoteItems] = useState<HistoryReference[] | null>(null);
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
+  const loadGenRef = useRef(0);
+
+  useEffect(() => {
+    loadGenRef.current += 1;
+    setQueryInput("");
+    setSourceInput("all");
+    setFromInput("");
+    setToInput("");
+    setRangeError(null);
+    setApplied({ query: "", sourceSection: "all", from: "", to: "" });
+    setPage(1);
+    setSelectedKey(null);
+    setRemoteItems(null);
+    setRemoteLoading(false);
+    setRemoteError(null);
+  }, [patientId]);
 
   const readableSourceOptions = Object.entries(HISTORY_SOURCE_LABELS).filter(([, meta]) =>
     canReadChartSection(permissions, meta.targetSection, clinicalDocumentPermissions),
@@ -115,20 +131,25 @@ export default function ClinicalHistoryPanel({
 
   async function loadRemoteHistory() {
     if (remoteLoading) return;
+    const gen = ++loadGenRef.current;
     setRemoteLoading(true);
     setRemoteError(null);
     try {
       const response = (await getRemoteClinicalHistory(patientId)) as
         | { items?: HistoryReference[] }
         | HistoryReference[];
+      if (gen !== loadGenRef.current) return;
       const items = Array.isArray(response) ? response : response.items ?? [];
       setRemoteItems(items);
       setPage(1);
       setSelectedKey(null);
     } catch (error: unknown) {
+      if (gen !== loadGenRef.current) return;
       setRemoteError(clinicalErrorMessage(error));
     } finally {
-      setRemoteLoading(false);
+      if (gen === loadGenRef.current) {
+        setRemoteLoading(false);
+      }
     }
   }
 

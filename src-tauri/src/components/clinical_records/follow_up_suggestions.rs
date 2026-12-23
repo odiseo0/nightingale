@@ -180,8 +180,16 @@ impl ClinicalRecords<'_> {
             missing_read_sections.push("specialty_templates".to_owned());
         }
 
+        let tz = super::adapters::outbound::read_account_time_zone(
+            self.connection,
+            &self.access.context,
+        )
+        .ok()
+        .flatten();
         let evaluated_at: DateTime<Utc> = clock.now().into();
-        let today = evaluated_at.date_naive();
+        let today = jiff::Timestamp::from_second(evaluated_at.timestamp())
+            .map(|ts| crate::shared_kernel::clock::civil_date_in_tz(ts, tz.as_deref()))
+            .unwrap_or_else(|_| evaluated_at.date_naive());
 
         let birth_date_str = match self.patient_reference(patient_id) {
             Ok((b, _)) => b,

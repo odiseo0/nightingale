@@ -6,9 +6,14 @@ import {
   computePediatricDosing,
   extractLatestValidWeight,
   formatPediatricDosageInstructions,
+  formatPediatricFrequency,
   pediatricAgeSafetyNotices,
   weightStalenessNotice,
 } from "../../src/features/clinical/pediatric-dosing-helpers.ts";
+import {
+  parseEncounterIndications,
+  serializeEncounterIndications,
+} from "../../src/features/clinical/care-helpers.ts";
 import {
   ageDaysOn,
   buildGrowthChartGeometry,
@@ -277,7 +282,9 @@ test("UI audit: settings modules, perinatal profile, and growth table satisfy DE
 });
 
 test("2C helpers: age stages, 4-sphere validation, and screening score bounds", () => {
-  assert.equal(wellChildAgeStage(10).stageLabel, "Recién nacido (0–28 días)");
+  assert.equal(wellChildAgeStage(10).stageLabel, "Recién nacido (0–27 días)");
+  assert.equal(wellChildAgeStage(27).stageLabel, "Recién nacido (0–27 días)");
+  assert.equal(wellChildAgeStage(28).stageLabel, "Lactante menor (1–11 meses)");
   assert.match(wellChildAgeStage(550).recommendedScreenings, /M-CHAT-R\/F/);
   assert.match(wellChildAgeStage(5000).recommendedScreenings, /PHQ-9A/);
 
@@ -817,12 +824,12 @@ test("C02 review runtime checks: Day-0 TZ safety, mixed PMA/WHO axis separation,
 });
 
 test("T08 ve_pai_svpp schedule panel, inline dose capture, and private VAC certificate invariants", () => {
-  // 1. Privacy invariant (D50): VAC and informed consents can NEVER be shared in Hub
+  // 1. Privacy invariant (D50 / D56 O3): VAC, informed consents and parent guidance are NEVER shared in Hub
   assert.equal(canShareDocumentInHub("vaccination_certificate"), false);
   assert.equal(canShareDocumentInHub("informed_consent"), false);
+  assert.equal(canShareDocumentInHub("parent_guidance"), false);
   assert.equal(canShareDocumentInHub("prescription"), true);
   assert.equal(canShareDocumentInHub("diagnostic_order"), true);
-  assert.equal(canShareDocumentInHub("parent_guidance"), true);
 
   // 2. Title & summary helpers for draft vs issued VAC certificates
   const baseVac = {
@@ -1200,7 +1207,8 @@ test("T11 regression: module deactivation preserves read-only history across ped
   assert.match(examPanel, /moduleInactive/);
   assert.match(adoPanel, /!adolescentModuleActive/);
   assert.match(adoPanel, /desactivado en esta cuenta/);
-  assert.match(adoPanel, /canCreate && \(!item\.isConfidential \|\| isOwner\)/);
+  assert.match(adoPanel, /\(!item\.isConfidential \|\| isOwner\)/);
+  assert.match(adoPanel, /\{canCreate && \(/);
   assert.match(adoPanel, /<DatePicker\b/);
   assert.doesNotMatch(adoPanel, /type="date"/);
   const immPanel = readFileSync("src/features/clinical/ClinicalImmunizationSchedulePanel.tsx", "utf8");
@@ -1309,7 +1317,7 @@ test("Phase 2 anti-burnout & chart guards: focused sub-tabs, real chart tokens, 
 });
 
 test("C02 review fixes: local-first merge guards, tick dedup, label separation, permission revocation, and modal footer", () => {
-  // 1. Local-first merge guards never downgrade fresher unsynced local state
+  // 1. AUD-39: remote authoritative responses replace local even when count drops (entered-in-error)
   const localGrowth = {
     points: [
       { measuredAt: "2026-12-01T10:00:00Z", value: "5.2" },
@@ -1317,16 +1325,16 @@ test("C02 review fixes: local-first merge guards, tick dedup, label separation, 
     ],
     referenceBands: [{ xValue: "30", p3: "3.5", p15: "4.0", p50: "4.8", p85: "5.6", p97: "6.2" }],
   };
-  assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: [localGrowth.points[0]], referenceBands: localGrowth.referenceBands }), false);
+  assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: [localGrowth.points[0]], referenceBands: localGrowth.referenceBands }), true);
   assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: [...localGrowth.points, { measuredAt: "2026-12-22T09:00:00Z", value: "12.1" }], referenceBands: localGrowth.referenceBands }), true);
-  assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: localGrowth.points, referenceBands: [] }), false);
+  assert.equal(shouldAcceptRemoteGrowth(localGrowth, { points: [], referenceBands: [] }), true);
 
   assert.equal(
     shouldAcceptRemoteImmunizationSchedule(
       { series: [{ antigen: "bcg", validDosesRecorded: 1 }] },
       { series: [{ antigen: "bcg", validDosesRecorded: 0 }] },
     ),
-    false,
+    true,
   );
   assert.equal(
     shouldAcceptRemoteImmunizationSchedule(
@@ -1341,14 +1349,14 @@ test("C02 review fixes: local-first merge guards, tick dedup, label separation, 
       { heartRate: { measuredAt: "2026-12-21T22:00:00Z" }, respiratoryRate: null, bloodPressure: null },
       { heartRate: null, respiratoryRate: null, bloodPressure: null },
     ),
-    false,
+    true,
   );
   assert.equal(
     shouldAcceptRemotePediatricVitals(
       { heartRate: { measuredAt: "2026-12-21T22:00:00Z" }, respiratoryRate: null, bloodPressure: null },
       { heartRate: { measuredAt: "2026-12-20T10:00:00Z" }, respiratoryRate: null, bloodPressure: null },
     ),
-    false,
+    true,
   );
   assert.equal(
     shouldAcceptRemotePediatricVitals(
@@ -1426,4 +1434,160 @@ test("C02 review fixes: local-first merge guards, tick dedup, label separation, 
   assert.doesNotMatch(dentalCss, /\.pediatric-plot\s*\{/);
   assert.doesNotMatch(vpcdPanel, /className="vpcd-current-stage"\s+role="status"/);
   assert.doesNotMatch(examPanel, /default: «No examinado»/);
+});
+
+test("T23 remediation behavioral checks: AUD-02/06/16/18/22/48", () => {
+  // AUD-02: immunization panel never emits sourceType "observed"
+  const immPanel = readFileSync("src/features/clinical/ClinicalImmunizationSchedulePanel.tsx", "utf8");
+  assert.doesNotMatch(immPanel, /sourceType\s*:\s*["']observed["']/);
+
+  // AUD-06: weight_for_length excludes points where xUnit !== "cm" or limitExplanation is set
+  const wflFiltered = selectPlotPointsForReference(
+    [
+      {
+        measuredAt: "2026-06-01",
+        value: "8.2",
+        ageDays: 365,
+        correctedAgeDays: null,
+        xValue: "365",
+        xUnit: "days",
+        zScore: null,
+        percentile: null,
+        lengthHeightAdjustmentCm: null,
+        limitExplanation: "Falta talla para P/L",
+        referenceCode: "who2006",
+        sourceMeasurementId: "m-no-len",
+        sourceVersion: 1,
+      },
+      {
+        measuredAt: "2026-06-02",
+        value: "8.4",
+        ageDays: 366,
+        correctedAgeDays: null,
+        xValue: "72.0",
+        xUnit: "cm",
+        zScore: "-0.4",
+        percentile: "34.46",
+        lengthHeightAdjustmentCm: null,
+        limitExplanation: null,
+        referenceCode: "who2006",
+        sourceMeasurementId: "m-ok",
+        sourceVersion: 1,
+      },
+    ],
+    "who2006",
+    "weight_for_length",
+  );
+  assert.equal(wflFiltered.plotPoints.length, 1);
+  assert.equal(wflFiltered.plotPoints[0].sourceMeasurementId, "m-ok");
+
+  // AUD-16: single negative xValue never inverts X-axis (minAge < maxAge)
+  const negGeom = buildGrowthChartGeometry([
+    {
+      measuredAt: "2026-01-01",
+      value: "2.1",
+      ageDays: 10,
+      correctedAgeDays: -20,
+      xValue: "-20",
+      xUnit: "days",
+      zScore: "0.0",
+      percentile: "50.0",
+      lengthHeightAdjustmentCm: null,
+      limitExplanation: null,
+      sourceMeasurementId: "m-neg",
+      sourceVersion: 1,
+    },
+  ]);
+  assert.ok(negGeom);
+  assert.ok(negGeom.minAge < negGeom.maxAge, `inverted axis: min=${negGeom.minAge}, max=${negGeom.maxAge}`);
+
+  // AUD-18: dosing calculator 0.1 ml precision, decimal comma, gotas, and non-divisor frequency
+  const smallDose = computePediatricDosing({
+    weightKg: "12,5",
+    mgPerKgPerDay: "12",
+    doseBasisMode: "per_day",
+    dosesPerDay: "2",
+    concentrationMg: "100",
+    concentrationMl: "1",
+    durationDays: "5",
+    dropsPerMl: "20",
+  });
+  assert.equal(smallDose.ok, true);
+  if (smallDose.ok) {
+    assert.equal(smallDose.result.roundedDoseMl, 0.8);
+    assert.equal(smallDose.result.dropsPerDose, 15);
+    const instr = formatPediatricDosageInstructions(
+      smallDose.result.roundedDoseMl,
+      2,
+      5,
+      smallDose.result.dropsPerDose,
+    );
+    assert.match(instr, /15 gotas/);
+    assert.match(instr, /0\.8 ml/);
+  }
+  assert.equal(formatPediatricFrequency(10), "10 veces al día");
+
+  // AUD-22: parent_guidance and vaccination_certificate cannot be shared in public Hub
+  assert.equal(canShareDocumentInHub("parent_guidance"), false);
+  assert.equal(canShareDocumentInHub("vaccination_certificate"), false);
+
+  // AUD-48: serialized encounter indications round-trip cleanly without raw markers leaking
+  const serialized = serializeEncounterIndications("Reposo relativo", [
+    { name: "Acetaminofén", instructions: "5 ml cada 6 horas", author: "Dra. Demo", recordedAt: "2026-12-21T10:00:00Z" },
+  ]);
+  const parsed = parseEncounterIndications(serialized);
+  assert.equal(parsed.generalIndications, "Reposo relativo");
+  assert.equal(parsed.medicationInstructions.length, 1);
+  assert.equal(parsed.medicationInstructions[0].name, "Acetaminofén");
+});
+
+test("second-pass remediation regressions: pediatrics gating, annex alerts, LOPNNA detail, informant label, and civil dates", () => {
+  const visitModal = readFileSync("src/features/clinical/ClinicalVisitModals.tsx", "utf8");
+  const editorFields = readFileSync("src/features/clinical/ClinicalEditorEncounterFields.tsx", "utf8");
+  const annexes = readFileSync("src/features/clinical/ClinicalHistoryAnnexes.tsx", "utf8");
+  const adolPanel = readFileSync("src/features/clinical/ClinicalPediatricAdolescentPanel.tsx", "utf8");
+  const visitsSec = readFileSync("src/features/clinical/ClinicalVisitsSection.tsx", "utf8");
+  const measSec = readFileSync("src/features/clinical/ClinicalMeasurementsSection.tsx", "utf8");
+  const dentalModals = readFileSync("src/features/clinical/ClinicalDentalModals.tsx", "utf8");
+  const careHelpers = readFileSync("src/features/clinical/care-helpers.ts", "utf8");
+  const careActionModal = readFileSync("src/features/clinical/CareActionAndReviewModals.tsx", "utf8");
+  const careGoalModal = readFileSync("src/features/clinical/CareGoalModals.tsx", "utf8");
+  const editorPage = readFileSync("src/features/clinical/ClinicalEditorPage.tsx", "utf8");
+  const noteModal = readFileSync("src/features/clinical/ClinicalNoteModal.tsx", "utf8");
+
+  // Pediatric/ICE/SOCRATES fields gated by pediatricsModuleActive (or existing values)
+  assert.match(visitModal, /pediatricsModuleActive\s*\|\|/);
+  assert.match(editorFields, /pediatricsModuleActive\s*\|\|/);
+
+  // Printable annex renders self-harm, ASQ-3 domains, milestones, executive notes, red flag
+  assert.match(annexes, /Alerta autolesión \(\+\)/);
+  assert.match(annexes, /asq3CommunicationScore/);
+  assert.match(annexes, /asq3PersonalSocialScore/);
+  assert.match(annexes, /milestonesAchievedCodes/);
+  assert.match(annexes, /milestonesPendingCodes/);
+  assert.match(annexes, /executiveFunctionNotes/);
+  assert.match(annexes, /redFlagSignal/);
+  assert.match(annexes, /followUpNote/);
+
+  // Adolescent panel clears confidential encounterId on uncheck, keeps Ver detalle visible, uses ROMAN_TANNER
+  assert.match(adolPanel, /if \(\s*!next &&[\s\S]*isAdolescentConfidential[\s\S]*setEncounterId\(""\)/);
+  assert.match(adolPanel, /\{?\(!item\.isConfidential \|\| isOwner\) && \([\s\S]*Ver detalle/);
+  assert.match(adolPanel, /ROMAN_TANNER\[s\.tannerBreastGenital\]/);
+  assert.match(adolPanel, /ROMAN_TANNER\[s\.tannerPubicHair\]/);
+
+  // No raw UUID informant label in ClinicalVisitsSection
+  assert.doesNotMatch(visitsSec, /Informante \(ID contacto\)/);
+  assert.match(visitsSec, /informantLabels/);
+
+  // No residual UTC toISOString().slice(0, 10) or hardcoded America/Caracas
+  assert.doesNotMatch(measSec, /toISOString\(\)\.slice\(0,\s*10\)/);
+  assert.doesNotMatch(dentalModals, /toISOString\(\)\.slice\(0,\s*10\)/);
+  assert.doesNotMatch(careHelpers, /toISOString\(\)\.slice\(0,\s*10\)/);
+  assert.doesNotMatch(careActionModal, /"America\/Caracas"/);
+  assert.doesNotMatch(careGoalModal, /"America\/Caracas"/);
+
+  // encounterKind defaults to "general" on create and unchanged note body is omitted
+  assert.match(editorPage, /value\("encounterKind"\)\s*\|\|\s*"general"/);
+  assert.match(editorPage, /if \(noteBody !== origBody\) notePatch\.body = noteBody/);
+  assert.match(noteModal, /if \(cleanBody !== current\.body\)/);
 });

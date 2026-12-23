@@ -518,6 +518,8 @@ pub enum ScreeningInstrumentCode {
     Hemoglobin12m,
     RopScreening,
     Headsss,
+    DenverIi,
+    Peds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -578,6 +580,18 @@ pub struct PediatricScreeningResponse {
     #[serde(default)]
     pub raw_score: Option<String>,
     pub risk_band: ScreeningRiskBand,
+    #[serde(default)]
+    pub self_harm_ideation_positive: Option<bool>,
+    #[serde(default)]
+    pub asq3_communication_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_gross_motor_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_fine_motor_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_problem_solving_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_personal_social_score: Option<i64>,
     #[serde(default)]
     pub domain_summary: Option<String>,
     #[serde(default)]

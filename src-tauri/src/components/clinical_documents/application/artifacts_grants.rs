@@ -21,6 +21,11 @@ pub fn ensure_grantable_document(document_type: DocumentType) -> Result<()> {
             "los certificados de vacunación son privados y no pueden compartirse en el Portal del Paciente",
         ));
     }
+    if document_type == DocumentType::ParentGuidance {
+        return Err(ClinicalDocumentError::validation(
+            "las guías para padres son privadas y no pueden compartirse en el Portal del Paciente",
+        ));
+    }
     Ok(())
 }
 

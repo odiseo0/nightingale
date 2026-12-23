@@ -167,6 +167,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-ga-weeks"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
             min={22}
             max={44}
             step={1}
@@ -188,6 +189,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-ga-days"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
             min={0}
             max={6}
             step={1}
@@ -212,6 +214,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-birth-weight"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
             min={200}
             max={7000}
             step={1}
@@ -250,6 +253,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-birth-length"
             type="text"
             inputMode="decimal"
+            className="tabular-nums"
             value={values.birthLengthCm}
             aria-invalid={Boolean(errors.birthLength)}
             onChange={(e) => onChange({ birthLengthCm: e.target.value })}
@@ -267,6 +271,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-birth-hc"
             type="text"
             inputMode="decimal"
+            className="tabular-nums"
             value={values.birthHeadCircumferenceCm}
             aria-invalid={Boolean(errors.birthHc)}
             onChange={(e) => onChange({ birthHeadCircumferenceCm: e.target.value })}
@@ -304,6 +309,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-apgar1"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
             min={0}
             max={10}
             step={1}
@@ -323,6 +329,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-apgar5"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
             min={0}
             max={10}
             step={1}
@@ -359,6 +366,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-prenatal-visits"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
             min={0}
             max={40}
             step={1}
@@ -381,6 +389,7 @@ export function ClinicalPerinatalModalFields({
             id="perinatal-nicu"
             type="number"
             inputMode="numeric"
+            className="tabular-nums"
             min={0}
             max={365}
             step={1}

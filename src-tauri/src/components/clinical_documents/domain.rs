@@ -991,7 +991,7 @@ impl PrescriptionItemInput {
             )?,
             mg_per_kg_basis: positive_decimal_optional(
                 &self.mg_per_kg_basis,
-                None,
+                Some(99_999.999),
                 "La dosis ponderal (mg/kg)",
             )?,
             dose_basis_mode: self.dose_basis_mode,
@@ -1011,14 +1011,16 @@ impl DiagnosticOrderItemInput {
     }
 }
 
+const MAX_CLINICAL_DOCUMENT_ITEMS: usize = 50;
+
 impl CreatePrescriptionDraftInput {
     pub fn validate(&self) -> Result<Self> {
         let patient_id = validate_uuid_v7(&self.patient_id, "El paciente")?;
         let appointment_id = validate_optional_uuid_v7(&self.appointment_id, "La cita")?;
         let encounter_id = validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?;
-        if self.items.is_empty() {
+        if self.items.is_empty() || self.items.len() > MAX_CLINICAL_DOCUMENT_ITEMS {
             return Err(ClinicalDocumentError::validation(
-                "El récipe requiere al menos un medicamento",
+                "El récipe requiere entre 1 y 50 medicamentos",
             ));
         }
         let items = self
@@ -1067,9 +1069,9 @@ impl UpdatePrescriptionDraftInput {
         let encounter_id = validate_double_uuid_v7(&self.encounter_id, "El encuentro")?;
         let items = match &self.items {
             None => None,
-            Some(list) if list.is_empty() => {
+            Some(list) if list.is_empty() || list.len() > MAX_CLINICAL_DOCUMENT_ITEMS => {
                 return Err(ClinicalDocumentError::validation(
-                    "El récipe requiere al menos un medicamento",
+                    "El récipe requiere entre 1 y 50 medicamentos",
                 ));
             }
             Some(list) => Some(
@@ -1110,9 +1112,9 @@ impl CreateDiagnosticOrderDraftInput {
         let patient_id = validate_uuid_v7(&self.patient_id, "El paciente")?;
         let appointment_id = validate_optional_uuid_v7(&self.appointment_id, "La cita")?;
         let encounter_id = validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?;
-        if self.items.is_empty() {
+        if self.items.is_empty() || self.items.len() > MAX_CLINICAL_DOCUMENT_ITEMS {
             return Err(ClinicalDocumentError::validation(
-                "La orden de diagnóstico requiere al menos un examen",
+                "La orden de diagnóstico requiere entre 1 y 50 exámenes",
             ));
         }
         let items = self
@@ -1155,9 +1157,9 @@ impl UpdateDiagnosticOrderDraftInput {
         };
         let items = match &self.items {
             None => None,
-            Some(list) if list.is_empty() => {
+            Some(list) if list.is_empty() || list.len() > MAX_CLINICAL_DOCUMENT_ITEMS => {
                 return Err(ClinicalDocumentError::validation(
-                    "La orden de diagnóstico requiere al menos un examen",
+                    "La orden de diagnóstico requiere entre 1 y 50 exámenes",
                 ));
             }
             Some(list) => Some(

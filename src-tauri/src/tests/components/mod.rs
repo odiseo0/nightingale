@@ -1,5 +1,6 @@
 pub(crate) mod account;
 pub(crate) mod appointments;
+pub(crate) mod billing;
 pub(crate) mod clinical_documents;
 pub(crate) mod clinical_records;
 pub(crate) mod identity;

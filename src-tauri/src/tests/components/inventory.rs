@@ -81,6 +81,7 @@ fn seed_access(
         clinical_permissions: None,
         clinical_document_permissions: None,
         inventory_permissions: Some(perms),
+        billing_permissions: None,
         checked_at_millis: 1,
     };
     let tx = conn.transaction().unwrap();

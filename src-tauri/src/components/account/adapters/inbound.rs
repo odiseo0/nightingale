@@ -2,8 +2,8 @@
 use super::super::{
     application::{
         self, AccountChange, AccountDevicesPage, AccountError, AccountInvitationView,
-        AccountMemberView, AccountMutationResult, AccountPage, MemberClinicalPermissionsView,
-        MemberInventoryPermissionsView, Result,
+        AccountMemberView, AccountMutationResult, AccountPage, MemberBillingPermissionsView,
+        MemberClinicalPermissionsView, MemberInventoryPermissionsView, Result,
     },
     domain::{
         AccountDetailsPatch, AccountPolicyPatch, AccountStatus, AccountView, HourFormat,
@@ -15,8 +15,8 @@ use super::{desktop, outbound::SqliteAccountRepository};
 use crate::{
     components::identity::{
         domain::{
-            AccessRole, AccountAccess, ClinicalDocumentPermissions, ClinicalPermissions,
-            InventoryPermissions,
+            AccessRole, AccountAccess, BillingPermissions, ClinicalDocumentPermissions,
+            ClinicalPermissions, InventoryPermissions,
         },
         repository::SqliteAccessStore,
     },
@@ -203,6 +203,14 @@ pub struct MemberInventoryPermissionsRequest {
     pub user_id: UserId,
     pub expected_membership_version: i64,
     pub inventory_permissions: InventoryPermissions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemberBillingPermissionsRequest {
+    pub user_id: UserId,
+    pub expected_membership_version: i64,
+    pub billing_permissions: BillingPermissions,
 }
 
 #[derive(Deserialize)]
@@ -447,6 +455,22 @@ pub async fn account_set_member_inventory_permissions(
 }
 
 #[tauri::command]
+pub async fn account_set_member_billing_permissions(
+    app: AppHandle,
+    request: MemberBillingPermissionsRequest,
+) -> Result<AccountMutationResult> {
+    desktop::execute(
+        app,
+        request.expected_membership_version,
+        AccountChange::MemberBillingPermissions {
+            user_id: request.user_id,
+            permissions: request.billing_permissions,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn account_list_members(
     app: AppHandle,
     request: Option<PageRequest>,
@@ -491,6 +515,24 @@ pub async fn account_get_member_inventory_permissions(
     .await?
     {
         desktop::AccountQueryOutput::MemberInventoryPermissions(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_get_member_billing_permissions(
+    app: AppHandle,
+    request: UserIdRequest,
+) -> Result<MemberBillingPermissionsView> {
+    match desktop::query_owner(
+        app,
+        desktop::AccountQuery::MemberBillingPermissions {
+            user_id: request.user_id,
+        },
+    )
+    .await?
+    {
+        desktop::AccountQueryOutput::MemberBillingPermissions(result) => Ok(result),
         _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
     }
 }
@@ -664,6 +706,7 @@ mod tests {
                 clinical_permissions: None,
                 clinical_document_permissions: None,
                 inventory_permissions: None,
+                billing_permissions: None,
                 checked_at_millis: 10,
             };
             let tx = connection.transaction().unwrap();
@@ -703,6 +746,7 @@ mod tests {
                             clinical_permissions: None,
                             clinical_document_permissions: None,
                             inventory_permissions: None,
+                            billing_permissions: None,
                             checked_at_millis: 1,
                         },
                     )
@@ -834,6 +878,8 @@ mod tests {
             "account_set_member_clinical_permissions",
             "account_set_member_clinical_document_permissions",
             "account_set_member_inventory_permissions",
+            "account_get_member_billing_permissions",
+            "account_set_member_billing_permissions",
             "account_list_members",
             "account_get_member_clinical_permissions",
             "account_list_invitations",
@@ -924,6 +970,7 @@ mod tests {
             clinical_permissions: None,
             clinical_document_permissions: None,
             inventory_permissions: None,
+            billing_permissions: None,
             checked_at_millis: 10,
         };
         let access_b = AccountAccess {

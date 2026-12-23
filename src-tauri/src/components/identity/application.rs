@@ -447,6 +447,7 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             clinical_permissions: Some(response.clinical_permissions),
             clinical_document_permissions: response.clinical_document_permissions,
             inventory_permissions: response.inventory_permissions,
+            billing_permissions: response.billing_permissions,
             checked_at_millis,
         };
 

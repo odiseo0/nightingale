@@ -83,7 +83,9 @@ export default function ClinicalInformedConsentEditorModal({
     () =>
       encounters.filter((row) => {
         const s = row.provisional?.state ?? row.accepted?.state;
-        return Boolean(s && s.recordStatus !== "entered-in-error");
+        return Boolean(
+          s && s.recordStatus !== "entered-in-error" && !s.isAdolescentConfidential,
+        );
       }),
     [encounters],
   );

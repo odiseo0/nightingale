@@ -23,6 +23,10 @@ const PAGE_SIZE: i64 = 100;
 // This value never goes to HTTP. Save it with the cursor commit so a restart
 // after installation retries DELETE without installing the same view again.
 pub(crate) const INSTALLED: i64 = i64::MAX;
+// Installed via SnapshotMode::Resume with `after_snapshot` deferred until delta
+// catch-up finishes. Kept in `sync_snapshot_recovery` so offline errors during
+// catch-up never drop the pending hook.
+pub(crate) const INSTALLED_PENDING_AFTER_SNAPSHOT: i64 = i64::MAX - 1;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -302,8 +306,10 @@ impl SnapshotRecovery<'_> {
             SnapshotRequest {
                 include_clinical: true,
             },
+            false,
         )
         .await
+        .map(|(outcome, _)| outcome)
     }
 
     pub(super) async fn rebuild_with_access(
@@ -314,7 +320,7 @@ impl SnapshotRecovery<'_> {
         clock: &impl Clock,
         mode: SnapshotMode,
         projector: &impl RemoteProjector,
-    ) -> Result<SnapshotOutcome, DispatchFailure> {
+    ) -> Result<(SnapshotOutcome, bool), DispatchFailure> {
         self.rebuild_scoped(
             credential,
             scope,
@@ -325,6 +331,7 @@ impl SnapshotRecovery<'_> {
             SnapshotRequest {
                 include_clinical: true,
             },
+            true,
         )
         .await
     }
@@ -338,7 +345,8 @@ impl SnapshotRecovery<'_> {
         mode: SnapshotMode,
         projector: &impl RemoteProjector,
         request: SnapshotRequest,
-    ) -> Result<SnapshotOutcome, DispatchFailure> {
+        defer_after_snapshot_on_resume: bool,
+    ) -> Result<(SnapshotOutcome, bool), DispatchFailure> {
         let auth = OutboxDispatcher {
             http: self.http,
             database: self.database,
@@ -346,7 +354,9 @@ impl SnapshotRecovery<'_> {
 
         if !preauthorized.is_some_and(|cached| cached.context == *scope) {
             match auth.authorize(credential, scope, clock).await {
-                Err(DispatchFailure::AccessChanged) => return Ok(SnapshotOutcome::RecoveryRequired),
+                Err(DispatchFailure::AccessChanged) => {
+                    return Ok((SnapshotOutcome::RecoveryRequired, false));
+                }
                 result => {
                     result?;
                 }
@@ -357,8 +367,8 @@ impl SnapshotRecovery<'_> {
             self.discard(scope, None)?;
         }
 
-        let mut recovery = match self.local(|c| load(c, scope))? {
-            Some(record) => record,
+        let (mut recovery, was_resumed) = match self.local(|c| load(c, scope))? {
+            Some(record) => (record, true),
             None => {
                 let snapshot = match SyncAPI(self.http)
                     .create_snapshot(&credential.token, &scope.account_id, request)
@@ -394,27 +404,35 @@ impl SnapshotRecovery<'_> {
                     tx.commit().map_err(sql)
                 })?;
 
-                Recovery {
-                    snapshot,
-                    scope: snapshot_scope,
-                    epoch: scope.permission_epoch,
-                    next_page: 1,
-                    legacy: false,
-                }
+                (
+                    Recovery {
+                        snapshot,
+                        scope: snapshot_scope,
+                        epoch: scope.permission_epoch,
+                        next_page: 1,
+                        legacy: false,
+                    },
+                    false,
+                )
             }
         };
 
         if recovery.legacy || recovery.scope.include_clinical != request.include_clinical {
-            return Ok(SnapshotOutcome::RecoveryRequired);
+            return Ok((SnapshotOutcome::RecoveryRequired, was_resumed));
         }
 
         if recovery.epoch != scope.permission_epoch {
-            return Ok(SnapshotOutcome::RecoveryRequired);
+            return Ok((SnapshotOutcome::RecoveryRequired, was_resumed));
         }
 
         let snapshot = &recovery.snapshot;
 
-        if recovery.next_page != INSTALLED {
+        let already_installed = recovery.next_page == INSTALLED
+            || recovery.next_page == INSTALLED_PENDING_AFTER_SNAPSHOT;
+        let mut after_snapshot_pending =
+            recovery.next_page == INSTALLED_PENDING_AFTER_SNAPSHOT;
+
+        if !already_installed {
             let pages =
                 snapshot.item_count / PAGE_SIZE + i64::from(snapshot.item_count % PAGE_SIZE != 0);
 
@@ -429,7 +447,11 @@ impl SnapshotRecovery<'_> {
                     .await
                 {
                     Ok(response) => response.value,
-                    Err(error) => return self.failed(scope, &snapshot.snapshot_id, &auth, error),
+                    Err(error) => {
+                        return self
+                            .failed(scope, &snapshot.snapshot_id, &auth, error)
+                            .map(|outcome| (outcome, false));
+                    }
                 };
 
                 self.stage(scope, &recovery, &page)?;
@@ -441,7 +463,11 @@ impl SnapshotRecovery<'_> {
                 .await
             {
                 Ok(response) => response.value,
-                Err(error) => return self.failed(scope, &snapshot.snapshot_id, &auth, error),
+                Err(error) => {
+                    return self
+                        .failed(scope, &snapshot.snapshot_id, &auth, error)
+                        .map(|outcome| (outcome, false));
+                }
             };
 
             validate(&current, scope)?;
@@ -450,7 +476,12 @@ impl SnapshotRecovery<'_> {
                 return Err(invalid());
             }
 
-            self.install(scope, &recovery, projector)?;
+            // Defer `after_snapshot` on resumed captures until catch-up deltas complete.
+            let run_after_snapshot = !(was_resumed && defer_after_snapshot_on_resume);
+            self.install_with_after_snapshot(scope, &recovery, projector, run_after_snapshot)?;
+            if !run_after_snapshot {
+                after_snapshot_pending = true;
+            }
         }
 
         // Release errors cannot undo an installed view or install it twice.
@@ -469,13 +500,16 @@ impl SnapshotRecovery<'_> {
             }
         };
 
-        if released {
+        if released && !after_snapshot_pending {
             self.discard(scope, Some(&snapshot.snapshot_id))?;
         }
 
-        Ok(SnapshotOutcome::Installed {
-            cleanup_pending: !released,
-        })
+        Ok((
+            SnapshotOutcome::Installed {
+                cleanup_pending: !released,
+            },
+            after_snapshot_pending,
+        ))
     }
 
     fn failed(
@@ -552,11 +586,22 @@ impl SnapshotRecovery<'_> {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn install(
         &self,
         scope: &OperationContext,
         recovery: &Recovery,
         projector: &impl RemoteProjector,
+    ) -> Result<(), DispatchFailure> {
+        self.install_with_after_snapshot(scope, recovery, projector, true)
+    }
+
+    pub(crate) fn install_with_after_snapshot(
+        &self,
+        scope: &OperationContext,
+        recovery: &Recovery,
+        projector: &impl RemoteProjector,
+        run_after_snapshot: bool,
     ) -> Result<(), DispatchFailure> {
         self.local(|c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql)?;
@@ -640,16 +685,77 @@ impl SnapshotRecovery<'_> {
                 }
             ).map_err(local)?;
 
+            if run_after_snapshot {
+                projector.after_snapshot(&tx, scope).map_err(local)?;
+            }
+
+            // Drop staged items now that authoritative views are installed, even when
+            // `sync_snapshot_recovery` stays in `INSTALLED_PENDING_AFTER_SNAPSHOT`.
+            tx.execute(
+                "DELETE FROM sync_snapshot_items WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND snapshot_id = ?4",
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    recovery.snapshot.snapshot_id.as_str()
+                ],
+            )
+            .map_err(sql)?;
+
             tx.execute(
                 "UPDATE sync_snapshot_recovery SET next_page = ?1 WHERE account_id = ?2 AND user_id = ?3 AND device_id = ?4",
                 params![
-                    INSTALLED,
+                    if run_after_snapshot {
+                        INSTALLED
+                    } else {
+                        INSTALLED_PENDING_AFTER_SNAPSHOT
+                    },
                     scope.account_id.as_str(),
                     scope.user_id.as_str(),
                     scope.device_id.as_str()
                 ]
             ).map_err(sql)?;
 
+            tx.commit().map_err(sql)
+        })
+    }
+
+    pub(super) fn complete_deferred_after_snapshot(
+        &self,
+        scope: &OperationContext,
+        projector: &impl RemoteProjector,
+        cleanup_pending: bool,
+    ) -> Result<(), DispatchFailure> {
+        self.local(|c| {
+            let tx = c
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(sql)?;
+            ensure_access(&tx, scope)?;
+            projector.after_snapshot(&tx, scope).map_err(local)?;
+            if cleanup_pending {
+                tx.execute(
+                    "UPDATE sync_snapshot_recovery SET next_page = ?1 WHERE account_id = ?2 AND user_id = ?3 AND device_id = ?4 AND next_page = ?5",
+                    params![
+                        INSTALLED,
+                        scope.account_id.as_str(),
+                        scope.user_id.as_str(),
+                        scope.device_id.as_str(),
+                        INSTALLED_PENDING_AFTER_SNAPSHOT
+                    ],
+                )
+                .map_err(sql)?;
+            } else {
+                tx.execute(
+                    "DELETE FROM sync_snapshot_recovery WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3 AND next_page = ?4",
+                    params![
+                        scope.account_id.as_str(),
+                        scope.user_id.as_str(),
+                        scope.device_id.as_str(),
+                        INSTALLED_PENDING_AFTER_SNAPSHOT
+                    ],
+                )
+                .map_err(sql)?;
+            }
             tx.commit().map_err(sql)
         })
     }

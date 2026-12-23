@@ -563,3 +563,106 @@ fn lopnna_minor_with_own_document_still_requires_active_responsible_contact() {
         assert_eq!(completed.provisional["completionStatus"], "complete");
     });
 }
+
+#[test]
+fn adult_minor_without_document_is_rejected_and_vet_eve_stays_minor() {
+    use std::time::SystemTime;
+    struct CustomClock(SystemTime);
+    impl Clock for CustomClock {
+        fn now(&self) -> SystemTime {
+            self.0
+        }
+    }
+
+    let mut c = database();
+    let a = access();
+    let ids = Ids::default();
+
+    // Seed account_view in America/Caracas (UTC-4)
+    c.execute(
+        "INSERT OR REPLACE INTO account_view (
+            account_id, user_id, device_id, display_name, time_zone,
+            location_name, location_address, location_city, location_state,
+            location_country, no_show_grace_minutes, reminders_enabled,
+            reminder_include_appointment_link, status, version, updated_at
+        ) VALUES (?1, ?2, ?3, 'Clínica VE', 'America/Caracas', 'Sede', 'Dir', 'Caracas', 'DC', 'VE', 15, 1, 0, 'active', 1, '2026-12-21T00:00:00Z')",
+        rusqlite::params![
+            a.context.account_id.as_str(),
+            a.context.user_id.as_str(),
+            a.context.device_id.as_str(),
+        ],
+    )
+    .unwrap();
+
+    // 2026-12-22T01:00:00Z == 2026-12-21 21:00 VET (America/Caracas)
+    // A patient born 2008-12-22 turns 18 on 2026-12-22, so at 21:00 VET on 2026-12-21 they are STILL 17 (<18).
+    let vet_eve = chrono::DateTime::parse_from_rfc3339("2026-12-22T01:00:00Z")
+        .unwrap()
+        .with_timezone(&chrono::Utc);
+    let clock = CustomClock(SystemTime::from(vet_eve));
+
+    let mut repository = crate::components::patients::adapters::outbound::SqlitePatientRepository {
+        connection: &mut c,
+    };
+    let mut cases = PatientUseCases {
+        repository: &mut repository,
+        access: &a,
+        ids: &ids,
+        clock: &clock,
+    };
+
+    // 1. Adult (>=18y on 2026-12-21 VET) with minor_without_document must fail completion.
+    let adult = cases
+        .register_patient(ProfileData {
+            full_name: Some("Adulto sin documento".into()),
+            birth_date: Some("2000-01-01".into()),
+            phone: Some(Phone::new("+58".into(), "4140000100".into()).unwrap()),
+            home_address: Some("Av. Bolívar".into()),
+            identification_basis: Some(IdentificationBasis::MinorWithoutDocument),
+        })
+        .unwrap();
+    let adult_id: PatientId = adult
+        .entity_key
+        .as_str()
+        .unwrap()
+        .to_owned()
+        .try_into()
+        .unwrap();
+    let err = cases
+        .set_patient_completion(
+            adult_id,
+            local_op(&adult.operation_id),
+            CompletionStatus::Complete,
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "VALIDATION_ERROR");
+
+    // 2. Teen born 2008-12-22 evaluated at 21:00 VET on 2026-12-21 is still minor (<18) -> requires guardian!
+    let eve_teen = cases
+        .register_patient_with_identifiers(
+            ProfileData {
+                full_name: Some("Víspera 18 años VET".into()),
+                birth_date: Some("2008-12-22".into()),
+                phone: Some(Phone::new("+58".into(), "4140000101".into()).unwrap()),
+                home_address: Some("Av. Miranda".into()),
+                identification_basis: Some(IdentificationBasis::OwnDocument),
+            },
+            vec![Document::new("VE".into(), DocumentType::NationalId, "30123456".into()).unwrap()],
+        )
+        .unwrap();
+    let eve_id: PatientId = eve_teen
+        .entity_key
+        .as_str()
+        .unwrap()
+        .to_owned()
+        .try_into()
+        .unwrap();
+    let eve_err = cases
+        .set_patient_completion(
+            eve_id,
+            local_op(&eve_teen.operation_id),
+            CompletionStatus::Complete,
+        )
+        .unwrap_err();
+    assert_eq!(eve_err.code, "VALIDATION_ERROR");
+}

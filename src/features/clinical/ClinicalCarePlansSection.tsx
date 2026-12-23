@@ -40,6 +40,7 @@ import {
   CareReviewModal,
   type CareInvalidateTarget,
 } from "./ClinicalCarePlanModals";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 
@@ -245,7 +246,7 @@ export default function ClinicalCarePlansSection({
                           {plan.isSelectedAlternative ? " · Elegida" : ""}
                         </span>
                       )}
-                      {isProvisionalOverdueLocal(plan) && (
+                      {isProvisionalOverdueLocal(plan, civilToday(zone)) && (
                         <span className="badge" data-tone="amber">
                           <Clock size={14} aria-hidden="true" /> Provisional vencido
                         </span>
@@ -398,7 +399,7 @@ export default function ClinicalCarePlansSection({
                 <dt>Ciclo clínico</dt>
                 <dd>
                   {CLINICAL_LIFECYCLE_LABELS[selectedPlan.clinicalLifecycleStatus]}
-                  {isProvisionalOverdueLocal(selectedPlan) ? " · Provisional vencido" : ""}
+                  {isProvisionalOverdueLocal(selectedPlan, civilToday(zone)) ? " · Provisional vencido" : ""}
                 </dd>
               </div>
             )}
@@ -861,6 +862,7 @@ export default function ClinicalCarePlansSection({
             open={goalModalOpen}
             planId={selectedPlan.planId}
             patientId={patientId}
+            zone={zone}
             planTitle={selectedPlan.title}
             editingRow={editingGoalRow}
             onClose={() => setGoalModalOpen(false)}
@@ -877,6 +879,7 @@ export default function ClinicalCarePlansSection({
             open={actionModalOpen}
             planId={selectedPlan.planId}
             patientId={patientId}
+            zone={zone}
             planTitle={selectedPlan.title}
             goals={goals}
             editingRow={editingActionRow}

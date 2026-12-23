@@ -1,8 +1,8 @@
 # P-20261221-01-pediatrics-ve-clinical-record-desktop: Historia Clínica Pediátrica Integral (Venezuela) y UI Pediátrica de Pacientes
 
-**Status:** Waiting at checkpoint C02 (T01–T07 Done)
+**Status:** Completed (synced with todo.md — 2026-12-23)
 **Created:** 2026-12-21
-**Updated:** 2026-12-21
+**Updated:** 2026-12-23
 **Task list:** [todo.md](todo.md)
 
 ## Overview

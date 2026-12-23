@@ -242,6 +242,52 @@ impl ClinicalRecords<'_> {
         self.require_adolescent_medicine_enabled()
     }
 
+    pub(crate) fn has_specialty_module(&self, module: &str) -> bool {
+        super::adapters::outbound::read_account_specialty_modules(
+            self.connection,
+            &self.access.context,
+        )
+        .ok()
+        .is_some_and(|modules| modules.iter().any(|m| m == module))
+    }
+
+    pub(crate) fn require_pediatrics_enabled(&self) -> Result<()> {
+        if self.has_specialty_module("pediatrics")
+            || self.has_specialty_module("pediatric_dentistry")
+        {
+            Ok(())
+        } else {
+            Err(ClinicalError::new(
+                "SPECIALTY_MODULE_DISABLED",
+                "el módulo de pediatría no está habilitado para esta cuenta",
+            ))
+        }
+    }
+
+    pub(crate) fn require_neonatology_enabled(&self) -> Result<()> {
+        if self.has_specialty_module("neonatology") {
+            Ok(())
+        } else {
+            Err(ClinicalError::new(
+                "SPECIALTY_MODULE_DISABLED",
+                "el submódulo de neonatología no está habilitado para esta cuenta",
+            ))
+        }
+    }
+
+    pub(crate) fn require_pediatric_dentistry_enabled(&self) -> Result<()> {
+        if self.has_specialty_module("pediatric_dentistry")
+            || (self.has_specialty_module("pediatrics") && self.has_specialty_module("dentistry"))
+        {
+            Ok(())
+        } else {
+            Err(ClinicalError::new(
+                "SPECIALTY_MODULE_DISABLED",
+                "el módulo de odontopediatría no está habilitado para esta cuenta",
+            ))
+        }
+    }
+
     /// Account-scoped template listing, retired versions included.
     pub fn templates(&self) -> Result<Vec<(String, i64)>> {
         self.authorize(Section::SpecialtyTemplates, ClinicalLevel::Read)?;

@@ -404,7 +404,6 @@ export default function ClinicalDocumentPreview({
                               </span>
                             )}
                           </div>
-                          <p className="cd-prose">{item.dosageInstructions}</p>
                         </li>
                       ))}
                     </ol>
@@ -502,7 +501,7 @@ export default function ClinicalDocumentPreview({
                     </>
                   )}
 
-                  {doc.generalInstructions && (
+                  {tab.kind === "patient" && doc.generalInstructions && (
                     <div className="cd-instructions-box">
                       <h4>Indicaciones generales</h4>
                       <p className="cd-prose">{doc.generalInstructions}</p>
@@ -604,7 +603,17 @@ export default function ClinicalDocumentPreview({
                 <h4>Representante legal / responsable</h4>
                 <p className="cd-prose">
                   <strong>{doc.guardianSnapshot.fullName}</strong> (
-                  {doc.guardianSnapshot.relationshipKind})
+                  {({
+                    mother: "Madre",
+                    father: "Padre",
+                    legal_guardian: "Tutor legal",
+                    grandparent: "Abuelo/a",
+                    sibling: "Hermano/a",
+                    relative: "Familiar",
+                    other: "Otro responsable",
+                  } as Record<string, string>)[doc.guardianSnapshot.relationshipKind] ??
+                    doc.guardianSnapshot.relationshipKind}
+                  )
                   {doc.guardianSnapshot.documentLabel
                     ? ` · ${doc.guardianSnapshot.documentLabel}`
                     : ""}
@@ -679,7 +688,16 @@ export default function ClinicalDocumentPreview({
                             <td className="tabular-nums" data-label="Dosis">
                               {series.validDosesRecorded}/{series.targetDoses}
                             </td>
-                            <td data-label="Estado">{series.status}</td>
+                            <td data-label="Estado">
+                              {({
+                                complete: "Completo",
+                                due_now: "Corresponde ahora",
+                                catch_up_due: "Catch-up (sin reiniciar)",
+                                upcoming: "Próxima dosis",
+                                aged_out: "Fuera de ventana",
+                                contraindicated: "Contraindicada",
+                              } as Record<string, string>)[series.status] ?? series.status}
+                            </td>
                           </tr>
                         ))}
                       </tbody>

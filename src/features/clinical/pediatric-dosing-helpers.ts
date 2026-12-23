@@ -17,6 +17,7 @@ export interface PediatricDosingInput {
   durationDays: string;
   bottleVolumeMl?: string;
   adultMaxDailyMg?: string;
+  dropsPerMl?: string;
   patientAgeMonths?: number | null;
 }
 
@@ -57,8 +58,24 @@ export function weightStalenessNotice(
   measuredAtIso: string,
   todayIso: string,
   ageMonths: number | null | undefined,
+  timeZone?: string,
 ): string | null {
-  const mDay = measuredAtIso.slice(0, 10);
+  let mDay = measuredAtIso.slice(0, 10);
+  if (timeZone && measuredAtIso.includes("T")) {
+    try {
+      const dt = new Date(measuredAtIso);
+      if (Number.isFinite(dt.getTime())) {
+        mDay = new Intl.DateTimeFormat("en-CA", {
+          timeZone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(dt);
+      }
+    } catch {
+      // keep ISO slice fallback
+    }
+  }
   const tDay = todayIso.slice(0, 10);
   const m = parseStrictDate(mDay);
   const t = parseStrictDate(tDay);
@@ -83,6 +100,7 @@ export interface PediatricDosingResult {
   doseMg: number;
   rawDoseMl: number;
   roundedDoseMl: number;
+  dropsPerDose: number | null;
   totalVolumeMl: number;
   bottlesCount: number | null;
   adultCeilingExceeded: boolean;
@@ -212,7 +230,7 @@ export function computePediatricDosing(
     return { ok: false, error: "Los valores ingresados exceden el rango calculable." };
   }
 
-  // Step 3: Volume in ml (0.1 ml precision below 0.5 ml, 0.5 ml increments at/above 0.5 ml)
+  // Step 3: Volume in ml (0.1 ml precision below 5 ml to avoid ±33% rounding error; 0.5 ml at/above 5 ml)
   const ratioMlPerMg = concMl / concMg;
   const rawDoseUnrounded = doseMg * ratioMlPerMg;
   const rawDoseMl = Number(rawDoseUnrounded.toFixed(2));
@@ -224,9 +242,17 @@ export function computePediatricDosing(
     };
   }
   const roundedDoseMl =
-    rawDoseMl < 0.5
+    rawDoseMl < 5
       ? Math.round(rawDoseMl * 10) / 10
       : Math.round(rawDoseMl * 2) / 2;
+  const dropsRate =
+    input.dropsPerMl !== undefined && input.dropsPerMl.trim() !== ""
+      ? posNum(input.dropsPerMl)
+      : null;
+  if (input.dropsPerMl !== undefined && input.dropsPerMl.trim() !== "" && dropsRate === null) {
+    return { ok: false, error: "Indica gotas/ml válido (> 0) o déjalo vacío." };
+  }
+  const dropsPerDose = dropsRate !== null ? Math.round(rawDoseUnrounded * dropsRate) : null;
   if (
     !Number.isFinite(ratioMlPerMg) ||
     !Number.isFinite(rawDoseUnrounded) ||
@@ -272,6 +298,7 @@ export function computePediatricDosing(
       doseMg,
       rawDoseMl,
       roundedDoseMl,
+      dropsPerDose,
       totalVolumeMl,
       bottlesCount,
       adultCeilingExceeded,
@@ -287,24 +314,31 @@ export function pediatricAgeSafetyNotices(
   if (!medicationName || ageMonths === null || ageMonths === undefined) {
     return [];
   }
-  const med = medicationName.toLowerCase();
+  const med = medicationName
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
   const notices: string[] = [];
-  if (ageMonths < 6 && med.includes("ibuprofeno")) {
+  if (ageMonths < 6 && (med.includes("ibuprofeno") || med.includes("ibuprofen"))) {
     notices.push(
       "Aviso por edad (< 6 meses): verificar indicación y margen de seguridad de ibuprofeno en lactantes menores.",
     );
   }
   if (
     ageMonths < 216 &&
-    (med.includes("aspirina") || med.includes("acetilsalic"))
+    (med.includes("aspirin") ||
+      med.includes("acetilsalic") ||
+      med.includes("subsalicilato") ||
+      med.includes("bismuto") ||
+      /(?:^|[^a-z])aas(?:$|[^a-z])/.test(med))
   ) {
     notices.push(
-      "Aviso por edad (< 18 años): riesgo de síndrome de Reye con ácido acetilsalicílico salvo indicación especializada.",
+      "Aviso por edad (< 18 años): riesgo de síndrome de Reye con salicilatos / subsalicilato de bismuto salvo indicación especializada.",
     );
   }
   if (
     ageMonths < 144 &&
-    (med.includes("codeina") || med.includes("codeína") || med.includes("tramadol"))
+    (med.includes("codeina") || med.includes("tramadol"))
   ) {
     notices.push(
       "Aviso por edad (< 12 años): evitar opioides como codeína o tramadol por riesgo respiratorio.",
@@ -312,7 +346,7 @@ export function pediatricAgeSafetyNotices(
   }
   if (
     ageMonths < 12 &&
-    /(?:^|[^a-z\u00e0-\u00ff])(miel|honey)(?:$|[^a-z\u00e0-\u00ff])/i.test(med)
+    /(?:^|[^a-z])(miel|honey)(?:$|[^a-z])/.test(med)
   ) {
     notices.push(
       "Aviso por edad (< 12 meses): no administrar miel por riesgo de botulismo del lactante.",
@@ -327,23 +361,52 @@ export function pediatricAgeSafetyNotices(
     );
   }
   if (
+    ageMonths < 24 &&
+    (med.includes("prometazina") || med.includes("promethazine"))
+  ) {
+    notices.push(
+      "Aviso por edad (< 24 meses): la prometazina está contraindicada por riesgo de depresión respiratoria.",
+    );
+  }
+  if (
+    ageMonths < 12 &&
+    (med.includes("metoclopramida") || med.includes("metoclopramide"))
+  ) {
+    notices.push(
+      "Aviso por edad (< 12 meses): evitar metoclopramida por alto riesgo de efectos extrapiramidales.",
+    );
+  }
+  if (
     ageMonths < 96 &&
-    (med.includes("tetraciclina") || med.includes("doxiciclina"))
+    (med.includes("tetraciclina") ||
+      med.includes("doxiciclina") ||
+      med.includes("minociclina") ||
+      med.includes("oxitetraciclina"))
   ) {
     notices.push(
       "Aviso por edad (< 8 años): las tetraciclinas pueden pigmentar el esmalte dental en desarrollo.",
     );
   }
-  return notices;
+  return Array.from(new Set(notices));
+}
+
+export function formatPediatricFrequency(dosesPerDay: number): string {
+  if (!Number.isFinite(dosesPerDay) || dosesPerDay <= 0) return "";
+  if (dosesPerDay === 1) return "una vez al día";
+  if (24 % dosesPerDay === 0) return `cada ${24 / dosesPerDay} horas`;
+  return `${dosesPerDay} veces al día`;
 }
 
 export function formatPediatricDosageInstructions(
   roundedDoseMl: number,
   dosesPerDay: number,
   durationDays: number,
+  dropsPerDose?: number | null,
 ): string {
-  const intervalHours = Math.max(1, Math.round(24 / dosesPerDay));
-  return `Administrar ${roundedDoseMl} ml cada ${intervalHours} horas por ${durationDays} ${
-    durationDays === 1 ? "día" : "días"
-  } (jeringa dosificadora).`;
+  const freq = formatPediatricFrequency(dosesPerDay) || "según indicación";
+  const dur = `${durationDays} ${durationDays === 1 ? "día" : "días"}`;
+  if (dropsPerDose !== null && dropsPerDose !== undefined && dropsPerDose > 0) {
+    return `Administrar ${dropsPerDose} gotas (≈ ${roundedDoseMl} ml) ${freq} por ${dur} (gotero calibrado).`;
+  }
+  return `Administrar ${roundedDoseMl} ml ${freq} por ${dur} (jeringa dosificadora).`;
 }

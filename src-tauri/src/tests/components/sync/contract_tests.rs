@@ -70,11 +70,11 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "fc86241bb2ad19cabef063a71bb613fd155b25c1"
+        "a88f3f60632f56af8eef8b25dc62ba0a301fe540"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "8a2e85060f393fd6a25e260dca1c320bec656f03e9b5e31c952eb365140a65c6"
+        "89a5fa708fe1901e934c74b376170be0722278f60bfbf74076a6191f59ac9f35"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
@@ -2768,5 +2768,198 @@ fn pediatrics_ve_paths_actions_and_schemas_match_fixed_bundle() {
             serde_json::from_value(json!({"entityType": "patient_identifier", "state": id_state}))
                 .unwrap();
         assert_eq!(parsed.version(), 1);
+    }
+}
+
+#[test]
+fn billing_contract_and_remote_models_match_exported_bundle() {
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let root = contract();
+    let online_only = capabilities["onlineOnlyActions"].as_array().unwrap();
+    for action in [
+        "SetMemberBillingPermissions",
+        "IssuePatientCharge",
+        "CancelPatientCharge",
+    ] {
+        assert!(online_only.contains(&json!(action)), "missing onlineOnly action {action}");
+    }
+    let paths = root["paths"].as_object().unwrap();
+    for path in [
+        "/v1/accounts/{account_id}/members/{user_id}/billing-permissions",
+        "/v1/accounts/{account_id}/billing/price-resolution",
+        "/v1/accounts/{account_id}/billing/exchange-rates",
+        "/v1/accounts/{account_id}/billing/charges",
+        "/v1/accounts/{account_id}/billing/charges/{charge_id}",
+        "/v1/accounts/{account_id}/billing/payments",
+        "/v1/accounts/{account_id}/billing/charges/{charge_id}/payments",
+        "/v1/accounts/{account_id}/billing/payments/{payment_id}/annulment",
+        "/v1/accounts/{account_id}/billing/payments/{payment_id}/receipt",
+        "/v1/accounts/{account_id}/billing/reports",
+        "/v1/accounts/{account_id}/billing/reports/{report_id}",
+        "/v1/accounts/{account_id}/billing/reports/{report_id}/evidence",
+        "/v1/accounts/{account_id}/billing/reports/{report_id}/approval",
+        "/v1/accounts/{account_id}/billing/reports/{report_id}/rejection",
+        "/v1/accounts/{account_id}/billing/grants",
+        "/v1/accounts/{account_id}/billing/grants/{grant_id}/revocation",
+        "/v1/accounts/{account_id}/billing/metrics",
+    ] {
+        assert!(paths.contains_key(path), "missing path {path}");
+    }
+    let account_id = "019a1234-0000-7000-8000-000000000001";
+    let prof_id = "019a1234-0000-7000-8000-000000000002";
+    let service_id = "019a1234-0000-7000-8000-000000000003";
+    let patient_id = "019a1234-0000-7000-8000-000000000004";
+    let charge_id = "019a1234-0000-7000-8000-000000000005";
+    let payment_id = "019a1234-0000-7000-8000-000000000006";
+    let user_id = "019a1234-0000-7000-8000-000000000007";
+
+    let offer_state = json!({
+        "accountId": account_id,
+        "professionalId": prof_id,
+        "serviceId": service_id,
+        "amount": "25.00",
+        "currency": "USD",
+        "createdAt": "2026-12-23T12:00:00Z",
+        "updatedAt": "2026-12-23T12:00:00Z",
+        "version": 1
+    });
+    let parsed_offer: RemoteState =
+        serde_json::from_value(json!({"entityType": "service_offer_price", "state": offer_state}))
+            .unwrap();
+    assert_eq!(parsed_offer.version(), 1);
+    assert_eq!(
+        parsed_offer.key(),
+        json!({"professionalId": prof_id, "serviceId": service_id})
+    );
+
+    let charge_state = json!({
+        "chargeId": charge_id,
+        "patientId": patient_id,
+        "appointmentId": null,
+        "encounterId": null,
+        "serviceId": service_id,
+        "description": "Consulta general",
+        "amount": "50.00",
+        "currency": "USD",
+        "priceSource": "offer",
+        "status": "issued",
+        "balance": {"paid": "20.00", "outstanding": "30.00", "state": "partially_paid"},
+        "issuedAt": "2026-12-23T12:00:00Z",
+        "cancelledAt": null,
+        "createdAt": "2026-12-23T11:00:00Z",
+        "version": 2
+    });
+    let parsed_charge: RemoteState =
+        serde_json::from_value(json!({"entityType": "billing_charge", "state": charge_state}))
+            .unwrap();
+    assert_eq!(parsed_charge.version(), 2);
+    assert_eq!(parsed_charge.key(), json!(charge_id));
+
+    let payment_state = json!({
+        "paymentId": payment_id,
+        "chargeId": charge_id,
+        "patientId": patient_id,
+        "origin": "staff_entry",
+        "amount": "20.00",
+        "currency": "USD",
+        "status": "annulled",
+        "paidOn": "2026-12-23",
+        "registeredBy": user_id,
+        "updatedAt": "2026-12-23T12:30:00Z",
+        "version": 2
+    });
+    let parsed_payment: RemoteState =
+        serde_json::from_value(json!({"entityType": "billing_payment", "state": payment_state}))
+            .unwrap();
+    assert_eq!(parsed_payment.version(), 2);
+    assert_eq!(parsed_payment.key(), json!(payment_id));
+
+    // Validate actual OpenAPI response DTO schemas match Desktop Rust structs.
+    let schemas = root["components"]["schemas"].as_object().unwrap();
+    let payment_schema = schemas.get("PaymentResponse").expect("PaymentResponse schema");
+    assert!(
+        !payment_schema["required"]
+            .as_array()
+            .is_some_and(|r| r.contains(&json!("balance"))),
+        "PaymentResponse.balance must remain optional"
+    );
+    let evidence_schema = schemas
+        .get("src__api__billing__application__review_cases__EvidenceView")
+        .or_else(|| schemas.get("EvidenceView"))
+        .expect("EvidenceView schema");
+    for field in ["contentType", "sizeBytes", "sha256", "uploadedAt"] {
+        assert!(
+            evidence_schema["properties"].get(field).is_some(),
+            "EvidenceView missing {field}"
+        );
+    }
+    let warning_schema = schemas
+        .get("src__api__billing__application__review_cases__ReferenceWarning")
+        .or_else(|| schemas.get("ReferenceWarning"))
+        .expect("ReferenceWarning schema");
+    for field in ["reportId", "status", "declaredPaidOn", "declaredAmount"] {
+        assert!(
+            warning_schema["properties"].get(field).is_some(),
+            "ReferenceWarning missing {field}"
+        );
+    }
+    let metrics_schema = schemas
+        .get("BillingMetricsResponse")
+        .expect("BillingMetricsResponse schema");
+    assert!(
+        metrics_schema["properties"].get("from").is_some(),
+        "BillingMetricsResponse must expose 'from'"
+    );
+    assert!(
+        metrics_schema["properties"].get("from_").is_none(),
+        "BillingMetricsResponse must not expose 'from_'"
+    );
+    let rejection_ref = paths["/v1/accounts/{account_id}/billing/reports/{report_id}/rejection"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+        .as_str()
+        .unwrap();
+    assert!(
+        rejection_ref.ends_with("ReviewItem"),
+        "rejectBillingReport must return ReviewItem, got {rejection_ref}"
+    );
+    let report_status_enum = paths["/v1/accounts/{account_id}/billing/reports"]["get"]["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "status")
+        .unwrap();
+    assert!(
+        report_status_enum["schema"].to_string().contains("\"all\""),
+        "listBillingReports status must allow 'all'"
+    );
+    // Validate approval balance schema is strongly typed BalanceView (not empty {}).
+    let approval_schema = schemas
+        .get("ApprovalResult")
+        .expect("ApprovalResult schema");
+    assert!(
+        approval_schema["properties"]["balance"].get("$ref").is_some(),
+        "ApprovalResult.balance must reference BalanceView"
+    );
+    // Validate all 7 billing/offer-price batch actions exist in accepted-operations schema.
+    let ops: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/accepted-operations.schema.json"
+    ))
+    .unwrap();
+    let ops_text = ops.to_string();
+    for action in [
+        "CreatePatientCharge",
+        "UpdatePatientCharge",
+        "IssuePatientCharge",
+        "CancelPatientCharge",
+        "SetMemberBillingPermissions",
+        "SetServiceOfferPrice",
+        "RemoveServiceOfferPrice",
+    ] {
+        assert!(
+            ops_text.contains(&format!("\"{action}\"")),
+            "accepted-operations missing {action}"
+        );
     }
 }

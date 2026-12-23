@@ -393,7 +393,15 @@ impl ClinicalRecords<'_> {
         self.authorize(Section::SpecialtyTemplates, ClinicalLevel::Read)?;
         let (birth_date_str, _) = self.patient_reference(patient_id)?;
         let evaluated_at: DateTime<Utc> = clock.now().into();
-        let today: NaiveDate = evaluated_at.date_naive();
+        let tz = super::adapters::outbound::read_account_time_zone(
+            self.connection,
+            &self.access.context,
+        )
+        .ok()
+        .flatten();
+        let today: NaiveDate = jiff::Timestamp::from_second(evaluated_at.timestamp())
+            .map(|ts| crate::shared_kernel::clock::civil_date_in_tz(ts, tz.as_deref()))
+            .unwrap_or_else(|_| evaluated_at.date_naive());
         let patient_age_years = match birth_date_str.as_deref() {
             Some(raw) => age_on(Some(raw), today).unwrap_or(None),
             None => None,

@@ -234,9 +234,7 @@ export default function PatientsPage() {
   const load = useCallback(async (state: DirectoryState, fetchAllForAge: boolean) => {
     const request = ++generation.current;
     try {
-      const page = await listPatients({
-        page: fetchAllForAge ? 1 : state.page,
-        shows: fetchAllForAge ? 500 : PAGE_SIZE,
+      const baseParams = {
         ...(state.q ? { q: state.q } : {}),
         ...(state.filter === "inactive"
           ? { status: "inactive" }
@@ -244,11 +242,31 @@ export default function PatientsPage() {
             ? { status: "active" }
             : {}),
         ...(state.filter === "incomplete" ? { completionStatus: "draft" } : {}),
+      };
+      const firstPage = await listPatients({
+        page: fetchAllForAge ? 1 : state.page,
+        shows: fetchAllForAge ? 500 : PAGE_SIZE,
+        ...baseParams,
       });
       if (request !== generation.current) return;
-      rowsRef.current = page.items;
-      setRows(page.items);
-      setTotal(page.total);
+      let combinedItems = firstPage.items;
+      if (fetchAllForAge && firstPage.total > combinedItems.length) {
+        let nextPage = 2;
+        while (combinedItems.length < firstPage.total && nextPage <= 20) {
+          const extra = await listPatients({
+            page: nextPage,
+            shows: 500,
+            ...baseParams,
+          });
+          if (request !== generation.current) return;
+          if (extra.items.length === 0) break;
+          combinedItems = combinedItems.concat(extra.items);
+          nextPage += 1;
+        }
+      }
+      rowsRef.current = combinedItems;
+      setRows(combinedItems);
+      setTotal(firstPage.total);
       setPhase("ready");
       setError(null);
     } catch (loadError: unknown) {

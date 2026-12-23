@@ -63,6 +63,7 @@ interface Props {
   identityLine: string;
   birthDate?: string | null;
   zone: string;
+  locationCountry?: string | null;
   role: string;
   canDraft: boolean;
   pediatricsModuleActive?: boolean;
@@ -105,6 +106,7 @@ export default function ClinicalDocumentsSection({
   identityLine,
   birthDate = null,
   zone,
+  locationCountry = null,
   role,
   canDraft,
   pediatricsModuleActive = false,
@@ -170,6 +172,21 @@ export default function ClinicalDocumentsSection({
   useEffect(() => {
     setActionNotice(null);
   }, [selectedId]);
+
+  useEffect(() => {
+    setFilter({ documentType: "all", status: "all" });
+    setActionNotice(null);
+    setRxEditor({ open: false, mode: "create", prefillFrom: null });
+    setOrderEditor({ open: false, mode: "create", prefillFrom: null });
+    setConsentEditor({ open: false, mode: "create", prefillFrom: null });
+    setGuidanceEditor({ open: false, mode: "create", prefillFrom: null });
+    setVacEditor({ open: false, mode: "create", prefillFrom: null });
+    setEmitOpen(false);
+    setSupersedeOpen(false);
+    setVoidOpen(false);
+    setHistoryOpen(false);
+    setGrantsOpen(false);
+  }, [patientId]);
 
   useEffect(() => {
     if (!canDraft || !initialCreateType) return;
@@ -348,8 +365,12 @@ export default function ClinicalDocumentsSection({
               ["all", "Todos"],
               ["prescription", "Récipes"],
               ["diagnostic_order", "Órdenes"],
-              ["parent_guidance", "Guías padres"],
-              ["vaccination_certificate", "Cert. vacunación"],
+              ...(pediatricsModuleActive || rows.some((r) => r.visible.documentType === "parent_guidance")
+                ? ([["parent_guidance", "Guías padres"]] as const)
+                : []),
+              ...(pediatricsModuleActive || rows.some((r) => r.visible.documentType === "vaccination_certificate")
+                ? ([["vaccination_certificate", "Cert. vacunación"]] as const)
+                : []),
               ["informed_consent", "Consentimientos"],
             ] as const
           ).map(([value, label]) => (
@@ -731,6 +752,7 @@ export default function ClinicalDocumentsSection({
         open={vacEditor.open}
         patientId={patientId}
         zone={zone}
+        locationCountry={locationCountry}
         mode={vacEditor.mode}
         editingView={vacEditor.mode === "edit" ? selectedView : null}
         prefillFrom={vacEditor.prefillFrom}

@@ -482,6 +482,7 @@ export default function ClinicalRiskSection({
         open={editorOpen}
         section={section}
         patientId={patientId}
+        zone={zone}
         patientName={patientName}
         identityLine={identityLine}
         editingRow={editingRow}

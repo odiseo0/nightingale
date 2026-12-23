@@ -510,16 +510,25 @@ export default function ClinicalDiagnosticOrderEditorModal({
                 }}
               >
                 <option value="">Sin atención vinculada</option>
-                {encounters.map((enc) => {
-                  const st = enc.provisional?.state ?? enc.accepted?.state;
-                  if (!st) return null;
-                  return (
-                    <option key={st.encounterId} value={st.encounterId}>
-                      {formatClinicalKnownDate(st.occurredAt, zone)}
-                      {st.reason ? ` · ${st.reason}` : ""}
-                    </option>
-                  );
-                })}
+                {encounters
+                  .filter((enc) => {
+                    const st = enc.provisional?.state ?? enc.accepted?.state;
+                    return Boolean(
+                      st &&
+                        st.recordStatus !== "entered-in-error" &&
+                        !st.isAdolescentConfidential,
+                    );
+                  })
+                  .map((enc) => {
+                    const st = enc.provisional?.state ?? enc.accepted?.state;
+                    if (!st) return null;
+                    return (
+                      <option key={st.encounterId} value={st.encounterId}>
+                        {formatClinicalKnownDate(st.occurredAt, zone)}
+                        {st.reason ? ` · ${st.reason}` : ""}
+                      </option>
+                    );
+                  })}
               </Select>
             </div>
           </div>

@@ -25,6 +25,7 @@ export function CareGoalEditorModal({
   open,
   planId,
   patientId,
+  zone = "UTC",
   planTitle,
   editingRow,
   onClose,
@@ -33,6 +34,7 @@ export function CareGoalEditorModal({
   open: boolean;
   planId: string;
   patientId: string;
+  zone?: string;
   planTitle: string;
   editingRow: EntityView<CarePlanGoalState> | null;
   onClose: () => void;
@@ -245,7 +247,7 @@ export function CareGoalEditorModal({
             </label>
             <DatePicker
               id={`${formId}-goal-due`}
-              timeZone="America/Caracas"
+              timeZone={zone}
               value={dueDate}
               onChange={setDueDate}
             />

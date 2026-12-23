@@ -12,11 +12,13 @@ import {
   type BloodTypeRh,
   type ClinicalProfileState,
   type DeliveryMode,
+  type EditBase,
   type EntityView,
   type MeasurementState,
   type SexAtBirth,
   type SourceType,
 } from "../../shared/api/clinical";
+import { civilToday } from "../appointments/presentation";
 import { safeDay0MeasuredAtIso } from "./pediatric-helpers";
 import {
   ClinicalPerinatalModalFields,
@@ -31,7 +33,6 @@ import {
   DELIVERY_MODE_LABELS,
   formatClinicalAge,
   formatClinicalKnownDate,
-  localTodayIso,
   SEX_AT_BIRTH_LABELS,
   SOURCE_TYPE_LABELS,
 } from "./record-helpers";
@@ -114,6 +115,7 @@ export default function ClinicalProfileSection({
   const busyRef = useRef(false);
   const activePatientIdRef = useRef(patientId);
   activePatientIdRef.current = patientId;
+  const sexBaseRef = useRef<EditBase | undefined>(undefined);
   const historyGenRef = useRef(0);
   const weeksRef = useRef<HTMLInputElement | null>(null);
   const daysRef = useRef<HTMLInputElement | null>(null);
@@ -131,10 +133,11 @@ export default function ClinicalProfileSection({
     setSaveError(null);
     setFieldErrors({});
     setRecordDay0Measurements(false);
+    sexBaseRef.current = undefined;
     setCompletedSteps(new Set());
   }, [patientId]);
 
-  const todayIso = localTodayIso();
+  const todayIso = civilToday(zone);
   const ageText = profile ? formatClinicalAge(profile.birthDate, profile.ageYears, todayIso) : "";
   const hasProfileRecord = Boolean(
     profile &&
@@ -211,7 +214,7 @@ export default function ClinicalProfileSection({
     setSaving(true);
     setSaveError(null);
     try {
-      let currentBase = baseOfClinical(profileView);
+      let currentBase = sexBaseRef.current ?? baseOfClinical(profileView);
       const nextSex = (sex || null) as SexAtBirth | null;
       const sexChanged =
         (profile?.sexAtBirth ?? null) !== nextSex ||
@@ -227,6 +230,7 @@ export default function ClinicalProfileSection({
         setCompletedSteps(new Set(nextDone));
         if (typeof res === "object" && "saved" in res) {
           currentBase = { operationId: res.saved.operationId };
+          sexBaseRef.current = currentBase;
         }
       }
 
@@ -237,6 +241,21 @@ export default function ClinicalProfileSection({
         const n = Number(clean);
         return Number.isFinite(n) ? n : clean;
       };
+      const hasAnyPerinatal =
+        weeksVal !== null ||
+        daysVal !== null ||
+        weightVal !== null ||
+        Boolean(perinatal.deliveryMode) ||
+        apgar1Val !== null ||
+        apgar5Val !== null ||
+        lengthStr !== null ||
+        hcStr !== null ||
+        Boolean(perinatal.bloodTypeRh) ||
+        prenatalVal !== null ||
+        Boolean(normNote(perinatal.prenatalComplicationsNote)) ||
+        Boolean(normNote(perinatal.perinatalComplicationsNote)) ||
+        nicuVal !== null ||
+        jaundiceVal !== null;
       const perinatalChanged =
         (profile?.gestationalAgeWeeks ?? null) !== weeksVal ||
         (profile?.gestationalAgeDays ?? null) !== daysVal ||
@@ -252,7 +271,7 @@ export default function ClinicalProfileSection({
         normNote(profile?.perinatalComplicationsNote) !== normNote(perinatal.perinatalComplicationsNote) ||
         (profile?.nicuStayDays ?? null) !== nicuVal ||
         (profile?.neonatalJaundice ?? null) !== jaundiceVal ||
-        (hasBirthAnthro && (profile?.sourceType ?? "unknown") !== source);
+        (hasAnyPerinatal && (profile?.sourceType ?? "unknown") !== source);
 
       if (perinatalChanged && !nextDone.has("perinatal")) {
         await setPerinatalProfile(

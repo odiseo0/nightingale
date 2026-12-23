@@ -1334,6 +1334,7 @@ mod tests {
                     clinical_permissions: None,
                     clinical_document_permissions: None,
                     inventory_permissions: None,
+                    billing_permissions: None,
                     checked_at_millis: 1,
                 },
             )

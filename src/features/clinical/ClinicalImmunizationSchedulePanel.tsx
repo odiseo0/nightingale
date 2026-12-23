@@ -33,6 +33,7 @@ interface Props {
   patientId: string;
   birthDate?: string | null;
   zone?: string;
+  locationCountry?: string | null;
   canWriteImmunizations?: boolean;
   moduleInactive?: boolean;
   encounters?: EntityView<EncounterState>[];
@@ -100,7 +101,8 @@ function SeriesIcon({ kind }: { kind: "done" | "warn" | "wait" }) {
 export default function ClinicalImmunizationSchedulePanel({
   patientId,
   birthDate = null,
-  zone = "America/Caracas",
+  zone = "UTC",
+  locationCountry = null,
   canWriteImmunizations = false,
   moduleInactive = false,
   encounters = [],
@@ -108,8 +110,16 @@ export default function ClinicalImmunizationSchedulePanel({
 }: Props) {
   const formId = useId();
   const todayIso = civilToday(zone);
+  const defaultScheduleProfile: ImmunizationScheduleProfile =
+    locationCountry?.trim().toUpperCase() === "VE" ? "ve_pai_svpp" : "cdc_cdsi";
   const [scheduleProfile, setScheduleProfile] =
-    useState<ImmunizationScheduleProfile>("ve_pai_svpp");
+    useState<ImmunizationScheduleProfile>(defaultScheduleProfile);
+  const profileTouchedRef = useRef(false);
+  useEffect(() => {
+    if (!profileTouchedRef.current) {
+      setScheduleProfile(defaultScheduleProfile);
+    }
+  }, [defaultScheduleProfile]);
   const [loading, setLoading] = useState(true);
   const [filterMode, setFilterMode] = useState<"pending" | "all">("pending");
   const filterTouchedRef = useRef(false);
@@ -125,6 +135,7 @@ export default function ClinicalImmunizationSchedulePanel({
   const [occurrenceDate, setOccurrenceDate] = useState(() => civilToday(zone));
   const [fundingSource, setFundingSource] = useState<"public" | "private" | "unknown">("public");
   const [recordKind, setRecordKind] = useState<"reported" | "administered_here">("reported");
+  const [sourceType, setSourceType] = useState<"related_person" | "patient" | "external_document">("related_person");
   const [encounterId, setEncounterId] = useState("");
   const [lotNumber, setLotNumber] = useState("");
   const [manufacturer, setManufacturer] = useState("");
@@ -138,7 +149,9 @@ export default function ClinicalImmunizationSchedulePanel({
     () =>
       encounters.filter((row) => {
         const s = row.provisional?.state ?? row.accepted?.state;
-        return Boolean(s && s.recordStatus !== "entered-in-error");
+        return Boolean(
+          s && s.recordStatus !== "entered-in-error" && !s.isAdolescentConfidential,
+        );
       }),
     [encounters],
   );
@@ -234,6 +247,7 @@ export default function ClinicalImmunizationSchedulePanel({
           : "unknown",
     );
     setRecordKind("reported");
+    setSourceType("related_person");
     setEncounterId("");
     setLotNumber("");
     setManufacturer("");
@@ -271,6 +285,10 @@ export default function ClinicalImmunizationSchedulePanel({
       setDoseError("La fecha de aplicación no puede ser futura.");
       return;
     }
+    if (cvxCode.trim() && !/^\d{1,6}$/.test(cvxCode.trim())) {
+      setDoseError("El código CVX debe contener de 1 a 6 dígitos numéricos.");
+      return;
+    }
     if (recordKind === "administered_here" && !encounterId) {
       setDoseError("Para marcar una dosis como administrada aquí, seleccione una atención vinculada.");
       return;
@@ -292,7 +310,7 @@ export default function ClinicalImmunizationSchedulePanel({
         occurrenceDate: cleanDate,
         encounter: encounterLinkFromRow(linkedRow),
         recordKind,
-        sourceType: recordKind === "administered_here" ? "observed" : "patient_reported",
+        sourceType: recordKind === "administered_here" ? "professional" : sourceType,
         lotNumber: lotNumber.trim() || null,
         manufacturer: manufacturer.trim() || null,
         cvxCode: cvxCode.trim() || null,
@@ -368,9 +386,10 @@ export default function ClinicalImmunizationSchedulePanel({
             <span className="sr-only">Perfil del esquema de vacunación</span>
             <Select
               value={scheduleProfile}
-              onChange={(e) =>
-                setScheduleProfile(e.target.value as ImmunizationScheduleProfile)
-              }
+              onChange={(e) => {
+                profileTouchedRef.current = true;
+                setScheduleProfile(e.target.value as ImmunizationScheduleProfile);
+              }}
               aria-label="Perfil del esquema de vacunación"
             >
               <option value="ve_pai_svpp">PAI Venezuela + SVPP (2026)</option>
@@ -535,7 +554,9 @@ export default function ClinicalImmunizationSchedulePanel({
                   id={`${formId}-cvx`}
                   className="tabular-nums"
                   type="text"
-                  maxLength={32}
+                  inputMode="numeric"
+                  maxLength={6}
+                  pattern="\d{1,6}"
                   value={cvxCode}
                   onChange={(e) => setCvxCode(e.target.value)}
                 />
@@ -586,6 +607,24 @@ export default function ClinicalImmunizationSchedulePanel({
                   </option>
                 </Select>
               </div>
+              {recordKind === "reported" && (
+                <div className="field">
+                  <label htmlFor={`${formId}-source`}>Fuente del reporte</label>
+                  <Select
+                    id={`${formId}-source`}
+                    value={sourceType}
+                    onChange={(e) =>
+                      setSourceType(
+                        e.target.value as "related_person" | "patient" | "external_document",
+                      )
+                    }
+                  >
+                    <option value="related_person">Representante / familiar</option>
+                    <option value="external_document">Tarjeta o documento externo</option>
+                    <option value="patient">Paciente</option>
+                  </Select>
+                </div>
+              )}
               <div className="field">
                 <label htmlFor={`${formId}-encounter`}>Atención vinculada</label>
                 <Select

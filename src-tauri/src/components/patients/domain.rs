@@ -313,6 +313,12 @@ impl ProfileData {
         if self.is_minor_on(day) && !has_responsible_phone {
             return false;
         }
+        // AUD-36: adults (>=18) cannot be marked complete with minor_without_document.
+        if self.identification_basis == Some(IdentificationBasis::MinorWithoutDocument)
+            && !self.is_minor_on(day)
+        {
+            return false;
+        }
         self.meets_completion(has_own_document, has_responsible_phone)
     }
 }

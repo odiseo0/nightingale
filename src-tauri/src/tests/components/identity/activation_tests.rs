@@ -1033,6 +1033,7 @@ fn legacy_missing_or_incomplete_clinical_access_stays_ungranted_for_twelve_secti
             .unwrap(),
         ),
         inventory_permissions: None,
+        billing_permissions: None,
         checked_at_millis: 2,
     };
     let tx = connection.transaction().unwrap();

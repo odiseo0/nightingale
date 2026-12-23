@@ -2,10 +2,10 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { CircleNotch, Lock, PencilSimple, Plus, Power } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
-  createService, listCatalog, offerService, setServicePrice, setServiceStatus,
-  updateProfessionalProfile, updateService,
-  type CatalogRow, type CatalogScreen, type ServiceCurrency, type ServicePriceDraft,
-  type ServicePriceView,
+  createService, listCatalog, offerService, removeServiceOfferPrice, setServiceOfferPrice,
+  setServicePrice, setServiceStatus, updateProfessionalProfile, updateService,
+  type CatalogRow, type CatalogScreen, type ServiceCurrency, type ServiceOfferPriceDraft,
+  type ServiceOfferPriceView, type ServicePriceDraft, type ServicePriceView,
 } from "../../shared/api/services";
 import { getPreferences, setPreference } from "../../shared/api/account";
 import { mutationErrorMessage } from "../appointments/presentation";
@@ -25,7 +25,17 @@ type Editor =
       pricePending: boolean;
       servicePending: boolean;
     }
-  | { kind: "professional"; professionalId: string; publicName: string };
+  | { kind: "professional"; professionalId: string; publicName: string }
+  | {
+      kind: "offer-price";
+      professionalId: string;
+      serviceId: string;
+      serviceName: string;
+      version: number;
+      amount: string;
+      currency: ServiceCurrency;
+      hasExisting: boolean;
+    };
 
 function normalizePriceInput(raw: string): string | null {
   const normalized = raw.trim().replace(",", ".");
@@ -41,6 +51,17 @@ function formatPriceLabel(row?: CatalogRow<ServicePriceView, ServicePriceDraft>)
   const current = row?.provisional ?? row?.accepted ?? null;
   if (!current) return null;
   return current.currency === "VES" ? `Bs. ${current.amount}` : `$${current.amount} USD`;
+}
+
+function formatOfferPriceLabel(
+  row?: CatalogRow<ServiceOfferPriceView, ServiceOfferPriceDraft>,
+): string | null {
+  if (!row) return null;
+  if (row.provisional?.removed) return null;
+  const amount = row.provisional?.amount ?? row.accepted?.amount ?? null;
+  const currency = row.provisional?.currency ?? row.accepted?.currency ?? null;
+  if (!amount || !currency) return null;
+  return currency === "VES" ? `Bs. ${amount}` : `$${amount} USD`;
 }
 
 /** S12 · Servicios: catálogo del profesional con duración base y precio al público. */
@@ -265,11 +286,21 @@ export default function ServicesPage() {
   const visibleServices = screen.services.filter((row) =>
     showInactive || (row.accepted?.status ?? "active") === "active");
 
+  const visibleOffers = screen.offers.filter((row) =>
+    showInactive || ((row.accepted?.status ?? "active") === "active" && (row.accepted?.serviceStatus ?? "active") === "active"));
+
   const priceByService = new Map(
     screen.prices.map((row) => [
       row.accepted?.serviceId ?? row.provisional?.serviceId ?? "",
       row,
     ]),
+  );
+
+  const offerPriceByKey = new Map(
+    (screen.offerPrices ?? []).map((row) => {
+      const entry = row.accepted ?? row.provisional;
+      return [`${entry?.professionalId ?? ""}:${entry?.serviceId ?? ""}`, row];
+    }),
   );
 
   return (
@@ -358,7 +389,81 @@ export default function ServicesPage() {
           </div>
 
           {visibleServices.length === 0 ? (
-            <p className="muted">Sin servicios en los datos disponibles.</p>
+            !canManage && visibleOffers.length > 0 ? (
+              <div className="table-scroll" tabIndex={0} role="region" aria-label="Ofertas de servicios">
+                <table className="data-table data-table--cards">
+                  <thead>
+                    <tr>
+                      <th scope="col">Servicio</th>
+                      <th scope="col">Duración</th>
+                      <th scope="col">Precio de sede</th>
+                      <th scope="col">Estado</th>
+                      <th scope="col">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleOffers.map((row) => {
+                      const offer = row.accepted;
+                      const draft = row.provisional;
+                      const professionalId = offer?.professionalId ?? draft?.professionalId ?? "";
+                      const serviceId = offer?.serviceId ?? draft?.serviceId ?? "";
+                      const name = offer?.name ?? "Servicio sin nombre";
+                      const duration = offer?.effectiveDurationMinutes ?? draft?.durationMinutesOverride ?? 0;
+                      const status = offer?.status ?? draft?.status ?? "active";
+                      const effectiveActive =
+                        status === "active" && (offer?.serviceStatus ?? "active") === "active";
+                      const offerPriceRow = offerPriceByKey.get(`${professionalId}:${serviceId}`);
+                      const offerPriceLabel = formatOfferPriceLabel(offerPriceRow);
+                      const offerPriceAccepted = offerPriceRow?.accepted ?? null;
+                      return (
+                        <tr key={`${professionalId}:${serviceId}`}>
+                          <td data-label="Servicio">{name}</td>
+                          <td className="num" data-label="Duración">{duration} min</td>
+                          <td className="num" data-label="Precio de sede">
+                            {offerPriceLabel ?? <span className="muted">Sin precio de sede</span>}
+                          </td>
+                          <td data-label="Estado">
+                            <span className="badge" data-tone={effectiveActive ? "green" : "neutral"}>
+                              {effectiveActive ? "Activo" : "Inactivo"}
+                            </span>
+                          </td>
+                          <td data-label="Acciones">
+                            {offer && canManagePrices ? (
+                              <button
+                                type="button"
+                                className="btn small-button"
+                                disabled={saving || Boolean(offerPriceRow?.isProvisional)}
+                                onClick={() => {
+                                  setFormError(null);
+                                  setNewPrice(offerPriceAccepted?.amount ?? "");
+                                  setNewCurrency(offerPriceAccepted?.currency ?? "USD");
+                                  setEditor({
+                                    kind: "offer-price",
+                                    professionalId: offer.professionalId,
+                                    serviceId: offer.serviceId,
+                                    serviceName: name,
+                                    version: offerPriceAccepted?.version ?? 0,
+                                    amount: offerPriceAccepted?.amount ?? "",
+                                    currency: offerPriceAccepted?.currency ?? "USD",
+                                    hasExisting: Boolean(offerPriceAccepted),
+                                  });
+                                }}
+                              >
+                                Precio sede
+                              </button>
+                            ) : (
+                              <span className="small muted">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="muted">Sin servicios en los datos disponibles.</p>
+            )
           ) : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Catálogo de servicios">
               <table className="data-table data-table--cards">
@@ -383,13 +488,35 @@ export default function ServicesPage() {
                     const priceRow = priceByService.get(serviceId);
                     const priceLabel = formatPriceLabel(priceRow);
                     const activePrice = priceRow?.provisional ?? priceRow?.accepted ?? null;
+                    const serviceProfessionalId = service?.professionalId ?? draft?.professionalId ?? "";
+                    const offerKey = `${serviceProfessionalId}:${serviceId}`;
+                    const offerPriceRow = offerPriceByKey.get(offerKey);
+                    const offerPriceLabel = formatOfferPriceLabel(offerPriceRow);
+                    const acceptedServiceOffers = screen.offers
+                      .map((o) => o.accepted)
+                      .filter((o): o is NonNullable<typeof o> => o !== null && o.serviceId === serviceId);
+                    const editableOffer =
+                      acceptedServiceOffers.find((o) => o.professionalId === serviceProfessionalId) ??
+                      acceptedServiceOffers[0] ??
+                      null;
+                    const editableOfferPriceRow = editableOffer
+                      ? offerPriceByKey.get(`${editableOffer.professionalId}:${editableOffer.serviceId}`)
+                      : offerPriceRow;
+                    const editableOfferPriceAccepted = editableOfferPriceRow?.accepted ?? null;
 
                     return (
                       <tr key={serviceId || `provisional-${name}`}>
                         <td data-label="Servicio">{name}</td>
                         <td className="num" data-label="Duración">{duration} min</td>
                         <td className="num" data-label="Precio al público">
-                          {priceLabel ?? <span className="muted">Sin precio</span>}
+                          {offerPriceLabel ? (
+                            <>
+                              <span>{offerPriceLabel}</span>{" "}
+                              <span className="small muted">(oferta)</span>
+                            </>
+                          ) : (
+                            priceLabel ?? <span className="muted">Sin precio</span>
+                          )}
                         </td>
                         <td data-label="Estado">
                           <span className="badge" data-tone={status === "active" ? "green" : "neutral"}>
@@ -397,45 +524,73 @@ export default function ServicesPage() {
                           </span>
                         </td>
                         <td data-label="Acciones">
-                          {canManage ? (
+                          {canManage || (canManagePrices && editableOffer) ? (
                             <div className="group">
-                              <button
-                                type="button"
-                                className="btn small-button"
-                                disabled={saving || (busy && Boolean(priceRow?.isProvisional))}
-                                onClick={() => {
-                                  setFormError(null);
-                                  setNewName(name);
-                                  setNewDuration(String(duration));
-                                  setNewPrice(activePrice?.amount ?? "");
-                                  setNewCurrency(activePrice?.currency ?? "USD");
-                                  setEditor({
-                                    kind: "edit-service",
-                                    serviceId,
-                                    name,
-                                    duration: String(duration),
-                                    priceAmount: activePrice?.amount ?? "",
-                                    priceCurrency: activePrice?.currency ?? "USD",
-                                    pricePending: Boolean(priceRow?.isProvisional),
-                                    servicePending: busy,
-                                  });
-                                }}
-                              >
-                                Editar
-                              </button>
-                              <button
-                                type="button"
-                                className="btn small-button"
-                                disabled={busy || saving}
-                                onClick={() => service && void run(() => setServiceStatus({
-                                  serviceId: service.serviceId,
-                                  expectedVersion: service.version,
-                                  status: status === "active" ? "inactive" : "active",
-                                }), `Servicio ${status === "active" ? "desactivado" : "activado"}.`)}
-                              >
-                                <Power size={14} aria-hidden="true" />
-                                {status === "active" ? "Desactivar" : "Activar"}
-                              </button>
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  className="btn small-button"
+                                  disabled={saving || (busy && Boolean(priceRow?.isProvisional))}
+                                  onClick={() => {
+                                    setFormError(null);
+                                    setNewName(name);
+                                    setNewDuration(String(duration));
+                                    setNewPrice(activePrice?.amount ?? "");
+                                    setNewCurrency(activePrice?.currency ?? "USD");
+                                    setEditor({
+                                      kind: "edit-service",
+                                      serviceId,
+                                      name,
+                                      duration: String(duration),
+                                      priceAmount: activePrice?.amount ?? "",
+                                      priceCurrency: activePrice?.currency ?? "USD",
+                                      pricePending: Boolean(priceRow?.isProvisional),
+                                      servicePending: busy,
+                                    });
+                                  }}
+                                >
+                                  Editar
+                                </button>
+                              )}
+                              {editableOffer && canManagePrices && (
+                                <button
+                                  type="button"
+                                  className="btn small-button"
+                                  disabled={saving || Boolean(editableOfferPriceRow?.isProvisional)}
+                                  onClick={() => {
+                                    setFormError(null);
+                                    setNewPrice(editableOfferPriceAccepted?.amount ?? "");
+                                    setNewCurrency(editableOfferPriceAccepted?.currency ?? "USD");
+                                    setEditor({
+                                      kind: "offer-price",
+                                      professionalId: editableOffer.professionalId,
+                                      serviceId: editableOffer.serviceId,
+                                      serviceName: name,
+                                      version: editableOfferPriceAccepted?.version ?? 0,
+                                      amount: editableOfferPriceAccepted?.amount ?? "",
+                                      currency: editableOfferPriceAccepted?.currency ?? "USD",
+                                      hasExisting: Boolean(editableOfferPriceAccepted),
+                                    });
+                                  }}
+                                >
+                                  Precio sede
+                                </button>
+                              )}
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  className="btn small-button"
+                                  disabled={busy || saving}
+                                  onClick={() => service && void run(() => setServiceStatus({
+                                    serviceId: service.serviceId,
+                                    expectedVersion: service.version,
+                                    status: status === "active" ? "inactive" : "active",
+                                  }), `Servicio ${status === "active" ? "desactivado" : "activado"}.`)}
+                                >
+                                  <Power size={14} aria-hidden="true" />
+                                  {status === "active" ? "Desactivar" : "Activar"}
+                                </button>
+                              )}
                             </div>
                           ) : (
                             <span className="small muted">—</span>
@@ -450,6 +605,106 @@ export default function ServicesPage() {
           )}
         </section>
       </div>
+
+      <Modal
+        open={editor.kind === "offer-price"}
+        title={
+          editor.kind === "offer-price"
+            ? `Precio de sede · ${editor.serviceName}`
+            : "Precio de sede"
+        }
+        onClose={closeEditor}
+        maxWidth={460}
+      >
+        {editor.kind === "offer-price" && (
+          <form
+            className="billing-stack"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              const normalized = normalizePriceInput(newPrice);
+              if (normalized === null) {
+                setFormError("Ingresa un monto válido (permite 0.00 para servicio gratuito).");
+                return;
+              }
+              void run(
+                () =>
+                  setServiceOfferPrice({
+                    professionalId: editor.professionalId,
+                    serviceId: editor.serviceId,
+                    expectedVersion: editor.version,
+                    amount: normalized,
+                    currency: newCurrency,
+                  }),
+                "Precio de sede guardado.",
+              );
+            }}
+          >
+            {formError && (
+              <div className="notice" role="alert">
+                <p>{formError}</p>
+              </div>
+            )}
+            <p className="small muted">
+              Reemplaza el precio base solo en esta cuenta. Si se retira, vuelve a aplicar el precio
+              base (o «sin precio» si no existe).
+            </p>
+            <div className="billing-form-grid">
+              <div className="field">
+                <label htmlFor={`${baseId}-offer-price-amount`}>Monto</label>
+                <input
+                  id={`${baseId}-offer-price-amount`}
+                  type="text"
+                  inputMode="decimal"
+                  className="tabular-nums"
+                  value={newPrice}
+                  placeholder="0.00"
+                  onChange={(e) => setNewPrice(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${baseId}-offer-price-currency`}>Moneda</label>
+                <Select
+                  id={`${baseId}-offer-price-currency`}
+                  value={newCurrency}
+                  onChange={(e) => setNewCurrency(e.target.value as ServiceCurrency)}
+                >
+                  <option value="USD">USD</option>
+                  <option value="VES">VES</option>
+                </Select>
+              </div>
+            </div>
+            <div className="dialog-actions">
+              {editor.hasExisting && (
+                <button
+                  type="button"
+                  className="btn btn--danger"
+                  disabled={saving}
+                  onClick={() =>
+                    void run(
+                      () =>
+                        removeServiceOfferPrice({
+                          professionalId: editor.professionalId,
+                          serviceId: editor.serviceId,
+                          expectedVersion: editor.version,
+                        }),
+                      "Precio de sede retirado.",
+                    )
+                  }
+                >
+                  Quitar precio de sede
+                </button>
+              )}
+              <button type="button" className="btn" disabled={saving} onClick={closeEditor}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn--primary" disabled={saving}>
+                Guardar precio
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       <Modal
         open={editor.kind === "new-service" || editor.kind === "edit-service"}

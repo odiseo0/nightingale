@@ -11,14 +11,22 @@ interface Props {
   patientId: string;
   ageDays: number | null;
   onInsertSummary: (text: string) => void;
+  onInsertStructured?: (payload: {
+    summary: string;
+    milestonesAchievedCodes: string[];
+    milestonesPendingCodes: string[];
+    executiveFunctionNotes: string | null;
+  }) => void;
 }
 
 function defaultStageId(ageDays: number | null): string {
-  if (ageDays === null || !Number.isFinite(ageDays) || ageDays < 0) return "0_28d";
+  if (ageDays === null || !Number.isFinite(ageDays) || ageDays < 0) return "0_27d";
   const found = VPCD_MILESTONES_BY_STAGE.find(
     (st) => ageDays >= st.minDays && ageDays <= st.maxDays,
   );
-  return found?.id ?? (ageDays > 3650 ? "6_9y" : "0_28d");
+  if (found) return found.id;
+  // AUD-43: show 6_9y as the latest structured VPCD stage (interactive milestones hidden above 10y).
+  return "6_9y";
 }
 
 /** Calendario longitudinal VPCD (0–9 años) e hitos interactivos (solo inserción explícita). */
@@ -26,18 +34,23 @@ export default function ClinicalPediatricVpcdPanel({
   patientId,
   ageDays,
   onInsertSummary,
+  onInsertStructured,
 }: Props) {
   const idBase = useId();
   const [selectedStageId, setSelectedStageId] = useState<string>(() =>
     defaultStageId(ageDays),
   );
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [pendingIds, setPendingIds] = useState<string[]>([]);
   const [executiveNote, setExecutiveNote] = useState("");
+  const [insertedNotice, setInsertedNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedStageId(defaultStageId(ageDays));
     setCheckedIds([]);
+    setPendingIds([]);
     setExecutiveNote("");
+    setInsertedNotice(null);
   }, [patientId, ageDays]);
 
   const currentCalendarStep = useMemo(() => {
@@ -57,7 +70,19 @@ export default function ClinicalPediatricVpcdPanel({
   );
 
   function toggleMilestone(milestoneId: string) {
+    setInsertedNotice(null);
+    setPendingIds((prev) => prev.filter((id) => id !== milestoneId));
     setCheckedIds((prev) =>
+      prev.includes(milestoneId)
+        ? prev.filter((id) => id !== milestoneId)
+        : [...prev, milestoneId],
+    );
+  }
+
+  function togglePendingMilestone(milestoneId: string) {
+    setInsertedNotice(null);
+    setCheckedIds((prev) => prev.filter((id) => id !== milestoneId));
+    setPendingIds((prev) =>
       prev.includes(milestoneId)
         ? prev.filter((id) => id !== milestoneId)
         : [...prev, milestoneId],
@@ -68,18 +93,43 @@ export default function ClinicalPediatricVpcdPanel({
     const labels = activeStage.milestones
       .filter((m) => checkedIds.includes(m.id))
       .map((m) => m.label);
-    const note = buildVpcdSummaryNote(
+    const pendingLabels = activeStage.milestones
+      .filter((m) => pendingIds.includes(m.id))
+      .map((m) => m.label);
+    const baseNote = buildVpcdSummaryNote(
       activeStage.label,
       labels,
       activeStage.id === "6_9y" ? executiveNote : "",
     );
+    const note = [
+      baseNote,
+      pendingLabels.length > 0 ? `Hitos pendientes: ${pendingLabels.join("; ")}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     if (!note) return;
-    onInsertSummary(note);
+    if (onInsertStructured) {
+      onInsertStructured({
+        summary: note,
+        milestonesAchievedCodes: checkedIds,
+        milestonesPendingCodes: pendingIds,
+        executiveFunctionNotes: activeStage.id === "6_9y" ? executiveNote.trim() || null : null,
+      });
+    } else {
+      onInsertSummary(note);
+    }
+    setCheckedIds([]);
+    setPendingIds([]);
+    setExecutiveNote("");
+    setInsertedNotice("Resumen VPCD insertado en el formulario de evaluación.");
   }
 
   const canInsert =
     checkedIds.length > 0 ||
+    pendingIds.length > 0 ||
     (activeStage.id === "6_9y" && executiveNote.trim().length > 0);
+  const showInteractiveMilestones =
+    ageDays === null || !Number.isFinite(ageDays) || ageDays <= 3651;
 
   return (
     <div className="od-stack">
@@ -149,6 +199,14 @@ export default function ClinicalPediatricVpcdPanel({
           </table>
         </div>
 
+        {insertedNotice && (
+          <p className="notice small" role="status" aria-live="polite">
+            <CheckCircle size={14} aria-hidden="true" />
+            <span>{insertedNotice}</span>
+          </p>
+        )}
+
+        {showInteractiveMilestones ? (
         <fieldset className="specialty-modules-group">
           <legend>Hitos interactivos por etapa (sin pre-llenado automático)</legend>
           <div className="field">
@@ -159,6 +217,8 @@ export default function ClinicalPediatricVpcdPanel({
               onChange={(e) => {
                 setSelectedStageId(e.target.value);
                 setCheckedIds([]);
+                setPendingIds([]);
+                setInsertedNotice(null);
               }}
             >
               {VPCD_MILESTONES_BY_STAGE.map((st) => (
@@ -171,14 +231,24 @@ export default function ClinicalPediatricVpcdPanel({
 
           <div className="od-stack">
             {activeStage.milestones.map((m) => (
-              <label key={m.id} className="checkbox-field">
-                <input
-                  type="checkbox"
-                  checked={checkedIds.includes(m.id)}
-                  onChange={() => toggleMilestone(m.id)}
-                />
-                <span>{m.label}</span>
-              </label>
+              <div key={m.id} className="group">
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={checkedIds.includes(m.id)}
+                    onChange={() => toggleMilestone(m.id)}
+                  />
+                  <span>{m.label}</span>
+                </label>
+                <label className="checkbox-field small muted">
+                  <input
+                    type="checkbox"
+                    checked={pendingIds.includes(m.id)}
+                    onChange={() => togglePendingMilestone(m.id)}
+                  />
+                  <span>Pendiente</span>
+                </label>
+              </div>
             ))}
           </div>
 
@@ -210,6 +280,12 @@ export default function ClinicalPediatricVpcdPanel({
             </button>
           </div>
         </fieldset>
+        ) : (
+          <p className="muted small">
+            Los hitos VPCD interactivos cubren de 0 a 9 años. Para pacientes mayores utilice la
+            evaluación clínica general o el módulo de Medicina del Adolescente.
+          </p>
+        )}
       </div>
     </details>
     </div>

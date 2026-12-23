@@ -328,6 +328,12 @@ fn aapd_dental_anesthetic_ceiling_golden_parity_and_permissions() {
 fn pediatric_dental_preventive_offline_lifecycle_validation_and_sync_projection() {
     let db = Database::new();
     let acc = access();
+    super::test_support::seed_account_modules(
+        &db.open(),
+        &acc.context,
+        "VE",
+        "[\"pediatrics\",\"dentistry\",\"pediatric_dentistry\"]",
+    );
     let clock = FixedClock::from_rfc3339("2026-12-15T14:00:00Z");
     let patient = "019a1234-0000-7000-8000-000000000410";
 
@@ -962,4 +968,47 @@ fn projected_preventive_record_deserializes_updates_and_drives_fluoride_synergy(
         }),
         MutationOutcome::Saved { .. }
     ));
+}
+
+#[test]
+fn pediatric_dental_preventive_blocked_offline_when_module_disabled() {
+    let db = Database::new();
+    let acc = access();
+    let clock = FixedClock::from_rfc3339("2026-12-15T12:00:00Z");
+    let patient = "019a1234-0000-7000-8000-000000000899";
+    seed_patient(&db, &acc, patient, "2020-05-01");
+    super::test_support::seed_account_modules(
+        &db.open(),
+        &acc.context,
+        "VE",
+        r#"["pediatrics"]"#,
+    );
+
+    let err = with_records(&acc, &db, |records| {
+        records
+            .record_pediatric_dental_preventive(
+                NewPediatricDentalPreventiveRecord {
+                    patient_id: patient.into(),
+                    encounter_id: None,
+                    recorded_at: "2026-12-15T12:00:00Z".into(),
+                    captured_at_local: None,
+                    caries_risk_level: CariesRiskLevel::Low,
+                    fluoride_varnish_applied: false,
+                    fluoride_varnish_product: None,
+                    fluoride_next_due_date: None,
+                    sealant_teeth_fdi: vec![],
+                    eruption_stage: EruptionStage::Primary,
+                    erupting_teeth_fdi: vec![],
+                    exfoliating_teeth_fdi: vec![],
+                    hygiene_guidance_given: true,
+                    diet_counseling_given: true,
+                    age_guidance_band: Some(AgeGuidanceBand::Y3_6),
+                    notes: None,
+                },
+                &UuidV7Generator,
+                &clock,
+            )
+            .unwrap_err()
+    });
+    assert_eq!(err.code, "SPECIALTY_MODULE_DISABLED");
 }

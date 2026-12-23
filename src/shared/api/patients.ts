@@ -108,7 +108,6 @@ export const setPatientProfileStatus = (request: {
 
 export const addPatientIdentifier = (request: {
   patientId: string;
-  id: string;
   issuingCountry?: string;
   documentType: string;
   documentNumber: string;
@@ -208,3 +207,14 @@ export const setPatientContactRelationshipStatus = (request: {
   base: PatientEditBase;
   status: "active" | "inactive";
 }) => invoke<PatientMutationResult>("patients_set_patient_contact_relationship_status", { request });
+
+export const setContactPersonStatus = (request: {
+  contactPersonId: string;
+  base: PatientEditBase;
+  status: "active" | "inactive";
+}) => invoke<PatientMutationResult>("patients_set_contact_person_status", { request });
+
+export const listContactPatients = (request: {
+  contactPersonId: string;
+  status?: "active" | "inactive";
+}) => invoke<EntityRow<RelationshipView>[]>("patients_list_contact_patients", { request });

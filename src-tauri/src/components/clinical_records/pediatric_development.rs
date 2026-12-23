@@ -15,9 +15,6 @@ pub use crate::components::sync::adapters::remote_models::{
     ScreeningInstrumentCode, ScreeningRiskBand, SphereStatus,
 };
 
-const REGRESSION_SIGNAL_TEXT: &str =
-    "Regresión de hitos documentada: señal informativa para evaluación clínica prioritaria.";
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PediatricDevelopmentAssessment {
@@ -55,6 +52,18 @@ pub struct PediatricScreening {
     pub screened_at: String,
     pub raw_score: Option<String>,
     pub risk_band: ScreeningRiskBand,
+    #[serde(default)]
+    pub self_harm_ideation_positive: Option<bool>,
+    #[serde(default)]
+    pub asq3_communication_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_gross_motor_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_fine_motor_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_problem_solving_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_personal_social_score: Option<i64>,
     pub domain_summary: Option<String>,
     pub follow_up_note: Option<String>,
     pub record_status: RecordStatus,
@@ -94,6 +103,18 @@ pub struct NewPediatricScreening {
     pub screened_at: Option<String>,
     pub raw_score: Option<String>,
     pub risk_band: ScreeningRiskBand,
+    #[serde(default)]
+    pub self_harm_ideation_positive: Option<bool>,
+    #[serde(default)]
+    pub asq3_communication_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_gross_motor_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_fine_motor_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_problem_solving_score: Option<i64>,
+    #[serde(default)]
+    pub asq3_personal_social_score: Option<i64>,
     pub domain_summary: Option<String>,
     pub follow_up_note: Option<String>,
 }
@@ -113,8 +134,47 @@ fn screening_not_found() -> ClinicalError {
     ClinicalError::new("NOT_FOUND", "el tamizaje pediátrico no está disponible")
 }
 
-fn red_flag_signal(regression_detected: bool) -> Option<String> {
-    regression_detected.then(|| REGRESSION_SIGNAL_TEXT.to_owned())
+const CRITICAL_MILESTONES_BY_AGE_MONTHS: &[(i64, &[&str])] = &[
+    (4, &["lm_head", "lm_smile", "lm_track"]),
+    (9, &["lmt_sit", "lmt_babble", "lmt_stranger"]),
+    (12, &["lmt_sit", "lmt_babble", "t1_words", "t1_point"]),
+    (18, &["t1_walk", "t1_point", "t1_words"]),
+    (24, &["t1_walk", "t1_point", "t1_words", "pre_phrases"]),
+];
+
+fn red_flag_signal_for(
+    regression_detected: bool,
+    age_months: i64,
+    pending_codes: &[String],
+) -> Option<String> {
+    let mut alerts = Vec::new();
+    if regression_detected {
+        alerts.push("se registró pérdida o regresión de hitos previamente adquiridos".to_owned());
+    }
+    if !pending_codes.is_empty() {
+        let mut critical: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        for &(threshold, codes) in CRITICAL_MILESTONES_BY_AGE_MONTHS {
+            if age_months >= threshold {
+                for pending in pending_codes {
+                    if let Some(&m) = codes.iter().find(|&&c| c == pending.as_str()) {
+                        critical.insert(m);
+                    }
+                }
+            }
+        }
+        if !critical.is_empty() {
+            let list: Vec<&str> = critical.into_iter().collect();
+            alerts.push(format!(
+                "hitos críticos pendientes a los {age_months} m ({})",
+                list.join(", ")
+            ));
+        }
+    }
+    if alerts.is_empty() {
+        None
+    } else {
+        Some(format!("Alerta informativa: {}.", alerts.join("; ")))
+    }
 }
 
 fn validate_text_len(value: Option<&str>, max_len: usize) -> Result<()> {
@@ -175,8 +235,20 @@ fn instrument_max_score(code: ScreeningInstrumentCode) -> Option<f64> {
         ScreeningInstrumentCode::Asq3 => Some(300.0),
         ScreeningInstrumentCode::Phq9a => Some(27.0),
         ScreeningInstrumentCode::Epds => Some(30.0),
+        ScreeningInstrumentCode::NewbornPulseOx => Some(100.0),
+        ScreeningInstrumentCode::Hemoglobin12m => Some(30.0),
         _ => None,
     }
+}
+
+fn requires_integer_score(code: ScreeningInstrumentCode) -> bool {
+    matches!(
+        code,
+        ScreeningInstrumentCode::MchatRf
+            | ScreeningInstrumentCode::Phq9a
+            | ScreeningInstrumentCode::Epds
+            | ScreeningInstrumentCode::Asq3
+    )
 }
 
 fn parse_raw_score(raw: &str) -> Result<f64> {
@@ -228,8 +300,34 @@ fn validate_screening(screening: &PediatricScreening) -> Result<()> {
     ) {
         return Err(ClinicalError::validation());
     }
+    if screening.self_harm_ideation_positive.is_some()
+        && !matches!(
+            screening.instrument_code,
+            ScreeningInstrumentCode::Phq9a | ScreeningInstrumentCode::Epds
+        )
+    {
+        return Err(ClinicalError::validation());
+    }
+    let asq_scores = [
+        screening.asq3_communication_score,
+        screening.asq3_gross_motor_score,
+        screening.asq3_fine_motor_score,
+        screening.asq3_problem_solving_score,
+        screening.asq3_personal_social_score,
+    ];
+    if screening.instrument_code != ScreeningInstrumentCode::Asq3
+        && asq_scores.iter().any(Option::is_some)
+    {
+        return Err(ClinicalError::validation());
+    }
+    if asq_scores.iter().flatten().any(|&v| !(0..=60).contains(&v)) {
+        return Err(ClinicalError::validation());
+    }
     if let Some(raw) = screening.raw_score.as_deref() {
         let parsed = parse_raw_score(raw)?;
+        if requires_integer_score(screening.instrument_code) && parsed.fract().abs() > 1e-9 {
+            return Err(ClinicalError::validation());
+        }
         if let Some(max) = instrument_max_score(screening.instrument_code)
             && parsed > max
         {
@@ -248,20 +346,16 @@ fn validate_screening(screening: &PediatricScreening) -> Result<()> {
                     return Err(ClinicalError::validation());
                 }
             }
+            // D57 / O4: PHQ-9A item 9 and EPDS item 10 allow High/Refer override regardless of raw score.
             ScreeningInstrumentCode::Phq9a => match screening.risk_band {
                 ScreeningRiskBand::Low if parsed > 4.0 => return Err(ClinicalError::validation()),
                 ScreeningRiskBand::Medium if parsed <= 4.0 || parsed > 14.0 => {
                     return Err(ClinicalError::validation());
                 }
-                ScreeningRiskBand::High if parsed <= 14.0 => {
-                    return Err(ClinicalError::validation());
-                }
                 ScreeningRiskBand::Pass if parsed >= 10.0 => {
                     return Err(ClinicalError::validation());
                 }
-                ScreeningRiskBand::Refer if parsed < 10.0 => {
-                    return Err(ClinicalError::validation());
-                }
+                ScreeningRiskBand::High | ScreeningRiskBand::Refer => {}
                 _ => {}
             },
             ScreeningInstrumentCode::Epds => match screening.risk_band {
@@ -269,15 +363,10 @@ fn validate_screening(screening: &PediatricScreening) -> Result<()> {
                 ScreeningRiskBand::Medium if parsed <= 9.0 || parsed > 12.0 => {
                     return Err(ClinicalError::validation());
                 }
-                ScreeningRiskBand::High if parsed <= 12.0 => {
-                    return Err(ClinicalError::validation());
-                }
                 ScreeningRiskBand::Pass if parsed >= 10.0 => {
                     return Err(ClinicalError::validation());
                 }
-                ScreeningRiskBand::Refer if parsed < 10.0 => {
-                    return Err(ClinicalError::validation());
-                }
+                ScreeningRiskBand::High | ScreeningRiskBand::Refer => {}
                 _ => {}
             },
             ScreeningInstrumentCode::Asq3 => {}
@@ -317,6 +406,12 @@ fn screening_payload(item: &PediatricScreening) -> Value {
         "screenedAt": item.screened_at,
         "rawScore": item.raw_score,
         "riskBand": item.risk_band,
+        "selfHarmIdeationPositive": item.self_harm_ideation_positive,
+        "asq3CommunicationScore": item.asq3_communication_score,
+        "asq3GrossMotorScore": item.asq3_gross_motor_score,
+        "asq3FineMotorScore": item.asq3_fine_motor_score,
+        "asq3ProblemSolvingScore": item.asq3_problem_solving_score,
+        "asq3PersonalSocialScore": item.asq3_personal_social_score,
         "domainSummary": item.domain_summary,
         "followUpNote": item.follow_up_note,
     })
@@ -378,6 +473,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let assessed_at = input
             .assessed_at
             .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339());
@@ -395,7 +491,11 @@ impl ClinicalRecords<'_> {
             regression_detected: input.regression_detected,
             regression_notes: input.regression_notes,
             summary_notes: input.summary_notes,
-            red_flag_signal: red_flag_signal(input.regression_detected),
+            red_flag_signal: red_flag_signal_for(
+                input.regression_detected,
+                input.age_months_at_assessment,
+                &input.milestones_pending_codes,
+            ),
             milestones_achieved_codes: input.milestones_achieved_codes,
             milestones_pending_codes: input.milestones_pending_codes,
             executive_function_notes: input.executive_function_notes,
@@ -404,10 +504,11 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
         validate_development(&item)?;
-        let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::Encounters, item.encounter_id.as_deref())?
-            .into_iter()
-            .collect();
+        let depends_on = self.validate_linked_encounter(
+            &item.patient_id,
+            item.encounter_id.as_deref(),
+            false,
+        )?;
         self.mutate(
             Mutation {
                 section: Section::Encounters,
@@ -434,6 +535,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let mut current = self.visible_development(assessment_id)?;
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
@@ -466,13 +568,19 @@ impl ClinicalRecords<'_> {
                 "languageHearingStatus",
                 "socialAdaptiveStatus",
                 "regressionDetected",
+                "milestonesAchievedCodes",
+                "milestonesPendingCodes",
             ],
         )?;
         if state == before {
             return Ok(MutationOutcome::NoChanges);
         }
         current = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
-        current.red_flag_signal = red_flag_signal(current.regression_detected);
+        current.red_flag_signal = red_flag_signal_for(
+            current.regression_detected,
+            current.age_months_at_assessment,
+            &current.milestones_pending_codes,
+        );
         validate_development(&current)?;
         current.version = next_version(current.version, &Some(base.clone()))?;
         self.mutate(
@@ -501,6 +609,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let mut current = self.visible_development(assessment_id)?;
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
@@ -586,6 +695,10 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
+        if input.instrument_code == ScreeningInstrumentCode::RopScreening {
+            self.require_neonatology_enabled()?;
+        }
         let screened_at = input
             .screened_at
             .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339());
@@ -598,6 +711,12 @@ impl ClinicalRecords<'_> {
             screened_at,
             raw_score: input.raw_score,
             risk_band: input.risk_band,
+            self_harm_ideation_positive: input.self_harm_ideation_positive,
+            asq3_communication_score: input.asq3_communication_score,
+            asq3_gross_motor_score: input.asq3_gross_motor_score,
+            asq3_fine_motor_score: input.asq3_fine_motor_score,
+            asq3_problem_solving_score: input.asq3_problem_solving_score,
+            asq3_personal_social_score: input.asq3_personal_social_score,
             domain_summary: input.domain_summary,
             follow_up_note: input.follow_up_note,
             record_status: RecordStatus::Valid,
@@ -605,10 +724,11 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
         validate_screening(&item)?;
-        let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::Encounters, item.encounter_id.as_deref())?
-            .into_iter()
-            .collect();
+        let depends_on = self.validate_linked_encounter(
+            &item.patient_id,
+            item.encounter_id.as_deref(),
+            false,
+        )?;
         self.mutate(
             Mutation {
                 section: Section::Encounters,
@@ -635,6 +755,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let mut current = self.visible_screening(screening_id)?;
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
@@ -649,6 +770,12 @@ impl ClinicalRecords<'_> {
                 "screenedAt",
                 "rawScore",
                 "riskBand",
+                "selfHarmIdeationPositive",
+                "asq3CommunicationScore",
+                "asq3GrossMotorScore",
+                "asq3FineMotorScore",
+                "asq3ProblemSolvingScore",
+                "asq3PersonalSocialScore",
                 "domainSummary",
                 "followUpNote",
                 "correctionReason",
@@ -659,6 +786,9 @@ impl ClinicalRecords<'_> {
             return Ok(MutationOutcome::NoChanges);
         }
         current = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+        if current.instrument_code == ScreeningInstrumentCode::RopScreening {
+            self.require_neonatology_enabled()?;
+        }
         validate_screening(&current)?;
         current.version = next_version(current.version, &Some(base.clone()))?;
         self.mutate(
@@ -687,6 +817,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let mut current = self.visible_screening(screening_id)?;
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
@@ -757,6 +888,7 @@ mod tests {
             clinical_permissions: Some(perms),
             clinical_document_permissions: None,
             inventory_permissions: None,
+            billing_permissions: None,
             checked_at_millis: 1,
         };
         (scope, access)
@@ -767,6 +899,12 @@ mod tests {
         let mut conn = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
         let (scope, rw_access) = test_access("read_write");
         let patient = "019a1234-0000-7000-8000-000000000011";
+        crate::tests::components::clinical_records::test_support::seed_account_modules(
+            &conn,
+            &scope,
+            "VE",
+            "[\"pediatrics\",\"neonatology\"]",
+        );
         conn.execute(
             "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Child','2024-12-01',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
             rusqlite::params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), patient],
@@ -830,6 +968,12 @@ mod tests {
                         screened_at: Some("2026-12-13T10:05:00Z".into()),
                         raw_score: Some("21".into()),
                         risk_band: ScreeningRiskBand::High,
+                        self_harm_ideation_positive: None,
+                        asq3_communication_score: None,
+                        asq3_gross_motor_score: None,
+                        asq3_fine_motor_score: None,
+                        asq3_problem_solving_score: None,
+                        asq3_personal_social_score: None,
                         domain_summary: None,
                         follow_up_note: None,
                     },
@@ -851,6 +995,12 @@ mod tests {
                     screened_at: Some("2026-12-13T10:05:00Z".into()),
                     raw_score: Some("4".into()),
                     risk_band: ScreeningRiskBand::Medium,
+                    self_harm_ideation_positive: None,
+                    asq3_communication_score: None,
+                    asq3_gross_motor_score: None,
+                    asq3_fine_motor_score: None,
+                    asq3_problem_solving_score: None,
+                    asq3_personal_social_score: None,
                     domain_summary: Some("Riesgo moderado; entrevista de seguimiento".into()),
                     follow_up_note: Some("Aplicar entrevista R/F".into()),
                 },
@@ -974,6 +1124,12 @@ mod tests {
                         screened_at: None,
                         raw_score: Some("8".into()),
                         risk_band: ScreeningRiskBand::Low,
+                        self_harm_ideation_positive: None,
+                        asq3_communication_score: None,
+                        asq3_gross_motor_score: None,
+                        asq3_fine_motor_score: None,
+                        asq3_problem_solving_score: None,
+                        asq3_personal_social_score: None,
                         domain_summary: None,
                         follow_up_note: None,
                     },
@@ -1061,6 +1217,12 @@ mod tests {
                         screened_at: Some("2026-12-13T10:10:00Z".into()),
                         raw_score: Some("301".into()),
                         risk_band: ScreeningRiskBand::Pass,
+                        self_harm_ideation_positive: None,
+                        asq3_communication_score: None,
+                        asq3_gross_motor_score: None,
+                        asq3_fine_motor_score: None,
+                        asq3_problem_solving_score: None,
+                        asq3_personal_social_score: None,
                         domain_summary: None,
                         follow_up_note: None,
                     },
@@ -1079,6 +1241,12 @@ mod tests {
                         screened_at: Some("2026-12-13T10:10:00Z".into()),
                         raw_score: Some("5".into()),
                         risk_band: ScreeningRiskBand::Low,
+                        self_harm_ideation_positive: None,
+                        asq3_communication_score: None,
+                        asq3_gross_motor_score: None,
+                        asq3_fine_motor_score: None,
+                        asq3_problem_solving_score: None,
+                        asq3_personal_social_score: None,
                         domain_summary: None,
                         follow_up_note: None,
                     },

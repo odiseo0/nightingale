@@ -36,7 +36,11 @@ import {
   ClinicalHistoryDentalAnnex,
   ClinicalHistoryPediatricAnnex,
 } from "./ClinicalHistoryAnnexes";
-import { CARE_PLAN_STATUS_LABELS, MEDICATION_REVIEW_LABELS } from "./care-helpers";
+import {
+  CARE_PLAN_STATUS_LABELS,
+  MEDICATION_REVIEW_LABELS,
+  parseEncounterIndications,
+} from "./care-helpers";
 import {
   buildPediatricGrowthRows,
   filterPrintableAdolescentAssessments,
@@ -133,7 +137,7 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
     permissions,
     isOwner,
     includeConfidential,
-    hiddenConfidentialCount,
+    hiddenConfidentialCount: _hiddenConfidentialCount,
     encounterLimit,
     clinicalProfile,
   } = props;
@@ -613,6 +617,7 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
                   <thead>
                     <tr>
                       <th scope="col">Medicamento</th>
+                      <th scope="col">Categoría</th>
                       <th scope="col">Dosis</th>
                       <th scope="col">Frecuencia</th>
                       <th scope="col">Vía</th>
@@ -623,6 +628,15 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
                     {printableMedications.map((med) => (
                       <tr key={med.medicationId}>
                         <td>{med.medicationName}</td>
+                        <td>
+                          {({
+                            prescription: "Prescripción",
+                            otc: "Venta libre (OTC)",
+                            herbal_supplement: "Herbal / suplemento",
+                            unknown: "Sin especificar",
+                          } as Record<string, string>)[med.medicationCategory ?? "unknown"] ??
+                            "Sin especificar"}
+                        </td>
                         <td>{med.doseDescription || "—"}</td>
                         <td>{med.frequencyDescription || "—"}</td>
                         <td>{med.routeDescription || "—"}</td>
@@ -739,9 +753,51 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
                           <strong>Valoración:</strong> {enc.assessment}
                         </p>
                       )}
-                      {enc.indications && (
+                      {enc.indications && (() => {
+                        const parsedInd = parseEncounterIndications(enc.indications);
+                        return (
+                          <>
+                            {parsedInd.generalIndications && (
+                              <p>
+                                <strong>Indicaciones:</strong> {parsedInd.generalIndications}
+                              </p>
+                            )}
+                            {parsedInd.medicationInstructions.length > 0 && (
+                              <p>
+                                <strong>Indicaciones de medicación:</strong>{" "}
+                                {parsedInd.medicationInstructions
+                                  .map((m) => `${m.name}: ${m.instructions}`)
+                                  .join(" · ")}
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
+                      {enc.informantContactId && (
                         <p>
-                          <strong>Indicaciones:</strong> {enc.indications}
+                          <strong>Informante:</strong> Contacto registrado
+                        </p>
+                      )}
+                      {(enc.iceIdeas || enc.iceConcerns || enc.iceExpectations) && (
+                        <p>
+                          <strong>ICE:</strong>{" "}
+                          {[
+                            enc.iceIdeas ? `Ideas: ${enc.iceIdeas}` : null,
+                            enc.iceConcerns ? `Preocupaciones: ${enc.iceConcerns}` : null,
+                            enc.iceExpectations ? `Expectativas: ${enc.iceExpectations}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )}
+                      {enc.whyNowNote && (
+                        <p>
+                          <strong>¿Por qué hoy?:</strong> {enc.whyNowNote}
+                        </p>
+                      )}
+                      {enc.socratesSummary && (
+                        <p>
+                          <strong>SOCRATES:</strong> {enc.socratesSummary}
                         </p>
                       )}
                     </div>
@@ -769,12 +825,6 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
                 </ul>
               )}
             </div>
-          )}
-
-          {isOwner && !includeConfidential && hiddenConfidentialCount > 0 && (
-            <p className="ch-confidential-note">
-              Se omitieron registros confidenciales en esta impresión.
-            </p>
           )}
         </section>
       )}

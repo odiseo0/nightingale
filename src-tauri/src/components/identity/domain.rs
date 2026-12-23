@@ -108,6 +108,22 @@ pub struct InventoryPermissions {
     pub inventory_manage: InventoryAccess,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BillingAccess {
+    #[default]
+    None,
+    Granted,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BillingPermissions {
+    pub billing_read: BillingAccess,
+    pub billing_charges: BillingAccess,
+    pub billing_review: BillingAccess,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountAccess {
     pub context: OperationContext,
@@ -117,6 +133,7 @@ pub struct AccountAccess {
     pub clinical_permissions: Option<ClinicalPermissions>,
     pub clinical_document_permissions: Option<ClinicalDocumentPermissions>,
     pub inventory_permissions: Option<InventoryPermissions>,
+    pub billing_permissions: Option<BillingPermissions>,
     pub checked_at_millis: i64,
 }
 
@@ -206,6 +223,42 @@ impl AccountAccess {
 
     pub fn can_manage_inventory(&self) -> bool {
         self.status == AccessStatus::Active && self.inventory_manage() == InventoryAccess::Granted
+    }
+
+    pub fn billing_read(&self) -> BillingAccess {
+        if self.role == AccessRole::Owner {
+            return BillingAccess::Granted;
+        }
+        self.billing_permissions
+            .map_or(BillingAccess::None, |permissions| permissions.billing_read)
+    }
+
+    pub fn billing_charges(&self) -> BillingAccess {
+        if self.role == AccessRole::Owner {
+            return BillingAccess::Granted;
+        }
+        self.billing_permissions
+            .map_or(BillingAccess::None, |permissions| permissions.billing_charges)
+    }
+
+    pub fn billing_review(&self) -> BillingAccess {
+        if self.role == AccessRole::Owner {
+            return BillingAccess::Granted;
+        }
+        self.billing_permissions
+            .map_or(BillingAccess::None, |permissions| permissions.billing_review)
+    }
+
+    pub fn can_read_billing(&self) -> bool {
+        self.status == AccessStatus::Active && self.billing_read() == BillingAccess::Granted
+    }
+
+    pub fn can_manage_billing_charges(&self) -> bool {
+        self.status == AccessStatus::Active && self.billing_charges() == BillingAccess::Granted
+    }
+
+    pub fn can_review_billing(&self) -> bool {
+        self.status == AccessStatus::Active && self.billing_review() == BillingAccess::Granted
     }
 
     pub fn allows_offline(&self, action: &str) -> bool {

@@ -53,6 +53,7 @@ import {
   relationshipKindLabel,
   uuidV7,
   validateResponsibleValidity,
+  validateWizardDetailsStep,
 } from "./presentation";
 import { isNoActiveAccountError } from "../settings/NoActiveAccountState";
 
@@ -63,6 +64,7 @@ interface IdentifierDraft {
   issuingCountry: string;
   documentType: string;
   documentNumber: string;
+  persisted?: boolean;
 }
 
 type Phase = "loading" | "ready" | "no-session" | "error";
@@ -267,8 +269,9 @@ export default function PatientEditorPage() {
             issuingCountry: d.issuingCountry,
             documentType: d.documentType,
             documentNumber: d.documentNumber,
+            persisted: true,
           })),
-          { id: uuidV7(), issuingCountry: "VE", documentType: "national_id", documentNumber: "" },
+          { id: uuidV7(), issuingCountry: "VE", documentType: "national_id", documentNumber: "", persisted: false },
         ];
         setIdentifiers(nextIdentifiers);
 
@@ -457,9 +460,14 @@ export default function PatientEditorPage() {
 
   function validate(): string | null {
     if (!fullName.trim()) return "Indica el nombre del paciente.";
-    if (homeAddress.trim().length > 500) {
-      return "La dirección de domicilio no puede exceder 500 caracteres.";
+    if (birthDate.trim() && birthDate.trim() > todayCivil) {
+      return "La fecha de nacimiento no puede ser futura.";
     }
+    if (basis === "minor_without_document" && birthDate.trim() && !isMinorPatient) {
+      return "Un paciente mayor de 18 años no puede registrarse como menor sin documento.";
+    }
+    const detailsErr = validateWizardDetailsStep({ homeAddress, identifiers });
+    if (detailsErr) return detailsErr;
     if (basis === "own_document" && !editMode && !isMinorPatient) {
       if (!phone.trim()) return "Indica el teléfono del paciente (código y número).";
     }
@@ -655,13 +663,19 @@ export default function PatientEditorPage() {
           const docNum = identifier.documentNumber.trim();
           await addPatientIdentifier({
             patientId: editPatientId,
-            id: identifier.id,
             issuingCountry: country,
             documentType: identifier.documentType,
             documentNumber: docNum,
           });
           const key = `${country}:${identifier.documentType}:${docNum}`;
           setLoadedIdentifiers((prev) => (prev.includes(key) ? prev : [...prev, key]));
+          setIdentifiers((prev) =>
+            prev.map((row) =>
+              `${(row.issuingCountry.trim() || "VE").toUpperCase()}:${row.documentType}:${row.documentNumber.trim()}` === key
+                ? { ...row, persisted: true }
+                : row,
+            ),
+          );
         }
 
         if (requiresGuardian) {
@@ -997,11 +1011,12 @@ export default function PatientEditorPage() {
         <div className="field-label">
           <span>N° de expediente</span>
           <div className="toolbar" id={`${dateFieldId}-mrn`}>
-            <span className="tabular">{mrnInfo.text}</span>
-            {mrnInfo.pending && (
+            {mrnInfo.pending ? (
               <span className="badge" data-tone="amber">
                 Pendiente de sincronizar
               </span>
+            ) : (
+              <span className="tabular">{mrnInfo.text}</span>
             )}
           </div>
           <p className="small quiet-text">Asignado automáticamente por el servidor al sincronizar.</p>
@@ -1115,45 +1130,70 @@ export default function PatientEditorPage() {
           ? "Documentos del menor (opcional)"
           : "Documentos declarados"}
       </h2>
-      {identifiers.map((identifier, index) => (
-        <div className="doc-row" key={identifier.id}>
-          <label className="field-label" htmlFor={`${dateFieldId}-doc-type-${index}`}>
-            Tipo
-            <Select
-              id={`${dateFieldId}-doc-type-${index}`}
-              className="select"
-              value={identifier.documentType}
-              onChange={(event) => updateIdentifier(index, { documentType: event.target.value })}
-            >
-              {Object.entries(documentTypeLabel).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label className="field-label" htmlFor={`${dateFieldId}-doc-num-${index}`}>
-            Número de documento
-            <input
-              id={`${dateFieldId}-doc-num-${index}`}
-              type="text"
-              className="input-text tabular"
-              value={identifier.documentNumber}
-              onChange={(event) => updateIdentifier(index, { documentNumber: event.target.value })}
-            />
-          </label>
-          {identifiers.length > 1 && (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Quitar documento"
-              onClick={() => setIdentifiers((current) => current.filter((_, i) => i !== index))}
-            >
-              <Trash size={16} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      ))}
+      {identifiers.map((identifier, index) => {
+        const isSaved = editMode && Boolean(identifier.persisted);
+        return (
+          <div className="doc-row" key={identifier.id}>
+            <label className="field-label" htmlFor={`${dateFieldId}-doc-country-${index}`}>
+              País emisor
+              <input
+                id={`${dateFieldId}-doc-country-${index}`}
+                type="text"
+                className="input-text tabular"
+                maxLength={2}
+                disabled={isSaved}
+                value={identifier.issuingCountry}
+                onChange={(event) =>
+                  updateIdentifier(index, {
+                    issuingCountry: event.target.value.toUpperCase(),
+                  })
+                }
+              />
+            </label>
+            <label className="field-label" htmlFor={`${dateFieldId}-doc-type-${index}`}>
+              Tipo
+              <Select
+                id={`${dateFieldId}-doc-type-${index}`}
+                className="select"
+                disabled={isSaved}
+                value={identifier.documentType}
+                onChange={(event) => updateIdentifier(index, { documentType: event.target.value })}
+              >
+                {Object.entries(documentTypeLabel).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="field-label" htmlFor={`${dateFieldId}-doc-num-${index}`}>
+              Número de documento
+              <input
+                id={`${dateFieldId}-doc-num-${index}`}
+                type="text"
+                className="input-text tabular"
+                disabled={isSaved}
+                value={identifier.documentNumber}
+                onChange={(event) => updateIdentifier(index, { documentNumber: event.target.value })}
+              />
+            </label>
+            {isSaved ? (
+              <span className="badge" data-tone="neutral">
+                Guardado
+              </span>
+            ) : identifiers.length > 1 ? (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Quitar documento"
+                onClick={() => setIdentifiers((current) => current.filter((_, i) => i !== index))}
+              >
+                <Trash size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
       <div>
         <button
           type="button"

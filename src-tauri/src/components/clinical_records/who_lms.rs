@@ -27,7 +27,9 @@ pub const INTERGROWTH21_PRETERM_MIN_PMA_DAYS: i64 = 189;
 pub const INTERGROWTH21_PRETERM_MAX_PMA_DAYS: i64 = 448;
 pub const AAP2017_BP_VERSION: &str = "AAP-2017-CPG";
 pub const AAP2017_BP_DATASET_SHA256: &str =
-    "61a9ad00faba8cb3bed0210fce31cd66e765992a9e7fcf015ecac857d4f997a7";
+    "e2f8267016968dbe1e57c6c168c5f0cc966a973795d56888f5977eb15fafc8c3";
+const AAP2017_HEIGHT_REF_NOTE: &str =
+    "Nota metodológica (D54): el percentil de talla usado proviene de estándares OMS (2006/2007), mientras que las tablas AAP 2017 están calibradas sobre talla CDC 2000; interpretar límites percentilares cercanos con juicio clínico.";
 
 const WHO2006_MAX_AGE_DAYS: i64 = 1826;
 const WHO2006_RECUMBENT_MAX_DAYS: i64 = 730;
@@ -103,6 +105,22 @@ fn hex_sha256(bytes: &[u8]) -> String {
     out
 }
 
+/// AUD-15: normalize CRLF -> LF before verifying SHA-256 of text/JSON datasets.
+fn hex_sha256_lf(bytes: &[u8]) -> String {
+    let mut normalized = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+            normalized.push(b'\n');
+            i += 2;
+        } else {
+            normalized.push(bytes[i]);
+            i += 1;
+        }
+    }
+    hex_sha256(&normalized)
+}
+
 fn dataset() -> Result<&'static WhoDataset> {
     static DATASET: OnceLock<std::result::Result<WhoDataset, String>> = OnceLock::new();
     let res = DATASET.get_or_init(|| {
@@ -114,7 +132,7 @@ fn dataset() -> Result<&'static WhoDataset> {
             let expected = manifest["files"][name]["sha256"]
                 .as_str()
                 .ok_or_else(|| format!("Falta huella de {name}"))?;
-            let actual = hex_sha256(bytes);
+            let actual = hex_sha256_lf(bytes);
             if actual != expected {
                 return Err(format!("SHA-256 inválido para {name}"));
             }
@@ -249,7 +267,7 @@ fn intergrowth21_dataset() -> Result<&'static Intergrowth21Dataset> {
             let expected = manifest["files"][name]["sha256"]
                 .as_str()
                 .ok_or_else(|| format!("Falta huella de {name}"))?;
-            let actual = hex_sha256(bytes);
+            let actual = hex_sha256_lf(bytes);
             if actual != expected {
                 return Err(format!("SHA-256 inválido para {name}"));
             }
@@ -657,6 +675,12 @@ pub fn compute_local_growth_with_options(
     let req_ref = requested_reference_code
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    let tz = super::adapters::outbound::read_account_time_zone(
+        records.connection,
+        &records.access.context,
+    )
+    .ok()
+    .flatten();
     if let Some(code) = req_ref
         && !matches!(code, "who2006" | "who2007" | "intergrowth21_preterm")
     {
@@ -709,9 +733,8 @@ pub fn compute_local_growth_with_options(
             let mut all = valid_of(MeasurementKind::Length)?;
             all.extend(valid_of(MeasurementKind::Height)?);
             all.sort_by(|a, b| {
-                a.measured_at
-                    .cmp(&b.measured_at)
-                    .then(a.measurement_id.cmp(&b.measurement_id))
+                vital_sort_key(&a.measured_at, &a.measurement_id)
+                    .cmp(&vital_sort_key(&b.measured_at, &b.measurement_id))
             });
             all
         }
@@ -720,7 +743,12 @@ pub fn compute_local_growth_with_options(
                 .into_iter()
                 .chain(valid_of(MeasurementKind::Height)?)
             {
-                let day = m.measured_at.chars().take(10).collect::<String>();
+                let day = crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(
+                    &m.measured_at,
+                    tz.as_deref(),
+                )
+                .map(|d| d.to_string())
+                .unwrap_or_else(|| m.measured_at.chars().take(10).collect());
                 lenhei_by_date.entry(day).or_default().push(m);
             }
             valid_of(MeasurementKind::Weight)?
@@ -732,8 +760,13 @@ pub fn compute_local_growth_with_options(
 
     for row in primary_rows {
         let val = row.value.unwrap();
-        let measured_day: String = row.measured_at.chars().take(10).collect();
-        let measured_date = NaiveDate::parse_from_str(&measured_day, "%Y-%m-%d").ok();
+        let measured_date = crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(
+            &row.measured_at,
+            tz.as_deref(),
+        );
+        let measured_day: String = measured_date
+            .map(|d| d.to_string())
+            .unwrap_or_else(|| row.measured_at.chars().take(10).collect());
         let age_days = match (birth_date, measured_date) {
             (Some(b), Some(m)) => Some((m - b).num_days()),
             _ => None,
@@ -1180,18 +1213,18 @@ pub fn compute_local_growth_with_options(
     } else {
         None
     };
-    let mut reference_version: Option<String> = if seen_ref_codes.contains("intergrowth21_preterm")
-        && seen_ref_codes.len() == 1
-    {
+    let mut reference_version: Option<String> = if seen_ref_codes.is_empty() {
+        None
+    } else if seen_ref_codes.contains("intergrowth21_preterm") && seen_ref_codes.len() == 1 {
         Some(INTERGROWTH21_PRETERM_VERSION.to_owned())
     } else if seen_ref_codes.len() > 1 && seen_ref_codes.contains("intergrowth21_preterm") {
         None
     } else {
         Some(WHO_LMS_VERSION.to_owned())
     };
-    let mut reference_sha256: Option<String> = if seen_ref_codes.contains("intergrowth21_preterm")
-        && seen_ref_codes.len() == 1
-    {
+    let mut reference_sha256: Option<String> = if seen_ref_codes.is_empty() {
+        None
+    } else if seen_ref_codes.contains("intergrowth21_preterm") && seen_ref_codes.len() == 1 {
         Some(INTERGROWTH21_PRETERM_DATASET_SHA256.to_owned())
     } else if seen_ref_codes.len() > 1 && seen_ref_codes.contains("intergrowth21_preterm") {
         None
@@ -1208,7 +1241,13 @@ pub fn compute_local_growth_with_options(
         if band_ref == Some("intergrowth21_preterm") && !is_preterm {
             band_ref = None;
         }
-        let today = Utc::now().date_naive();
+        let tz = super::adapters::outbound::read_account_time_zone(
+            records.connection,
+            &records.access.context,
+        )
+        .ok()
+        .flatten();
+        let today = crate::shared_kernel::clock::civil_today_in_tz(tz.as_deref());
         let today_eff = birth_date.map(|b| {
             let today_age = (today - b).num_days().max(0);
             corrected_age_days(today_age, ga_weeks, ga_days).unwrap_or(today_age)
@@ -1282,6 +1321,57 @@ pub fn compute_local_growth_with_options(
         }
     }
 
+    // AUD-14 / D55: populate reference metadata for empty point sets and expose neonatology flag.
+    let neonatology_module_active = super::adapters::outbound::read_account_specialty_modules(
+        records.connection,
+        &records.access.context,
+    )
+    .ok()
+    .is_some_and(|mods| mods.iter().any(|m| m == "neonatology"));
+    if points.is_empty() && ref_code.is_none() {
+        let tz = super::adapters::outbound::read_account_time_zone(
+            records.connection,
+            &records.access.context,
+        )
+        .ok()
+        .flatten();
+        let today = crate::shared_kernel::clock::civil_today_in_tz(tz.as_deref());
+        let is_preterm = ga_weeks.is_some_and(|w| w < 37);
+        let fallback_ref = match req_ref {
+            Some("intergrowth21_preterm") if is_preterm => Some("intergrowth21_preterm"),
+            Some("intergrowth21_preterm") => None,
+            Some(explicit) => Some(explicit),
+            None => birth_date.map(|b| {
+                let age_d = (today - b).num_days().max(0);
+                let eff = corrected_age_days(age_d, ga_weeks, ga_days).unwrap_or(age_d);
+                if is_preterm && eff < 0 && is_intergrowth21_indicator(indicator) {
+                    "intergrowth21_preterm"
+                } else if eff <= WHO2006_MAX_AGE_DAYS {
+                    "who2006"
+                } else if matches!(
+                    indicator,
+                    GrowthIndicator::WeightForAge
+                        | GrowthIndicator::LengthHeightForAge
+                        | GrowthIndicator::BmiForAge
+                ) {
+                    "who2007"
+                } else {
+                    "who2006"
+                }
+            }),
+        };
+        if let Some(rc) = fallback_ref {
+            ref_code = Some(rc.to_owned());
+            if rc == "intergrowth21_preterm" {
+                reference_version = Some(INTERGROWTH21_PRETERM_VERSION.to_owned());
+                reference_sha256 = Some(INTERGROWTH21_PRETERM_DATASET_SHA256.to_owned());
+            } else {
+                reference_version = Some(WHO_LMS_VERSION.to_owned());
+                reference_sha256 = Some(WHO_LMS_DATASET_SHA256.to_owned());
+            }
+        }
+    }
+
     let uses_corrected_age = points.iter().any(|p| p.corrected_age_days.is_some());
     let birth_weight_g = profile
         .as_ref()
@@ -1296,6 +1386,7 @@ pub fn compute_local_growth_with_options(
         reference_sha256,
         uses_corrected_age,
         velocity_g_per_day,
+        neonatology_module_active: Some(neonatology_module_active),
         signals,
         reference_bands,
         points,
@@ -1399,14 +1490,20 @@ pub fn evaluate_growth_signals(
                 && let Ok(curr_p) = curr_s.parse::<f64>()
             {
                 let curr_lane = percentile_lane_index(curr_p) as isize;
-                if curr_pt.reference_code.as_deref() != prev_ref {
-                    prev_ref = curr_pt.reference_code.as_deref();
+                // AUD-40: keep percentile-lane continuity across who2006 <-> who2007;
+                // reset only when crossing into/out of intergrowth21_preterm.
+                let curr_ref = curr_pt.reference_code.as_deref();
+                let crosses_ig = (prev_ref == Some("intergrowth21_preterm"))
+                    != (curr_ref == Some("intergrowth21_preterm"));
+                if crosses_ig {
+                    prev_ref = curr_ref;
                     peak_pt = curr_pt;
                     peak_lane = curr_lane;
                     trough_pt = curr_pt;
                     trough_lane = curr_lane;
                     continue;
                 }
+                prev_ref = curr_ref;
                 let drop = curr_lane - peak_lane;
                 let rise = curr_lane - trough_lane;
                 if drop <= -2 {
@@ -1479,7 +1576,7 @@ fn aap2017_bp_dataset() -> Result<&'static Aap2017BpDataset> {
             .get("bp_tables.json")
             .and_then(|v| v.as_str())
             .ok_or_else(|| "Falta huella de bp_tables.json".to_owned())?;
-        let actual_sha = hex_sha256(bp_tables_bytes);
+        let actual_sha = hex_sha256_lf(bp_tables_bytes);
         if actual_sha != expected_sha {
             return Err("SHA-256 inválido para bp_tables.json".into());
         }
@@ -1519,8 +1616,6 @@ fn aap2017_bp_dataset() -> Result<&'static Aap2017BpDataset> {
 
 #[derive(Clone, Copy)]
 struct VitalBracket {
-    min_days: i64,
-    max_days: i64,
     label: &'static str,
     hr_range: (i64, i64),
     rr_range: (i64, i64),
@@ -1528,54 +1623,54 @@ struct VitalBracket {
 
 const VITAL_RANGES: [VitalBracket; 6] = [
     VitalBracket {
-        min_days: 0,
-        max_days: 27,
         label: "Recién nacido (0–27 d)",
         hr_range: (100, 205),
         rr_range: (30, 60),
     },
     VitalBracket {
-        min_days: 28,
-        max_days: 364,
         label: "Lactante menor (1–11 m)",
         hr_range: (100, 180),
         rr_range: (30, 53),
     },
     VitalBracket {
-        min_days: 365,
-        max_days: 1094,
         label: "Lactante mayor / Preescolar temprano (1–2 a)",
         hr_range: (98, 140),
         rr_range: (22, 37),
     },
     VitalBracket {
-        min_days: 1095,
-        max_days: 2189,
         label: "Preescolar (3–5 a)",
         hr_range: (80, 120),
         rr_range: (20, 28),
     },
     VitalBracket {
-        min_days: 2190,
-        max_days: 4379,
         label: "Escolar (6–11 a)",
         hr_range: (75, 118),
         rr_range: (18, 25),
     },
     VitalBracket {
-        min_days: 4380,
-        max_days: 6939,
         label: "Adolescente (12–18 a)",
         hr_range: (60, 100),
         rr_range: (12, 20),
     },
 ];
 
-fn vital_bracket(age_days: i64) -> Option<VitalBracket> {
-    VITAL_RANGES
-        .iter()
-        .copied()
-        .find(|b| (b.min_days..=b.max_days).contains(&age_days))
+fn vital_bracket_with_years(age_days: i64, age_years: i64) -> Option<VitalBracket> {
+    if age_days < 0 || age_years < 0 {
+        return None;
+    }
+    if age_days <= 27 {
+        return Some(VITAL_RANGES[0]);
+    }
+    if age_years == 0 {
+        return Some(VITAL_RANGES[1]);
+    }
+    match age_years {
+        1..=2 => Some(VITAL_RANGES[2]),
+        3..=5 => Some(VITAL_RANGES[3]),
+        6..=11 => Some(VITAL_RANGES[4]),
+        12..=18 => Some(VITAL_RANGES[5]),
+        _ => None,
+    }
 }
 
 fn format_compact_num(value: f64) -> String {
@@ -1592,7 +1687,16 @@ pub fn evaluate_heart_rate(
     value: f64,
     measured_at: &str,
 ) -> Option<VitalBoundEvaluationDto> {
-    let bracket = vital_bracket(age_days)?;
+    evaluate_heart_rate_with_years(age_days, age_days.max(0) / 365, value, measured_at)
+}
+
+pub fn evaluate_heart_rate_with_years(
+    age_days: i64,
+    age_years: i64,
+    value: f64,
+    measured_at: &str,
+) -> Option<VitalBoundEvaluationDto> {
+    let bracket = vital_bracket_with_years(age_days, age_years)?;
     let label = bracket.label;
     let (low, high) = bracket.hr_range;
     let val_str = format_compact_num(value);
@@ -1636,7 +1740,16 @@ pub fn evaluate_respiratory_rate(
     value: f64,
     measured_at: &str,
 ) -> Option<VitalBoundEvaluationDto> {
-    let bracket = vital_bracket(age_days)?;
+    evaluate_respiratory_rate_with_years(age_days, age_days.max(0) / 365, value, measured_at)
+}
+
+pub fn evaluate_respiratory_rate_with_years(
+    age_days: i64,
+    age_years: i64,
+    value: f64,
+    measured_at: &str,
+) -> Option<VitalBoundEvaluationDto> {
+    let bracket = vital_bracket_with_years(age_days, age_years)?;
     let label = bracket.label;
     let (low, high) = bracket.rr_range;
     let val_str = format_compact_num(value);
@@ -1766,6 +1879,28 @@ pub fn evaluate_pediatric_bp_with_days(
     diastolic_mmhg: Option<f64>,
     measured_at: &str,
 ) -> Result<PediatricBpEvaluationDto> {
+    evaluate_pediatric_bp_with_ref(
+        sex,
+        age_years,
+        age_days,
+        height_percentile,
+        None,
+        systolic_mmhg,
+        diastolic_mmhg,
+        measured_at,
+    )
+}
+
+pub fn evaluate_pediatric_bp_with_ref(
+    sex: Option<SexAtBirth>,
+    age_years: Option<i64>,
+    age_days: Option<i64>,
+    height_percentile: Option<f64>,
+    height_percentile_ref: Option<&str>,
+    systolic_mmhg: Option<f64>,
+    diastolic_mmhg: Option<f64>,
+    measured_at: &str,
+) -> Result<PediatricBpEvaluationDto> {
     let sys_str = systolic_mmhg.map(format_compact_num);
     let dia_str = diastolic_mmhg.map(format_compact_num);
     let map_str = compute_map_mmhg(systolic_mmhg, diastolic_mmhg);
@@ -1775,6 +1910,7 @@ pub fn evaluate_pediatric_bp_with_days(
         diastolic_mmhg: dia_str.clone(),
         map_mmhg: map_str.clone(),
         height_percentile_used: None,
+        height_percentile_reference: None,
         p90_sbp: None,
         p90_dbp: None,
         p95_sbp: None,
@@ -1787,6 +1923,7 @@ pub fn evaluate_pediatric_bp_with_days(
         severity: "info".into(),
         message: msg.into(),
         limit_explanation: Some(exp),
+        reference_note: None,
     };
 
     let Some(age_y) = age_years else {
@@ -1841,6 +1978,7 @@ pub fn evaluate_pediatric_bp_with_days(
             diastolic_mmhg: dia_str,
             map_mmhg: map_str,
             height_percentile_used: None,
+            height_percentile_reference: None,
             p90_sbp: None,
             p90_dbp: None,
             p95_sbp: None,
@@ -1856,6 +1994,7 @@ pub fn evaluate_pediatric_bp_with_days(
                 "La tabla percentilar AAP 2017 aplica de 3 a 17 años; se muestra rango orientativo <3 años y umbral de hipotensión PALS/OMS-OPS."
                     .into(),
             ),
+            reference_note: None,
         });
     }
 
@@ -1918,6 +2057,7 @@ pub fn evaluate_pediatric_bp_with_days(
             diastolic_mmhg: dia_str,
             map_mmhg: map_str,
             height_percentile_used: None,
+            height_percentile_reference: None,
             p90_sbp: None,
             p90_dbp: None,
             p95_sbp: None,
@@ -1930,6 +2070,7 @@ pub fn evaluate_pediatric_bp_with_days(
             severity: "info".into(),
             message: msg,
             limit_explanation: None,
+            reference_note: None,
         });
     }
 
@@ -1941,6 +2082,7 @@ pub fn evaluate_pediatric_bp_with_days(
                 diastolic_mmhg: dia_str,
                 map_mmhg: map_str,
                 height_percentile_used: None,
+                height_percentile_reference: None,
                 p90_sbp: None,
                 p90_dbp: None,
                 p95_sbp: None,
@@ -1957,6 +2099,7 @@ pub fn evaluate_pediatric_bp_with_days(
                     hypo_sbp.unwrap_or(0)
                 ),
                 limit_explanation: Some("Falta sexo al nacer en el perfil clínico.".into()),
+                reference_note: None,
             });
         }
         return Ok(make_unavail(
@@ -1974,6 +2117,7 @@ pub fn evaluate_pediatric_bp_with_days(
                 diastolic_mmhg: dia_str,
                 map_mmhg: map_str,
                 height_percentile_used: None,
+                height_percentile_reference: None,
                 p90_sbp: None,
                 p90_dbp: None,
                 p95_sbp: None,
@@ -1992,6 +2136,7 @@ pub fn evaluate_pediatric_bp_with_days(
                 limit_explanation: Some(
                     "Se requiere percentil de talla para edades de 3 a 12 años.".into(),
                 ),
+                reference_note: None,
             });
         }
         return Ok(make_unavail(
@@ -2093,6 +2238,11 @@ pub fn evaluate_pediatric_bp_with_days(
         diastolic_mmhg: dia_str,
         map_mmhg: map_str,
         height_percentile_used: Some(format!("{hp:.1}")),
+        height_percentile_reference: Some(
+            height_percentile_ref
+                .unwrap_or(if age_y >= 5 { "who2007" } else { "who2006" })
+                .into(),
+        ),
         p90_sbp: Some(p90_sbp_s),
         p90_dbp: Some(p90_dbp_s),
         p95_sbp: Some(p95_sbp_s),
@@ -2105,6 +2255,7 @@ pub fn evaluate_pediatric_bp_with_days(
         severity: "info".into(),
         message: msg,
         limit_explanation: None,
+        reference_note: Some(AAP2017_HEIGHT_REF_NOTE.into()),
     })
 }
 
@@ -2156,7 +2307,13 @@ pub fn compute_local_pediatric_vitals(
     };
     let sex = profile.as_ref().and_then(|p| p.sex_at_birth);
 
-    let today = Utc::now().date_naive();
+    let tz = super::adapters::outbound::read_account_time_zone(
+        records.connection,
+        &records.access.context,
+    )
+    .ok()
+    .flatten();
+    let today = crate::shared_kernel::clock::civil_today_in_tz(tz.as_deref());
     let age_days = birth_date
         .map(|b| (today - b).num_days())
         .filter(|d| *d >= 0);
@@ -2170,16 +2327,15 @@ pub fn compute_local_pediatric_vitals(
                 .cmp(&vital_sort_key(&b.measured_at, &b.measurement_id))
         });
     let heart_rate = latest_hr.and_then(|m| {
-        let day: String = m.measured_at.chars().take(10).collect();
-        let d = NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
-        let m_age = match (birth_date, d) {
-            (Some(b), Some(md)) => {
-                let delta = (md - b).num_days();
-                (delta >= 0).then_some(delta)
-            }
-            _ => None,
-        }?;
-        evaluate_heart_rate(m_age, m.value?, &day)
+        let d = crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(&m.measured_at, tz.as_deref())?;
+        let day = d.to_string();
+        let b = birth_date?;
+        let m_age = (d - b).num_days();
+        if m_age < 0 {
+            return None;
+        }
+        let m_years = completed_years_between(b, d)?;
+        evaluate_heart_rate_with_years(m_age, m_years, m.value?, &day)
     });
 
     let latest_rr = records
@@ -2191,16 +2347,15 @@ pub fn compute_local_pediatric_vitals(
                 .cmp(&vital_sort_key(&b.measured_at, &b.measurement_id))
         });
     let respiratory_rate = latest_rr.and_then(|m| {
-        let day: String = m.measured_at.chars().take(10).collect();
-        let d = NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
-        let m_age = match (birth_date, d) {
-            (Some(b), Some(md)) => {
-                let delta = (md - b).num_days();
-                (delta >= 0).then_some(delta)
-            }
-            _ => None,
-        }?;
-        evaluate_respiratory_rate(m_age, m.value?, &day)
+        let d = crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(&m.measured_at, tz.as_deref())?;
+        let day = d.to_string();
+        let b = birth_date?;
+        let m_age = (d - b).num_days();
+        if m_age < 0 {
+            return None;
+        }
+        let m_years = completed_years_between(b, d)?;
+        evaluate_respiratory_rate_with_years(m_age, m_years, m.value?, &day)
     });
 
     let latest_bp = records
@@ -2212,8 +2367,10 @@ pub fn compute_local_pediatric_vitals(
                 .cmp(&vital_sort_key(&b.measured_at, &b.measurement_id))
         });
     let blood_pressure = if let Some(bp) = latest_bp {
-        let day: String = bp.measured_at.chars().take(10).collect();
-        let bp_date = NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok();
+        let bp_date = crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(&bp.measured_at, tz.as_deref());
+        let day = bp_date
+            .map(|d| d.to_string())
+            .unwrap_or_else(|| bp.measured_at.chars().take(10).collect());
         if let (Some(b), Some(md)) = (birth_date, bp_date)
             && md < b
         {
@@ -2223,6 +2380,7 @@ pub fn compute_local_pediatric_vitals(
                 diastolic_mmhg: bp.diastolic_value.map(format_compact_num),
                 map_mmhg: compute_map_mmhg(bp.systolic_value, bp.diastolic_value),
                 height_percentile_used: None,
+                height_percentile_reference: None,
                 p90_sbp: None,
                 p90_dbp: None,
                 p95_sbp: None,
@@ -2235,13 +2393,14 @@ pub fn compute_local_pediatric_vitals(
                 severity: "info".into(),
                 message: "La medición de presión arterial precede a la fecha de nacimiento.".into(),
                 limit_explanation: Some("Fecha de medición anterior al nacimiento.".into()),
+                reference_note: None,
             })
         } else {
             let bp_age_years = match (birth_date, bp_date) {
                 (Some(b), Some(md)) => completed_years_between(b, md),
                 _ => None,
             };
-            let height_pct = if bp_age_years.is_some_and(|y| (3..=12).contains(&y))
+            let height_pair: Option<(f64, Option<String>)> = if bp_age_years.is_some_and(|y| (3..=12).contains(&y))
                 && let Some(bp_d) = bp_date
             {
                 let mut kind_by_id: BTreeMap<String, MeasurementKind> = BTreeMap::new();
@@ -2267,13 +2426,15 @@ pub fn compute_local_pediatric_vitals(
                             _ => 1u8,
                         };
                         let recency_key = std::cmp::Reverse((p.measured_at, p.source_measurement_id));
-                        Some((diff_days, kind_rank, recency_key, pct))
+                        Some((diff_days, kind_rank, recency_key, pct, p.reference_code))
                     })
                     .min_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)))
-                    .map(|(_, _, _, pct)| pct)
+                    .map(|(_, _, _, pct, rcode)| (pct, rcode))
             } else {
                 None
             };
+            let height_pct = height_pair.as_ref().map(|(pct, _)| *pct);
+            let height_pct_ref = height_pair.as_ref().and_then(|(_, r)| r.as_deref());
             let bp_age_days = match (birth_date, bp_date) {
                 (Some(b), Some(md)) => {
                     let d = (md - b).num_days();
@@ -2281,11 +2442,12 @@ pub fn compute_local_pediatric_vitals(
                 }
                 _ => None,
             };
-            Some(evaluate_pediatric_bp_with_days(
+            Some(evaluate_pediatric_bp_with_ref(
                 sex,
                 bp_age_years,
                 bp_age_days,
                 height_pct,
+                height_pct_ref,
                 bp.systolic_value,
                 bp.diastolic_value,
                 &day,
@@ -2384,6 +2546,7 @@ mod tests {
             clinical_permissions: Some(serde_json::from_value(full_perms_val).unwrap()),
             clinical_document_permissions: None,
             inventory_permissions: None,
+            billing_permissions: None,
             checked_at_millis: 1,
         };
         let as_of = NaiveDate::from_ymd_opt(2026, 4, 11).unwrap();
@@ -2392,6 +2555,12 @@ mod tests {
             connection: &mut conn,
             access: &full_access,
         };
+        crate::tests::components::clinical_records::test_support::seed_account_modules(
+            records.connection,
+            &scope,
+            "VE",
+            "[\"pediatrics\",\"neonatology\"]",
+        );
         let MutationOutcome::Saved {
             operation_id: sex_id,
         } = records
@@ -2769,6 +2938,7 @@ mod tests {
             clinical_permissions: Some(serde_json::from_value(perms).unwrap()),
             clinical_document_permissions: None,
             inventory_permissions: None,
+            billing_permissions: None,
             checked_at_millis: 1,
         };
         let as_of = NaiveDate::from_ymd_opt(2026, 4, 1).unwrap();
@@ -2896,5 +3066,332 @@ mod tests {
             "La medición de presión arterial precede a la fecha de nacimiento."
         );
         assert_eq!(pre_bp.map_mmhg.as_deref(), Some("60"));
+    }
+
+    #[test]
+    fn aap2017_multicell_crlf_tz_empty_points_and_z_edge_cases() {
+        // 1. CRLF normalization produces identical SHA-256 to LF
+        let lf = b"Sex\tAgemos\tL\tM\tS\n1\t0\t0.1\t3.3\t0.14\n";
+        let crlf = b"Sex\tAgemos\tL\tM\tS\r\n1\t0\t0.1\t3.3\t0.14\r\n";
+        assert_eq!(hex_sha256_lf(lf), hex_sha256_lf(crlf));
+
+        // 2. UTC-4 (America/Caracas) 20:30 VET = 00:30Z next day stays on local civil day
+        assert_eq!(
+            crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(
+                "2026-12-22T00:30:00Z",
+                Some("America/Caracas")
+            ),
+            NaiveDate::from_ymd_opt(2026, 12, 21)
+        );
+        assert_eq!(
+            crate::shared_kernel::clock::civil_date_from_rfc3339_in_tz(
+                "2026-12-22T04:00:00Z",
+                Some("America/Caracas")
+            ),
+            NaiveDate::from_ymd_opt(2026, 12, 22)
+        );
+
+        // 3. AAP 2017 multi-cell checks: boys/girls, 13-17y fixed thresholds, isolated SBP hypotension
+        let boy_8y = evaluate_pediatric_bp_with_days(
+            Some(SexAtBirth::Male),
+            Some(8),
+            Some(8 * 365 + 2),
+            Some(50.0),
+            Some(102.0),
+            Some(62.0),
+            "2026-06-01",
+        )
+        .unwrap();
+        assert_eq!(boy_8y.category, "normal");
+        assert!(boy_8y.p90_sbp.is_some() && boy_8y.p95_sbp.is_some());
+
+        let girl_10y_elevated = evaluate_pediatric_bp_with_days(
+            Some(SexAtBirth::Female),
+            Some(10),
+            Some(10 * 365 + 2),
+            Some(50.0),
+            Some(114.0),
+            Some(68.0),
+            "2026-06-01",
+        )
+        .unwrap();
+        assert_eq!(girl_10y_elevated.category, "elevated");
+
+        let teen_15y_stage1 = evaluate_pediatric_bp_with_days(
+            Some(SexAtBirth::Male),
+            Some(15),
+            Some(15 * 365 + 3),
+            None,
+            Some(132.0),
+            Some(82.0),
+            "2026-06-01",
+        )
+        .unwrap();
+        assert_eq!(teen_15y_stage1.category, "stage_1_range");
+
+        let isolated_hypo = evaluate_pediatric_bp_with_days(
+            None,
+            Some(6),
+            Some(6 * 365 + 1),
+            None,
+            Some(70.0),
+            None,
+            "2026-06-01",
+        )
+        .unwrap();
+        assert_eq!(isolated_hypo.category, "below_hypotension_threshold");
+        assert!(isolated_hypo.hypotension_signal);
+        assert!(isolated_hypo.hypotension_threshold_sbp.is_some());
+
+        // 4. Empty points with include_reference_bands = true/false returns proper reference metadata
+        let mut conn = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+        let scope: OperationContext = serde_json::from_value(json!({
+            "accountId": "019a1234-0000-7000-8000-000000000001",
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "deviceId": "019a1234-0000-7000-8000-000000000003",
+            "permissionEpoch": 1
+        }))
+        .unwrap();
+        crate::tests::components::clinical_records::test_support::seed_account_modules(
+            &conn,
+            &scope,
+            "VE",
+            r#"["pediatrics","neonatology"]"#,
+        );
+        let preterm = "019a1234-0000-7000-8000-000000000095";
+        conn.execute(
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Preterm32w','2026-03-20',NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            rusqlite::params![scope.account_id.as_str(), scope.user_id.as_str(), scope.device_id.as_str(), preterm],
+        )
+        .unwrap();
+        let perms = json!({
+            "clinicalProfile": "read_write", "conditions": "none", "allergies": "none",
+            "encounters": "none", "notes": "none", "measurements": "read_write",
+            "immunizations": "none", "antecedents": "none", "carePlans": "none",
+            "declaredMedications": "none", "diagnosticReports": "none", "specialtyTemplates": "none"
+        });
+        let access = AccountAccess {
+            context: scope,
+            role: AccessRole::Owner,
+            status: AccessStatus::Active,
+            allowed_actions:
+                crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
+            clinical_permissions: Some(serde_json::from_value(perms).unwrap()),
+            clinical_document_permissions: None,
+            inventory_permissions: None,
+            billing_permissions: None,
+            checked_at_millis: 1,
+        };
+        let mut records = ClinicalRecords {
+            connection: &mut conn,
+            access: &access,
+        };
+        let as_of = NaiveDate::from_ymd_opt(2026, 4, 1).unwrap();
+        let sex_op_id = match records
+            .set_sex_at_birth(
+                SexAtBirthInput {
+                    patient_id: preterm.into(),
+                    sex: Some(SexAtBirth::Female),
+                    source: None,
+                    as_of,
+                },
+                None,
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap()
+        {
+            crate::components::clinical_records::application::MutationOutcome::Saved {
+                operation_id,
+            } => operation_id,
+            other => panic!("expected Saved, got {other:?}"),
+        };
+        records
+            .set_perinatal_profile(
+                PerinatalProfileInput {
+                    patient_id: preterm.into(),
+                    gestational_age_weeks: Some(Some(32)),
+                    gestational_age_days: Some(Some(0)),
+                    birth_weight_g: Some(Some(1650)),
+                    delivery_mode: None,
+                    apgar_1min: None,
+                    apgar_5min: None,
+                    birth_length_cm: None,
+                    birth_head_circumference_cm: None,
+                    blood_type_rh: None,
+                    prenatal_visits_count: None,
+                    prenatal_complications_note: None,
+                    perinatal_complications_note: None,
+                    nicu_stay_days: None,
+                    neonatal_jaundice: None,
+                    source: None,
+                    as_of,
+                },
+                Some(crate::components::clinical_records::application::EditBase::LocalOperation(
+                    crate::shared_kernel::id::OperationId::try_from(sex_op_id).unwrap(),
+                )),
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .unwrap();
+        let empty_with_bands = compute_local_growth_with_options(
+            &records,
+            preterm,
+            GrowthIndicator::WeightForAge,
+            true,
+            Some("intergrowth21_preterm"),
+        )
+        .unwrap();
+        assert!(empty_with_bands.points.is_empty());
+        assert_eq!(
+            empty_with_bands.reference_code.as_deref(),
+            Some("intergrowth21_preterm")
+        );
+        assert!(empty_with_bands.reference_sha256.is_some());
+        assert!(!empty_with_bands.reference_bands.is_empty());
+
+        let empty_no_bands = compute_local_growth_with_options(
+            &records,
+            preterm,
+            GrowthIndicator::WeightForAge,
+            false,
+            Some("intergrowth21_preterm"),
+        )
+        .unwrap();
+        assert!(empty_no_bands.points.is_empty());
+        assert_eq!(
+            empty_no_bands.reference_code.as_deref(),
+            Some("intergrowth21_preterm")
+        );
+        assert!(empty_no_bands.reference_bands.is_empty());
+
+        // 5. Severe negative Z (< -3) and continuous who2006 <-> who2007 lane crossing at age 5
+        let who = dataset().unwrap();
+        let lms_5y = who.who2006_days[&("weight_for_age", 1, 1826)];
+        let low_z = z_score(9.5, lms_5y, true);
+        assert!(low_z < -3.0, "expected Z < -3, got {low_z}");
+
+        let who_lane_pts = vec![
+            GrowthPointDto {
+                measured_at: "2026-01-01".into(),
+                value: "17.0".into(),
+                age_days: 1640,
+                corrected_age_days: None,
+                postmenstrual_weeks: None,
+                x_value: "1640".into(),
+                x_unit: "days".into(),
+                z_score: Some("0.5000".into()),
+                percentile: Some("69.15".into()),
+                length_height_adjustment_cm: None,
+                limit_explanation: None,
+                reference_code: Some("who2006".into()),
+                source_measurement_id: "m10".into(),
+                source_version: 1,
+            },
+            GrowthPointDto {
+                measured_at: "2027-01-01".into(),
+                value: "14.0".into(),
+                age_days: 2005,
+                corrected_age_days: None,
+                postmenstrual_weeks: None,
+                x_value: "66".into(),
+                x_unit: "months".into(),
+                z_score: Some("-2.1000".into()),
+                percentile: Some("1.79".into()),
+                length_height_adjustment_cm: None,
+                limit_explanation: None,
+                reference_code: Some("who2007".into()),
+                source_measurement_id: "m11".into(),
+                source_version: 1,
+            },
+        ];
+        let (_, lane_signals) =
+            evaluate_growth_signals(GrowthIndicator::WeightForAge, &who_lane_pts, None);
+        assert!(
+            lane_signals
+                .iter()
+                .any(|s| s.code.starts_with("percentile_lane_crossing_")),
+            "expected continuous who2006->who2007 crossing signal, got {lane_signals:?}"
+        );
+    }
+
+    #[test]
+    fn second_pass_bp_height_ref_leap_year_vitals_and_empty_growth_meta() {
+        // 1. Cross-boundary BP height percentile ref propagates paired height's ref ("who2006")
+        let bp = evaluate_pediatric_bp_with_ref(
+            Some(SexAtBirth::Male),
+            Some(5),
+            Some(1865),
+            Some(50.0),
+            Some("who2006"),
+            Some(95.0),
+            Some(58.0),
+            "2026-06-01",
+        )
+        .unwrap();
+        assert_eq!(bp.height_percentile_reference.as_deref(), Some("who2006"));
+
+        // 2. Leap-year 18y364d (~6939-6940 days, calendar age_years=18) returns Some HR/RR
+        let hr = evaluate_heart_rate_with_years(6940, 18, 72.0, "2026-12-31");
+        assert!(hr.is_some());
+        let rr = evaluate_respiratory_rate_with_years(6940, 18, 16.0, "2026-12-31");
+        assert!(rr.is_some());
+        // Age 19 returns None
+        assert!(evaluate_heart_rate_with_years(6940, 19, 72.0, "2026-12-31").is_none());
+
+        // 3. Empty points with fallback_ref == None returns None reference_version/reference_sha256
+        let mut conn = crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap();
+        let scope: OperationContext = serde_json::from_value(json!({
+            "accountId": "019a1234-0000-7000-8000-000000000001",
+            "userId": "019a1234-0000-7000-8000-000000000002",
+            "deviceId": "019a1234-0000-7000-8000-000000000003",
+            "permissionEpoch": 1
+        }))
+        .unwrap();
+        let pat_id = "019a1234-0000-7000-8000-000000000099";
+        conn.execute(
+            "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'SinFecha',NULL,NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
+            rusqlite::params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                pat_id,
+            ],
+        )
+        .unwrap();
+        let perms = json!({
+            "clinicalProfile": "read", "conditions": "none", "allergies": "none",
+            "encounters": "none", "notes": "none", "measurements": "read",
+            "immunizations": "none", "antecedents": "none", "carePlans": "none",
+            "declaredMedications": "none", "diagnosticReports": "none", "specialtyTemplates": "none"
+        });
+        let access = AccountAccess {
+            context: scope,
+            role: AccessRole::Owner,
+            status: AccessStatus::Active,
+            allowed_actions:
+                crate::tests::components::clinical_records::test_support::offline_clinical_actions(),
+            clinical_permissions: Some(serde_json::from_value(perms).unwrap()),
+            clinical_document_permissions: None,
+            inventory_permissions: None,
+            billing_permissions: None,
+            checked_at_millis: 1,
+        };
+        let records = ClinicalRecords {
+            connection: &mut conn,
+            access: &access,
+        };
+        let empty = compute_local_growth_with_options(
+            &records,
+            pat_id,
+            GrowthIndicator::WeightForAge,
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(empty.points.is_empty());
+        assert_eq!(empty.reference_code, None);
+        assert_eq!(empty.reference_version, None);
+        assert_eq!(empty.reference_sha256, None);
     }
 }

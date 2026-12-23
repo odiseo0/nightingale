@@ -19,7 +19,8 @@ import {
   recommendedGuidancePresetId,
   type ParentGuidancePreset,
 } from "./pediatric-helpers";
-import { formatClinicalKnownDate, localTodayIso } from "./record-helpers";
+import { civilToday } from "../appointments/presentation";
+import { formatClinicalKnownDate } from "./record-helpers";
 import Select from "../../components/primitives/Select";
 
 interface Props {
@@ -69,7 +70,7 @@ export default function ClinicalParentGuidanceEditorModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const ageDays = ageDaysOn(birthDate, localTodayIso());
+  const ageDays = ageDaysOn(birthDate, civilToday(zone));
   const [selectedPresetId, setSelectedPresetId] = useState<ParentGuidancePreset["id"]>(() =>
     recommendedGuidancePresetId(ageDays),
   );
@@ -90,7 +91,9 @@ export default function ClinicalParentGuidanceEditorModal({
     () =>
       encounters.filter((row) => {
         const s = row.provisional?.state ?? row.accepted?.state;
-        return Boolean(s && s.recordStatus !== "entered-in-error");
+        return Boolean(
+          s && s.recordStatus !== "entered-in-error" && !s.isAdolescentConfidential,
+        );
       }),
     [encounters],
   );
@@ -115,7 +118,7 @@ export default function ClinicalParentGuidanceEditorModal({
       setAnticipatoryGuidanceNotes("");
       setGeneralInstructions("");
     }
-  }, [open, sourceDoc, initialAppointmentId]);
+  }, [open, sourceDoc, initialAppointmentId, ageDays]);
 
   function resolveEditBase(): DraftBaseInput | null {
     if (!editingView) return null;

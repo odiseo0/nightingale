@@ -1,7 +1,8 @@
 use super::super::application::{
     AccountDeviceView, AccountDevicesPage, AccountError, AccountInvitationView, AccountMemberView,
-    AccountMutationResult, AccountOnlinePort, AccountPage, MemberClinicalPermissionsView,
-    MemberInventoryPermissionsView, MutationStatus, RefreshStatus, Result,
+    AccountMutationResult, AccountOnlinePort, AccountPage, MemberBillingPermissionsView,
+    MemberClinicalPermissionsView, MemberInventoryPermissionsView, MutationStatus, RefreshStatus,
+    Result,
 };
 use crate::{
     components::{
@@ -60,6 +61,7 @@ impl AccountOnlinePort for OnlineAccount<'_> {
             clinical_permissions: Some(access.clinical_permissions),
             clinical_document_permissions: access.clinical_document_permissions,
             inventory_permissions: access.inventory_permissions,
+            billing_permissions: access.billing_permissions,
             checked_at_millis: 0,
         })
     }
@@ -175,6 +177,28 @@ impl OnlineAccount<'_> {
                 Method::GET,
                 &format!(
                     "v1/accounts/{}/members/{}/inventory-permissions",
+                    self.scope.account_id.as_str(),
+                    user_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
+    }
+
+    pub async fn get_member_billing_permissions(
+        &self,
+        user_id: &UserId,
+    ) -> Result<MemberBillingPermissionsView> {
+        let response = self
+            .http
+            .request::<MemberBillingPermissionsView>(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/members/{}/billing-permissions",
                     self.scope.account_id.as_str(),
                     user_id.as_str()
                 ),

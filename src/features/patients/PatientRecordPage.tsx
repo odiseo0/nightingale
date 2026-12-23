@@ -16,7 +16,9 @@ import {
   type AppointmentState,
   type EntityRow as AppointmentRow,
 } from "../../shared/api/appointments";
+import { getBillingAccess, type BillingAccessView } from "../../shared/api/billing";
 import { getClinicalAccess } from "../../shared/api/clinical";
+import ChargesTab from "../billing/ChargesTab";
 import {
   ClinicalSafetyStrip,
   type PatientRecordTransitionState,
@@ -36,6 +38,7 @@ import {
   type RelationshipView,
 } from "../../shared/api/patients";
 import { formatPatientDisplayName } from "../../shared/ui/format";
+import { isMinorOnCivilDate } from "./presentation";
 import { PatientRecordHeader } from "./PatientRecordHeader";
 import { AGENDA_STATE_KEY } from "../appointments/booking-helpers";
 import {
@@ -104,6 +107,7 @@ export default function PatientRecordPage() {
   const [pediatricsActive, setPediatricsActive] = useState(false);
   const [canBook, setCanBook] = useState(false);
   const [canReadClinical, setCanReadClinical] = useState(false);
+  const [billingAccess, setBillingAccess] = useState<BillingAccessView | null>(null);
   const [clinicalAccess, setClinicalAccess] = useState<ClinicalAccessSnapshot | null>(null);
   const [clinicalAccessChecked, setClinicalAccessChecked] = useState(false);
   const [profile, setProfile] = useState<EntityRow<ProfileState> | null>(null);
@@ -129,8 +133,10 @@ export default function PatientRecordPage() {
       getAccountView().catch(() => null),
       getBookingContext().catch(() => null),
       getClinicalAccess().catch(() => null),
-    ]).then(([screen, booking, clinical]) => {
+      getBillingAccess().catch(() => null),
+    ]).then(([screen, booking, clinical, billing]) => {
       if (cancelled) return;
+      setBillingAccess(billing);
       if (screen?.account) {
         setZone(screen.account.timeZone);
         const mods = screen.account.enabledSpecialtyModules ?? [];
@@ -528,14 +534,12 @@ export default function PatientRecordPage() {
                   <div>
                     <dt>N° de expediente</dt>
                     <dd className="tabular">
-                      {mrnInfo.text}
-                      {mrnInfo.pending && (
-                        <>
-                          {" "}
-                          <span className="badge" data-tone="amber">
-                            Pendiente de sincronizar
-                          </span>
-                        </>
+                      {mrnInfo.pending ? (
+                        <span className="badge" data-tone="amber">
+                          Pendiente de sincronizar
+                        </span>
+                      ) : (
+                        mrnInfo.text
                       )}
                     </dd>
                   </div>
@@ -577,6 +581,15 @@ export default function PatientRecordPage() {
                   <dd>{state.homeAddress?.trim() || "No registrado"}</dd>
                 </div>
               </dl>
+
+              {contactsState === "ready" &&
+                activeContacts.length === 0 &&
+                isMinorOnCivilDate(state.birthDate, civilToday(zone)) && (
+                  <p className="notice small" role="status">
+                    Menor de 18 años sin representante legal activo registrado (LOPNNA). Registra un
+                    responsable legal en la edición de la ficha.
+                  </p>
+                )}
 
               {contactsState === "ready" && activeContacts.length > 0 && (
                 <div className="profile-responsibles">
@@ -685,6 +698,14 @@ export default function PatientRecordPage() {
               )}
             </section>
           </div>
+          {(billingAccess?.billingRead || billingAccess?.billingCharges) && patientId && (
+            <section className="panel billing-stack" aria-labelledby="paciente-facturacion-titulo">
+              <h2 id="paciente-facturacion-titulo" className="billing-section-title">
+                Facturación del paciente
+              </h2>
+              <ChargesTab key={patientId} access={billingAccess} patientId={patientId} headingLevel="h3" />
+            </section>
+          )}
         </article>
       )}
     </>

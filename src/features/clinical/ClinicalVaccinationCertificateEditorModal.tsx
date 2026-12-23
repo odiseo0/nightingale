@@ -21,6 +21,7 @@ interface Props {
   open: boolean;
   patientId: string;
   zone: string;
+  locationCountry?: string | null;
   mode: "create" | "edit";
   editingView?: ClinicalDocumentView | null;
   prefillFrom?: ClinicalDocumentState | null;
@@ -40,6 +41,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
   open,
   patientId,
   zone,
+  locationCountry = null,
   mode,
   editingView,
   prefillFrom,
@@ -53,9 +55,11 @@ export default function ClinicalVaccinationCertificateEditorModal({
   const isEditing = mode === "edit" && Boolean(editingView);
   const sourceDoc = isEditing ? editingView?.visible : prefillFrom;
 
+  const defaultProfile: ScheduleProfile =
+    locationCountry?.trim().toUpperCase() === "VE" ? "ve_pai_svpp" : "cdc_cdsi";
   const [appointmentId, setAppointmentId] = useState("");
   const [encounterId, setEncounterId] = useState("");
-  const [scheduleProfile, setScheduleProfile] = useState<ScheduleProfile>("ve_pai_svpp");
+  const [scheduleProfile, setScheduleProfile] = useState<ScheduleProfile>(defaultProfile);
   const [generalInstructions, setGeneralInstructions] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -76,7 +80,9 @@ export default function ClinicalVaccinationCertificateEditorModal({
     () =>
       encounters.filter((row) => {
         const s = row.provisional?.state ?? row.accepted?.state;
-        return Boolean(s && s.recordStatus !== "entered-in-error");
+        return Boolean(
+          s && s.recordStatus !== "entered-in-error" && !s.isAdolescentConfidential,
+        );
       }),
     [encounters],
   );
@@ -89,15 +95,15 @@ export default function ClinicalVaccinationCertificateEditorModal({
     if (sourceDoc) {
       setAppointmentId(sourceDoc.appointmentId ?? "");
       setEncounterId(sourceDoc.encounterId ?? "");
-      setScheduleProfile(sourceDoc.scheduleProfile ?? "ve_pai_svpp");
+      setScheduleProfile(sourceDoc.scheduleProfile ?? defaultProfile);
       setGeneralInstructions(sourceDoc.generalInstructions ?? "");
     } else {
       setAppointmentId(initialAppointmentId ?? "");
       setEncounterId("");
-      setScheduleProfile("ve_pai_svpp");
+      setScheduleProfile(defaultProfile);
       setGeneralInstructions("");
     }
-  }, [open, sourceDoc, initialAppointmentId]);
+  }, [open, sourceDoc, initialAppointmentId, defaultProfile]);
 
   function resolveEditBase(): DraftBaseInput | null {
     if (!editingView) return null;
@@ -134,7 +140,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
         const patch: UpdateVaccinationCertificateDraftInput = {};
         if (nextAppt !== (current.appointmentId ?? null)) patch.appointmentId = nextAppt;
         if (nextEncounter !== (current.encounterId ?? null)) patch.encounterId = nextEncounter;
-        if (scheduleProfile !== (current.scheduleProfile ?? "ve_pai_svpp")) {
+        if (scheduleProfile !== (current.scheduleProfile ?? defaultProfile)) {
           patch.scheduleProfile = scheduleProfile;
         }
         if (nextInstructions !== (current.generalInstructions ?? null)) {
@@ -173,11 +179,11 @@ export default function ClinicalVaccinationCertificateEditorModal({
     (sourceDoc
       ? appointmentId !== (sourceDoc.appointmentId ?? "") ||
         encounterId !== (sourceDoc.encounterId ?? "") ||
-        scheduleProfile !== (sourceDoc.scheduleProfile ?? "ve_pai_svpp") ||
+        scheduleProfile !== (sourceDoc.scheduleProfile ?? defaultProfile) ||
         generalInstructions !== (sourceDoc.generalInstructions ?? "")
       : appointmentId !== (initialAppointmentId ?? "") ||
         encounterId !== "" ||
-        scheduleProfile !== "ve_pai_svpp" ||
+        scheduleProfile !== defaultProfile ||
         generalInstructions !== "");
 
   function requestClose() {
@@ -322,7 +328,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
           </div>
         )}
 
-        <div className="modal-actions">
+        <div className="dialog-actions">
           <button
             type="button"
             className="btn"

@@ -1,5 +1,6 @@
 pub mod account;
 pub mod appointments;
+pub mod billing;
 pub mod clinical_documents;
 pub mod clinical_records;
 pub mod devices;

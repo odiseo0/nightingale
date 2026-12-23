@@ -3,7 +3,8 @@ use super::super::pediatric_adolescent::PediatricAdolescentAssessment;
 use super::super::pediatric_development::{PediatricDevelopmentAssessment, PediatricScreening};
 use super::super::pediatric_physical_exam::PediatricPhysicalExam;
 use super::outbound::{
-    StageThreeIdentity, StageThreeView, remove_stage_three, stage_three_view, upsert_stage_three,
+    StageThreeIdentity, StageThreeView, purge_clinical_local_entity,
+    purge_confirmed_clinical_local, remove_stage_three, stage_three_view, upsert_stage_three,
 };
 use crate::components::sync::adapters::remote_models as remote;
 use crate::components::sync::remote::{EntityType, RemoteChange, RemoteProjector};
@@ -551,6 +552,12 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 screened_at: value.screened_at.clone(),
                 raw_score: value.raw_score.clone(),
                 risk_band: convert(value.risk_band)?,
+                self_harm_ideation_positive: value.self_harm_ideation_positive,
+                asq3_communication_score: value.asq3_communication_score,
+                asq3_gross_motor_score: value.asq3_gross_motor_score,
+                asq3_fine_motor_score: value.asq3_fine_motor_score,
+                asq3_problem_solving_score: value.asq3_problem_solving_score,
+                asq3_personal_social_score: value.asq3_personal_social_score,
                 domain_summary: value.domain_summary.clone(),
                 follow_up_note: value.follow_up_note.clone(),
                 record_status: record_status(value.record_status)?,
@@ -712,6 +719,8 @@ impl RemoteProjector for ClinicalProjector {
             )
             .map_err(|_| invalid())?;
         }
+        // AUD-04 (LOPNNA): prevent already-confirmed confidentializable rows from resurrecting after reset().
+        purge_confirmed_clinical_local(tx, scope).map_err(|_| invalid())?;
 
         Ok(())
     }
@@ -792,6 +801,12 @@ impl RemoteProjector for ClinicalProjector {
                         }
                     };
 
+                    if entity_type_string == "pediatric_adolescent_assessment"
+                        && let StageThreeIdentity::PatientOwned { entity_id, .. } = identity
+                    {
+                        purge_clinical_local_entity(tx, scope, entity_type_string, entity_id)
+                            .map_err(|_| invalid())?;
+                    }
                     return remove_stage_three(tx, scope, view, identity).map_err(|_| invalid());
                 }
 
@@ -803,6 +818,14 @@ impl RemoteProjector for ClinicalProjector {
                     } else {
                         let id = key.as_str().ok_or_else(invalid)?;
                         tx.execute(&format!("DELETE FROM {table} WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_id=?4"),rusqlite::params![scope.account_id.as_str(),scope.user_id.as_str(),scope.device_id.as_str(),id]).map_err(|_|invalid())?;
+                        // AUD-04 (LOPNNA): purge local intention rows when server removes a confidentialized encounter/note.
+                        if matches!(
+                            *entity_type,
+                            EntityType::ClinicalEncounter | EntityType::PatientNote
+                        ) {
+                            purge_clinical_local_entity(tx, scope, entity_type_string, id)
+                                .map_err(|_| invalid())?;
+                        }
                     }
                 }
             }

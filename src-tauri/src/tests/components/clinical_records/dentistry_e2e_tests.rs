@@ -71,6 +71,7 @@ fn access_with(clinical: serde_json::Value, docs_read: &str, docs_draft: &str) -
             .unwrap(),
         ),
         inventory_permissions: None,
+        billing_permissions: None,
         checked_at_millis: 1,
     }
 }
@@ -100,6 +101,7 @@ fn d(raw: &str) -> ClinicalDate {
 fn scenario_4_adult_dentistry_end_to_end_workflow() {
     let db = Database::new();
     let mut conn = db.open();
+    super::test_support::seed_account_modules(&conn, &scope(), "VE", "[\"dentistry\"]");
     let full = access_with(full_clinical_perms(), "granted", "granted");
     let ids = UuidV7Generator;
     let clock = SystemClock;

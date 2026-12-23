@@ -116,6 +116,7 @@ export default function ClinicalPediatricVisitModal({
   // Idempotent retry state across partial failures
   const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set());
   const createdOpIdRef = useRef<string | null>(null);
+  const createdEncounterIdRef = useRef<string | null>(null);
   const createdLinkRef = useRef<EncounterLinkInput | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -130,6 +131,7 @@ export default function ClinicalPediatricVisitModal({
     setEncounterKind(initialEncounterKind);
     setCompletedSteps(new Set());
     createdOpIdRef.current = null;
+    createdEncounterIdRef.current = null;
     createdLinkRef.current = null;
     setProfessionalId("");
     setContacts([]);
@@ -199,7 +201,13 @@ export default function ClinicalPediatricVisitModal({
     if (!opId) return null;
     try {
       const list = (await listEncounters(patientId)) as EntityView<EncounterState>[];
-      const match = list.find((row) => row.provisional?.operationId === opId);
+      const match = list.find(
+        (row) =>
+          row.provisional?.operationId === opId ||
+          (row.accepted !== null &&
+            createdEncounterIdRef.current !== null &&
+            row.accepted.state.encounterId === createdEncounterIdRef.current),
+      );
       const link = encounterLinkFromRow(match);
       if (link) createdLinkRef.current = link;
       return link;
@@ -310,6 +318,15 @@ export default function ClinicalPediatricVisitModal({
         const outcome = await createEncounter(payload);
         if (outcome !== "noChanges" && "saved" in outcome) {
           createdOpIdRef.current = outcome.saved.operationId;
+          try {
+            const list = (await listEncounters(patientId)) as EntityView<EncounterState>[];
+            const createdRow = list.find((r) => r.provisional?.operationId === outcome.saved.operationId);
+            if (createdRow?.provisional?.state.encounterId) {
+              createdEncounterIdRef.current = createdRow.provisional.state.encounterId;
+            }
+          } catch {
+            // best effort
+          }
         }
         nextDone.add("encounter");
         setCompletedSteps(new Set(nextDone));
@@ -394,7 +411,11 @@ export default function ClinicalPediatricVisitModal({
             : "Consulta Niño Sano"
       }
       onClose={() => {
-        if (!saving) onClose();
+        if (saving) return;
+        if (completedSteps.size > 0) {
+          void onSaved();
+        }
+        onClose();
       }}
       maxWidth={720}
     >
@@ -444,7 +465,8 @@ export default function ClinicalPediatricVisitModal({
           </p>
         )}
 
-        <div className="clinical-editor-grid">
+        <fieldset className="clinical-editor-grid" disabled={encounterLocked || saving}>
+          <legend className="sr-only">Fecha e informante de la consulta</legend>
           <div className="field">
             <label htmlFor={`${formId}-occurred`}>Fecha y hora</label>
             <DatePicker
@@ -462,6 +484,7 @@ export default function ClinicalPediatricVisitModal({
             <Select
               id={`${formId}-informant`}
               value={informantContactId}
+              disabled={encounterLocked || saving}
               onChange={(e) => setInformantContactId(e.target.value)}
             >
               <option value="">Sin especificar</option>
@@ -473,7 +496,7 @@ export default function ClinicalPediatricVisitModal({
               ))}
             </Select>
           </div>
-        </div>
+        </fieldset>
 
         <fieldset className="clinical-editor-group" disabled={encounterLocked || saving}>
           <legend>Registro SOAP</legend>
@@ -590,6 +613,7 @@ export default function ClinicalPediatricVisitModal({
                   id={`${formId}-weight`}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={weightKg}
                   onChange={(e) => setWeightKg(e.target.value)}
                   placeholder="Ej. 8.4"
@@ -604,6 +628,7 @@ export default function ClinicalPediatricVisitModal({
                     id={`${formId}-height`}
                     type="text"
                     inputMode="decimal"
+                    className="tabular-nums"
                     value={heightOrLengthCm}
                     onChange={(e) => setHeightOrLengthCm(e.target.value)}
                     placeholder={heightMode === "length" ? "Ej. 68.5" : "Ej. 102.0"}
@@ -624,6 +649,7 @@ export default function ClinicalPediatricVisitModal({
                   id={`${formId}-hc`}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={headCircumferenceCm}
                   onChange={(e) => setHeadCircumferenceCm(e.target.value)}
                   placeholder="Ej. 43.2"
@@ -635,6 +661,7 @@ export default function ClinicalPediatricVisitModal({
                   id={`${formId}-temp`}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={temperatureC}
                   onChange={(e) => setTemperatureC(e.target.value)}
                   placeholder="Ej. 36.8"
@@ -646,6 +673,7 @@ export default function ClinicalPediatricVisitModal({
                   id={`${formId}-hr`}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={heartRateBpm}
                   onChange={(e) => setHeartRateBpm(e.target.value)}
                   placeholder="Ej. 110"
@@ -657,6 +685,7 @@ export default function ClinicalPediatricVisitModal({
                   id={`${formId}-rr`}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={respiratoryRateRpm}
                   onChange={(e) => setRespiratoryRateRpm(e.target.value)}
                   placeholder="Ej. 28"
@@ -668,6 +697,7 @@ export default function ClinicalPediatricVisitModal({
                   id={`${formId}-sbp`}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={systolicMmhg}
                   onChange={(e) => setSystolicMmhg(e.target.value)}
                   placeholder="Ej. 95"
@@ -679,6 +709,7 @@ export default function ClinicalPediatricVisitModal({
                   id={`${formId}-dbp`}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   value={diastolicMmhg}
                   onChange={(e) => setDiastolicMmhg(e.target.value)}
                   placeholder="Ej. 60"

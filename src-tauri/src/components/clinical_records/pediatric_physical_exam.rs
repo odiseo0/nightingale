@@ -287,6 +287,7 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         self.authorize(Section::Encounters, ClinicalLevel::ReadWrite)?;
+        self.require_pediatrics_enabled()?;
         if let Some(encounter_id) = input.encounter_id.as_deref() {
             let existing = self.list_pediatric_physical_exams(&input.patient_id, false)?;
             let duplicate = existing.iter().any(|view| {
@@ -341,10 +342,11 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
         validate_exam(&item)?;
-        let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(Section::Encounters, item.encounter_id.as_deref())?
-            .into_iter()
-            .collect();
+        let depends_on = self.validate_linked_encounter(
+            &item.patient_id,
+            item.encounter_id.as_deref(),
+            false,
+        )?;
         self.mutate(
             Mutation {
                 section: Section::Encounters,
@@ -371,6 +373,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let mut current = self.visible_physical_exam(exam_id)?;
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
@@ -461,6 +464,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let mut current = self.visible_physical_exam(exam_id)?;
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());

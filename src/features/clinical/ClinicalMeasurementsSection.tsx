@@ -12,6 +12,7 @@ import {
   ClinicalMeasurementEditorModal,
   ClinicalMeasurementInvalidateModal,
 } from "./ClinicalMeasurementModals";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 import {
@@ -90,7 +91,7 @@ export default function ClinicalMeasurementsSection({
     setRemoteError(null);
   }, [kind, patientId]);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = civilToday(zone);
   const { newestFirst, oldestFirst } = filterMeasurementsByKindAndWindow(
     rows,
     kind,

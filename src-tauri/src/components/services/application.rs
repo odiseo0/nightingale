@@ -65,6 +65,16 @@ pub struct ServicePriceView {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ServiceOfferPriceView {
+    pub professional_id: String,
+    pub service_id: String,
+    pub amount: String,
+    pub currency: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceOfferView {
     pub professional_id: String,
     pub service_id: String,
@@ -109,6 +119,16 @@ pub struct ServicePriceDraft {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ServiceOfferPriceDraft {
+    pub professional_id: String,
+    pub service_id: String,
+    pub amount: Option<String>,
+    pub currency: Option<String>,
+    pub removed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServiceOfferDraft {
     pub professional_id: String,
     pub service_id: String,
@@ -147,6 +167,7 @@ pub struct CatalogRow<T, D> {
 pub struct CatalogScreen {
     pub services: Vec<CatalogRow<ServiceView, ServiceDraft>>,
     pub prices: Vec<CatalogRow<ServicePriceView, ServicePriceDraft>>,
+    pub offer_prices: Vec<CatalogRow<ServiceOfferPriceView, ServiceOfferPriceDraft>>,
     pub offers: Vec<CatalogRow<ServiceOfferView, ServiceOfferDraft>>,
     pub professionals: Vec<CatalogRow<ProfessionalView, ProfessionalDraft>>,
     pub can_manage: bool,
@@ -246,6 +267,16 @@ pub enum CatalogMutation {
         amount: ServicePriceAmount,
         currency: Currency,
     },
+    SetServiceOfferPrice {
+        key: OfferKey,
+        version: i64,
+        amount: ServicePriceAmount,
+        currency: Currency,
+    },
+    RemoveServiceOfferPrice {
+        key: OfferKey,
+        version: i64,
+    },
     OfferService {
         key: OfferKey,
         adjustment: Option<DurationMinutes>,
@@ -273,6 +304,8 @@ impl CatalogMutation {
             Self::UpdateService { .. } => "UpdateService",
             Self::SetServiceStatus { .. } => "SetServiceStatus",
             Self::SetServicePrice { .. } => "SetServicePrice",
+            Self::SetServiceOfferPrice { .. } => "SetServiceOfferPrice",
+            Self::RemoveServiceOfferPrice { .. } => "RemoveServiceOfferPrice",
             Self::OfferService { .. } => "OfferService",
             Self::UpdateServiceOffer { .. } => "UpdateServiceOffer",
             Self::SetServiceOfferStatus { .. } => "SetServiceOfferStatus",
@@ -286,6 +319,8 @@ impl CatalogMutation {
             Self::UpdateService { version, .. }
             | Self::SetServiceStatus { version, .. }
             | Self::SetServicePrice { version, .. }
+            | Self::SetServiceOfferPrice { version, .. }
+            | Self::RemoveServiceOfferPrice { version, .. }
             | Self::UpdateServiceOffer { version, .. }
             | Self::SetServiceOfferStatus { version, .. }
             | Self::UpdateProfessionalProfile { version, .. } => *version,
@@ -295,7 +330,10 @@ impl CatalogMutation {
     pub fn validate(&self) -> Result<()> {
         if !matches!(
             self,
-            Self::CreateService { .. } | Self::OfferService { .. } | Self::SetServicePrice { .. }
+            Self::CreateService { .. }
+                | Self::OfferService { .. }
+                | Self::SetServicePrice { .. }
+                | Self::SetServiceOfferPrice { .. }
         ) && self.version() < 1
         {
             return Err(ServicesError::new(
@@ -303,7 +341,8 @@ impl CatalogMutation {
                 "se requiere una versión aceptada positiva",
             ));
         }
-        if let Self::SetServicePrice { version, .. } = self
+        if let Self::SetServicePrice { version, .. } | Self::SetServiceOfferPrice { version, .. } =
+            self
             && *version < 0
         {
             return Err(ServicesError::new(
@@ -433,6 +472,29 @@ impl<R: CatalogRepository, I: IdGenerator, C: Clock> CatalogUseCases<'_, R, I, C
             amount,
             currency,
         })
+    }
+
+    pub fn set_service_offer_price(
+        &mut self,
+        key: OfferKey,
+        version: i64,
+        amount: ServicePriceAmount,
+        currency: Currency,
+    ) -> Result<LocalMutationResult> {
+        self.write(CatalogMutation::SetServiceOfferPrice {
+            key,
+            version,
+            amount,
+            currency,
+        })
+    }
+
+    pub fn remove_service_offer_price(
+        &mut self,
+        key: OfferKey,
+        version: i64,
+    ) -> Result<LocalMutationResult> {
+        self.write(CatalogMutation::RemoveServiceOfferPrice { key, version })
     }
 
     pub fn offer_service(

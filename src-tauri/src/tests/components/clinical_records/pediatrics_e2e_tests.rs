@@ -65,6 +65,7 @@ fn access_with(clinical: serde_json::Value, docs_read: &str, docs_draft: &str) -
             .unwrap(),
         ),
         inventory_permissions: None,
+        billing_permissions: None,
         checked_at_millis: 1,
     }
 }
@@ -80,6 +81,12 @@ fn full_clinical_perms() -> serde_json::Value {
 
 fn seed_patient(conn: &rusqlite::Connection, birth_date: &str) {
     let sc = scope();
+    super::test_support::seed_account_modules(
+        conn,
+        &sc,
+        "VE",
+        "[\"pediatrics\",\"neonatology\",\"adolescent_medicine\"]",
+    );
     conn.execute(
         "INSERT INTO patient_profile_view (account_id,user_id,device_id,patient_id,full_name,birth_date,phone_code,phone,identification_basis,completion_status,status,created_at,updated_at,version) VALUES (?1,?2,?3,?4,'Ped Patient',?5,NULL,NULL,'own_document','complete','active',NULL,NULL,1)",
         params![sc.account_id.as_str(), sc.user_id.as_str(), sc.device_id.as_str(), PATIENT, birth_date],
@@ -272,6 +279,12 @@ fn scenario_2_toddler_regression_mchat_and_permission_revocation_matrix() {
                     screened_at: Some("2026-12-13T10:05:00Z".into()),
                     raw_score: Some("5".into()),
                     risk_band: ScreeningRiskBand::Medium,
+                    self_harm_ideation_positive: None,
+                    asq3_communication_score: None,
+                    asq3_gross_motor_score: None,
+                    asq3_fine_motor_score: None,
+                    asq3_problem_solving_score: None,
+                    asq3_personal_social_score: None,
                     domain_summary: Some("Riesgo medio".into()),
                     follow_up_note: Some("Aplicar entrevista R/F".into()),
                 },
@@ -307,6 +320,12 @@ fn scenario_2_toddler_regression_mchat_and_permission_revocation_matrix() {
                     screened_at: None,
                     raw_score: None,
                     risk_band: ScreeningRiskBand::Pass,
+                    self_harm_ideation_positive: None,
+                    asq3_communication_score: None,
+                    asq3_gross_motor_score: None,
+                    asq3_fine_motor_score: None,
+                    asq3_problem_solving_score: None,
+                    asq3_personal_social_score: None,
                     domain_summary: None,
                     follow_up_note: None,
                 },
@@ -1032,6 +1051,12 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
                         screened_at: None,
                         raw_score: None,
                         risk_band: ScreeningRiskBand::NotApplicable,
+                        self_harm_ideation_positive: None,
+                        asq3_communication_score: None,
+                        asq3_gross_motor_score: None,
+                        asq3_fine_motor_score: None,
+                        asq3_problem_solving_score: None,
+                        asq3_personal_social_score: None,
                         domain_summary: None,
                         follow_up_note: None,
                     },
@@ -1234,6 +1259,12 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
         .unwrap();
 
     let mut parent_access = rw_access.clone();
+    super::test_support::seed_account_modules(
+        &conn_chain,
+        &parent_access.context,
+        "VE",
+        "[\"pediatrics\"]",
+    );
     parent_access
         .allowed_actions
         .push("CreateParentGuidanceDraft".into());

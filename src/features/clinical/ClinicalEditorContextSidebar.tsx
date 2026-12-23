@@ -1,4 +1,5 @@
 import * as api from "../../shared/api/clinical";
+import { parseEncounterIndications } from "./care-helpers";
 import {
   ALLERGY_VERIFICATION_STATUS_LABELS,
   canReadChartSection,
@@ -123,12 +124,15 @@ export function ClinicalEditorContextSidebar({
                     <dd>{latestEncounter.assessment}</dd>
                   </div>
                 )}
-                {latestEncounter.indications && (
-                  <div>
-                    <dt>Indicaciones</dt>
-                    <dd>{latestEncounter.indications}</dd>
-                  </div>
-                )}
+                {latestEncounter.indications && (() => {
+                  const parsed = parseEncounterIndications(latestEncounter.indications);
+                  return (
+                    <div>
+                      <dt>Indicaciones</dt>
+                      <dd>{parsed.generalIndications || "Ver detalle de medicación"}</dd>
+                    </div>
+                  );
+                })()}
               </dl>
             </details>
           </>

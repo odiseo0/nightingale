@@ -1,0 +1,5 @@
+# Preserve LF line endings for SHA-256-verified clinical datasets, shared fixtures, and exported contracts (AUD-15).
+src-tauri/data/**/*.txt text eol=lf
+src-tauri/data/**/*.json text eol=lf
+src-tauri/src/tests/fixtures/*.json text eol=lf
+docs/contracts/api-v1/*.json text eol=lf

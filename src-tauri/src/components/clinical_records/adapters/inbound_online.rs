@@ -147,6 +147,12 @@ enum Query {
     PediatricScreeningHistory {
         screening: String,
     },
+    PediatricPhysicalExamHistory {
+        exam: String,
+    },
+    PediatricAdolescentHistory {
+        assessment: String,
+    },
     BirthChanges,
     LastVisit,
     Summary,
@@ -351,6 +357,14 @@ async fn execute(app: AppHandle, patient: String, query: Query) -> Result<Value,
         Query::PediatricScreeningHistory { screening } => {
             online
                 .pediatric_screening_history(&patient, &screening)
+                .await
+        }
+        Query::PediatricPhysicalExamHistory { exam } => {
+            online.pediatric_physical_exam_history(&patient, &exam).await
+        }
+        Query::PediatricAdolescentHistory { assessment } => {
+            online
+                .pediatric_adolescent_history(&patient, &assessment)
                 .await
         }
         Query::BirthChanges => online.birth_date_changes(&patient).await,
@@ -1039,6 +1053,34 @@ pub async fn clinical_get_remote_pediatric_screening_history(
         app,
         request.patient_id,
         Query::PediatricScreeningHistory { screening },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn clinical_get_remote_pediatric_physical_exam_history(
+    app: AppHandle,
+    request: RemoteRequest,
+) -> Result<Value, ClinicalError> {
+    let exam = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    execute(
+        app,
+        request.patient_id,
+        Query::PediatricPhysicalExamHistory { exam },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn clinical_get_remote_pediatric_adolescent_history(
+    app: AppHandle,
+    request: RemoteRequest,
+) -> Result<Value, ClinicalError> {
+    let assessment = request.entity_id.ok_or_else(ClinicalError::validation)?;
+    execute(
+        app,
+        request.patient_id,
+        Query::PediatricAdolescentHistory { assessment },
     )
     .await
 }

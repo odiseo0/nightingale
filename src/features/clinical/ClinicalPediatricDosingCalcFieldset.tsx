@@ -3,6 +3,7 @@ import Select from "../../components/primitives/Select";
 import {
   computePediatricDosing,
   formatPediatricDosageInstructions,
+  formatPediatricFrequency,
   type DoseBasisMode,
 } from "./pediatric-dosing-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
@@ -18,6 +19,7 @@ export interface PediatricDosingCalcRow {
   calcDurationDays: string;
   calcBottleMl: string;
   calcAdultMaxMg: string;
+  calcDropsPerMl?: string;
   bottlesCount: string;
   quantity: string;
 }
@@ -37,6 +39,7 @@ interface ClinicalPediatricDosingCalcFieldsetProps {
   zone?: string;
   onUpdate: (patch: Partial<PediatricDosingCalcRow & {
     dosageInstructions: string;
+    frequency: string;
     strength: string;
     duration: string;
   }>) => void;
@@ -48,7 +51,7 @@ export function ClinicalPediatricDosingCalcFieldset({
   row,
   patientAgeMonths,
   latestWeight = null,
-  zone = "America/Caracas",
+  zone = "UTC",
   onUpdate,
 }: ClinicalPediatricDosingCalcFieldsetProps) {
   const calc = computePediatricDosing({
@@ -62,6 +65,7 @@ export function ClinicalPediatricDosingCalcFieldset({
     durationDays: row.calcDurationDays,
     bottleVolumeMl: row.calcBottleMl,
     adultMaxDailyMg: row.calcAdultMaxMg,
+    dropsPerMl: row.calcDropsPerMl,
     patientAgeMonths,
   });
 
@@ -203,46 +207,68 @@ export function ClinicalPediatricDosingCalcFieldset({
             onChange={(e) => onUpdate({ calcAdultMaxMg: e.target.value })}
           />
         </div>
+        <div className="field">
+          <label htmlFor={`${formId}-drops-${idx}`}>Gotas / ml (opcional)</label>
+          <input
+            id={`${formId}-drops-${idx}`}
+            type="text"
+            inputMode="decimal"
+            placeholder="Ej. 20"
+            className="tabular-nums"
+            value={row.calcDropsPerMl ?? ""}
+            onChange={(e) => onUpdate({ calcDropsPerMl: e.target.value })}
+          />
+        </div>
       </div>
       {!calc.ok ? (
         <p className="small muted">{calc.error}</p>
       ) : (
         <div className="cd-dosing-steps">
           <p className="small tabular-nums">
-            <strong>Paso 1:</strong> {calc.result.dailyMg} mg/día ·{" "}
-            <strong>Paso 2:</strong> {calc.result.doseMg} mg/toma ·{" "}
+            <strong>Paso 1:</strong>{" "}
+            {calc.result.adultCeilingExceeded
+              ? `${calc.result.effectiveDailyMg} mg/día (techo aplicado; sin tope: ${calc.result.dailyMg} mg/día)`
+              : `${calc.result.dailyMg} mg/día`}{" "}
+            · <strong>Paso 2:</strong> {calc.result.doseMg} mg/toma ·{" "}
             <strong>Paso 3:</strong> {calc.result.roundedDoseMl} ml/toma (redondeo{" "}
-            {calc.result.rawDoseMl < 0.5 ? "0.1" : "0.5"} ml) ·{" "}
+            {calc.result.rawDoseMl < 5 ? "0.1" : "0.5"} ml)
+            {calc.result.dropsPerDose !== null ? ` · ≈ ${calc.result.dropsPerDose} gotas/toma` : ""} ·{" "}
             <strong>Paso 4:</strong> {calc.result.totalVolumeMl} ml totales
             {calc.result.bottlesCount !== null ? ` (${calc.result.bottlesCount} frasco(s))` : ""}
           </p>
-          {calc.result.notices.map((n, ni) => (
-            <p key={ni} className="notice small" role="status">
-              <Warning size={14} aria-hidden="true" />
-              <span>{n}</span>
-            </p>
-          ))}
+          {calc.result.notices
+            .filter((n) => !n.startsWith("Aviso por edad"))
+            .map((n, ni) => (
+              <p key={ni} className="notice small" role="status">
+                <Warning size={14} aria-hidden="true" />
+                <span>{n}</span>
+              </p>
+            ))}
           <div>
             <button
               type="button"
               className="btn small-button"
-              onClick={() =>
+              onClick={() => {
+                const dosesPerDay = Number(row.calcDosesPerDay.trim().replace(",", ".")) || 1;
+                const durationDays = Number(row.calcDurationDays.trim().replace(",", ".")) || 1;
                 onUpdate({
                   dosageInstructions: formatPediatricDosageInstructions(
                     calc.result.roundedDoseMl,
-                    Number(row.calcDosesPerDay) || 1,
-                    Number(row.calcDurationDays) || 1,
+                    dosesPerDay,
+                    durationDays,
+                    calc.result.dropsPerDose,
                   ),
+                  frequency: formatPediatricFrequency(dosesPerDay),
                   strength: `${row.calcConcMg.trim()} mg / ${row.calcConcMl.trim()} ml`,
-                  duration: `${row.calcDurationDays.trim()} días`,
+                  duration: `${durationDays} ${durationDays === 1 ? "día" : "días"}`,
                   bottlesCount: calc.result.bottlesCount
                     ? String(calc.result.bottlesCount)
                     : row.bottlesCount,
                   quantity: calc.result.bottlesCount
                     ? `${calc.result.bottlesCount} frasco(s)`
                     : row.quantity,
-                })
-              }
+                });
+              }}
             >
               Aplicar al medicamento (editable)
             </button>

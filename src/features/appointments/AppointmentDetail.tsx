@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarBlank, FileText, Info, MapPin, Phone, Plus } from "@phosphor-icons/react";
+import { CalendarBlank, FileText, Info, MapPin, Phone, Plus, Receipt } from "@phosphor-icons/react";
 import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
+import { getBillingAccess, type BillingAccessView } from "../../shared/api/billing";
+import ChargeFormModal from "../billing/ChargeFormModal";
 import {
   getAppointment,
   getHistory,
@@ -100,6 +102,22 @@ export default function AppointmentDetail({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
+  const [billingAccess, setBillingAccess] = useState<BillingAccessView | null>(null);
+  const [chargeModalOpen, setChargeModalOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getBillingAccess()
+      .then((access) => {
+        if (!cancelled) setBillingAccess(access);
+      })
+      .catch(() => {
+        if (!cancelled) setBillingAccess(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadAppointment = useCallback(async () => {
     try {
@@ -574,6 +592,34 @@ export default function AppointmentDetail({
           </ol>
         </details>
       )}
+
+      {billingAccess?.billingCharges && state.status !== "cancelled" && (
+        <div className="billing-actions-row">
+          <button
+            type="button"
+            className="btn"
+            disabled={!row.accepted}
+            onClick={() => setChargeModalOpen(true)}
+          >
+            <Receipt size={16} aria-hidden="true" /> Crear cargo
+          </button>
+          {!row.accepted && (
+            <span className="small muted">
+              Sincroniza la cita antes de vincular un cargo.
+            </span>
+          )}
+        </div>
+      )}
+
+      <ChargeFormModal
+        open={chargeModalOpen}
+        initialPatientId={state.patientId}
+        initialAppointmentId={state.appointmentId}
+        initialServiceId={state.serviceId}
+        initialProfessionalId={state.professionalId}
+        onClose={() => setChargeModalOpen(false)}
+        onSaved={(msg) => setNotice(`${msg} Puedes gestionarlo en Facturación.`)}
+      />
 
       <ConflictReviewModal
         open={conflictOpen}

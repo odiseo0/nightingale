@@ -186,6 +186,21 @@ const MIGRATIONS: &[Migration] = &[
         name: "0034_pediatrics_ve_clinical",
         sql: include_str!("../../../migrations/0034_pediatrics_ve_clinical.sql"),
     },
+    Migration {
+        version: 35,
+        name: "0035_identity_billing_access",
+        sql: include_str!("../../../migrations/0035_identity_billing_access.sql"),
+    },
+    Migration {
+        version: 36,
+        name: "0036_service_offer_prices",
+        sql: include_str!("../../../migrations/0036_service_offer_prices.sql"),
+    },
+    Migration {
+        version: 37,
+        name: "0037_billing",
+        sql: include_str!("../../../migrations/0037_billing.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -1415,7 +1430,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            34
+            37
         );
         let (name, home_address, mrn): (String, Option<String>, Option<String>) = connection
             .query_row(
@@ -1545,7 +1560,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            34
+            37
         );
         for (sql, expected) in [
             ("SELECT count(*) FROM clinical_document_accepted WHERE document_id='doc1'", 1),
@@ -1598,5 +1613,50 @@ INVALID SQL;",
                 .unwrap(),
             "ok"
         );
+    }
+
+    #[test]
+    fn billing_migrations_upgrade_from_34_preserving_rows_and_null_perms() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..34]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO identity_account_access
+                    (account_id,user_id,device_id,role,status,permission_epoch,allowed_actions,checked_at)
+                 VALUES ('a','u','d','assistant','active',1,'[]',1)",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            37
+        );
+        let perms: Option<String> = connection
+            .query_row(
+                "SELECT billing_permissions FROM identity_account_access WHERE account_id='a' AND user_id='u'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(perms.is_none());
+        for table in [
+            "service_offer_price_view",
+            "service_offer_price_local",
+            "billing_charges_view",
+            "billing_payments_view",
+            "billing_charges_local",
+        ] {
+            let count: i64 = connection
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(count, 0);
+        }
     }
 }

@@ -160,6 +160,20 @@ pub async fn execute(
                 )
                 .await?
             }
+            AccountChange::MemberBillingPermissions {
+                user_id,
+                permissions,
+            } => {
+                application::set_member_billing_permissions(
+                    &remote,
+                    &access,
+                    user_id,
+                    expected_version,
+                    permissions,
+                    &UuidV7Generator,
+                )
+                .await?
+            }
             AccountChange::CreateInvitation {
                 invitee_user_id, ..
             } => {
@@ -280,6 +294,9 @@ pub enum AccountQuery {
     MemberInventoryPermissions {
         user_id: crate::shared_kernel::id::UserId,
     },
+    MemberBillingPermissions {
+        user_id: crate::shared_kernel::id::UserId,
+    },
     ListInvitations {
         page: u64,
         shows: u16,
@@ -295,6 +312,7 @@ pub enum AccountQueryOutput {
     Members(application::AccountPage<application::AccountMemberView>),
     MemberClinicalPermissions(application::MemberClinicalPermissionsView),
     MemberInventoryPermissions(application::MemberInventoryPermissionsView),
+    MemberBillingPermissions(application::MemberBillingPermissionsView),
     Invitations(application::AccountPage<application::AccountInvitationView>),
     Devices(application::AccountDevicesPage),
 }
@@ -322,6 +340,11 @@ pub async fn query_owner(app: AppHandle, query: AccountQuery) -> Result<AccountQ
         AccountQuery::MemberInventoryPermissions { user_id } => {
             Ok(AccountQueryOutput::MemberInventoryPermissions(
                 remote.get_member_inventory_permissions(&user_id).await?,
+            ))
+        }
+        AccountQuery::MemberBillingPermissions { user_id } => {
+            Ok(AccountQueryOutput::MemberBillingPermissions(
+                remote.get_member_billing_permissions(&user_id).await?,
             ))
         }
         AccountQuery::ListInvitations {

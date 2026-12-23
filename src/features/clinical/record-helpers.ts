@@ -637,6 +637,30 @@ export const HISTORY_SOURCE_LABELS: Record<
     targetSection: "specialtyTemplates",
     permissionKey: "specialtyTemplates",
   },
+  pediatric_physical_exam: {
+    label: "Examen físico pediátrico",
+    plural: "Exámenes físicos pediátricos",
+    targetSection: "pediatric",
+    permissionKey: "encounters",
+  },
+  pediatric_adolescent_assessment: {
+    label: "Evaluación adolescente",
+    plural: "Evaluaciones de adolescencia",
+    targetSection: "pediatric",
+    permissionKey: "encounters",
+  },
+  pediatric_development_assessment: {
+    label: "Neurodesarrollo / VPCD",
+    plural: "Evaluaciones de neurodesarrollo",
+    targetSection: "pediatric",
+    permissionKey: "encounters",
+  },
+  pediatric_screening: {
+    label: "Tamizaje pediátrico",
+    plural: "Tamizajes pediátricos",
+    targetSection: "pediatric",
+    permissionKey: "encounters",
+  },
 };
 
 export const SECTION_TO_RUST_HISTORY_SOURCE: Record<string, string> = {
@@ -652,6 +676,10 @@ export const SECTION_TO_RUST_HISTORY_SOURCE: Record<string, string> = {
   care_plan: "care_plans",
   diagnostic_report: "diagnostic_reports",
   specialty_record: "specialty_templates",
+  pediatric_physical_exam: "encounters",
+  pediatric_adolescent_assessment: "encounters",
+  pediatric_development_assessment: "encounters",
+  pediatric_screening: "encounters",
 };
 
 export function baseOfClinical<T>(view: EntityView<T> | null | undefined): EditBase | undefined {

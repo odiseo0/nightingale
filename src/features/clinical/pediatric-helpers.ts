@@ -168,14 +168,22 @@ export function safeDay0MeasuredAtIso(
 export function selectPlotPointsForReference(
   points: GrowthPoint[],
   responseReferenceCode: "who2006" | "who2007" | "intergrowth21_preterm" | null,
+  indicator?: GrowthIndicator,
 ): {
   plotPoints: GrowthPoint[];
   plotReferenceCode: "who2006" | "who2007" | "intergrowth21_preterm" | null;
   mixedReferences: boolean;
 } {
+  // AUD-06: never mix incompatible xUnit values (e.g. days) onto weight_for_length cm axis,
+  // and exclude out-of-range limit points without a referenceCode from plotted curves.
+  const compatible = points.filter((p) => {
+    if (indicator === "weight_for_length" && p.xUnit !== "cm") return false;
+    if (p.zScore === null && !p.referenceCode) return false;
+    return true;
+  });
   if (responseReferenceCode !== null) {
     return {
-      plotPoints: points.filter(
+      plotPoints: compatible.filter(
         (p) => !p.referenceCode || p.referenceCode === responseReferenceCode,
       ),
       plotReferenceCode: responseReferenceCode,
@@ -183,7 +191,7 @@ export function selectPlotPointsForReference(
     };
   }
   const refs = new Set(
-    points
+    compatible
       .map((p) => p.referenceCode)
       .filter(
         (r): r is "who2006" | "who2007" | "intergrowth21_preterm" =>
@@ -192,16 +200,16 @@ export function selectPlotPointsForReference(
   );
   if (refs.size <= 1) {
     const only = refs.size === 1 ? [...refs][0] : null;
-    return { plotPoints: points, plotReferenceCode: only, mixedReferences: false };
+    return { plotPoints: compatible, plotReferenceCode: only, mixedReferences: false };
   }
   const hasPreterm = refs.has("intergrowth21_preterm");
   if (!hasPreterm) {
     // WHO 2006 and WHO 2007 share the exact same age-days X axis.
-    return { plotPoints: points, plotReferenceCode: null, mixedReferences: false };
+    return { plotPoints: compatible, plotReferenceCode: null, mixedReferences: false };
   }
   // Pick the latest point's reference so PMA days never collide with corrected age days.
   const latestRef =
-    [...points]
+    [...compatible]
       .reverse()
       .find(
         (p) =>
@@ -210,7 +218,7 @@ export function selectPlotPointsForReference(
           p.referenceCode === "intergrowth21_preterm",
       )?.referenceCode ?? "who2006";
   return {
-    plotPoints: points.filter((p) => p.referenceCode === latestRef),
+    plotPoints: compatible.filter((p) => p.referenceCode === latestRef),
     plotReferenceCode: latestRef,
     mixedReferences: true,
   };
@@ -665,16 +673,14 @@ export function shouldAcceptRemoteGrowth(
   local: GrowthResponse | null,
   remote: GrowthResponse,
 ): boolean {
+  // AUD-39: accept authoritative remote responses even when count decreases (entered-in-error).
+  if (!remote) return false;
   if (!local) return true;
-  if (remote.points.length < local.points.length) return false;
-  const maxAt = (pts: GrowthPoint[]) =>
-    pts.reduce((acc, p) => (p.measuredAt > acc ? p.measuredAt : acc), "");
-  const localLatest = maxAt(local.points);
-  const remoteLatest = maxAt(remote.points);
-  if (localLatest && remoteLatest < localLatest) return false;
   if (
-    remote.points.length === local.points.length &&
-    (remote.referenceBands?.length ?? 0) < (local.referenceBands?.length ?? 0)
+    remote.points.length === 0 &&
+    (remote.referenceBands?.length ?? 0) === 0 &&
+    (local.referenceBands?.length ?? 0) > 0 &&
+    local.points.length === 0
   ) {
     return false;
   }
@@ -685,32 +691,16 @@ export function shouldAcceptRemoteImmunizationSchedule(
   local: ImmunizationScheduleEvaluationResponse | null,
   remote: ImmunizationScheduleEvaluationResponse,
 ): boolean {
+  // AUD-39: accept authoritative remote responses even when valid dose counts decrease (entered-in-error).
   if (!local) return true;
-  if (remote.series.length === 0 && local.series.length > 0) return false;
-  const sumDoses = (res: ImmunizationScheduleEvaluationResponse) =>
-    res.series.reduce((acc, item) => acc + (item.validDosesRecorded ?? 0), 0);
-  return sumDoses(remote) >= sumDoses(local);
+  return remote.series.length > 0 || local.series.length === 0;
 }
 
 export function shouldAcceptRemotePediatricVitals(
-  local: PediatricVitalsResponse | null,
-  remote: PediatricVitalsResponse,
+  _local: PediatricVitalsResponse | null,
+  _remote: PediatricVitalsResponse,
 ): boolean {
-  if (!local) return true;
-  const stats = (res: PediatricVitalsResponse) => {
-    const entries = [res.heartRate, res.respiratoryRate, res.bloodPressure].filter(
-      (item): item is NonNullable<typeof item> => Boolean(item),
-    );
-    const maxAt = entries.reduce(
-      (acc, item) => (item.measuredAt > acc ? item.measuredAt : acc),
-      "",
-    );
-    return { count: entries.length, maxAt };
-  };
-  const l = stats(local);
-  const r = stats(remote);
-  if (r.count < l.count) return false;
-  if (l.maxAt && (!r.maxAt || r.maxAt < l.maxAt)) return false;
+  // AUD-39: accept authoritative remote vitals even when invalidated records reduce count.
   return true;
 }
 
@@ -837,7 +827,8 @@ export function buildGrowthChartGeometry(
   let minAge = Math.min(...ages);
   let maxAge = Math.max(...ages);
   if (minAge === maxAge) {
-    minAge = Math.max(0, minAge - 1);
+    // AUD-16: avoid inverting domain when single point has negative corrected age (e.g. -14 d).
+    minAge = minAge - 1;
     maxAge = maxAge + 1;
   }
 
@@ -998,6 +989,20 @@ export const SCREENING_INSTRUMENTS: ScreeningInstrumentMeta[] = [
     note: "Puntaje 0–30 orientativo para bienestar materno/cuidador.",
   },
   {
+    code: "denver_ii",
+    label: "Denver II (Tamizaje del desarrollo)",
+    maxScore: null,
+    recommendedAge: "0–6 años",
+    note: "Evaluación estructurada de 4 áreas del desarrollo.",
+  },
+  {
+    code: "peds",
+    label: "PEDS (Evaluación de inquietudes parentales)",
+    maxScore: null,
+    recommendedAge: "0–8 años",
+    note: "Tamizaje estructurado basado en preocupaciones de cuidadores.",
+  },
+  {
     code: "newborn_metabolic",
     label: "Tamizaje metabólico neonatal",
     maxScore: null,
@@ -1085,9 +1090,9 @@ export function wellChildAgeStage(ageDays: number | null): WellChildStageInfo {
       recommendedScreenings: "Sin sugerencias automáticas por edad.",
     };
   }
-  if (ageDays <= 28) {
+  if (ageDays <= 27) {
     return {
-      stageLabel: "Recién nacido (0–28 días)",
+      stageLabel: "Recién nacido (0–27 días)",
       focus: "Vínculo, lactancia, pérdida/recuperación ponderal, reflejo rojo y signos de alarma.",
       recommendedScreenings: "Tamizaje metabólico, auditivo, oximetría neonatal y reflejo rojo.",
     };
@@ -1099,14 +1104,14 @@ export function wellChildAgeStage(ageDays: number | null): WellChildStageInfo {
       recommendedScreenings: "ASQ-3, EPDS (cuidador) y hemoglobina hacia los 9–12 meses.",
     };
   }
-  if (ageDays <= 730) {
+  if (ageDays <= 729) {
     return {
-      stageLabel: "Lactante mayor (12–24 meses)",
+      stageLabel: "Lactante mayor (12–23 meses)",
       focus: "Marcha independiente, primeras palabras, señalamiento y refuerzos de 12–18 meses.",
       recommendedScreenings: "M-CHAT-R/F a los 18 y 24 meses + ASQ-3.",
     };
   }
-  if (ageDays <= 2190) {
+  if (ageDays <= 2189) {
     return {
       stageLabel: "Preescolar (2–5 años)",
       focus: "Lenguaje en frases, motricidad fina, control de esfínteres y presión arterial desde los 3 años.",
@@ -1188,8 +1193,8 @@ export interface VpcdCalendarStep {
 }
 
 export const VPCD_CONTROL_CALENDAR: VpcdCalendarStep[] = [
-  { id: "rn", label: "RN (7–15 d)", minDays: 0, maxDays: 28, focus: "Lactancia, pérdida/ganancia ponderal, ictericia, cordón umbilical y reflejo rojo." },
-  { id: "1m", label: "1 mes", minDays: 29, maxDays: 52, focus: "Sostén cefálico inicial, vínculo visual, lactancia y peso/talla/PC." },
+  { id: "rn", label: "RN (3–5 d)", minDays: 0, maxDays: 27, focus: "Lactancia, pico de pérdida fisiológica/ictericia, cordón umbilical y reflejo rojo." },
+  { id: "1m", label: "1 mes", minDays: 28, maxDays: 52, focus: "Sostén cefálico inicial, vínculo visual, lactancia y peso/talla/PC." },
   { id: "2m", label: "2 meses", minDays: 53, maxDays: 104, focus: "Sonrisa social, seguimiento visual y primeras dosis PAI/SVPP." },
   { id: "4m", label: "4 meses", minDays: 105, maxDays: 164, focus: "Control cefálico completo, gorgoritos, alcance de objetos y 2da serie vacunal." },
   { id: "6m", label: "6 meses", minDays: 165, maxDays: 254, focus: "Sedestación con apoyo, alimentación complementaria, 3ra serie vacunal e influenza." },
@@ -1197,11 +1202,14 @@ export const VPCD_CONTROL_CALENDAR: VpcdCalendarStep[] = [
   { id: "12m", label: "12 meses", minDays: 335, maxDays: 425, focus: "Bipedestación/primeros pasos, 1–2 palabras, SRP, Fiebre Amarilla y PCV." },
   { id: "15m", label: "15 meses", minDays: 426, maxDays: 515, focus: "Marcha independiente, señalamiento protoimperativo y vocabulario creciente." },
   { id: "18m", label: "18 meses", minDays: 516, maxDays: 639, focus: "M-CHAT-R/F, juego simbólico simple, cuchara y refuerzos de 18 meses." },
-  { id: "24m", label: "24 meses", minDays: 640, maxDays: 912, focus: "M-CHAT-R/F seguimiento, frases de 2 palabras, carrera y control de esfínteres inicial." },
-  { id: "3y", label: "3 años", minDays: 913, maxDays: 1277, focus: "Agudeza visual, primera toma de PA AAP 2017, lenguaje en oraciones y motricidad fina." },
+  { id: "24m", label: "24 meses", minDays: 640, maxDays: 820, focus: "M-CHAT-R/F seguimiento, frases de 2 palabras, carrera y control de esfínteres inicial." },
+  { id: "30m", label: "30 meses", minDays: 821, maxDays: 1004, focus: "Juego cooperativo inicial, lenguaje de 50+ palabras, motricidad fina y seguimiento conductual." },
+  { id: "3y", label: "3 años", minDays: 1005, maxDays: 1277, focus: "Agudeza visual, primera toma de PA AAP 2017, lenguaje en oraciones y motricidad fina." },
   { id: "4y", label: "4 años", minDays: 1278, maxDays: 1642, focus: "Audiometría, refuerzos preescolares (polio/DPT/varicela) y juego cooperativo." },
   { id: "5y", label: "5 años", minDays: 1643, maxDays: 2189, focus: "Apresto escolar, autonomía básica, salud bucal y hábitos de sueño." },
-  { id: "6_9y", label: "6–9 años", minDays: 2190, maxDays: 3650, focus: "Funciones ejecutivas, lectoescritura, rendimiento escolar, pirámide de actividad física y PA anual." },
+  { id: "6_9y", label: "6–9 años", minDays: 2190, maxDays: 3651, focus: "Funciones ejecutivas, lectoescritura, rendimiento escolar, pirámide de actividad física y PA anual." },
+  { id: "10_11y", label: "10–11 años", minDays: 3652, maxDays: 4382, focus: "Transición puberal, autonomía progresiva, vacunación VPH/Tdap y hábitos de sueño/actividad." },
+  { id: "12_17y", label: "12–17 años", minDays: 4383, maxDays: 6574, focus: "Salud integral adolescente, salud mental (PHQ-9A), desarrollo puberal y espacio confidencial LOPNNA." },
 ];
 
 export interface VpcdMilestoneStage {
@@ -1214,10 +1222,10 @@ export interface VpcdMilestoneStage {
 
 export const VPCD_MILESTONES_BY_STAGE: VpcdMilestoneStage[] = [
   {
-    id: "0_28d",
-    label: "Recién nacido (0–28 días)",
+    id: "0_27d",
+    label: "Recién nacido (0–27 días)",
     minDays: 0,
-    maxDays: 28,
+    maxDays: 27,
     milestones: [
       { id: "rn_suction", label: "Succión y deglución vigorosas" },
       { id: "rn_tone", label: "Tono flexor fisiológico y reflejos primitivos simétricos" },
@@ -1228,7 +1236,7 @@ export const VPCD_MILESTONES_BY_STAGE: VpcdMilestoneStage[] = [
   {
     id: "1_5m",
     label: "Lactante menor (1–5 meses)",
-    minDays: 29,
+    minDays: 28,
     maxDays: 180,
     milestones: [
       { id: "lm_head", label: "Sostén cefálico progresivo" },
@@ -1322,33 +1330,33 @@ export const PARENT_GUIDANCE_PRESETS: ParentGuidancePreset[] = [
   {
     id: "newborn",
     label: "Recién nacido",
-    ageRange: "0–28 días",
+    ageRange: "0–27 días",
     safetyNettingNotes:
-      "Acudir de inmediato ante temperatura >=38 °C o <36 °C, dificultad para respirar, rechazo total al pecho/toma, decaimiento marcado, ictericia que avanza a abdomen o extremidades, o enrojecimiento/secreción con mal olor en el ombligo.",
+      "Acudir de inmediato ante temperatura >=38 °C o <36 °C, dificultad para respirar, rechazo total al pecho/toma, decaimiento marcado, ictericia que avanza a abdomen o extremidades, manchas moradas (petequias) que no desaparecen al presionar, abombamiento de fontanela o rigidez de cuello, o enrojecimiento/secreción con mal olor en el ombligo.",
     anticipatoryGuidanceNotes:
-      "Lactancia materna exclusiva a libre demanda. Sueño seguro boca arriba en superficie firme, sin almohadas ni peluches. Cuidados del muñón umbilical limpios y secos. Evitar humo de tabaco y exposición a personas con infección respiratoria.",
+      "Lactancia materna exclusiva a libre demanda. Sueño seguro boca arriba en superficie firme, sin almohadas ni peluches. Usar silla de auto a contramarcha correctamente instalada. Cuidados del muñón umbilical limpios y secos. Evitar humo de tabaco y exposición a personas con infección respiratoria.",
     generalInstructions:
-      "Acudir al primer control pediátrico entre los 7 y 15 días de vida con resultados de tamizaje neonatal y carné de vacunación.",
+      "Acudir al primer control pediátrico entre los 3 y 5 días de vida con resultados de tamizaje neonatal y carné de vacunación.",
   },
   {
     id: "infant",
     label: "Lactante",
     ageRange: "1–11 meses",
     safetyNettingNotes:
-      "Acudir de inmediato ante respiración rápida o tiraje costal, fiebre persistente >=38 °C (en <3 meses cualquier fiebre es urgencia), vómitos repetidos, diarrea con signos de deshidratación (llanto sin lágrimas, menos pañales mojados) o somnolencia excesiva.",
+      "Acudir de inmediato ante respiración rápida o tiraje costal, fiebre persistente >=38 °C (en <3 meses cualquier fiebre es urgencia), vómitos repetidos, diarrea con signos de deshidratación (llanto sin lágrimas, menos pañales mojados), petequias o signos meníngeos (rigidez de cuello, fontanela abombada, llanto agudo inconsolable) o somnolencia excesiva.",
     anticipatoryGuidanceNotes:
-      "Mantener lactancia materna; iniciar alimentación complementaria segura a los 6 meses sin sal, azúcar ni miel (<12 meses). Estimular tiempo boca abajo despierto bajo supervisión. Completar esquema PAI MPPS y SVPP según edad.",
+      "Mantener sueño seguro boca arriba en cuna firme y despejada (sin almohadas, cobijas sueltas ni peluches). Usar silla de auto a contramarcha. Mantener lactancia materna; iniciar alimentación complementaria segura a los 6 meses sin sal, azúcar ni miel (<12 meses). Estimular tiempo boca abajo despierto bajo supervisión. Completar esquema PAI MPPS y SVPP según edad.",
     generalInstructions:
       "Vigilar prevención de caídas al girar o sentarse. No administrar medicamentos ni infusiones sin indicación médica.",
   },
   {
     id: "toddler",
     label: "Lactante mayor",
-    ageRange: "12–24 meses",
+    ageRange: "12–23 meses",
     safetyNettingNotes:
-      "Acudir de inmediato ante dificultad respiratoria, fiebre >38.5 °C persistente >48–72 h, rechazo a líquidos, convulsiones, irritabilidad inconsolable o sospecha de ingesta de cuerpos extraños/productos tóxicos.",
+      "Acudir de inmediato ante dificultad respiratoria, fiebre >38.5 °C persistente >48–72 h, rechazo a líquidos, convulsiones, irritabilidad inconsolable, petequias/erupción que no cede a la presión o rigidez de nuca, o sospecha de ingesta de cuerpos extraños/productos tóxicos.",
     anticipatoryGuidanceNotes:
-      "Integrar a la comida familiar saludable en porciones acordes a su edad, priorizando agua y limitando bebidas azucaradas. Prevención de accidentes domésticos (enchufes, medicamentos, líquidos calientes). Higiene bucal dos veces al día. Evitar pantallas recreativas.",
+      "Mantener silla de auto a contramarcha mientras lo permita el límite de peso/talla del fabricante. Integrar a la comida familiar saludable en porciones acordes a su edad, priorizando agua y limitando bebidas azucaradas. Prevención de accidentes domésticos (enchufes, medicamentos, líquidos calientes). Higiene bucal dos veces al día. Evitar pantallas recreativas.",
     generalInstructions:
       "Promover lectura diaria, juego simbólico y rutinas predecibles de sueño. Llevar carné de vacunación al control.",
   },
@@ -1391,11 +1399,11 @@ export function recommendedGuidancePresetId(
   ageDays: number | null,
 ): ParentGuidancePreset["id"] {
   if (ageDays === null || !Number.isFinite(ageDays) || ageDays < 0) return "school_age";
-  if (ageDays <= 28) return "newborn";
+  if (ageDays <= 27) return "newborn";
   if (ageDays <= 364) return "infant";
-  if (ageDays <= 730) return "toddler";
+  if (ageDays <= 729) return "toddler";
   if (ageDays <= 2189) return "preschool";
-  if (ageDays <= 3650) return "school_age";
+  if (ageDays <= 3651) return "school_age";
   return "adolescent";
 }
 

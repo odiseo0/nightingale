@@ -14,47 +14,310 @@ const update = (command: string, entityId: string, base: EditBase, patch: Record
 const invalidate = (command: string, entityId: string, base: EditBase, correctionReason: string | null = null) => invoke<MutationOutcome>(command, { request: { entityId, base, correctionReason } });
 const list = <T>(command: string, patientId: string) => invoke<EntityView<T>[]>(command, { request: { patientId, entityId: null } });
 
-export const setSexAtBirth = (input: unknown, base?: EditBase) => invoke<MutationOutcome>("clinical_set_sex_at_birth", { request: { input, base: base ?? null } });
-export const setPerinatalProfile = (input: unknown, base?: EditBase) => invoke<MutationOutcome>("clinical_set_perinatal_profile", { request: { input, base: base ?? null } });
-export const setSectionReview = (input: unknown, base?: EditBase) => invoke<MutationOutcome>("clinical_set_section_review", { request: { input, base: base ?? null } });
-export const createCondition = (input: unknown) => create("clinical_create_condition", input);
+export interface SexAtBirthWriteInput {
+  patientId: string;
+  sex: SexAtBirth | null;
+  source?: SourceType | null;
+  asOf: string;
+}
+
+export interface PerinatalProfileWriteInput {
+  patientId: string;
+  gestationalAgeWeeks?: number | null;
+  gestationalAgeDays?: number | null;
+  birthWeightG?: number | null;
+  deliveryMode?: DeliveryMode | null;
+  apgar1min?: number | null;
+  apgar5min?: number | null;
+  birthLengthCm?: string | null;
+  birthHeadCircumferenceCm?: string | null;
+  bloodTypeRh?: BloodTypeRh | null;
+  prenatalVisitsCount?: number | null;
+  prenatalComplicationsNote?: string | null;
+  perinatalComplicationsNote?: string | null;
+  nicuStayDays?: number | null;
+  neonatalJaundice?: boolean | null;
+  source?: SourceType | null;
+  asOf: string;
+}
+
+export interface SectionReviewWriteInput {
+  patientId: string;
+  section: "conditions" | "allergies";
+  status: InformationStatus;
+  source?: SourceType | null;
+}
+
+export interface NewConditionInput {
+  patientId: string;
+  name: string;
+  clinicalStatus: ConditionClinicalStatus;
+  verificationStatus: ConditionVerificationStatus;
+  sourceType: SourceType;
+  onsetDate: string | null;
+  abatementDate: string | null;
+}
+
+export interface NewAllergyInput {
+  patientId: string;
+  substance: string;
+  kind: AllergyType;
+  reactionDescription: string | null;
+  reactionSeverity?: AllergyReactionSeverity | null;
+  clinicalStatus: AllergyClinicalStatus;
+  verificationStatus: AllergyVerificationStatus;
+  sourceType: SourceType;
+  onsetDate: string | null;
+  lastOccurrenceDate: string | null;
+}
+
+export interface NewEncounterInput {
+  patientId: string;
+  appointmentId: string | null;
+  attendingProfessionalId: string;
+  assistantUserId?: string | null;
+  occurredAt: string | null;
+  endedAt: string | null;
+  capturedAtLocal: string | null;
+  reason: string | null;
+  reasonSourceType: SourceType;
+  historyPresentIllness: string | null;
+  findings: string | null;
+  assessment: string | null;
+  indications: string | null;
+  encounterKind?: EncounterKind | null;
+  informantContactId?: string | null;
+  iceIdeas?: string | null;
+  iceConcerns?: string | null;
+  iceExpectations?: string | null;
+  whyNowNote?: string | null;
+  socratesSummary?: string | null;
+  isAdolescentConfidential?: boolean;
+}
+
+export interface NewNoteInput {
+  patientId: string;
+  body: string;
+  encounter: EncounterLinkInput | null;
+  capturedAtLocal: string | null;
+  isAdolescentConfidential?: boolean;
+}
+
+export interface NewAntecedentInput {
+  patientId: string;
+  category: AntecedentCategory;
+  content: string;
+  encounter: EncounterLinkInput | null;
+  relatedPersonDescription: string | null;
+  occurrenceDate: string | null;
+  sourceType: SourceType;
+  capturedAtLocal: string | null;
+}
+
+export interface NewMeasurementInput {
+  patientId: string;
+  encounter: EncounterLinkInput | null;
+  kind: MeasurementState["kind"];
+  measuredAt: string | null;
+  capturedAtLocal: string | null;
+  method: string | null;
+  bodySite: string | null;
+  value: number | null;
+  systolicValue: number | null;
+  diastolicValue: number | null;
+  unit: string;
+}
+
+export interface NewImmunizationInput {
+  patientId: string;
+  vaccineName: string;
+  occurrenceDate: string;
+  encounter: EncounterLinkInput | null;
+  recordKind: ImmunizationRecordKind;
+  sourceType: SourceType;
+  productName?: string | null;
+  doseDescription?: string | null;
+  lotNumber?: string | null;
+  route?: string | null;
+  bodySite?: string | null;
+  locationText?: string | null;
+  administratorName?: string | null;
+  cvxCode?: string | null;
+  manufacturer?: string | null;
+  expirationDate?: string | null;
+  fundingSource?: ImmunizationFundingSource | null;
+  adverseEventNote?: string | null;
+  contraindicationNote?: string | null;
+  capturedAtLocal: string | null;
+}
+
+export interface NewDeclaredMedicationInput {
+  patientId: string;
+  medicationName: string;
+  sourceType: MedicationSourceType;
+  encounterId: string | null;
+  doseDescription: string | null;
+  frequencyDescription: string | null;
+  routeDescription: string | null;
+  prescriberName: string | null;
+  medicationCategory?: MedicationCategory | null;
+  startDate: string | null;
+  endDate: string | null;
+  capturedAtLocal: string | null;
+}
+
+export const setSexAtBirth = (input: SexAtBirthWriteInput, base?: EditBase) => invoke<MutationOutcome>("clinical_set_sex_at_birth", { request: { input, base: base ?? null } });
+export const setPerinatalProfile = (input: PerinatalProfileWriteInput, base?: EditBase) => invoke<MutationOutcome>("clinical_set_perinatal_profile", { request: { input, base: base ?? null } });
+export const setSectionReview = (input: SectionReviewWriteInput, base?: EditBase) => invoke<MutationOutcome>("clinical_set_section_review", { request: { input, base: base ?? null } });
+export const createCondition = (input: NewConditionInput) => create("clinical_create_condition", input);
 export const updateCondition = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_condition", id, base, patch);
 export const invalidateCondition = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_condition", id, base, reason ?? null);
-export const createAllergy = (input: unknown) => create("clinical_create_allergy", input);
+export const createAllergy = (input: NewAllergyInput) => create("clinical_create_allergy", input);
 export const updateAllergy = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_allergy", id, base, patch);
 export const invalidateAllergy = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_allergy", id, base, reason ?? null);
-export const createEncounter = (input: unknown) => create("clinical_create_encounter", input);
+export const createEncounter = (input: NewEncounterInput) => create("clinical_create_encounter", input);
 export const updateEncounter = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_encounter", id, base, patch);
 export const invalidateEncounter = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_encounter", id, base, reason ?? null);
-export const createNote = (input: unknown) => create("clinical_create_note", input);
+export const createNote = (input: NewNoteInput) => create("clinical_create_note", input);
 export const updateNote = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_note", id, base, patch);
 export const invalidateNote = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_note", id, base, reason ?? null);
-export const createAntecedent = (input: unknown) => create("clinical_create_antecedent", input);
+export const createAntecedent = (input: NewAntecedentInput) => create("clinical_create_antecedent", input);
 export const updateAntecedent = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_antecedent", id, base, patch);
 export const invalidateAntecedent = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_antecedent", id, base, reason ?? null);
-export const recordMeasurement = (input: unknown) => create("clinical_record_measurement", input);
+export const recordMeasurement = (input: NewMeasurementInput) => create("clinical_record_measurement", input);
 export const correctMeasurement = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_correct_measurement", id, base, patch);
 export const invalidateMeasurement = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_measurement", id, base, reason ?? null);
-export const recordImmunization = (input: unknown) => create("clinical_record_immunization", input);
+export const recordImmunization = (input: NewImmunizationInput) => create("clinical_record_immunization", input);
 export const updateImmunization = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_immunization", id, base, patch);
 export const invalidateImmunization = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_immunization", id, base, reason ?? null);
-export const declareMedication = (input: unknown) => create("clinical_declare_medication", input);
+export const declareMedication = (input: NewDeclaredMedicationInput) => create("clinical_declare_medication", input);
 export const updateDeclaredMedication = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_declared_medication", id, base, patch);
 export const invalidateDeclaredMedication = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_declared_medication", id, base, reason ?? null);
-export const createCarePlan = (input: unknown) => create("clinical_create_care_plan", input);
+export interface NewCarePlanInput {
+  patientId: string;
+  title: string;
+  encounterId: string | null;
+  conditionId: string | null;
+  purpose: string | null;
+  startDate: string | null;
+  expectedEndDate: string | null;
+  treatmentPhase?: string | null;
+  clinicalLifecycleStatus?: string | null;
+  alternativeGroupId?: string | null;
+  alternativeLabel?: string | null;
+  isSelectedAlternative?: boolean | null;
+  provisionalDueDate?: string | null;
+  capturedAtLocal: string | null;
+}
+
+export interface NewCarePlanGoalInput {
+  planId: string;
+  patientId: string;
+  description: string;
+  goalKind: string;
+  measurementKind: string | null;
+  targetValue: string | number | null;
+  unit: string | null;
+  expectedResult: string | null;
+  referenceDescription: string | null;
+  dueDate: string | null;
+}
+
+export interface NewCarePlanActionInput {
+  planId: string;
+  patientId: string;
+  description: string;
+  goalId: string | null;
+  dueDate: string | null;
+  responsibleUserId: string | null;
+}
+
+export interface NewCarePlanReviewInput {
+  planId: string;
+  patientId: string;
+  summary: string;
+  findings: string | null;
+  reviewedAt: string;
+  nextReviewDate: string | null;
+}
+
+export interface NewDiagnosticReportInput {
+  patientId: string;
+  sourceName: string | null;
+  sourceType: SourceType | null;
+  reportKind: string;
+  reportStatus: string;
+  imagingModality?: string | null;
+  teethFdi?: number[] | null;
+  encounterId: string | null;
+  sampleDate: string | null;
+  issuedDate: string | null;
+  clinicalSummary: string | null;
+  capturedAtLocal: string | null;
+}
+
+export interface NewDiagnosticReportResultInput {
+  reportId: string;
+  patientId: string;
+  analyteName: string;
+  resultKind: string;
+  value: string | number | null;
+  unit: string | null;
+  referenceLow: string | number | null;
+  referenceHigh: string | number | null;
+  referenceText: string | null;
+  textValue: string | null;
+}
+
+export interface NewSpecialtyTemplateInput {
+  name: string;
+  specialty: string;
+  changeNote: string | null;
+  fields: SpecialtyTemplateField[];
+}
+
+export interface NewSpecialtyRecordInput {
+  templateId: string;
+  patientId: string;
+  encounterId: string | null;
+  recordedAt: string;
+  values: SpecialtyRecordValue[];
+}
+
+export interface NewDentalFindingInput {
+  layer: OdontogramLayer;
+  toothFdi: number;
+  findingKind: string;
+  surface: string | null;
+  patientId: string;
+  encounterId: string | null;
+  recordedDate: string | null;
+  capturedAtLocal: string | null;
+  note: string | null;
+}
+
+export interface NewDentalTreatmentInput {
+  treatmentKind: string;
+  findingId: string;
+  patientId: string;
+  performedDate: string | null;
+  note: string | null;
+}
+
+export const createCarePlan = (input: NewCarePlanInput) => create("clinical_create_care_plan", input);
 export const updateCarePlan = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_care_plan", id, base, patch);
 export const invalidateCarePlan = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_care_plan", id, base, reason ?? null);
 export const listCarePlans = (patientId: string) => list("clinical_list_care_plans", patientId);
 export const getCarePlan = (patientId: string, entityId: string) => invoke<EntityView<unknown>>("clinical_get_care_plan", { request: { patientId, entityId } });
-export const addCarePlanGoal = (input: unknown) => create("clinical_add_care_plan_goal", input);
+export const addCarePlanGoal = (input: NewCarePlanGoalInput) => create("clinical_add_care_plan_goal", input);
 export const updateCarePlanGoal = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_care_plan_goal", id, base, patch);
 export const evaluateCarePlanGoal = (id: string, base: EditBase, evaluationStatus: string, note: string | null = null) => invoke<MutationOutcome>("clinical_evaluate_care_plan_goal", { request: { entityId: id, base, evaluationStatus, note } });
 export const invalidateCarePlanGoal = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_care_plan_goal", id, base, reason ?? null);
-export const addCarePlanAction = (input: unknown) => create("clinical_add_care_plan_action", input);
+export const addCarePlanAction = (input: NewCarePlanActionInput) => create("clinical_add_care_plan_action", input);
 export const updateCarePlanAction = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_care_plan_action", id, base, patch);
 export const completeCarePlanAction = (id: string, base: EditBase, completedAt: string | null = null, completionNote: string | null = null) => invoke<MutationOutcome>("clinical_complete_care_plan_action", { request: { entityId: id, base, completedAt, completionNote } });
 export const invalidateCarePlanAction = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_care_plan_action", id, base, reason ?? null);
-export const addCarePlanReview = (input: unknown) => create("clinical_add_care_plan_review", input);
+export const addCarePlanReview = (input: NewCarePlanReviewInput) => create("clinical_add_care_plan_review", input);
 export const invalidateCarePlanReview = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_care_plan_review", id, base, reason ?? null);
 const careChildren = (command: string, patientId: string, planId: string) => invoke<EntityView<unknown>[]>(command, { request: { patientId, planId } });
 export const listCarePlanGoals = (patientId: string, planId: string) => careChildren("clinical_list_care_plan_goals", patientId, planId);
@@ -64,13 +327,13 @@ const careChild = (command: string, patientId: string, entityId: string) => invo
 export const getCarePlanGoal = (patientId: string, goalId: string) => careChild("clinical_get_care_plan_goal", patientId, goalId);
 export const getCarePlanAction = (patientId: string, actionId: string) => careChild("clinical_get_care_plan_action", patientId, actionId);
 export const getCarePlanReview = (patientId: string, reviewId: string) => careChild("clinical_get_care_plan_review", patientId, reviewId);
-export const createDiagnosticReport = (input: unknown) => create("clinical_create_diagnostic_report", input);
+export const createDiagnosticReport = (input: NewDiagnosticReportInput) => create("clinical_create_diagnostic_report", input);
 export const updateDiagnosticReport = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_diagnostic_report", id, base, patch);
 export const correctDiagnosticReport = (id: string, base: EditBase, correction: CorrectionInput | { correctionReason: string; results: Record<string, unknown>[] }) => invoke<MutationOutcome>("clinical_correct_diagnostic_report", { request: { entityId: id, base, correction } });
 export const invalidateDiagnosticReport = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_diagnostic_report", id, base, reason ?? null);
 export const listDiagnosticReports = (patientId: string) => list("clinical_list_diagnostic_reports", patientId);
 export const getDiagnosticReport = (patientId: string, reportId: string) => invoke<EntityView<unknown>>("clinical_get_diagnostic_report", { request: { patientId, entityId: reportId } });
-export const addDiagnosticReportResult = (input: unknown) => create("clinical_add_diagnostic_report_result", input);
+export const addDiagnosticReportResult = (input: NewDiagnosticReportResultInput) => create("clinical_add_diagnostic_report_result", input);
 export const updateDiagnosticReportResult = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_diagnostic_report_result", id, base, patch);
 export const invalidateDiagnosticReportResult = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_diagnostic_report_result", id, base, reason ?? null);
 export const listDiagnosticReportResults = (patientId: string, reportId: string) => invoke<EntityView<unknown>[]>("clinical_list_diagnostic_report_results", { request: { patientId, reportId } });
@@ -139,13 +402,13 @@ export const getRemoteDeclaredMedications = (patientId: string, filters: { recor
 export const listSpecialtyTemplates = () => invoke<EntityView<unknown>[]>("clinical_list_specialty_templates", { request: {} });
 export const listSpecialtyTemplateVersions = () => invoke<SpecialtyTemplateState[]>("clinical_list_specialty_template_versions");
 export const getSpecialtyTemplate = (templateId: string) => invoke<EntityView<unknown>>("clinical_get_specialty_template", { request: { patientId: "", entityId: templateId } });
-export const createSpecialtyTemplate = (input: unknown) => create("clinical_create_specialty_template", input);
+export const createSpecialtyTemplate = (input: NewSpecialtyTemplateInput) => create("clinical_create_specialty_template", input);
 export const updateSpecialtyTemplate = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_specialty_template", id, base, patch);
 export const retireSpecialtyTemplate = (id: string, base: EditBase) => invoke<MutationOutcome>("clinical_retire_specialty_template", { request: { entityId: id, base } });
 export const listSpecialtyRecords = (patientId: string, templateId?: string) =>
   invoke<EntityView<unknown>[]>("clinical_list_specialty_records", { request: { patientId, templateId: templateId ?? null } });
 export const getSpecialtyRecord = (recordId: string) => invoke<EntityView<unknown>>("clinical_get_specialty_record", { request: { patientId: "", entityId: recordId } });
-export const captureSpecialtyRecord = (input: unknown) => create("clinical_capture_specialty_record", input);
+export const captureSpecialtyRecord = (input: NewSpecialtyRecordInput) => create("clinical_capture_specialty_record", input);
 export const updateSpecialtyRecord = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_specialty_record", id, base, patch);
 export const invalidateSpecialtyRecord = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_specialty_record", id, base, reason ?? null);
 export const getRemoteSpecialtyTemplates = (filters: { templateStatus?: string; page?: number; shows?: number } = {}) =>
@@ -164,14 +427,14 @@ export const getRemoteSpecialtyRecordHistory = (patientId: string, recordId: str
 export const listDentalFindings = (patientId: string, filters: { layer?: OdontogramLayer; toothFdi?: number; findingKind?: string; findingStatus?: string; recordStatus?: string } = {}) =>
   invoke<EntityView<unknown>[]>("clinical_list_dental_findings", { request: { patientId, ...filters } });
 export const getDentalFinding = (findingId: string) => invoke<EntityView<unknown>>("clinical_get_dental_finding", { request: { patientId: "", entityId: findingId } });
-export const recordDentalFinding = (input: unknown) => create("clinical_record_dental_finding", input);
+export const recordDentalFinding = (input: NewDentalFindingInput) => create("clinical_record_dental_finding", input);
 export const updateDentalFinding = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_dental_finding", id, base, patch);
 export const resolveDentalFinding = (id: string, base: EditBase) => invoke<MutationOutcome>("clinical_resolve_dental_finding", { request: { entityId: id, base } });
 export const invalidateDentalFinding = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_dental_finding", id, base, reason ?? null);
 export const listDentalTreatments = (patientId: string, findingId: string) =>
   invoke<EntityView<unknown>[]>("clinical_list_dental_treatments", { request: { patientId, findingId } });
 export const getDentalTreatment = (treatmentId: string) => invoke<EntityView<unknown>>("clinical_get_dental_treatment", { request: { patientId: "", entityId: treatmentId } });
-export const addDentalTreatment = (input: unknown) => create("clinical_add_dental_treatment", input);
+export const addDentalTreatment = (input: NewDentalTreatmentInput) => create("clinical_add_dental_treatment", input);
 export const updateDentalTreatment = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_dental_treatment", id, base, patch);
 export const invalidateDentalTreatment = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_dental_treatment", id, base, reason ?? null);
 export const listDentalPeriodontalCharts = (patientId: string, recordStatus?: "valid" | "entered-in-error") =>
@@ -1444,6 +1707,7 @@ export interface GrowthResponse {
   referenceSha256: string | null;
   usesCorrectedAge: boolean;
   velocityGPerDay?: string | null;
+  neonatologyModuleActive?: boolean | null;
   signals?: GrowthSignal[];
   referenceBands?: GrowthReferenceBandPoint[];
   points: GrowthPoint[];
@@ -1477,6 +1741,7 @@ export interface PediatricBpEvaluation {
   diastolicMmhg: string | null;
   mapMmhg?: string | null;
   heightPercentileUsed: string | null;
+  heightPercentileReference?: "who2006" | "who2007" | null;
   p90Sbp: string | null;
   p90Dbp: string | null;
   p95Sbp: string | null;
@@ -1489,6 +1754,7 @@ export interface PediatricBpEvaluation {
   severity: "info";
   message: string;
   limitExplanation: string | null;
+  referenceNote?: string | null;
 }
 
 export interface PediatricVitalsResponse {
@@ -1546,6 +1812,8 @@ export type SphereStatus = "expected" | "monitor" | "concern" | "not_evaluated";
 export type ScreeningInstrumentCode =
   | "mchat_rf"
   | "asq3"
+  | "denver_ii"
+  | "peds"
   | "phq9a"
   | "epds"
   | "newborn_metabolic"
@@ -1579,6 +1847,9 @@ export interface PediatricDevelopmentState {
   regressionNotes: string | null;
   summaryNotes: string | null;
   redFlagSignal: string | null;
+  milestonesAchievedCodes?: string[];
+  milestonesPendingCodes?: string[];
+  executiveFunctionNotes?: string | null;
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;
@@ -1596,6 +1867,9 @@ export interface NewPediatricDevelopmentInput {
   regressionDetected: boolean;
   regressionNotes: string | null;
   summaryNotes: string | null;
+  milestonesAchievedCodes?: string[];
+  milestonesPendingCodes?: string[];
+  executiveFunctionNotes?: string | null;
 }
 
 export interface PediatricScreeningState {
@@ -1606,6 +1880,12 @@ export interface PediatricScreeningState {
   screenedAt: string;
   rawScore: string | null;
   riskBand: ScreeningRiskBand;
+  selfHarmIdeationPositive?: boolean | null;
+  asq3CommunicationScore?: number | null;
+  asq3GrossMotorScore?: number | null;
+  asq3FineMotorScore?: number | null;
+  asq3ProblemSolvingScore?: number | null;
+  asq3PersonalSocialScore?: number | null;
   domainSummary: string | null;
   followUpNote: string | null;
   recordStatus: "valid" | "entered-in-error";
@@ -1647,6 +1927,12 @@ export interface NewPediatricScreeningInput {
   screenedAt: string | null;
   rawScore: string | null;
   riskBand: ScreeningRiskBand;
+  selfHarmIdeationPositive?: boolean | null;
+  asq3CommunicationScore?: number | null;
+  asq3GrossMotorScore?: number | null;
+  asq3FineMotorScore?: number | null;
+  asq3ProblemSolvingScore?: number | null;
+  asq3PersonalSocialScore?: number | null;
   domainSummary: string | null;
   followUpNote: string | null;
 }
@@ -1808,18 +2094,57 @@ export const listPediatricAdolescentAssessments = (
     { request: { patientId, includeInvalidated } },
   );
 
-export const getPediatricAdolescentAssessment = (entityId: string) =>
+export interface NewPediatricAdolescentAssessmentInput {
+  patientId: string;
+  encounterId: string | null;
+  assessedAt?: string | null;
+  capturedAtLocal?: string | null;
+  isConfidential: boolean;
+  tannerBreastGenital?: number | null;
+  tannerPubicHair?: number | null;
+  tannerTesticularVolumeMl?: number | null;
+  thelarcheAgeYears?: number | null;
+  pubarcheAgeYears?: number | null;
+  menarcheAgeYears?: number | null;
+  lastMenstrualPeriodDate?: string | null;
+  menstrualCycleNotes?: string | null;
+  headsssHome?: string | null;
+  headsssEducation?: string | null;
+  headsssActivities?: string | null;
+  headsssDrugs?: string | null;
+  headsssSexuality?: string | null;
+  headsssSuicideMood?: string | null;
+  headsssSafety?: string | null;
+  summaryNotes?: string | null;
+}
+
+export const getPediatricAdolescentAssessment = (
+  patientId: string,
+  entityId: string,
+) =>
   invoke<EntityView<PediatricAdolescentAssessmentState>>(
     "clinical_get_pediatric_adolescent_assessment",
-    { request: { entityId } },
+    { request: { patientId, entityId } },
   );
 
 export const recordPediatricAdolescentAssessment = (
-  input: Record<string, unknown>,
+  input: NewPediatricAdolescentAssessmentInput,
 ) =>
   invoke<MutationOutcome>("clinical_record_pediatric_adolescent_assessment", {
     request: { input },
   });
+
+export const getRemotePediatricDevelopmentHistory = (patientId: string, assessmentId: string) =>
+  remote("clinical_get_remote_pediatric_development_history", patientId, assessmentId);
+
+export const getRemotePediatricScreeningHistory = (patientId: string, screeningId: string) =>
+  remote("clinical_get_remote_pediatric_screening_history", patientId, screeningId);
+
+export const getRemotePediatricPhysicalExamHistory = (patientId: string, examId: string) =>
+  remote("clinical_get_remote_pediatric_physical_exam_history", patientId, examId);
+
+export const getRemotePediatricAdolescentHistory = (patientId: string, assessmentId: string) =>
+  remote("clinical_get_remote_pediatric_adolescent_history", patientId, assessmentId);
 
 export const updatePediatricAdolescentAssessment = (
   entityId: string,

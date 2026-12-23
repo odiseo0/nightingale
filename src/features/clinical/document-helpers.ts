@@ -66,7 +66,8 @@ export const COPY_KIND_LABELS: Record<CopyKind, string> = {
 export function canShareDocumentInHub(documentType: DocumentType): boolean {
   return (
     documentType !== "informed_consent" &&
-    documentType !== "vaccination_certificate"
+    documentType !== "vaccination_certificate" &&
+    documentType !== "parent_guidance"
   );
 }
 

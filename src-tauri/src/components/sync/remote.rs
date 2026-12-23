@@ -68,6 +68,9 @@ pub enum EntityType {
     InventoryBatch,
     InventoryMovement,
     InventoryRestockOrder,
+    ServiceOfferPrice,
+    BillingCharge,
+    BillingPayment,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -120,6 +123,11 @@ pub trait RemoteProjector {
         scope: &OperationContext,
         change: &RemoteChange,
     ) -> Result<()>;
+
+    /// Called after snapshot recovery replaces views and clears `sync_inbox`.
+    fn after_snapshot(&self, _tx: &Transaction, _scope: &OperationContext) -> Result<()> {
+        Ok(())
+    }
 }
 
 impl RemoteProjector for () {
@@ -197,13 +205,16 @@ impl EntityType {
             Self::InventoryBatch => "inventory_batch",
             Self::InventoryMovement => "inventory_movement",
             Self::InventoryRestockOrder => "inventory_restock_order",
+            Self::ServiceOfferPrice => "service_offer_price",
+            Self::BillingCharge => "billing_charge",
+            Self::BillingPayment => "billing_payment",
         }
     }
 
     fn validate_key(self, key: &Value) -> Result<()> {
         let fields: &[&str] = match self {
             Self::PatientContact => &["patientId", "contactPersonId"],
-            Self::ServiceOffer => &["professionalId", "serviceId"],
+            Self::ServiceOffer | Self::ServiceOfferPrice => &["professionalId", "serviceId"],
             Self::SpecialtyTemplate => {
                 // Account-scoped composite identity {templateId, version}.
                 let object = key.as_object().ok_or_else(invalid)?;

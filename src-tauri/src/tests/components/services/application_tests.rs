@@ -14,7 +14,7 @@ pub(super) fn access() -> AccountAccess {
     AccountAccess {
         context: serde_json::from_value(json!({"accountId":"019a1234-0000-7000-8000-000000000001","userId":"019a1234-0000-7000-8000-000000000002","deviceId":"019a1234-0000-7000-8000-000000000003","permissionEpoch":1})).unwrap(),
         role: AccessRole::Owner,status: AccessStatus::Active,clinical_permissions: None,
-        clinical_document_permissions: None,inventory_permissions: None,checked_at_millis:1,
+        clinical_document_permissions: None,inventory_permissions: None,billing_permissions: None,checked_at_millis:1,
         allowed_actions: ["CreateService","UpdateService","SetServiceStatus","OfferService","UpdateServiceOffer","SetServiceOfferStatus","UpdateProfessionalProfile"].map(str::to_owned).to_vec(),
     }
 }

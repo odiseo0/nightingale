@@ -8,10 +8,12 @@ export function LegacyFields({
   section,
   value,
   set,
+  zone = "UTC",
 }: {
   section: ClinicalSectionKey;
   value: (name: string, fallback?: string) => string;
   set: (name: string, value: string) => void;
+  zone?: string;
 }) {
   const legacyId = useId();
   return (
@@ -41,7 +43,7 @@ export function LegacyFields({
             <label htmlFor={`${legacyId}-onset-date`}>Inicio conocido</label>
             <DatePicker
               id={`${legacyId}-onset-date`}
-              timeZone="America/Caracas"
+              timeZone={zone}
               value={value("onsetDate")}
               onChange={(next) => set("onsetDate", next)}
             />
@@ -52,6 +54,13 @@ export function LegacyFields({
         <>
           <LegacyField label="Sustancia" name="substance" value={value} set={set} required />
           <LegacyField label="Reacción" name="reactionDescription" value={value} set={set} />
+          <LegacySelect
+            label="Severidad de la reacción"
+            name="reactionSeverity"
+            value={value}
+            set={set}
+            options={["", "mild", "moderate", "severe", "anaphylaxis", "unknown"]}
+          />
           <LegacySelect
             label="Tipo"
             name="type"
@@ -68,7 +77,15 @@ export function LegacyFields({
             name="category"
             value={value}
             set={set}
-            options={["personal", "family", "other"]}
+            options={[
+              "personal",
+              "family",
+              "perinatal",
+              "feeding_nutrition",
+              "social_biopsychosocial",
+              "gyneco_obstetric",
+              "other",
+            ]}
           />
           <LegacyArea label="Relato" name="content" value={value} set={set} />
           <LegacyField
@@ -86,7 +103,21 @@ export function LegacyFields({
             name="kind"
             value={value}
             set={set}
-            options={["weight", "temperature", "oxygen_saturation", "heart_rate", "blood_pressure"]}
+            options={[
+              "weight",
+              "length",
+              "height",
+              "head_circumference",
+              "temperature",
+              "oxygen_saturation",
+              "heart_rate",
+              "respiratory_rate",
+              "blood_pressure",
+              "mid_upper_arm_circumference",
+              "abdominal_circumference",
+              "thoracic_circumference",
+              "anterior_fontanelle",
+            ]}
           />
           <LegacyField label="Valor" name="value" value={value} set={set} />
           <LegacyField label="Unidad fija" name="unit" value={value} set={set} required />
@@ -102,7 +133,7 @@ export function LegacyFields({
             <label htmlFor={`${legacyId}-occurrence-date`}>Fecha conocida</label>
             <DatePicker
               id={`${legacyId}-occurrence-date`}
-              timeZone="America/Caracas"
+              timeZone={zone}
               value={value("occurrenceDate")}
               onChange={(next) => set("occurrenceDate", next)}
               required
@@ -203,12 +234,22 @@ function LegacySelect({
   );
 }
 
+function parseLegacyDecimal(raw: string): number | null {
+  const normalized = raw.trim().replace(",", ".");
+  if (!normalized) return null;
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`Valor numérico inválido: "${raw}"`);
+  }
+  return parsed;
+}
+
 export async function createLegacyClinicalRecord(
   section: ClinicalSectionKey,
   patientId: string,
   v: (n: string, f?: string) => string,
 ) {
-  const source = (v("sourceType") || "unknown") as never;
+  const source = (v("sourceType") || "unknown") as api.SourceType;
   if (section === "conditions") {
     return api.createCondition({
       patientId,
@@ -224,8 +265,9 @@ export async function createLegacyClinicalRecord(
     return api.createAllergy({
       patientId,
       substance: v("substance"),
-      kind: v("type", "unknown"),
+      kind: v("type", "unknown") as api.AllergyType,
       reactionDescription: v("reactionDescription") || null,
+      reactionSeverity: (v("reactionSeverity") || null) as api.AllergyReactionSeverity | null,
       clinicalStatus: "active",
       verificationStatus: "unconfirmed",
       sourceType: source,
@@ -236,7 +278,7 @@ export async function createLegacyClinicalRecord(
   if (section === "antecedents") {
     return api.createAntecedent({
       patientId,
-      category: v("category", "personal"),
+      category: v("category", "personal") as api.AntecedentCategory,
       content: v("content"),
       encounter: null,
       relatedPersonDescription: v("relatedPersonDescription") || null,
@@ -249,14 +291,14 @@ export async function createLegacyClinicalRecord(
     return api.recordMeasurement({
       patientId,
       encounter: null,
-      kind: v("kind", "weight"),
+      kind: v("kind", "weight") as api.MeasurementState["kind"],
       measuredAt: v("measuredAt") || null,
       capturedAtLocal: null,
       method: null,
       bodySite: null,
-      value: v("value") ? Number(v("value")) : null,
-      systolicValue: v("systolicValue") ? Number(v("systolicValue")) : null,
-      diastolicValue: v("diastolicValue") ? Number(v("diastolicValue")) : null,
+      value: v("value") ? parseLegacyDecimal(v("value")) : null,
+      systolicValue: v("systolicValue") ? parseLegacyDecimal(v("systolicValue")) : null,
+      diastolicValue: v("diastolicValue") ? parseLegacyDecimal(v("diastolicValue")) : null,
       unit: v("unit"),
     });
   }
@@ -266,7 +308,7 @@ export async function createLegacyClinicalRecord(
       vaccineName: v("vaccineName"),
       occurrenceDate: v("occurrenceDate"),
       encounter: null,
-      recordKind: v("recordKind", "reported"),
+      recordKind: v("recordKind", "reported") as api.ImmunizationRecordKind,
       sourceType: source,
       productName: null,
       doseDescription: null,
@@ -291,7 +333,9 @@ export async function updateLegacyClinicalRecord(
     "name",
     "onsetDate",
     "substance",
+    "type",
     "reactionDescription",
+    "reactionSeverity",
     "content",
     "relatedPersonDescription",
     "value",
@@ -303,7 +347,7 @@ export async function updateLegacyClinicalRecord(
     const current = v(name);
     if (current) {
       patch[name] = ["value", "systolicValue", "diastolicValue"].includes(name)
-        ? Number(current)
+        ? parseLegacyDecimal(current)
         : current;
     }
   }

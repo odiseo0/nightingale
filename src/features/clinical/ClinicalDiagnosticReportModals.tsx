@@ -22,6 +22,7 @@ import {
   type ReportAttachmentState,
   type SourceType,
 } from "../../shared/api/clinical";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -97,7 +98,7 @@ export function DiagnosticReportEditorModal({
 
   const validEncounters = encounters
     .map((r) => visibleClinical(r))
-    .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error");
+    .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error" && !e.isAdolescentConfidential);
 
   useEffect(() => {
     if (!open) return;
@@ -122,7 +123,7 @@ export function DiagnosticReportEditorModal({
       setImagingModality("");
       setTeethFdiInput("");
       setSampleDate("");
-      setIssuedDate(new Date().toISOString().slice(0, 10));
+      setIssuedDate(civilToday(zone));
       setEncounterId("");
       setClinicalSummary("");
     }

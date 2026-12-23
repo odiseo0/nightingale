@@ -1441,6 +1441,7 @@ fn allergies_in_entered_in_error_reject_updates_and_new_invalidations() {
 fn perinatal_profile_preserves_sex_at_birth_validates_ranges_and_queues_outbox() {
     let db = Database::new();
     let mut connection = db.open();
+    seed_account_modules(&connection, &scope(), "VE", "[\"pediatrics\"]");
     seed_patient(&connection);
     let access = access();
     let date = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
@@ -1546,6 +1547,6 @@ fn perinatal_profile_preserves_sex_at_birth_validates_ranges_and_queues_outbox()
     assert_eq!(payload["gestationalAgeWeeks"], 34);
     assert_eq!(payload["gestationalAgeDays"], 3);
     assert_eq!(payload["birthWeightG"], 2100);
-    assert_eq!(payload["sourceType"], "unknown");
+    assert!(payload.get("sourceType").is_none());
     assert_ne!(peri_id, "");
 }

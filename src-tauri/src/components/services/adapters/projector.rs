@@ -39,6 +39,7 @@ impl RemoteProjector for ServicesProjector {
         for table in [
             "service_catalog_view",
             "service_price_view",
+            "service_offer_price_view",
             "service_offer_view",
             "professional_view",
         ] {
@@ -69,6 +70,17 @@ impl RemoteProjector for ServicesProjector {
                     let currency = Currency::try_from(v.currency.as_str())?;
                     tx.execute("INSERT INTO service_price_view (account_id,user_id,device_id,service_id,professional_id,amount,currency,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(account_id,user_id,device_id,service_id) DO UPDATE SET professional_id=excluded.professional_id,amount=excluded.amount,currency=excluded.currency,version=excluded.version WHERE excluded.version>service_price_view.version",
                         params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id(&v.service_id),id(&v.professional_id),amount.as_str(),currency.as_str(),v.version]).map_err(storage_error)?;
+                }
+                RemoteState::ServiceOfferPrice(v) => {
+                    if id(&v.account_id) != s.account_id.as_str() {
+                        return Err(NightingaleError::validation(
+                            "precio de oferta remoto fuera de ámbito",
+                        ));
+                    }
+                    let amount = ServicePriceAmount::parse(&v.amount)?;
+                    let currency = Currency::try_from(v.currency.as_str())?;
+                    tx.execute("INSERT INTO service_offer_price_view (account_id,user_id,device_id,professional_id,service_id,amount,currency,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(account_id,user_id,device_id,professional_id,service_id) DO UPDATE SET amount=excluded.amount,currency=excluded.currency,version=excluded.version WHERE excluded.version>service_offer_price_view.version",
+                        params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id(&v.professional_id),id(&v.service_id),amount.as_str(),currency.as_str(),v.version]).map_err(storage_error)?;
                 }
                 RemoteState::ServiceOffer(v) => {
                     if id(&v.account_id) != s.account_id.as_str() {
@@ -121,6 +133,18 @@ impl RemoteProjector for ServicesProjector {
                     let professional = ProfessionalId::try_from(key(entity_key)?)?;
                     tx.execute("DELETE FROM professional_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND professional_id=?4",params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),professional.as_str()]).map_err(storage_error)?;
                 }
+                EntityType::ServiceOfferPrice => {
+                    if entity_key.as_object().is_none_or(|key| key.len() != 2) {
+                        return Err(NightingaleError::validation(
+                            "clave compuesta remota inválida",
+                        ));
+                    }
+                    let offer = OfferKey::new(
+                        key(&entity_key["professionalId"])?,
+                        key(&entity_key["serviceId"])?,
+                    )?;
+                    tx.execute("DELETE FROM service_offer_price_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND professional_id=?4 AND service_id=?5",params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),offer.professional_id.as_str(),offer.service_id.as_str()]).map_err(storage_error)?;
+                }
                 EntityType::ServiceOffer => {
                     if entity_key.as_object().is_none_or(|key| key.len() != 2) {
                         return Err(NightingaleError::validation(
@@ -137,6 +161,31 @@ impl RemoteProjector for ServicesProjector {
             },
         }
 
+        Ok(())
+    }
+
+    fn after_snapshot(&self, tx: &Transaction, s: &OperationContext) -> Result<()> {
+        // Snapshot recovery wipes `sync_inbox` before installing authoritative views.
+        // Retire only accepted `RemoveServiceOfferPrice` intents so a remove followed by a
+        // remote recreate at v1 cannot leave a permanent zombie intent, while never touching
+        // pending/accepted `SetServiceOfferPrice` intents.
+        tx.execute(
+            "DELETE FROM service_offer_price_local
+             WHERE account_id=?1 AND user_id=?2 AND device_id=?3
+               AND action='RemoveServiceOfferPrice'
+               AND operation_id IN (
+                   SELECT operation_id FROM sync_outbox
+                   WHERE account_id=?1 AND user_id=?2 AND device_id=?3
+                     AND action='RemoveServiceOfferPrice'
+                     AND status='accepted'
+               )",
+            params![
+                s.account_id.as_str(),
+                s.user_id.as_str(),
+                s.device_id.as_str(),
+            ],
+        )
+        .map_err(storage_error)?;
         Ok(())
     }
 }

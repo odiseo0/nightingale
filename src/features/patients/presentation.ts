@@ -246,12 +246,16 @@ export function validateWizardGuardianStep(input: {
 }
 
 export function validateWizardDetailsStep(input: {
+  homeAddress?: string;
   identifiers: readonly {
     issuingCountry: string;
     documentType: string;
     documentNumber: string;
   }[];
 }): string | null {
+  if (input.homeAddress !== undefined && input.homeAddress.trim().length > 500) {
+    return "La dirección no puede superar 500 caracteres.";
+  }
   const seen = new Set<string>();
   for (const item of input.identifiers) {
     const docNum = item.documentNumber.trim();

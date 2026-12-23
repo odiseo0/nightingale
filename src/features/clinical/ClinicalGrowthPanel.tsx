@@ -139,7 +139,7 @@ export default function ClinicalGrowthPanel({
   const points = data?.points ?? [];
   const referenceBands = data?.referenceBands ?? [];
   const { plotPoints, plotReferenceCode, mixedReferences } =
-    selectPlotPointsForReference(points, data?.referenceCode ?? null);
+    selectPlotPointsForReference(points, data?.referenceCode ?? null, indicator);
   const geometry = buildGrowthChartGeometry(plotPoints, 760, 320, referenceBands);
   const latestPoint = points.length > 0 ? points[points.length - 1] : null;
   const usesPma =
@@ -319,7 +319,14 @@ export default function ClinicalGrowthPanel({
           {data.signals.map((signal, idx) => (
             <li key={`${signal.code}-${signal.measuredAt ?? idx}`} className="notice" role="status">
               <Info size={14} aria-hidden="true" />
-              <span>{signal.message}</span>
+              <span>
+                {signal.measuredAt ? (
+                  <strong className="tabular-nums">
+                    {formatClinicalShortDate(signal.measuredAt, zone)} ·{" "}
+                  </strong>
+                ) : null}
+                {signal.message}
+              </span>
             </li>
           ))}
         </ul>
@@ -344,12 +351,17 @@ export default function ClinicalGrowthPanel({
             </button>
           </div>
         </div>
-      ) : points.length === 0 ? (
+      ) : points.length === 0 && !geometry ? (
         <p className="muted">
           No hay tomas suficientes para graficar este indicador. Registra mediciones del paciente para ver la evolución.
         </p>
       ) : (
         <>
+          {points.length === 0 && (
+            <p className="muted small">
+              Aún no hay mediciones del paciente. Se muestran las bandas de referencia para contextualizar futuras tomas.
+            </p>
+          )}
           {geometry && (
             <figure
               className="pediatric-figure"
@@ -363,7 +375,7 @@ export default function ClinicalGrowthPanel({
                 <svg
                   viewBox="0 0 760 320"
                   focusable="false"
-                  role="img"
+                  role="group"
                   aria-label={`Gráfico de evolución: ${meta.title}`}
                 >
                   {geometry.corridors && (
@@ -556,7 +568,11 @@ export default function ClinicalGrowthPanel({
                       <th scope="row" className="tabular-nums">{formatClinicalShortDate(pt.measuredAt, zone)}</th>
                       <td data-label={hasPmaWeeks ? "Edad / PMA" : "Edad"} className="tabular-nums">{formatPointAge(pt)}</td>
                       {indicator === "weight_for_length" && (
-                        <td data-label="Longitud / talla (cm)" className="tabular-nums">{pt.xValue} cm</td>
+                        <td data-label="Longitud / talla (cm)" className="tabular-nums">
+                          {pt.xUnit === "cm"
+                            ? `${pt.xValue} cm`
+                            : `${pt.xValue} d (sin talla)`}
+                        </td>
                       )}
                       <td data-label={`Valor (${meta.unit})`} className="tabular-nums">
                         <span>

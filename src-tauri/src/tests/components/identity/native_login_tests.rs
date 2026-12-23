@@ -114,7 +114,7 @@ fn direct_login_saves_issued_credential_before_me_persists_context_and_lists_acc
                 let req_body = body(request);
                 assert_eq!(req_body["identifier"], "owner@clinic.test");
                 assert_eq!(req_body["password"], PASSWORD);
-                assert_eq!(req_body["localSchemaVersion"], 34);
+                assert_eq!(req_body["localSchemaVersion"], 37);
                 (201, authenticated_body(DEVICE, DEVICE_TOKEN))
             }
             "/v1/me" => {

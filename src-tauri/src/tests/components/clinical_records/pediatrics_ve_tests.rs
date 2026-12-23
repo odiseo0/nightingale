@@ -86,6 +86,7 @@ fn access_for(role: AccessRole, user_id: &str) -> AccountAccess {
             .unwrap(),
         ),
         inventory_permissions: None,
+        billing_permissions: None,
         checked_at_millis: 1,
     }
 }
@@ -245,7 +246,7 @@ fn pediatrics_ve_outbox_envelopes_match_api_v1_schema_and_enforce_invariants() {
                 ice_expectations: Some("Orientación".into()),
                 why_now_note: Some("Inicio de año escolar".into()),
                 socrates_summary: None,
-                is_adolescent_confidential: true,
+                is_adolescent_confidential: false,
             },
             &ids,
             &clock,
@@ -273,6 +274,49 @@ fn pediatrics_ve_outbox_envelopes_match_api_v1_schema_and_enforce_invariants() {
         )
         .unwrap(),
     );
+
+    // 3b. Separate confidential encounter for confidential note & adolescent assessment (D58/O5).
+    let conf_enc_op = saved_id(
+        ClinicalRecords {
+            connection: &mut conn,
+            access: &owner_access,
+        }
+        .create_encounter(
+            NewEncounter {
+                patient_id: PATIENT.into(),
+                appointment_id: None,
+                attending_professional_id: OWNER.into(),
+                assistant_user_id: None,
+                occurred_at: Some("2026-12-21T10:05:00Z".into()),
+                ended_at: None,
+                captured_at_local: None,
+                reason: Some("Entrevista confidencial adolescente".into()),
+                reason_source_type: SourceType::Professional,
+                history_present_illness: None,
+                findings: None,
+                assessment: None,
+                indications: None,
+                encounter_kind: Some(EncounterKind::WellChild),
+                informant_contact_id: None,
+                ice_ideas: None,
+                ice_concerns: None,
+                ice_expectations: None,
+                why_now_note: None,
+                socrates_summary: None,
+                is_adolescent_confidential: true,
+            },
+            &ids,
+            &clock,
+        )
+        .unwrap(),
+    );
+    let conf_enc_id: String = conn
+        .query_row(
+            "SELECT entity_id FROM clinical_local WHERE operation_id=?1",
+            [&conf_enc_op],
+            |r| r.get(0),
+        )
+        .unwrap();
 
     // 4. Confidential note + update.
     let note_op = saved_id(
@@ -541,7 +585,7 @@ fn pediatrics_ve_outbox_envelopes_match_api_v1_schema_and_enforce_invariants() {
         .record_pediatric_adolescent_assessment(
             NewPediatricAdolescentAssessment {
                 patient_id: PATIENT.into(),
-                encounter_id: Some(enc_id.clone()),
+                encounter_id: Some(conf_enc_id),
                 assessed_at: Some("2026-12-21T10:20:00Z".into()),
                 captured_at_local: None,
                 is_confidential: true,
@@ -1973,4 +2017,316 @@ fn ve_clinic_scenarios_3_and_4_morbidity_dosing_r17_exam_and_adolescent_lopnna_d
     assert_eq!(assistant_records.list(Section::Encounters, teen).unwrap().len(), 0);
     assert_eq!(assistant_records.list(Section::Notes, teen).unwrap().len(), 0);
     assert_eq!(assistant_records.list_pediatric_adolescent_assessments(teen, true).unwrap().len(), 0);
+}
+
+#[test]
+fn clinical_local_remove_and_reset_never_resurrect_and_offline_validation_enforced() {
+    let db = Database::new();
+    let mut conn = db.open();
+    let owner_access = access_for(AccessRole::Owner, OWNER);
+    let ids = UuidV7Generator;
+    let clock = SystemClock;
+    seed_patient(&conn, &owner_access.context);
+    seed_account_modules(&conn, &owner_access.context, r#"["pediatrics","adolescent_medicine"]"#);
+
+    // 1. Seed a local encounter, mark it confirmed, then simulate RemoteChange::Remove + reset()
+    let enc_op = saved_id(
+        ClinicalRecords {
+            connection: &mut conn,
+            access: &owner_access,
+        }
+        .create_encounter(
+            NewEncounter {
+                patient_id: PATIENT.into(),
+                appointment_id: None,
+                attending_professional_id: OWNER.into(),
+                assistant_user_id: None,
+                occurred_at: Some("2026-12-21T11:00:00Z".into()),
+                ended_at: None,
+                captured_at_local: None,
+                reason: Some("Borrador local confidencializado remotamente".into()),
+                reason_source_type: SourceType::Professional,
+                history_present_illness: None,
+                findings: None,
+                assessment: None,
+                indications: None,
+                encounter_kind: Some(EncounterKind::WellChild),
+                informant_contact_id: None,
+                ice_ideas: None,
+                ice_concerns: None,
+                ice_expectations: None,
+                why_now_note: None,
+                socrates_summary: None,
+                is_adolescent_confidential: false,
+            },
+            &ids,
+            &clock,
+        )
+        .unwrap(),
+    );
+    let local_enc_id: String = conn
+        .query_row(
+            "SELECT entity_id FROM clinical_local WHERE operation_id=?1",
+            [&enc_op],
+            |r| r.get(0),
+        )
+        .unwrap();
+    // Non-confidential sibling draft must survive Remove on local_enc_id
+    let survivor_op = saved_id(
+        ClinicalRecords {
+            connection: &mut conn,
+            access: &owner_access,
+        }
+        .create_note(
+            NewNote {
+                patient_id: PATIENT.into(),
+                body: "Nota independiente no confidencial".into(),
+                encounter: None,
+                captured_at_local: None,
+                is_adolescent_confidential: false,
+            },
+            &ids,
+            &clock,
+        )
+        .unwrap(),
+    );
+    assert!(!survivor_op.is_empty());
+
+    let projector = ClinicalProjector;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).unwrap();
+    projector
+        .project(
+            &tx,
+            &owner_access.context,
+            &RemoteChange::Remove {
+                entity_type: EntityType::ClinicalEncounter,
+                key: json!(local_enc_id),
+            },
+        )
+        .unwrap();
+    tx.commit().unwrap();
+
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).unwrap();
+    projector.reset(&tx, &owner_access.context).unwrap();
+    tx.commit().unwrap();
+
+    let remaining_enc_local: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM clinical_local WHERE entity_id=?1",
+            [&local_enc_id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(remaining_enc_local, 0, "RemoteChange::Remove must purge clinical_local");
+    let rec = ClinicalRecords {
+        connection: &mut conn,
+        access: &owner_access,
+    };
+    assert_eq!(rec.list(Section::Encounters, PATIENT).unwrap().len(), 0);
+    assert_eq!(rec.list(Section::Notes, PATIENT).unwrap().len(), 1);
+
+    // 2. non_null checks: encounterKind: null & fundingSource: null rejected locally
+    let enc2_op = saved_id(
+        ClinicalRecords {
+            connection: &mut conn,
+            access: &owner_access,
+        }
+        .create_encounter(
+            NewEncounter {
+                patient_id: PATIENT.into(),
+                appointment_id: None,
+                attending_professional_id: OWNER.into(),
+                assistant_user_id: None,
+                occurred_at: Some("2026-12-21T11:30:00Z".into()),
+                ended_at: None,
+                captured_at_local: None,
+                reason: Some("Control".into()),
+                reason_source_type: SourceType::Professional,
+                history_present_illness: None,
+                findings: None,
+                assessment: None,
+                indications: None,
+                encounter_kind: Some(EncounterKind::WellChild),
+                informant_contact_id: None,
+                ice_ideas: None,
+                ice_concerns: None,
+                ice_expectations: None,
+                why_now_note: None,
+                socrates_summary: None,
+                is_adolescent_confidential: false,
+            },
+            &ids,
+            &clock,
+        )
+        .unwrap(),
+    );
+    let enc2_id: String = conn
+        .query_row(
+            "SELECT entity_id FROM clinical_local WHERE operation_id=?1",
+            [&enc2_op],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let null_kind_err = ClinicalRecords {
+        connection: &mut conn,
+        access: &owner_access,
+    }
+    .update_encounter(
+        &enc2_id,
+        EditBase::LocalOperation(OperationId::try_from(enc2_op).unwrap()),
+        json!({"encounterKind": null}),
+        &ids,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(null_kind_err.code, "VALIDATION_ERROR");
+
+    let imm_op = saved_id(
+        ClinicalRecords {
+            connection: &mut conn,
+            access: &owner_access,
+        }
+        .record_immunization(
+            crate::components::clinical_records::NewImmunization {
+                patient_id: PATIENT.into(),
+                vaccine_name: "Pentavalente".into(),
+                occurrence_date: crate::components::clinical_records::domain::ClinicalDate::parse("2026-12-21").unwrap(),
+                encounter: None,
+                record_kind: crate::components::clinical_records::domain::RecordKind::Reported,
+                source_type: SourceType::Professional,
+                product_name: None,
+                dose_description: None,
+                lot_number: None,
+                route: None,
+                body_site: None,
+                location_text: None,
+                administrator_name: None,
+                cvx_code: Some("198".into()),
+                manufacturer: None,
+                expiration_date: None,
+                funding_source: Some("public".into()),
+                adverse_event_note: None,
+                contraindication_note: None,
+                captured_at_local: None,
+            },
+            &ids,
+            &clock,
+        )
+        .unwrap(),
+    );
+    let imm_id: String = conn
+        .query_row(
+            "SELECT entity_id FROM clinical_local WHERE operation_id=?1",
+            [&imm_op],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let null_funding_err = ClinicalRecords {
+        connection: &mut conn,
+        access: &owner_access,
+    }
+    .update_immunization(
+        &imm_id,
+        EditBase::LocalOperation(OperationId::try_from(imm_op).unwrap()),
+        json!({"fundingSource": null}),
+        &ids,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(null_funding_err.code, "VALIDATION_ERROR");
+
+    // 3. Strict Decimal(5,2) / Decimal(4,2) rejection
+    let bad_peri = ClinicalRecords {
+        connection: &mut conn,
+        access: &owner_access,
+    }
+    .set_perinatal_profile(
+        PerinatalProfileInput {
+            patient_id: PATIENT.into(),
+            gestational_age_weeks: Some(Some(39)),
+            gestational_age_days: Some(Some(0)),
+            birth_weight_g: Some(Some(3200)),
+            delivery_mode: None,
+            apgar_1min: None,
+            apgar_5min: None,
+            birth_length_cm: Some(Some("50.123".into())),
+            birth_head_circumference_cm: None,
+            blood_type_rh: None,
+            prenatal_visits_count: None,
+            prenatal_complications_note: None,
+            perinatal_complications_note: None,
+            nicu_stay_days: None,
+            neonatal_jaundice: None,
+            source: None,
+            as_of: NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+        },
+        None,
+        &ids,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(bad_peri.code, "VALIDATION_ERROR");
+
+    let bad_adol = ClinicalRecords {
+        connection: &mut conn,
+        access: &owner_access,
+    }
+    .record_pediatric_adolescent_assessment(
+        NewPediatricAdolescentAssessment {
+            patient_id: PATIENT.into(),
+            encounter_id: None,
+            assessed_at: Some("2026-12-21T11:45:00Z".into()),
+            captured_at_local: None,
+            is_confidential: false,
+            tanner_breast_genital: None,
+            tanner_pubic_hair: None,
+            tanner_testicular_volume_ml: None,
+            thelarche_age_years: Some(12.345),
+            pubarche_age_years: None,
+            menarche_age_years: None,
+            last_menstrual_period_date: None,
+            menstrual_cycle_notes: None,
+            headsss_home: None,
+            headsss_education: None,
+            headsss_activities: None,
+            headsss_drugs: None,
+            headsss_sexuality: None,
+            headsss_suicide_mood: None,
+            headsss_safety: None,
+            summary_notes: None,
+        },
+        &ids,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(bad_adol.code, "VALIDATION_ERROR");
+
+    // 4. Offline specialty module gating when pediatrics is disabled
+    seed_account_modules(&conn, &owner_access.context, r#"[]"#);
+    let gated_dev = ClinicalRecords {
+        connection: &mut conn,
+        access: &owner_access,
+    }
+    .record_pediatric_development(
+        NewPediatricDevelopmentAssessment {
+            patient_id: PATIENT.into(),
+            encounter_id: None,
+            assessed_at: Some("2026-12-21T11:50:00Z".into()),
+            age_months_at_assessment: 12,
+            gross_motor_status: SphereStatus::NotEvaluated,
+            fine_motor_status: SphereStatus::NotEvaluated,
+            language_hearing_status: SphereStatus::NotEvaluated,
+            social_adaptive_status: SphereStatus::NotEvaluated,
+            regression_detected: false,
+            regression_notes: None,
+            summary_notes: None,
+            milestones_achieved_codes: vec![],
+            milestones_pending_codes: vec![],
+            executive_function_notes: None,
+        },
+        &ids,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(gated_dev.code, "SPECIALTY_MODULE_DISABLED");
 }

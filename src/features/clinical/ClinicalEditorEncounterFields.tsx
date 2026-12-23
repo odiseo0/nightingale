@@ -4,6 +4,7 @@ import Select from "../../components/primitives/Select";
 import type { ProfessionalView } from "../../shared/api/appointments";
 import * as api from "../../shared/api/clinical";
 import type { MedicationInstructionEntry } from "./care-helpers";
+import ClinicalEncounterPediatricFields from "./ClinicalEncounterPediatricFields";
 import { formatClinicalKnownDate, SOURCE_TYPE_LABELS } from "./record-helpers";
 import {
   formatMeasurementReading,
@@ -37,6 +38,7 @@ interface ClinicalEditorEncounterFieldsProps {
   eligibleVisits: EligibleVisitOption[];
   medicationInstructions: MedicationInstructionEntry[];
   canWriteMeasurements: boolean;
+  pediatricsModuleActive?: boolean;
   draftMeasurements: DraftMeasurementItem[];
   value: (name: string, fallback?: string) => string;
   set: (name: string, nextValue: string) => void;
@@ -56,6 +58,7 @@ export function ClinicalEditorEncounterFields({
   eligibleVisits,
   medicationInstructions,
   canWriteMeasurements,
+  pediatricsModuleActive = false,
   draftMeasurements,
   value,
   set,
@@ -231,6 +234,32 @@ export function ClinicalEditorEncounterFields({
           />
         </label>
       </fieldset>
+
+      {(pediatricsModuleActive ||
+        value("encounterKind") === "well_child" ||
+        value("encounterKind") === "morbidity" ||
+        Boolean(
+          value("iceIdeas").trim() ||
+            value("iceConcerns").trim() ||
+            value("iceExpectations").trim() ||
+            value("whyNowNote").trim() ||
+            value("socratesSummary").trim(),
+        )) && (
+        <ClinicalEncounterPediatricFields
+          encounterKind={value("encounterKind") as "" | api.EncounterKind}
+          iceIdeas={value("iceIdeas")}
+          iceConcerns={value("iceConcerns")}
+          iceExpectations={value("iceExpectations")}
+          whyNowNote={value("whyNowNote")}
+          socratesSummary={value("socratesSummary")}
+          onChangeKind={(v) => set("encounterKind", v)}
+          onChangeIceIdeas={(v) => set("iceIdeas", v)}
+          onChangeIceConcerns={(v) => set("iceConcerns", v)}
+          onChangeIceExpectations={(v) => set("iceExpectations", v)}
+          onChangeWhyNowNote={(v) => set("whyNowNote", v)}
+          onChangeSocratesSummary={(v) => set("socratesSummary", v)}
+        />
+      )}
 
       <section
         className="clinical-draft-section"

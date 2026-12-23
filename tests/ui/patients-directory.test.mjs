@@ -430,3 +430,45 @@ test("T09 patient registration wizard: adaptive steps, validation rules, and str
   assert.match(wizardModal, /basisTouchedRef/);
   assert.match(wizardModal, /validFromTouchedRef/);
 });
+
+test("T23 remediation behavioral checks: addPatientIdentifier schema, homeAddress<=500, and non-overlapping age stages", () => {
+  // AUD-07: addPatientIdentifier wrapper must not inject forbidden `id` field
+  const patientsApiSrc = readFileSync("src/shared/api/patients.ts", "utf8");
+  const addIdMatch = patientsApiSrc.match(/addPatientIdentifier\s*=\s*\([^)]*\)\s*=>[\s\S]*?\);/);
+  assert.ok(addIdMatch, "addPatientIdentifier must exist in src/shared/api/patients.ts");
+  assert.doesNotMatch(addIdMatch[0], /\bid\s*:/, "addPatientIdentifier must not send id");
+
+  // AUD-43: non-overlapping administrative age stage labels at 27d/28d and 23m/24m boundaries
+  assert.equal(pediatricAgeStageOf("2026-12-01", "2026-12-28"), "neonate");
+  assert.equal(pediatricAgeStageOf("2026-11-30", "2026-12-28"), "infant");
+  assert.equal(pediatricAgeStageOf("2025-01-01", "2026-12-28"), "toddler");
+  assert.equal(pediatricAgeStageOf("2024-12-28", "2026-12-28"), "preschool");
+  const dirSrc = readFileSync("src/features/patients/directory-helpers.ts", "utf8");
+  assert.match(dirSrc, /Neonato \(0–27 d\)/);
+  assert.match(dirSrc, /Lactante mayor \(12–23 m\)/);
+
+  // AUD-50: homeAddress > 500 chars rejected by wizard validator (returns error string; valid returns null)
+  const overAddress = validateWizardDetailsStep({
+    fullName: "Niña Prueba",
+    birthDate: "2022-05-01",
+    identificationBasis: "minor_without_document",
+    identifiers: [],
+    phoneCode: "+58",
+    phone: "",
+    homeAddress: "A".repeat(501),
+    todayIso: "2026-12-28",
+  });
+  assert.equal(typeof overAddress, "string");
+  assert.match(overAddress, /500/);
+  const okAddress = validateWizardDetailsStep({
+    fullName: "Niña Prueba",
+    birthDate: "2022-05-01",
+    identificationBasis: "minor_without_document",
+    identifiers: [],
+    phoneCode: "+58",
+    phone: "",
+    homeAddress: "A".repeat(500),
+    todayIso: "2026-12-28",
+  });
+  assert.equal(okAddress, null);
+});

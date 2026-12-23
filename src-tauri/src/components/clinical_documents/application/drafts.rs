@@ -26,6 +26,61 @@ pub enum DraftEditBase {
     LocalOperation(OperationId),
 }
 
+fn default_schedule_profile_for_account(
+    connection: &Connection,
+    access: &AccountAccess,
+) -> ScheduleProfile {
+    let country: Option<String> = connection
+        .query_row(
+            "SELECT location_country FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            rusqlite::params![
+                access.context.account_id.as_str(),
+                access.context.user_id.as_str(),
+                access.context.device_id.as_str()
+            ],
+            |row| row.get(0),
+        )
+        .ok()
+        .flatten();
+    if country
+        .as_deref()
+        .is_some_and(|c| c.trim().eq_ignore_ascii_case("VE"))
+    {
+        ScheduleProfile::VePaiSvpp
+    } else {
+        ScheduleProfile::CdcCdsi
+    }
+}
+
+fn require_specialty_module(
+    connection: &Connection,
+    access: &AccountAccess,
+    allowed: &[&str],
+    label: &str,
+) -> Result<()> {
+    let raw: Option<String> = connection
+        .query_row(
+            "SELECT enabled_specialty_modules FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            rusqlite::params![
+                access.context.account_id.as_str(),
+                access.context.user_id.as_str(),
+                access.context.device_id.as_str()
+            ],
+            |row| row.get(0),
+        )
+        .ok();
+    let modules: Vec<String> = raw
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    if allowed.iter().any(|need| modules.iter().any(|m| m == need)) {
+        Ok(())
+    } else {
+        Err(ClinicalDocumentError::permission_denied(format!(
+            "el módulo requerido para {label} no está habilitado en esta cuenta"
+        )))
+    }
+}
+
 fn require_draft(access: &AccountAccess, action: &str) -> Result<()> {
     if access.can_draft_clinical_documents() && access.allows_offline(action) {
         Ok(())
@@ -570,6 +625,12 @@ pub fn create_informed_consent_draft(
 ) -> Result<DocumentDraftSaved> {
     const ACTION: &str = "CreateInformedConsentDraft";
     require_draft(access, ACTION)?;
+    require_specialty_module(
+        connection,
+        access,
+        &["dentistry", "pediatric_dentistry"],
+        "consentimientos informados",
+    )?;
     let validated = input.validate()?;
     let document_id = ids.new_id().to_string();
     let payload = serde_json::to_value(&validated)
@@ -653,6 +714,12 @@ pub fn update_informed_consent_draft(
 ) -> Result<DocumentDraftSaved> {
     const ACTION: &str = "UpdateInformedConsentDraft";
     require_draft(access, ACTION)?;
+    require_specialty_module(
+        connection,
+        access,
+        &["dentistry", "pediatric_dentistry"],
+        "consentimientos informados",
+    )?;
     let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
     let validated = input.validate()?;
 
@@ -731,6 +798,12 @@ pub fn create_parent_guidance_draft(
 ) -> Result<DocumentDraftSaved> {
     const ACTION: &str = "CreateParentGuidanceDraft";
     require_draft(access, ACTION)?;
+    require_specialty_module(
+        connection,
+        access,
+        &["pediatrics", "pediatric_dentistry"],
+        "guías para padres",
+    )?;
     let validated = input.validate()?;
     let document_id = ids.new_id().to_string();
     let payload = serde_json::to_value(&validated)
@@ -814,6 +887,12 @@ pub fn update_parent_guidance_draft(
 ) -> Result<DocumentDraftSaved> {
     const ACTION: &str = "UpdateParentGuidanceDraft";
     require_draft(access, ACTION)?;
+    require_specialty_module(
+        connection,
+        access,
+        &["pediatrics", "pediatric_dentistry"],
+        "guías para padres",
+    )?;
     let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
     let validated = input.validate()?;
 
@@ -892,6 +971,12 @@ pub fn create_vaccination_certificate_draft(
 ) -> Result<DocumentDraftSaved> {
     const ACTION: &str = "CreateVaccinationCertificateDraft";
     require_draft(access, ACTION)?;
+    require_specialty_module(
+        connection,
+        access,
+        &["pediatrics", "pediatric_dentistry"],
+        "certificados de vacunación",
+    )?;
     let validated = input.validate()?;
     let document_id = ids.new_id().to_string();
     let payload = serde_json::to_value(&validated)
@@ -920,7 +1005,11 @@ pub fn create_vaccination_certificate_draft(
         teeth_fdi: None,
         specific_risks: None,
         alternatives_discussed: None,
-        schedule_profile: Some(validated.schedule_profile.unwrap_or(ScheduleProfile::VePaiSvpp)),
+        schedule_profile: Some(
+            validated
+                .schedule_profile
+                .unwrap_or_else(|| default_schedule_profile_for_account(connection, access)),
+        ),
         guardian_snapshot: None,
         vaccination_snapshot: None,
         header_snapshot: None,
@@ -975,6 +1064,12 @@ pub fn update_vaccination_certificate_draft(
 ) -> Result<DocumentDraftSaved> {
     const ACTION: &str = "UpdateVaccinationCertificateDraft";
     require_draft(access, ACTION)?;
+    require_specialty_module(
+        connection,
+        access,
+        &["pediatrics", "pediatric_dentistry"],
+        "certificados de vacunación",
+    )?;
     let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
     let validated = input.validate()?;
 

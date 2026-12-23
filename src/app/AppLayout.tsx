@@ -12,6 +12,7 @@ import {
   Package,
   Plus,
   Question,
+  Receipt,
   SignIn,
   SquaresFour,
   UserPlus,
@@ -28,6 +29,7 @@ import WelcomeWizardModal from "../features/onboarding/WelcomeWizardModal";
 import { getAccountView, type AccountScreen } from "../shared/api/account";
 import { setDisplayHourFormat } from "../features/appointments/presentation";
 import { getCoreStatus, type CoreStatus } from "../shared/api/identity";
+import { getBillingAccess } from "../shared/api/billing";
 import { getInventoryAccess } from "../shared/api/inventory";
 import { listCatalog } from "../shared/api/services";
 import { activeWorkArea, breadcrumbFor, identitySummary } from "./navigation";
@@ -50,6 +52,7 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
   const [accountRefreshTick, setAccountRefreshTick] = useState(0);
   const [canReadInventory, setCanReadInventory] = useState(false);
   const [canManageInventory, setCanManageInventory] = useState(false);
+  const [canReadBilling, setCanReadBilling] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpNavigating, setHelpNavigating] = useState(false);
@@ -99,19 +102,28 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
     Promise.all([
       getAccountView(),
       getInventoryAccess().catch(() => null),
+      getBillingAccess().catch(() => null),
     ])
-      .then(([screen, invAccess]) => {
+      .then(([screen, invAccess, billingAccess]) => {
         if (cancelled) return;
         setAccountScreen(screen);
         setDisplayHourFormat(screen.preferences.hourFormat);
         setCanReadInventory(Boolean(invAccess?.canRead));
         setCanManageInventory(Boolean(invAccess?.canManage));
+        setCanReadBilling(
+          Boolean(
+            billingAccess?.billingRead ||
+              billingAccess?.billingCharges ||
+              billingAccess?.billingReview,
+          ),
+        );
       })
       .catch(() => {
         if (cancelled) return;
         setAccountScreen(null);
         setCanReadInventory(false);
         setCanManageInventory(false);
+        setCanReadBilling(false);
       });
     return () => { cancelled = true; };
   }, [location.pathname, signedIn, accessStatus, coreAccountId, accountRefreshTick]);
@@ -267,6 +279,7 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
   const workArea = activeWorkArea(location.pathname);
   const breadcrumb = breadcrumbFor(location.pathname);
   const isMoreActive =
+    workArea === "facturacion" ||
     workArea === "inventario" ||
     workArea === "configuracion" ||
     /^\/(acceso|cambios|diagnostico|desarrollo)(\/|$)/.test(location.pathname);
@@ -348,6 +361,16 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
                 <span>Crear</span>
               </button>
             </div>
+          )}
+          {canReadBilling && (
+            <Link
+              to="/facturacion"
+              className="nav-link nav-link--wide"
+              aria-current={workArea === "facturacion" ? "page" : undefined}
+            >
+              <Receipt size={18} aria-hidden="true" />
+              <span>Facturación</span>
+            </Link>
           )}
           {canReadInventory && (
             <Link
@@ -618,6 +641,21 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
           </button>
         </div>
         <div className="phone-sheet-list">
+          {canReadBilling && (
+            <NavLink
+              to="/facturacion"
+              className="phone-sheet-item"
+              onClick={() => setPhoneMenu(null)}
+            >
+              <span className="phone-sheet-icon" aria-hidden="true">
+                <Receipt size={18} />
+              </span>
+              <span className="phone-sheet-copy">
+                <strong>Facturación</strong>
+                <span className="small muted">Cargos, pagos, revisión y tasas BCV</span>
+              </span>
+            </NavLink>
+          )}
           {canReadInventory && (
             <NavLink
               to="/inventario"
@@ -718,6 +756,9 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
         <ul className="help-list">
           <li>Agenda: día, semana y mes de citas con detalle y acciones del ciclo.</li>
           <li>Pacientes: directorio, ficha administrativa, registro y registro clínico.</li>
+          {canReadBilling && (
+            <li>Facturación: cargos, pagos, revisión de reportes, tasas BCV y métricas.</li>
+          )}
           {canReadInventory && (
             <li>Inventario: existencias del consultorio, lotes FEFO, instrumental y reposición.</li>
           )}

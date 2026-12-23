@@ -73,6 +73,19 @@ export function ClinicalSafetyStrip({
         data.gestationalAgeDays,
       )
     : null;
+  const hasVisibleChip =
+    Boolean(data.showPediatricStrip && correctedAgeBadge) ||
+    Boolean(
+      data.showPediatricStrip &&
+        data.canReadMeasurements &&
+        data.latestWeight &&
+        data.latestWeight.value !== null,
+    ) ||
+    Boolean(data.showPediatricStrip && data.legalGuardianSummary) ||
+    Boolean(data.showSafetyStrip && data.safetySexLabel) ||
+    Boolean(data.showSafetyStrip && data.canReadAllergies) ||
+    Boolean(data.showSafetyStrip && data.canReadConditions);
+  if (!hasVisibleChip) return null;
 
   return (
     <div

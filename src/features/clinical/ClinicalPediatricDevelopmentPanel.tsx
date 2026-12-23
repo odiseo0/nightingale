@@ -25,6 +25,10 @@ import {
   type SphereStatus,
 } from "../../shared/api/clinical";
 import { civilToday } from "../appointments/presentation";
+import ClinicalPediatricScreeningFields, {
+  DevelopmentStructuredDetails,
+  ScreeningStructuredDetails,
+} from "./ClinicalPediatricScreeningFields";
 import ClinicalPediatricVpcdPanel from "./ClinicalPediatricVpcdPanel";
 import { clinicalErrorMessage } from "./presentation";
 import {
@@ -81,7 +85,9 @@ export default function ClinicalPediatricDevelopmentPanel({
 }: Props) {
   const activeEncounters = encounters.filter((row) => {
     const s = row.provisional?.state ?? row.accepted?.state;
-    return Boolean(s && s.recordStatus !== "entered-in-error");
+    return Boolean(
+      s && s.recordStatus !== "entered-in-error" && !s.isAdolescentConfidential,
+    );
   });
   const latestEncounterId =
     activeEncounters[0]?.provisional?.state?.encounterId ??
@@ -102,23 +108,36 @@ export default function ClinicalPediatricDevelopmentPanel({
   const [scrModalOpen, setScrModalOpen] = useState(false);
 
   const [ageMonthsText, setAgeMonthsText] = useState(defaultMonths);
-  const [grossMotor, setGrossMotor] = useState<SphereStatus>("expected");
-  const [fineMotor, setFineMotor] = useState<SphereStatus>("expected");
-  const [languageHearing, setLanguageHearing] = useState<SphereStatus>("expected");
-  const [socialAdaptive, setSocialAdaptive] = useState<SphereStatus>("expected");
+  const [grossMotor, setGrossMotor] = useState<SphereStatus>("not_evaluated");
+  const [fineMotor, setFineMotor] = useState<SphereStatus>("not_evaluated");
+  const [languageHearing, setLanguageHearing] = useState<SphereStatus>("not_evaluated");
+  const [socialAdaptive, setSocialAdaptive] = useState<SphereStatus>("not_evaluated");
   const [regressionDetected, setRegressionDetected] = useState(false);
   const [regressionNotes, setRegressionNotes] = useState("");
   const [summaryNotes, setSummaryNotes] = useState("");
+  const [milestonesAchievedCodes, setMilestonesAchievedCodes] = useState<string[]>([]);
+  const [milestonesPendingCodes, setMilestonesPendingCodes] = useState<string[]>([]);
+  const [executiveFunctionNotes, setExecutiveFunctionNotes] = useState<string | null>(null);
   const [devError, setDevError] = useState<string | null>(null);
   const [savingDev, setSavingDev] = useState(false);
+  const devBusyRef = useRef(false);
 
   const [instrumentCode, setInstrumentCode] = useState<ScreeningInstrumentCode>("mchat_rf");
   const [rawScoreText, setRawScoreText] = useState("");
   const [riskBand, setRiskBand] = useState<ScreeningRiskBand>("low");
+  const [selfHarmIdeationPositive, setSelfHarmIdeationPositive] = useState<boolean | null>(null);
+  const [asq3Scores, setAsq3Scores] = useState({
+    communication: "",
+    grossMotor: "",
+    fineMotor: "",
+    problemSolving: "",
+    personalSocial: "",
+  });
   const [domainSummary, setDomainSummary] = useState("");
   const [followUpNote, setFollowUpNote] = useState("");
   const [scrError, setScrError] = useState<string | null>(null);
   const [savingScr, setSavingScr] = useState(false);
+  const scrBusyRef = useRef(false);
   const [invalidatingId, setInvalidatingId] = useState<string | null>(null);
   const [invalidateTarget, setInvalidateTarget] = useState<
     | { kind: "assessment"; row: EntityView<PediatricDevelopmentState>; id: string; title: string }
@@ -152,16 +171,21 @@ export default function ClinicalPediatricDevelopmentPanel({
     setDevError(null);
     setScrError(null);
     setInvalidatingId(null);
-    setGrossMotor("expected");
-    setFineMotor("expected");
-    setLanguageHearing("expected");
-    setSocialAdaptive("expected");
+    setGrossMotor("not_evaluated");
+    setFineMotor("not_evaluated");
+    setLanguageHearing("not_evaluated");
+    setSocialAdaptive("not_evaluated");
     setRegressionDetected(false);
     setRegressionNotes("");
     setSummaryNotes("");
+    setMilestonesAchievedCodes([]);
+    setMilestonesPendingCodes([]);
+    setExecutiveFunctionNotes(null);
     setInstrumentCode("mchat_rf");
     setRawScoreText("");
     setRiskBand("low");
+    setSelfHarmIdeationPositive(null);
+    setAsq3Scores({ communication: "", grossMotor: "", fineMotor: "", problemSolving: "", personalSocial: "" });
     setDomainSummary("");
     setFollowUpNote("");
     setSelectedEncounterId(latestEncounterId);
@@ -173,15 +197,13 @@ export default function ClinicalPediatricDevelopmentPanel({
   }, [defaultMonths]);
 
   useEffect(() => {
-    if (!latestEncounterId) {
-      if (selectedEncounterId) setSelectedEncounterId("");
-      return;
-    }
+    // AUD-34: preserve explicit "" ("Sin atención asociada") selection; only clear if a selected ID disappeared.
+    if (!selectedEncounterId) return;
     const stillValid = activeEncounters.some((row) => {
       const s = row.provisional?.state ?? row.accepted?.state;
       return s?.encounterId === selectedEncounterId;
     });
-    if (!selectedEncounterId || !stillValid) {
+    if (!stillValid) {
       setSelectedEncounterId(latestEncounterId);
     }
   }, [activeEncounters, latestEncounterId, selectedEncounterId]);
@@ -221,7 +243,7 @@ export default function ClinicalPediatricDevelopmentPanel({
 
   async function handleSaveDevelopment(e: FormEvent) {
     e.preventDefault();
-    if (!writable || savingDev) return;
+    if (!writable || savingDev || devBusyRef.current) return;
     const check = validatePediatricDevelopmentDraft({
       ageMonthsText,
       regressionDetected,
@@ -231,6 +253,7 @@ export default function ClinicalPediatricDevelopmentPanel({
       setDevError(check.error);
       return;
     }
+    devBusyRef.current = true;
     setSavingDev(true);
     setDevError(null);
     try {
@@ -246,14 +269,20 @@ export default function ClinicalPediatricDevelopmentPanel({
         regressionDetected,
         regressionNotes: regressionDetected ? regressionNotes.trim() || null : null,
         summaryNotes: summaryNotes.trim() || null,
+        milestonesAchievedCodes,
+        milestonesPendingCodes,
+        executiveFunctionNotes,
       });
-      setGrossMotor("expected");
-      setFineMotor("expected");
-      setLanguageHearing("expected");
-      setSocialAdaptive("expected");
+      setGrossMotor("not_evaluated");
+      setFineMotor("not_evaluated");
+      setLanguageHearing("not_evaluated");
+      setSocialAdaptive("not_evaluated");
       setRegressionDetected(false);
       setRegressionNotes("");
       setSummaryNotes("");
+      setMilestonesAchievedCodes([]);
+      setMilestonesPendingCodes([]);
+      setExecutiveFunctionNotes(null);
       setDevModalOpen(false);
       await loadAll();
     } catch (err: unknown) {
@@ -261,18 +290,49 @@ export default function ClinicalPediatricDevelopmentPanel({
         setDevError(clinicalErrorMessage(err));
       }
     } finally {
+      devBusyRef.current = false;
       setSavingDev(false);
     }
   }
 
   async function handleSaveScreening(e: FormEvent) {
     e.preventDefault();
-    if (!writable || savingScr) return;
+    if (!writable || savingScr || scrBusyRef.current) return;
     const check = validatePediatricScreeningDraft({ instrumentCode, rawScoreText });
     if (!check.ok) {
       setScrError(check.error);
       return;
     }
+    const parseOptAsq = (raw: string, label: string): { ok: true; value: number | null } | { ok: false; error: string } => {
+      const t = raw.trim();
+      if (!t) return { ok: true, value: null };
+      if (!/^\d+$/.test(t)) return { ok: false, error: `Puntaje ASQ-3 inválido en ${label} (entero 0–60).` };
+      const n = Number(t);
+      if (!Number.isInteger(n) || n < 0 || n > 60) {
+        return { ok: false, error: `Puntaje ASQ-3 fuera de rango en ${label} (0–60).` };
+      }
+      return { ok: true, value: n };
+    };
+    const asqResults =
+      instrumentCode === "asq3"
+        ? {
+            communication: parseOptAsq(asq3Scores.communication, "Comunicación"),
+            grossMotor: parseOptAsq(asq3Scores.grossMotor, "Motor grueso"),
+            fineMotor: parseOptAsq(asq3Scores.fineMotor, "Motor fino"),
+            problemSolving: parseOptAsq(asq3Scores.problemSolving, "Resolución de problemas"),
+            personalSocial: parseOptAsq(asq3Scores.personalSocial, "Personal-social"),
+          }
+        : null;
+    if (asqResults) {
+      const invalid = Object.values(asqResults).find((r) => !r.ok);
+      if (invalid && !invalid.ok) {
+        setScrError(invalid.error);
+        return;
+      }
+    }
+    const asqVal = (key: keyof NonNullable<typeof asqResults>) =>
+      asqResults && asqResults[key].ok ? asqResults[key].value : null;
+    scrBusyRef.current = true;
     setSavingScr(true);
     setScrError(null);
     try {
@@ -283,11 +343,20 @@ export default function ClinicalPediatricDevelopmentPanel({
         screenedAt: new Date().toISOString(),
         rawScore: check.rawScore,
         riskBand,
+        selfHarmIdeationPositive:
+          instrumentCode === "phq9a" || instrumentCode === "epds" ? selfHarmIdeationPositive : null,
+        asq3CommunicationScore: asqVal("communication"),
+        asq3GrossMotorScore: asqVal("grossMotor"),
+        asq3FineMotorScore: asqVal("fineMotor"),
+        asq3ProblemSolvingScore: asqVal("problemSolving"),
+        asq3PersonalSocialScore: asqVal("personalSocial"),
         domainSummary: domainSummary.trim() || null,
         followUpNote: followUpNote.trim() || null,
       });
       setRawScoreText("");
       setRiskBand("low");
+      setSelfHarmIdeationPositive(null);
+      setAsq3Scores({ communication: "", grossMotor: "", fineMotor: "", problemSolving: "", personalSocial: "" });
       setDomainSummary("");
       setFollowUpNote("");
       setScrModalOpen(false);
@@ -297,6 +366,7 @@ export default function ClinicalPediatricDevelopmentPanel({
         setScrError(clinicalErrorMessage(err));
       }
     } finally {
+      scrBusyRef.current = false;
       setSavingScr(false);
     }
   }
@@ -444,6 +514,18 @@ export default function ClinicalPediatricDevelopmentPanel({
             setDevError(null);
             setDevModalOpen(true);
           }}
+          onInsertStructured={({ summary, milestonesAchievedCodes: ach, milestonesPendingCodes: pend, executiveFunctionNotes: exec }) => {
+            setSummaryNotes((prev) =>
+              (prev.trim() ? `${prev.trim()} ${summary}` : summary).slice(0, 2000),
+            );
+            setMilestonesAchievedCodes((prev) => Array.from(new Set([...prev, ...ach])));
+            setMilestonesPendingCodes((prev) => Array.from(new Set([...prev, ...pend])));
+            setExecutiveFunctionNotes((prev) =>
+              exec ? (prev?.trim() ? `${prev.trim()} ${exec}` : exec).slice(0, 1000) : prev,
+            );
+            setDevError(null);
+            setDevModalOpen(true);
+          }}
         />
       )}
 
@@ -511,6 +593,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                               )}
                               {item.regressionNotes && <p className="small">{item.regressionNotes}</p>}
                               {item.summaryNotes && <p className="small muted">{item.summaryNotes}</p>}
+                              <DevelopmentStructuredDetails item={item} />
                             </div>
                           ) : (
                             <span className="muted">—</span>
@@ -599,14 +682,11 @@ export default function ClinicalPediatricDevelopmentPanel({
                           </span>
                         </td>
                         <td data-label="Seguimiento">
-                          {item.domainSummary || item.followUpNote ? (
-                            <div className="pediatric-cell-stack">
-                              {item.domainSummary && <p className="small">{item.domainSummary}</p>}
-                              {item.followUpNote && <p className="small muted">{item.followUpNote}</p>}
-                            </div>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
+                          <div className="pediatric-cell-stack">
+                            <ScreeningStructuredDetails item={item} />
+                            {item.domainSummary && <p className="small">{item.domainSummary}</p>}
+                            {item.followUpNote && <p className="small muted">{item.followUpNote}</p>}
+                          </div>
                         </td>
                         {writable && (
                           <td data-label="Acciones">
@@ -731,7 +811,7 @@ export default function ClinicalPediatricDevelopmentPanel({
               </p>
             )}
           </fieldset>
-          <div className="form-actions">
+          <div className="dialog-actions">
             <button type="button" className="btn" disabled={savingDev} onClick={() => setDevModalOpen(false)}>
               Cancelar
             </button>
@@ -799,6 +879,15 @@ export default function ClinicalPediatricDevelopmentPanel({
                 </Select>
               </div>
             </div>
+            <ClinicalPediatricScreeningFields
+              instrumentCode={instrumentCode}
+              selfHarmIdeationPositive={selfHarmIdeationPositive}
+              asq3Scores={asq3Scores}
+              onChangeSelfHarm={setSelfHarmIdeationPositive}
+              onChangeAsq3={(field, next) =>
+                setAsq3Scores((prev) => ({ ...prev, [field]: next }))
+              }
+            />
             <div className="pediatric-form-grid">
               <div className="field">
                 <label htmlFor="ped-scr-summary">Resumen por dominio</label>
@@ -827,7 +916,7 @@ export default function ClinicalPediatricDevelopmentPanel({
               </p>
             )}
           </fieldset>
-          <div className="form-actions">
+          <div className="dialog-actions">
             <button type="button" className="btn" disabled={savingScr} onClick={() => setScrModalOpen(false)}>
               Cancelar
             </button>

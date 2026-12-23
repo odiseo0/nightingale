@@ -296,7 +296,7 @@ export function isProvisionalOverdueLocal(
     CarePlanState,
     "clinicalLifecycleStatus" | "provisionalDueDate" | "isProvisionalOverdue"
   >,
-  todayIso: string = new Date().toISOString().slice(0, 10),
+  todayIso: string,
 ): boolean {
   if (plan.clinicalLifecycleStatus !== "in_progress_provisional") return false;
   if (!plan.provisionalDueDate) return Boolean(plan.isProvisionalOverdue);

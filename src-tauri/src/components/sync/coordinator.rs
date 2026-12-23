@@ -456,7 +456,7 @@ impl SyncEngine<'_> {
             };
             // Resume a download first. Restart only after an explicit recovery
             // result (expired scope/capture). Recovery has a fixed retry count.
-            let mut rebuilt = recovery
+            let (mut rebuilt, mut after_snapshot_pending) = recovery
                 .rebuild_with_access(
                     credential,
                     scope,
@@ -468,7 +468,7 @@ impl SyncEngine<'_> {
                 .await?;
 
             if matches!(rebuilt, SnapshotOutcome::RecoveryRequired) {
-                rebuilt = recovery
+                let (outcome, pending) = recovery
                     .rebuild_with_access(
                         credential,
                         scope,
@@ -478,11 +478,16 @@ impl SyncEngine<'_> {
                         projector,
                     )
                     .await?;
+                rebuilt = outcome;
+                after_snapshot_pending = pending;
             }
 
-            if matches!(rebuilt, SnapshotOutcome::RecoveryRequired) {
-                return Ok(CycleOutcome::RecoveryRequired);
-            }
+            let cleanup_pending = match rebuilt {
+                SnapshotOutcome::Installed { cleanup_pending } => cleanup_pending,
+                SnapshotOutcome::RecoveryRequired => {
+                    return Ok(CycleOutcome::RecoveryRequired);
+                }
+            };
 
             phase(SyncPhase::Downloading)?;
 
@@ -495,6 +500,7 @@ impl SyncEngine<'_> {
                 // Resume may have only released an already installed capture.
                 // If its cursor expired, one new capture is still required.
                 phase(SyncPhase::Rebuilding)?;
+                after_snapshot_pending = false;
 
                 if matches!(
                     recovery
@@ -515,6 +521,10 @@ impl SyncEngine<'_> {
                 ) {
                     return Ok(CycleOutcome::RecoveryRequired);
                 }
+            }
+
+            if after_snapshot_pending {
+                recovery.complete_deferred_after_snapshot(scope, projector, cleanup_pending)?;
             }
         }
 

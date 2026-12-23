@@ -94,6 +94,11 @@ test("wrappers .table-scroll en Configuración y gráficos SVG cumplen accesibil
   for (const rel of [
     "src/features/scheduling/ScheduleSettingsPage.tsx",
     "src/features/services/ServicesPage.tsx",
+    "src/features/billing/ChargesTab.tsx",
+    "src/features/billing/ChargeDetailDrawer.tsx",
+    "src/features/billing/ReviewsTab.tsx",
+    "src/features/billing/RatesTab.tsx",
+    "src/features/billing/BillingGrantModal.tsx",
   ]) {
     const src = readFileSync(path.join(ROOT, rel), "utf8");
     const wrappers = src.match(/<div\b[^>]*className="table-scroll"[^>]*>/g) ?? [];
@@ -117,7 +122,9 @@ test("wrappers .table-scroll en Configuración y gráficos SVG cumplen accesibil
     const svgs = src.match(/<svg\b[\s\S]*?>/g) ?? [];
     assert.ok(svgs.length >= 1, `${rel} debe tener <svg> de gráfico`);
     for (const svg of svgs) {
-      assert.match(svg, /role="img"/, `${rel}: gráfico <svg> sin role="img"`);
+      const expectedRole =
+        rel.includes("ClinicalGrowthPanel.tsx") ? /role="group"/ : /role="img"/;
+      assert.match(svg, expectedRole, `${rel}: gráfico <svg> sin rol accesible esperado`);
       assert.match(svg, /aria-label=/, `${rel}: gráfico <svg> sin aria-label`);
     }
   }
@@ -170,7 +177,7 @@ test("todos los componentes clínicos TSX son menores a 1000 líneas", () => {
 test("App.css está modularizado bajo src/styles y corrige contención móvil e impresión clínica", () => {
   const entry = readFileSync(path.join(ROOT, "src/App.css"), "utf8");
   const imports = entry.match(/@import\s+["']\.\/styles\/[^"']+["']\s*;/g) ?? [];
-  assert.equal(imports.length, 17, "App.css debe importar los 17 módulos de estilo en orden");
+  assert.equal(imports.length, 18, "App.css debe importar los 18 módulos de estilo en orden");
 
   const fullCss = readAppCss();
   assert.match(fullCss, /\.chart-dental\s*\{[^}]*min-inline-size:\s*0/);

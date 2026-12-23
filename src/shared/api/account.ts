@@ -113,11 +113,23 @@ export const setMemberClinicalDocumentPermissions = (request: {
   expectedMembershipVersion: number;
   clinicalDocumentPermissions: ClinicalDocumentPermissions;
 }) => invoke<AccountMutationResult>("account_set_member_clinical_document_permissions", { request });
+export type BillingAccess = "none" | "granted";
+export interface BillingPermissions {
+  billingRead: BillingAccess;
+  billingCharges: BillingAccess;
+  billingReview: BillingAccess;
+}
+
 export const setMemberInventoryPermissions = (request: {
   userId: string;
   expectedMembershipVersion: number;
   inventoryPermissions: InventoryPermissions;
 }) => invoke<AccountMutationResult>("account_set_member_inventory_permissions", { request });
+export const setMemberBillingPermissions = (request: {
+  userId: string;
+  expectedMembershipVersion: number;
+  billingPermissions: BillingPermissions;
+}) => invoke<AccountMutationResult>("account_set_member_billing_permissions", { request });
 
 export interface AccountMember {
   userId: string;
@@ -138,6 +150,12 @@ export interface MemberClinicalPermissionsView {
 export interface MemberInventoryPermissionsView {
   userId: string;
   inventoryPermissions: InventoryPermissions;
+  membershipVersion: number;
+}
+
+export interface MemberBillingPermissionsView {
+  userId: string;
+  billingPermissions: BillingPermissions;
   membershipVersion: number;
 }
 
@@ -185,6 +203,11 @@ export const getMemberClinicalPermissions = (userId: string) =>
 
 export const getMemberInventoryPermissions = (userId: string) =>
   invoke<MemberInventoryPermissionsView>("account_get_member_inventory_permissions", {
+    request: { userId },
+  });
+
+export const getMemberBillingPermissions = (userId: string) =>
+  invoke<MemberBillingPermissionsView>("account_get_member_billing_permissions", {
     request: { userId },
   });
 

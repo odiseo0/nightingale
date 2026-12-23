@@ -18,6 +18,7 @@ import {
   type ImmunizationState,
   type SourceType,
 } from "../../shared/api/clinical";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -101,7 +102,9 @@ export function ClinicalBackgroundEditorModal({
     .map((row) => ({ row, state: visibleClinical(row) }))
     .filter(
       (item): item is { row: EntityView<EncounterState>; state: EncounterState } =>
-        item.state !== null && item.state.recordStatus !== "entered-in-error",
+        item.state !== null &&
+        item.state.recordStatus !== "entered-in-error" &&
+        !item.state.isAdolescentConfidential,
     )
     .sort((a, b) => b.state.occurredAt.localeCompare(a.state.occurredAt));
 
@@ -143,7 +146,7 @@ export function ClinicalBackgroundEditorModal({
       setVaccineName("");
       setRecordKind("reported");
       setEncounterId("");
-      setKnownDate(new Date().toISOString().slice(0, 10));
+      setKnownDate(civilToday(zone));
       setSourceType("unknown");
       setProductName("");
       setDoseDescription("");
@@ -185,7 +188,11 @@ export function ClinicalBackgroundEditorModal({
         setError("Escribe la fecha conocida de la vacuna.");
         return;
       }
-      if (recordKind === "administered_here" && !encounterId) {
+      if (recordKind === "administered_here" && !isEditing && !encounterId) {
+        if (!canReadEncounters) {
+          setError("Sin permiso de lectura de atenciones para registrar como administrada aquí; elija «Declarada / tarjeta previa».");
+          return;
+        }
         setError("Selecciona la atención en la que se administró la vacuna.");
         return;
       }
@@ -243,7 +250,7 @@ export function ClinicalBackgroundEditorModal({
             cvxCode: cvxCode.trim() || null,
             manufacturer: manufacturer.trim() || null,
             expirationDate: expirationDate.trim() || null,
-            fundingSource: fundingSource || null,
+            fundingSource: fundingSource || "unknown",
             adverseEventNote: adverseEventNote.trim() || null,
             contraindicationNote: contraindicationNote.trim() || null,
           };
@@ -285,7 +292,7 @@ export function ClinicalBackgroundEditorModal({
             cvxCode: cvxCode.trim() || null,
             manufacturer: manufacturer.trim() || null,
             expirationDate: expirationDate.trim() || null,
-            fundingSource: fundingSource || null,
+            fundingSource: fundingSource || "unknown",
             adverseEventNote: adverseEventNote.trim() || null,
             contraindicationNote: contraindicationNote.trim() || null,
             capturedAtLocal: new Date().toISOString(),

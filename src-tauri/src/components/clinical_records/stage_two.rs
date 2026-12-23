@@ -218,7 +218,7 @@ impl ClinicalRecords<'_> {
                 "isAdolescentConfidential",
                 "correctionReason",
             ],
-            &["occurredAt", "reasonSourceType"],
+            &["occurredAt", "reasonSourceType", "encounterKind", "isAdolescentConfidential"],
         )?;
 
         if state == serde_json::to_value(&encounter).map_err(|_| ClinicalError::validation())? {
@@ -228,6 +228,22 @@ impl ClinicalRecords<'_> {
         encounter = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
         if !was_confidential && encounter.is_adolescent_confidential {
             self.require_confidential_owner_access()?;
+            // D58 / O5: block escalating false -> true locally when active non-confidential children exist
+            // (inspected directly in SQLite so unreadable sections never raise a spurious PERMISSION_DENIED).
+            let linked_children = super::adapters::outbound::linked_non_confidential_child_types(
+                self.connection,
+                &self.access.context,
+                id,
+            )?;
+            if !linked_children.is_empty() {
+                return Err(ClinicalError::new(
+                    "INVALID_STATE_TRANSITION",
+                    &format!(
+                        "no se puede marcar la atención como confidencial mientras tenga registros no confidenciales vinculados ({})",
+                        linked_children.join(", ")
+                    ),
+                ));
+            }
         } else if was_confidential || encounter.is_adolescent_confidential {
             self.require_owner_role()?;
         }
@@ -340,7 +356,7 @@ impl ClinicalRecords<'_> {
         }
 
         let (encounter_id, depends_on) =
-            self.resolve_encounter(input.encounter, &input.patient_id)?;
+            self.resolve_encounter(input.encounter, &input.patient_id, input.is_adolescent_confidential)?;
         let id = ids.new_id().to_string();
         let note = Note {
             note_id: id.clone(),
@@ -384,7 +400,7 @@ impl ClinicalRecords<'_> {
             &mut state,
             &patch,
             &["body", "capturedAtLocal", "isAdolescentConfidential", "correctionReason"],
-            &["body"],
+            &["body", "isAdolescentConfidential"],
         )?;
 
         if state == serde_json::to_value(&note).map_err(|_| ClinicalError::validation())? {
@@ -396,6 +412,16 @@ impl ClinicalRecords<'_> {
             self.require_confidential_owner_access()?;
         } else if was_confidential || note.is_adolescent_confidential {
             self.require_owner_role()?;
+        }
+        // D58/O5: block de-escalation true -> false while linked to a confidential encounter.
+        if was_confidential
+            && !note.is_adolescent_confidential
+            && self.is_encounter_confidential(note.encounter_id.as_deref())
+        {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "no se puede quitar la confidencialidad mientras esté vinculada a una atención confidencial",
+            ));
         }
         validate_present_text(Some(&note.body))?;
 
@@ -467,7 +493,7 @@ impl ClinicalRecords<'_> {
             .unwrap_or_else(|| DateTime::<Utc>::from(clock.now()).to_rfc3339());
         validate_instant(&captured_at_local)?;
         let (encounter_id, depends_on) =
-            self.resolve_encounter(input.encounter, &input.patient_id)?;
+            self.resolve_encounter(input.encounter, &input.patient_id, false)?;
         let id = ids.new_id().to_string();
         let antecedent = Antecedent {
             antecedent_id: id.clone(),
@@ -615,10 +641,55 @@ impl ClinicalRecords<'_> {
         )
     }
 
+    pub(super) fn is_encounter_confidential(&self, encounter_id: Option<&str>) -> bool {
+        let Some(eid) = encounter_id else {
+            return false;
+        };
+        let Ok(view) = self.read(Section::Encounters, eid) else {
+            return false;
+        };
+        view.visible()
+            .and_then(|v| v.get("isAdolescentConfidential"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
+    pub(super) fn validate_linked_encounter(
+        &self,
+        patient_id: &str,
+        encounter_id: Option<&str>,
+        allow_confidential: bool,
+    ) -> Result<Vec<OperationId>> {
+        let Some(eid) = encounter_id else {
+            return Ok(vec![]);
+        };
+        let view = self.read(Section::Encounters, eid)?;
+        let encounter: Encounter = serde_json::from_value(
+            view.visible()
+                .cloned()
+                .ok_or_else(ClinicalError::validation)?,
+        )
+        .map_err(|_| ClinicalError::validation())?;
+        if encounter.patient_id != patient_id || encounter.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::validation());
+        }
+        if encounter.is_adolescent_confidential && !allow_confidential {
+            return Err(ClinicalError::new(
+                "VALIDATION_ERROR",
+                "no se puede vincular un registro no confidencial a una atención confidencial",
+            ));
+        }
+        Ok(self
+            .provisional_dependency_for_section(Section::Encounters, Some(eid))?
+            .into_iter()
+            .collect())
+    }
+
     fn resolve_encounter(
         &self,
         link: Option<EncounterLink>,
         patient_id: &str,
+        allow_confidential: bool,
     ) -> Result<(Option<String>, Vec<OperationId>)> {
         let Some(link) = link else {
             return Ok((None, vec![]));
@@ -632,6 +703,9 @@ impl ClinicalRecords<'_> {
         .map_err(|_| ClinicalError::validation())?;
 
         if encounter.patient_id != patient_id || encounter.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::validation());
+        }
+        if encounter.is_adolescent_confidential && !allow_confidential {
             return Err(ClinicalError::validation());
         }
 
@@ -831,7 +905,7 @@ impl ClinicalRecords<'_> {
         }
 
         let (encounter_id, depends_on) =
-            self.resolve_encounter(input.encounter, &input.patient_id)?;
+            self.resolve_encounter(input.encounter, &input.patient_id, false)?;
         let (birth_date, patient_version) = self.measurement_patient(&input.patient_id)?;
         let age_as_of = DateTime::parse_from_rfc3339(&measured_at)
             .map_err(|_| ClinicalError::validation())?
@@ -984,7 +1058,18 @@ impl ClinicalRecords<'_> {
             .collect::<Result<Vec<_>>>()?;
 
         items.retain(|item| item.kind == kind && item.record_status == RecordStatus::Valid);
-        items.sort_by(|a, b| a.measured_at.cmp(&b.measured_at));
+        // AUD-13: sort by parsed RFC3339 instant instead of lexicographic string order.
+        items.sort_by(|a, b| {
+            let ta = DateTime::parse_from_rfc3339(&a.measured_at)
+                .ok()
+                .map(|dt| dt.with_timezone(&Utc));
+            let tb = DateTime::parse_from_rfc3339(&b.measured_at)
+                .ok()
+                .map(|dt| dt.with_timezone(&Utc));
+            ta.cmp(&tb)
+                .then_with(|| a.measured_at.cmp(&b.measured_at))
+                .then_with(|| a.measurement_id.cmp(&b.measurement_id))
+        });
 
         Ok(items)
     }
@@ -1011,9 +1096,18 @@ impl ClinicalRecords<'_> {
                 .unwrap()
                 .to_owned();
 
+            let is_newer = |current: &Measurement| {
+                let tc = DateTime::parse_from_rfc3339(&current.measured_at)
+                    .ok()
+                    .map(|dt| dt.with_timezone(&Utc));
+                let ti = DateTime::parse_from_rfc3339(&item.measured_at)
+                    .ok()
+                    .map(|dt| dt.with_timezone(&Utc));
+                tc < ti || (tc == ti && current.measured_at < item.measured_at)
+            };
             if latest
                 .get(&key)
-                .is_none_or(|current: &Measurement| current.measured_at < item.measured_at)
+                .is_none_or(is_newer)
             {
                 latest.insert(key, item);
             }
@@ -1055,7 +1149,7 @@ impl ClinicalRecords<'_> {
             .unwrap_or_else(|| DateTime::<Utc>::from(clock.now()).to_rfc3339());
         validate_instant(&captured_at_local)?;
         let (encounter_id, depends_on) =
-            self.resolve_encounter(input.encounter, &input.patient_id)?;
+            self.resolve_encounter(input.encounter, &input.patient_id, false)?;
         let id = ids.new_id().to_string();
         let immunization = Immunization {
             immunization_id: id.clone(),
@@ -1139,6 +1233,7 @@ impl ClinicalRecords<'_> {
                 "occurrenceDate",
                 "recordKind",
                 "sourceType",
+                "fundingSource",
                 "capturedAtLocal",
             ],
         )?;
@@ -1379,6 +1474,84 @@ impl ClinicalRecords<'_> {
                     version: row.version,
                     record_status: row.status.as_str().into(),
                 });
+            }
+        }
+
+        // AUD-46: include local pediatric physical exams, adolescent assessments,
+        // development assessments, and screenings in integrated clinical history.
+        if (sources.is_none() || sources.is_some_and(|s| s.contains(&Section::Encounters)))
+            && self.access.status == crate::components::identity::domain::AccessStatus::Active
+            && self.access.clinical_level(Section::Encounters.permission())
+                != crate::components::identity::domain::ClinicalLevel::None
+        {
+            if let Ok(rows) = self.list_pediatric_physical_exams(patient_id, true) {
+                for view in rows {
+                    if let Some(s) = view.visible() {
+                        items.push(HistoryReference {
+                            entity_type: "pediatric_physical_exam".into(),
+                            entity_id: s["examId"].as_str().unwrap_or_default().into(),
+                            patient_id: patient_id.into(),
+                            source_section: "encounters".into(),
+                            occurred_at: s["examinedAt"].as_str().map(str::to_owned),
+                            date_precision: Some("minute".into()),
+                            version: s["version"].as_i64().unwrap_or(1),
+                            record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),
+                        });
+                    }
+                }
+            }
+            if let Ok(rows) = self.list_pediatric_adolescent_assessments(patient_id, true) {
+                for view in rows {
+                    if let Some(s) = view.visible() {
+                        if s["isConfidential"].as_bool() == Some(true)
+                            && self.require_owner_role().is_err()
+                        {
+                            continue;
+                        }
+                        items.push(HistoryReference {
+                            entity_type: "pediatric_adolescent_assessment".into(),
+                            entity_id: s["assessmentId"].as_str().unwrap_or_default().into(),
+                            patient_id: patient_id.into(),
+                            source_section: "encounters".into(),
+                            occurred_at: s["assessedAt"].as_str().map(str::to_owned),
+                            date_precision: Some("minute".into()),
+                            version: s["version"].as_i64().unwrap_or(1),
+                            record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),
+                        });
+                    }
+                }
+            }
+            if let Ok(rows) = self.list_pediatric_development(patient_id, true) {
+                for view in rows {
+                    if let Some(s) = view.visible() {
+                        items.push(HistoryReference {
+                            entity_type: "pediatric_development_assessment".into(),
+                            entity_id: s["assessmentId"].as_str().unwrap_or_default().into(),
+                            patient_id: patient_id.into(),
+                            source_section: "encounters".into(),
+                            occurred_at: s["assessedAt"].as_str().map(str::to_owned),
+                            date_precision: Some("minute".into()),
+                            version: s["version"].as_i64().unwrap_or(1),
+                            record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),
+                        });
+                    }
+                }
+            }
+            if let Ok(rows) = self.list_pediatric_screenings(patient_id, true) {
+                for view in rows {
+                    if let Some(s) = view.visible() {
+                        items.push(HistoryReference {
+                            entity_type: "pediatric_screening".into(),
+                            entity_id: s["screeningId"].as_str().unwrap_or_default().into(),
+                            patient_id: patient_id.into(),
+                            source_section: "encounters".into(),
+                            occurred_at: s["screenedAt"].as_str().map(str::to_owned),
+                            date_precision: Some("minute".into()),
+                            version: s["version"].as_i64().unwrap_or(1),
+                            record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),
+                        });
+                    }
+                }
             }
         }
 

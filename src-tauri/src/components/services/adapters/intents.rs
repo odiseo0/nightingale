@@ -13,7 +13,7 @@ pub(super) struct Intent {
 }
 
 pub(super) fn load(c: &Connection, s: &OperationContext) -> Result<Vec<Intent>> {
-    let mut q = c.prepare("SELECT operation_id,entity_type,professional_id,service_id,action,expected_version,draft,created_at FROM service_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_offer',professional_id,service_id,action,expected_version,draft,created_at FROM service_offer_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_price',professional_id,service_id,action,expected_version,draft,created_at FROM service_price_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY created_at,operation_id").map_err(storage_error)?;
+    let mut q = c.prepare("SELECT operation_id,entity_type,professional_id,service_id,action,expected_version,draft,created_at FROM service_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_offer',professional_id,service_id,action,expected_version,draft,created_at FROM service_offer_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_price',professional_id,service_id,action,expected_version,draft,created_at FROM service_price_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 UNION ALL SELECT operation_id,'service_offer_price',professional_id,service_id,action,expected_version,draft,created_at FROM service_offer_price_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY created_at,operation_id").map_err(storage_error)?;
     let rows = q
         .query_map(
             params![
@@ -114,6 +114,13 @@ fn projected_version(c: &Connection, s: &OperationContext, intent: &Intent) -> R
                     && v.professional_id == intent.professional
             })
             .map(|v| v.version),
+        "service_offer_price" => read_offer_prices(c, s)?
+            .iter()
+            .find(|v| {
+                Some(v.service_id.as_str()) == intent.service.as_deref()
+                    && v.professional_id == intent.professional
+            })
+            .map(|v| v.version),
         "service_offer" => read_offers(c, s)?
             .iter()
             .find(|v| {
@@ -149,15 +156,27 @@ pub(super) fn resolve(c: &Connection, access: &AccountAccess) -> Result<()> {
             .and_then(|r| r.get("entityVersion"))
             .and_then(Value::as_i64)
             .filter(|v| *v > 0);
-        if let (Some(receipt), Some(projected)) = (accepted, projected_version(c, s, &intent)?)
-            && projected >= receipt
-        {
+        let projected = projected_version(c, s, &intent)?;
+        let op_id = OperationId::try_from(intent.operation_id.clone())?;
+        let resolved =
+            if intent.kind == "service_offer_price" && intent.action == "RemoveServiceOfferPrice" {
+                use crate::components::sync::{
+                    adapters::control::SqliteSyncControlStore, application::InboxStore,
+                };
+                projected.is_none()
+                    || SqliteSyncControlStore.contains_group(c, s, &op_id, &op_id)?
+            } else {
+                accepted.is_some() && projected.is_some() && projected >= accepted
+            };
+        if resolved {
             // Retire only the component's confirmed provisional row. The immutable
             // operation and receipt remain owned by sync, including failed intents.
             let sql = if intent.kind == "service_offer" {
                 "DELETE FROM service_offer_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4"
             } else if intent.kind == "service_price" {
                 "DELETE FROM service_price_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4"
+            } else if intent.kind == "service_offer_price" {
+                "DELETE FROM service_offer_price_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4"
             } else {
                 "DELETE FROM service_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4"
             };
@@ -201,6 +220,18 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
             .into_iter()
             .map(|v| (v.service_id.clone(), row(Some(v))))
             .collect();
+    let mut offer_prices: BTreeMap<
+        (String, String),
+        CatalogRow<ServiceOfferPriceView, ServiceOfferPriceDraft>,
+    > = read_offer_prices(c, s)?
+        .into_iter()
+        .map(|v| {
+            (
+                (v.professional_id.clone(), v.service_id.clone()),
+                row(Some(v)),
+            )
+        })
+        .collect();
     let mut offers: BTreeMap<(String, String), CatalogRow<ServiceOfferView, ServiceOfferDraft>> =
         read_offers(c, s)?
             .into_iter()
@@ -237,6 +268,15 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
                 entry.is_provisional = true;
                 entry.local_changes.push(state);
             }
+            "service_offer_price" => {
+                let d: ServiceOfferPriceDraft = draft(intent.draft)?;
+                let entry = offer_prices
+                    .entry((d.professional_id.clone(), d.service_id.clone()))
+                    .or_insert_with(|| row(None));
+                entry.provisional = Some(d);
+                entry.is_provisional = true;
+                entry.local_changes.push(state);
+            }
             "service_offer" => {
                 let d: ServiceOfferDraft = draft(intent.draft)?;
                 let entry = offers
@@ -266,6 +306,7 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
     Ok(CatalogScreen {
         services: services.into_values().collect(),
         prices: prices.into_values().collect(),
+        offer_prices: offer_prices.into_values().collect(),
         offers: offers.into_values().collect(),
         professionals: professionals.into_values().collect(),
         can_manage: access.role == crate::components::identity::domain::AccessRole::Owner
@@ -281,6 +322,12 @@ pub(super) fn screen(c: &Connection, access: &AccountAccess) -> Result<CatalogSc
             .iter()
             .all(|action| access.allows_offline(action)),
         can_manage_prices: access.role == crate::components::identity::domain::AccessRole::Owner
-            && access.allows_offline("SetServicePrice"),
+            && [
+                "SetServicePrice",
+                "SetServiceOfferPrice",
+                "RemoveServiceOfferPrice",
+            ]
+            .iter()
+            .all(|action| access.allows_offline(action)),
     })
 }

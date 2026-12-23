@@ -14,7 +14,8 @@ import {
   type MeasurementState,
   type SectionReviewView,
 } from "../../shared/api/clinical";
-import { partitionCarePlans } from "./care-helpers";
+import { civilToday } from "../appointments/presentation";
+import { parseEncounterIndications, partitionCarePlans } from "./care-helpers";
 import ClinicalFollowUpSuggestionsPanel from "./ClinicalFollowUpSuggestionsPanel";
 import { ageDaysOn, findPediatricEncounters, wellChildAgeStage } from "./pediatric-helpers";
 import {
@@ -26,7 +27,6 @@ import {
   CONDITION_VERIFICATION_STATUS_LABELS,
   formatClinicalAge,
   formatClinicalKnownDate,
-  localTodayIso,
   SEX_AT_BIRTH_LABELS,
   SOURCE_TYPE_LABELS,
   type ChartSectionId,
@@ -116,7 +116,7 @@ export default function ClinicalOverviewPanel({
 
   const activeConditions = canConditions ? activeConditionsOf(conditions) : [];
   const activeAllergies = canAllergies ? activeAllergiesOf(allergies) : [];
-  const todayIso = localTodayIso();
+  const todayIso = civilToday(zone);
   const effectiveBirthDate = profile?.birthDate ?? birthDate ?? null;
   const ageDays = ageDaysOn(effectiveBirthDate, todayIso);
   const vpcdStage = wellChildAgeStage(ageDays);
@@ -124,13 +124,19 @@ export default function ClinicalOverviewPanel({
     ? immunizations.filter((row) => visibleClinical(row)?.recordStatus !== "entered-in-error").length
     : 0;
   const latestWeightItem = canMeasurements
-    ? measurementsSummary.find((m) => m.kind === "weight") ?? null
+    ? measurementsSummary
+        .filter((m) => m.kind === "weight")
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0] ?? null
     : null;
   const latestStatureItem = canMeasurements
-    ? measurementsSummary.find((m) => m.kind === "length" || m.kind === "height") ?? null
+    ? measurementsSummary
+        .filter((m) => m.kind === "length" || m.kind === "height")
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0] ?? null
     : null;
   const latestHeadItem = canMeasurements
-    ? measurementsSummary.find((m) => m.kind === "head_circumference") ?? null
+    ? measurementsSummary
+        .filter((m) => m.kind === "head_circumference")
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0] ?? null
     : null;
   const pediatricVisits = canEncounters ? findPediatricEncounters(encounters) : [];
   const hasAnyPediatricDataRead =
@@ -150,11 +156,14 @@ export default function ClinicalOverviewPanel({
     : null;
 
   const latestEncounter = latestEncounterRow?.state ?? null;
+  const parsedIndications = latestEncounter
+    ? parseEncounterIndications(latestEncounter.indications).generalIndications
+    : "";
   const highlights = latestEncounter
     ? (
         [
           ["Valoración", latestEncounter.assessment],
-          ["Indicaciones", latestEncounter.indications],
+          ["Indicaciones", parsedIndications || null],
           ["Hallazgos", latestEncounter.findings],
           ["Motivo", latestEncounter.reason],
         ] as [string, string | null][]

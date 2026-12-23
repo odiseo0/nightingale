@@ -6,17 +6,16 @@ import Select from "../../components/primitives/Select";
 import { getBookingContext, type AppointmentState, type EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
   createEncounter,
-  createNote,
   updateEncounter,
-  updateNote,
   visibleClinical,
   type AllergyState,
+  type EncounterKind,
   type EncounterState,
   type EntityView,
-  type NoteState,
   type SourceType,
 } from "../../shared/api/clinical";
 import { parseEncounterIndications, serializeEncounterIndications } from "./care-helpers";
+import ClinicalEncounterPediatricFields from "./ClinicalEncounterPediatricFields";
 import { clinicalErrorMessage } from "./presentation";
 import {
   activeAllergiesOf,
@@ -27,304 +26,11 @@ import {
 import {
   buildCorrectionDiff,
   eligibleAppointmentsForEncounter,
-  encounterLinkFromRow,
   fromLocalDateTimeInput,
   toLocalDateTimeInput,
 } from "./visit-helpers";
 
-interface NoteModalProps {
-  open: boolean;
-  patientId: string;
-  patientName?: string;
-  identityLine?: string;
-  zone: string;
-  canReadEncounters: boolean;
-  canMarkConfidential?: boolean;
-  encounters: EntityView<EncounterState>[];
-  editingRow: EntityView<NoteState> | null;
-  onClose: () => void;
-  onSaved: (savedId?: string) => Promise<void>;
-}
-
-/** Modal de registro y corrección de notas clínicas. */
-export function ClinicalNoteModal({
-  open,
-  patientId,
-  zone,
-  canReadEncounters,
-  canMarkConfidential = false,
-  encounters,
-  editingRow,
-  onClose,
-  onSaved,
-}: NoteModalProps) {
-  const current = editingRow ? visibleClinical(editingRow) : null;
-  const isEditing = Boolean(current);
-  const editingNoteId = current?.noteId ?? null;
-  const currentRef = useRef(current);
-  currentRef.current = current;
-
-  const [encounterId, setEncounterId] = useState("");
-  const [body, setBody] = useState("");
-  const [isAdolescentConfidential, setIsAdolescentConfidential] = useState(false);
-  const [correctionReason, setCorrectionReason] = useState("");
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const busyRef = useRef(false);
-  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const validEncounters = useMemo(
-    () =>
-      encounters
-        .map((row) => ({ row, state: visibleClinical(row) }))
-        .filter(
-          (item): item is { row: EntityView<EncounterState>; state: EncounterState } =>
-            item.state !== null && item.state.recordStatus !== "entered-in-error",
-        )
-        .sort((a, b) => b.state.occurredAt.localeCompare(a.state.occurredAt)),
-    [encounters],
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setConfirmDiscard(false);
-    const item = currentRef.current;
-    if (item) {
-      setEncounterId(item.encounterId ?? "");
-      setBody(item.body);
-      setIsAdolescentConfidential(Boolean(item.isAdolescentConfidential));
-      setCorrectionReason("");
-    } else {
-      setEncounterId("");
-      setBody("");
-      setIsAdolescentConfidential(false);
-      setCorrectionReason("");
-    }
-  }, [open, editingNoteId]);
-
-  const noteDirty =
-    open &&
-    (isEditing && current
-      ? body !== current.body ||
-        isAdolescentConfidential !== Boolean(current.isAdolescentConfidential) ||
-        correctionReason.trim() !== ""
-      : encounterId !== "" || body !== "" || isAdolescentConfidential);
-
-  function requestNoteClose() {
-    if (saving) return;
-    if (noteDirty && !confirmDiscard) {
-      setConfirmDiscard(true);
-      return;
-    }
-    setConfirmDiscard(false);
-    onClose();
-  }
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (busyRef.current) return;
-
-    const cleanBody = body.trim();
-    if (!cleanBody) {
-      setError("Escribe el contenido de la nota.");
-      return;
-    }
-
-    if (isEditing && current && editingRow) {
-      const cleanReason = correctionReason.trim();
-      if (!cleanReason) {
-        setError("Escribe el motivo de la corrección.");
-        return;
-      }
-      const diff = buildCorrectionDiff(
-        {
-          body: current.body,
-          isAdolescentConfidential: current.isAdolescentConfidential ? "true" : "false",
-        },
-        {
-          body: cleanBody,
-          isAdolescentConfidential: isAdolescentConfidential ? "true" : "false",
-        },
-        [
-          { key: "body", label: "Nota clínica" },
-          { key: "isAdolescentConfidential", label: "Confidencial LOPNNA" },
-        ],
-      );
-      if (diff.length === 0) {
-        setError("Cambia al menos un dato del registro antes de continuar.");
-        return;
-      }
-      const base = baseOfClinical(editingRow);
-      if (!base) {
-        setError("No se encontró la versión base de la nota.");
-        return;
-      }
-
-      busyRef.current = true;
-      setSaving(true);
-      setError(null);
-      try {
-        const patch: Record<string, unknown> = {
-          body: cleanBody,
-          correctionReason: cleanReason,
-        };
-        if (isAdolescentConfidential !== Boolean(current.isAdolescentConfidential)) {
-          patch.isAdolescentConfidential = isAdolescentConfidential;
-        }
-        await updateNote(current.noteId, base, patch);
-        onClose();
-        await onSaved(current.noteId);
-      } catch (err: unknown) {
-        setError(clinicalErrorMessage(err));
-      } finally {
-        busyRef.current = false;
-        setSaving(false);
-      }
-      return;
-    }
-
-    busyRef.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      const matched = encounterId
-        ? validEncounters.find((item) => item.state.encounterId === encounterId)?.row
-        : undefined;
-      await createNote({
-        patientId,
-        body: cleanBody,
-        encounter: encounterLinkFromRow(matched),
-        capturedAtLocal: new Date().toISOString(),
-        ...(canMarkConfidential && isAdolescentConfidential
-          ? { isAdolescentConfidential: true }
-          : {}),
-      });
-      onClose();
-      await onSaved();
-    } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
-    } finally {
-      busyRef.current = false;
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={requestNoteClose}
-      maxWidth={540}
-      title={isEditing ? "Corregir nota clínica" : "Nueva nota clínica"}
-      initialFocusRef={bodyTextareaRef}
-    >
-      <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        {!isEditing && canReadEncounters && validEncounters.length > 0 && (
-          <label className="field">
-            <span>
-              Atención vinculada <small>(opcional)</small>
-            </span>
-            <Select
-              value={encounterId}
-              onChange={(e) => setEncounterId(e.target.value)}
-              placeholder="Sin vincular"
-              options={validEncounters.map(({ state }) => ({
-                value: state.encounterId,
-                label: `${formatClinicalKnownDate(state.occurredAt, zone)} · ${state.reason || "Atención clínica"}`,
-              }))}
-            />
-          </label>
-        )}
-
-        <label className="field">
-          <span>Nota clínica</span>
-          <textarea
-            ref={bodyTextareaRef}
-            rows={5}
-            maxLength={4000}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder="Escribe la evolución, observación o seguimiento clínico"
-            required
-          />
-        </label>
-
-        {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
-          <div className="notice small" role="status">
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={isAdolescentConfidential}
-                disabled={!canMarkConfidential}
-                onChange={(e) => setIsAdolescentConfidential(e.target.checked)}
-              />
-              <span>
-                <Lock size={14} aria-hidden="true" /> Nota confidencial adolescente (LOPNNA) — visible solo para el titular
-              </span>
-            </label>
-          </div>
-        )}
-
-        {isEditing && (
-          <label className="field">
-            <span>Motivo de la corrección</span>
-            <input
-              type="text"
-              maxLength={240}
-              value={correctionReason}
-              onChange={(e) => setCorrectionReason(e.target.value)}
-              placeholder="Ej. Precisión del dato clínico"
-              required
-            />
-          </label>
-        )}
-
-        <p className="small muted">
-          Guardar confirma persistencia local, no aceptación remota.
-        </p>
-
-        {error && (
-          <p className="field-error small" role="alert">
-            {error}
-          </p>
-        )}
-
-        {confirmDiscard && (
-          <p className="notice small" role="status">
-            Hay cambios sin guardar. Presione "Descartar cambios" para cerrar o siga editando.
-          </p>
-        )}
-
-        <div className="form-actions">
-          {confirmDiscard && (
-            <button
-              type="button"
-              className="btn btn--danger"
-              onClick={() => {
-                setConfirmDiscard(false);
-                onClose();
-              }}
-            >
-              Descartar cambios
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn"
-            disabled={saving}
-            onClick={() => (confirmDiscard ? setConfirmDiscard(false) : requestNoteClose())}
-          >
-            {confirmDiscard ? "Seguir editando" : "Cancelar"}
-          </button>
-          <button type="submit" className="btn btn--primary" disabled={saving}>
-            {saving ? "Guardando…" : isEditing ? "Guardar corrección" : "Guardar nota"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
+export { ClinicalNoteModal, type NoteModalProps } from "./ClinicalNoteModal";
 
 interface EncounterModalProps {
   open: boolean;
@@ -334,6 +40,7 @@ interface EncounterModalProps {
   zone: string;
   canReadAllergies: boolean;
   canMarkConfidential?: boolean;
+  pediatricsModuleActive?: boolean;
   allergies: EntityView<AllergyState>[];
   appointments: AppointmentRow<AppointmentState>[];
   editingRow: EntityView<EncounterState> | null;
@@ -348,6 +55,7 @@ export function ClinicalEncounterModal({
   zone,
   canReadAllergies,
   canMarkConfidential = false,
+  pediatricsModuleActive = false,
   allergies,
   appointments,
   editingRow,
@@ -375,6 +83,12 @@ export function ClinicalEncounterModal({
   const [findings, setFindings] = useState("");
   const [assessment, setAssessment] = useState("");
   const [generalIndications, setGeneralIndications] = useState("");
+  const [encounterKind, setEncounterKind] = useState<"" | EncounterKind>("");
+  const [iceIdeas, setIceIdeas] = useState("");
+  const [iceConcerns, setIceConcerns] = useState("");
+  const [iceExpectations, setIceExpectations] = useState("");
+  const [whyNowNote, setWhyNowNote] = useState("");
+  const [socratesSummary, setSocratesSummary] = useState("");
   const [isAdolescentConfidential, setIsAdolescentConfidential] = useState(false);
   const [correctionReason, setCorrectionReason] = useState("");
   const [initialSnapshot, setInitialSnapshot] = useState("");
@@ -453,6 +167,12 @@ export function ClinicalEncounterModal({
       setFindings(item.findings ?? "");
       setAssessment(item.assessment ?? "");
       setGeneralIndications(parsed.generalIndications);
+      setEncounterKind(item.encounterKind ?? "");
+      setIceIdeas(item.iceIdeas ?? "");
+      setIceConcerns(item.iceConcerns ?? "");
+      setIceExpectations(item.iceExpectations ?? "");
+      setWhyNowNote(item.whyNowNote ?? "");
+      setSocratesSummary(item.socratesSummary ?? "");
       setIsAdolescentConfidential(Boolean(item.isAdolescentConfidential));
       setCorrectionReason("");
       setInitialSnapshot(
@@ -463,6 +183,12 @@ export function ClinicalEncounterModal({
           findings: item.findings ?? "",
           assessment: item.assessment ?? "",
           generalIndications: parsed.generalIndications,
+          encounterKind: item.encounterKind ?? "",
+          iceIdeas: item.iceIdeas ?? "",
+          iceConcerns: item.iceConcerns ?? "",
+          iceExpectations: item.iceExpectations ?? "",
+          whyNowNote: item.whyNowNote ?? "",
+          socratesSummary: item.socratesSummary ?? "",
           isAdolescentConfidential: Boolean(item.isAdolescentConfidential),
           occurredAtLocal: initOcc,
           endedAtLocal: initEnd,
@@ -482,6 +208,12 @@ export function ClinicalEncounterModal({
       setFindings("");
       setAssessment("");
       setGeneralIndications("");
+      setEncounterKind("");
+      setIceIdeas("");
+      setIceConcerns("");
+      setIceExpectations("");
+      setWhyNowNote("");
+      setSocratesSummary("");
       setIsAdolescentConfidential(false);
       setCorrectionReason("");
       setInitialSnapshot(
@@ -492,6 +224,12 @@ export function ClinicalEncounterModal({
           findings: "",
           assessment: "",
           generalIndications: "",
+          encounterKind: "",
+          iceIdeas: "",
+          iceConcerns: "",
+          iceExpectations: "",
+          whyNowNote: "",
+          socratesSummary: "",
           isAdolescentConfidential: false,
           occurredAtLocal: initOcc,
           endedAtLocal: "",
@@ -510,6 +248,12 @@ export function ClinicalEncounterModal({
       findings,
       assessment,
       generalIndications,
+      encounterKind,
+      iceIdeas,
+      iceConcerns,
+      iceExpectations,
+      whyNowNote,
+      socratesSummary,
       isAdolescentConfidential,
       occurredAtLocal,
       endedAtLocal,
@@ -578,6 +322,12 @@ export function ClinicalEncounterModal({
         findings: findings.trim(),
         assessment: assessment.trim(),
         generalIndications: cleanGeneralIndications,
+        encounterKind,
+        iceIdeas: iceIdeas.trim(),
+        iceConcerns: iceConcerns.trim(),
+        iceExpectations: iceExpectations.trim(),
+        whyNowNote: whyNowNote.trim(),
+        socratesSummary: socratesSummary.trim(),
         isAdolescentConfidential: isAdolescentConfidential ? "true" : "false",
       };
       const origMap: Record<string, string> = {
@@ -589,6 +339,12 @@ export function ClinicalEncounterModal({
         findings: current.findings ?? "",
         assessment: current.assessment ?? "",
         generalIndications: parsedOrig.generalIndications,
+        encounterKind: current.encounterKind ?? "",
+        iceIdeas: current.iceIdeas ?? "",
+        iceConcerns: current.iceConcerns ?? "",
+        iceExpectations: current.iceExpectations ?? "",
+        whyNowNote: current.whyNowNote ?? "",
+        socratesSummary: current.socratesSummary ?? "",
         isAdolescentConfidential: current.isAdolescentConfidential ? "true" : "false",
       };
       const diff = buildCorrectionDiff(origMap, nextMap, [
@@ -604,6 +360,12 @@ export function ClinicalEncounterModal({
         { key: "findings", label: "Hallazgos" },
         { key: "assessment", label: "Valoración" },
         { key: "generalIndications", label: "Indicaciones" },
+        { key: "encounterKind", label: "Tipo de atención" },
+        { key: "iceIdeas", label: "ICE — Ideas" },
+        { key: "iceConcerns", label: "ICE — Preocupaciones" },
+        { key: "iceExpectations", label: "ICE — Expectativas" },
+        { key: "whyNowNote", label: "¿Por qué hoy?" },
+        { key: "socratesSummary", label: "Resumen SOCRATES" },
         { key: "isAdolescentConfidential", label: "Confidencial LOPNNA" },
       ]);
       if (diff.length === 0) {
@@ -621,6 +383,8 @@ export function ClinicalEncounterModal({
         if (item.key === "generalIndications") continue;
         if (item.key === "isAdolescentConfidential") {
           patch.isAdolescentConfidential = isAdolescentConfidential;
+        } else if (item.key === "encounterKind") {
+          patch.encounterKind = nextMap.encounterKind || "general";
         } else {
           patch[item.key] = nextMap[item.key] || null;
         }
@@ -666,6 +430,12 @@ export function ClinicalEncounterModal({
         findings: findings.trim() || null,
         assessment: assessment.trim() || null,
         indications: generalIndications.trim() || null,
+        ...(encounterKind ? { encounterKind } : {}),
+        ...(iceIdeas.trim() ? { iceIdeas: iceIdeas.trim() } : {}),
+        ...(iceConcerns.trim() ? { iceConcerns: iceConcerns.trim() } : {}),
+        ...(iceExpectations.trim() ? { iceExpectations: iceExpectations.trim() } : {}),
+        ...(whyNowNote.trim() ? { whyNowNote: whyNowNote.trim() } : {}),
+        ...(socratesSummary.trim() ? { socratesSummary: socratesSummary.trim() } : {}),
         ...(canMarkConfidential && isAdolescentConfidential
           ? { isAdolescentConfidential: true }
           : {}),
@@ -683,9 +453,7 @@ export function ClinicalEncounterModal({
   return (
     <Modal
       open={open}
-      onClose={() => {
-        if (!saving) onClose();
-      }}
+      onClose={requestEncounterClose}
       maxWidth={680}
       title={isEditing ? "Corregir atención clínica" : "Registrar atención clínica"}
       initialFocusRef={reasonInputRef}
@@ -885,20 +653,30 @@ export function ClinicalEncounterModal({
           </label>
         </fieldset>
 
-        {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
-          <div className="notice small" role="status">
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={isAdolescentConfidential}
-                disabled={!canMarkConfidential}
-                onChange={(e) => setIsAdolescentConfidential(e.target.checked)}
-              />
-              <span>
-                <Lock size={14} aria-hidden="true" /> Nota confidencial adolescente (LOPNNA) — visible solo para el titular
-              </span>
-            </label>
-          </div>
+        {(pediatricsModuleActive ||
+          encounterKind === "well_child" ||
+          encounterKind === "morbidity" ||
+          Boolean(
+            iceIdeas.trim() ||
+              iceConcerns.trim() ||
+              iceExpectations.trim() ||
+              whyNowNote.trim() ||
+              socratesSummary.trim(),
+          )) && (
+          <ClinicalEncounterPediatricFields
+            encounterKind={encounterKind}
+            iceIdeas={iceIdeas}
+            iceConcerns={iceConcerns}
+            iceExpectations={iceExpectations}
+            whyNowNote={whyNowNote}
+            socratesSummary={socratesSummary}
+            onChangeKind={setEncounterKind}
+            onChangeIceIdeas={setIceIdeas}
+            onChangeIceConcerns={setIceConcerns}
+            onChangeIceExpectations={setIceExpectations}
+            onChangeWhyNowNote={setWhyNowNote}
+            onChangeSocratesSummary={setSocratesSummary}
+          />
         )}
 
         {isEditing && (
@@ -931,7 +709,7 @@ export function ClinicalEncounterModal({
           </p>
         )}
 
-        <div className="form-actions">
+        <div className="dialog-actions">
           {confirmDiscard && (
             <button
               type="button"

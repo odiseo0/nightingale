@@ -29,6 +29,7 @@ export default function ClinicalFollowUpSuggestionsPanel({
 
   useEffect(() => {
     let cancelled = false;
+    setSuggestions([]);
     void evaluateLocalClinicalFollowUpSuggestions(patientId)
       .then((res) => {
         if (!cancelled) {

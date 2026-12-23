@@ -279,9 +279,23 @@ pub(super) fn responsible_impact(
         let state = profile
             .visible()
             .ok_or_else(|| app::PatientsError::new("INTERNAL_ERROR", "ficha sin estado visible"))?;
+        let tz: Option<String> = c
+            .query_row(
+                "SELECT time_zone FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+                rusqlite::params![
+                    s.account_id.as_str(),
+                    s.user_id.as_str(),
+                    s.device_id.as_str()
+                ],
+                |row| row.get(0),
+            )
+            .ok();
+        let civil_day = jiff::Timestamp::from_second(at.timestamp())
+            .map(|ts| crate::shared_kernel::clock::civil_date_in_tz(ts, tz.as_deref()))
+            .unwrap_or_else(|_| at.date_naive());
         let minor = profile_data(state)
             .ok()
-            .is_some_and(|p| p.is_minor_on(at.date_naive()));
+            .is_some_and(|p| p.is_minor_on(civil_day));
         let needs_responsible = minor
             || state.identification_basis.as_deref() == Some("minor_without_document")
             || (state.phone_code.is_none() && state.phone.is_none());
@@ -382,7 +396,20 @@ pub(super) fn completion_support(
     let mut has_responsible_phone = false;
     let at = chrono::DateTime::from_timestamp_millis(now)
         .ok_or_else(|| app::PatientsError::new("VALIDATION_ERROR", "instante fuera de rango"))?;
-    let day = at.date_naive();
+    let tz: Option<String> = c
+        .query_row(
+            "SELECT time_zone FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            rusqlite::params![
+                s.account_id.as_str(),
+                s.user_id.as_str(),
+                s.device_id.as_str()
+            ],
+            |row| row.get(0),
+        )
+        .ok();
+    let day = jiff::Timestamp::from_second(at.timestamp())
+        .map(|ts| crate::shared_kernel::clock::civil_date_in_tz(ts, tz.as_deref()))
+        .unwrap_or_else(|_| at.date_naive());
 
     if profile.is_minor_on(day)
         || profile.identification_basis == Some(IdentificationBasis::MinorWithoutDocument)

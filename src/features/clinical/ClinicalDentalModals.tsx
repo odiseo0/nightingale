@@ -20,6 +20,7 @@ import {
   type EntityView,
   type OdontogramLayer,
 } from "../../shared/api/clinical";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -80,7 +81,7 @@ export function DentalFindingEditorModal({
 
   const validEncounters = encounters
     .map((r) => visibleClinical(r))
-    .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error");
+    .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error" && !e.isAdolescentConfidential);
 
   useEffect(() => {
     if (!open) return;
@@ -96,7 +97,7 @@ export function DentalFindingEditorModal({
       setLayer("active_finding");
       setFindingKind("caries");
       setSurface("");
-      setRecordedDate(new Date().toISOString().slice(0, 10));
+      setRecordedDate(civilToday(zone));
       setEncounterId("");
       setNote("");
     }
@@ -400,7 +401,7 @@ interface TreatmentModalProps {
 export function DentalTreatmentEditorModal({
   open,
   patientId,
-  zone,
+  zone = "UTC",
   findingId,
   toothFdi,
   editingRow,
@@ -429,7 +430,7 @@ export function DentalTreatmentEditorModal({
       setTreatmentStatus(forcePerform ? "performed" : current.treatmentStatus);
       setPerformedDate(
         current.performedDate ??
-          (forcePerform ? new Date().toISOString().slice(0, 10) : ""),
+          (forcePerform ? civilToday(zone) : ""),
       );
       setNote(current.note ?? "");
     } else {
@@ -445,7 +446,7 @@ export function DentalTreatmentEditorModal({
     if (busyRef.current) return;
 
     const trimmedDate = performedDate.trim();
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = civilToday(zone);
     if (treatmentStatus === "performed") {
       if (!trimmedDate || !isValidClinicalDate(trimmedDate) || trimmedDate > todayIso) {
         setError("Indique una fecha válida de realización (no futura).");

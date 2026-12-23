@@ -106,10 +106,11 @@ export function suggestPhysicalExamAgeStage(
 ): PhysicalExamAgeStage {
   const days = ageDaysOn(birthDate, asOfIso.slice(0, 10));
   if (days === null || days < 0) return "infant_2_24m";
-  if (days <= 60) return "newborn_0_2m";
-  if (days <= 730) return "infant_2_24m";
-  if (days <= 2190) return "preschool_2_5y";
+  if (days <= 27) return "newborn_0_2m";
+  if (days <= 729) return "infant_2_24m";
+  if (days <= 2189) return "preschool_2_5y";
   if (days <= 4382) return "school_6_11y";
+  if (days <= 6574) return "adolescent_12_18y";
   return "adolescent_12_18y";
 }
 
@@ -153,6 +154,7 @@ export default function ClinicalPediatricPhysicalExamPanel({
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<EntityView<PediatricPhysicalExamState> | null>(null);
+  const [viewingRow, setViewingRow] = useState<EntityView<PediatricPhysicalExamState> | null>(null);
   const [invalidateRow, setInvalidateRow] = useState<EntityView<PediatricPhysicalExamState> | null>(null);
   const [invalidateReason, setInvalidateReason] = useState("");
 
@@ -163,28 +165,37 @@ export default function ClinicalPediatricPhysicalExamPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busyRef = useRef(false);
+  const loadGenRef = useRef(0);
   const cancelInvalidateRef = useRef<HTMLButtonElement | null>(null);
 
   const loadExams = useCallback(async () => {
+    const gen = ++loadGenRef.current;
     setLoading(true);
     setError(null);
     try {
       const list = await listPediatricPhysicalExams(patientId, false);
+      if (gen !== loadGenRef.current) return;
       setRows(list);
     } catch (err: unknown) {
+      if (gen !== loadGenRef.current) return;
       setError(clinicalErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (gen === loadGenRef.current) setLoading(false);
     }
   }, [patientId]);
 
   useEffect(() => {
+    setRows([]);
     setModalOpen(false);
     setEditingRow(null);
+    setViewingRow(null);
     setInvalidateRow(null);
     setInvalidateReason("");
     setFormError(null);
     void loadExams();
+    return () => {
+      loadGenRef.current += 1;
+    };
   }, [patientId, loadExams]);
 
   const activeExamEncounterIds = useMemo(() => {
@@ -200,7 +211,12 @@ export default function ClinicalPediatricPhysicalExamPanel({
     () =>
       encounters
         .map((r) => visibleClinical(r))
-        .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error")
+        .filter(
+          (e): e is EncounterState =>
+            e !== null &&
+            e.recordStatus !== "entered-in-error" &&
+            !e.isAdolescentConfidential,
+        )
         .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
     [encounters],
   );
@@ -441,6 +457,15 @@ export default function ClinicalPediatricPhysicalExamPanel({
                       {examinedCount}/8 examinados
                       {abnormalCount > 0 ? ` · ${abnormalCount} anormal(es)` : ""}
                     </span>
+                    {!canWrite && (
+                      <button
+                        type="button"
+                        className="btn btn--subtle small-button"
+                        onClick={() => setViewingRow(row)}
+                      >
+                        Ver detalle
+                      </button>
+                    )}
                     {canWrite && (
                       <>
                         <button type="button" className="btn btn--subtle small-button" onClick={() => openEdit(row)}>
@@ -478,6 +503,52 @@ export default function ClinicalPediatricPhysicalExamPanel({
       )}
 
       <Modal
+        open={viewingRow !== null}
+        title="Detalle de examen físico pediátrico"
+        onClose={() => setViewingRow(null)}
+        maxWidth={680}
+      >
+        {viewingRow && (() => {
+          const st = visibleClinical(viewingRow);
+          if (!st) return null;
+          return (
+            <div className="fields">
+              <p className="small muted tabular-nums">
+                Fecha: {formatClinicalKnownDate(st.examinedAt, zone)}
+                {st.ageStage ? ` · ${AGE_STAGE_LABELS[st.ageStage]}` : ""}
+              </p>
+              <dl className="clinical-entry-fields">
+                {SYSTEM_FIELDS.map(({ key, label }) => {
+                  const statusVal = st[`${key}Status` as keyof PediatricPhysicalExamState] as SystemExamStatus;
+                  const noteVal = st[`${key}Note` as keyof PediatricPhysicalExamState] as string | null;
+                  return (
+                    <div key={key}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {SYSTEM_STATUS_LABELS[statusVal] ?? statusVal}
+                        {noteVal ? ` — ${noteVal}` : ""}
+                      </dd>
+                    </div>
+                  );
+                })}
+                <div><dt>Fontanela anterior</dt><dd>{FONTANELLE_LABELS[st.anteriorFontanelleStatus]}</dd></div>
+                <div><dt>Ortolani / Barlow</dt><dd>{ORTOLANI_LABELS[st.ortolaniBarlowStatus]}</dd></div>
+                <div><dt>Signos meníngeos</dt><dd>{MENINGEAL_LABELS[st.meningealSignsStatus]}</dd></div>
+                <div><dt>Reflejo búsqueda</dt><dd>{REFLEX_LABELS[st.reflexRootingStatus]}</dd></div>
+                <div><dt>Reflejo succión</dt><dd>{REFLEX_LABELS[st.reflexSuckingStatus]}</dd></div>
+                <div><dt>Reflejo Moro</dt><dd>{REFLEX_LABELS[st.reflexMoroStatus]}</dd></div>
+                <div><dt>Prensión palmar</dt><dd>{REFLEX_LABELS[st.reflexPalmarGraspStatus]}</dd></div>
+              </dl>
+              {st.summaryNotes && <p className="small"><strong>Notas:</strong> {st.summaryNotes}</p>}
+              <div className="dialog-actions">
+                <button type="button" className="btn" onClick={() => setViewingRow(null)}>Cerrar</button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <Modal
         open={modalOpen}
         onClose={() => {
           if (!saving) setModalOpen(false);
@@ -485,7 +556,7 @@ export default function ClinicalPediatricPhysicalExamPanel({
         title={editingRow ? "Corregir examen físico pediátrico" : "Nuevo examen físico pediátrico"}
         maxWidth={760}
       >
-        <form id={`${formId}-exam`} className="fields" onSubmit={(e) => void handleSubmit(e)}>
+        <form id={`${formId}-exam`} className="fields" onSubmit={(e) => void handleSubmit(e)} noValidate>
           <div className="clinical-editor-grid">
             <div className="field">
               <label htmlFor={`${formId}-at`}>Fecha y hora</label>
@@ -751,7 +822,7 @@ export default function ClinicalPediatricPhysicalExamPanel({
             </p>
           )}
 
-          <div className="form-actions">
+          <div className="dialog-actions">
             <button type="button" className="btn" disabled={saving} onClick={() => setModalOpen(false)}>
               Cancelar
             </button>
@@ -792,7 +863,7 @@ export default function ClinicalPediatricPhysicalExamPanel({
               {formError}
             </p>
           )}
-          <div className="form-actions">
+          <div className="dialog-actions">
             <button
               ref={cancelInvalidateRef}
               type="button"

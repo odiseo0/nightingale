@@ -371,6 +371,21 @@ export default function ClinicalHistoryPrintModal({
           )}
         </div>
 
+        {isOwner && hiddenConfidentialCount > 0 && !includeConfidential && (
+          <p className="notice small no-print" role="status">
+            Se omiten <strong className="tabular-nums">{hiddenConfidentialCount}</strong> registros
+            confidenciales LOPNNA en la copia impresa (no se indica su existencia en el papel/PDF).
+          </p>
+        )}
+
+        {isOwner && includeConfidential && (
+          <p className="notice small no-print" role="alert">
+            <strong>Advertencia LOPNNA:</strong> esta impresión incluirá registros confidenciales
+            del adolescente. Uso estrictamente prohibido para entregar a padres, representantes o
+            terceros sin consentimiento legal correspondiente.
+          </p>
+        )}
+
         <div className="ch-preview-stage">
           <ClinicalHistorySheet {...sheetProps} />
         </div>

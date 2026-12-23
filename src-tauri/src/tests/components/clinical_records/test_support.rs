@@ -51,6 +51,35 @@ pub fn offline_clinical_actions() -> Vec<String> {
         .collect()
 }
 
+pub fn seed_account_modules(
+    connection: &Connection,
+    scope: &OperationContext,
+    location_country: &str,
+    modules_json: &str,
+) {
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO account_view (
+                account_id, user_id, device_id, display_name, time_zone,
+                location_name, location_address, location_city, location_state,
+                location_country, no_show_grace_minutes, status, version,
+                updated_at, enabled_specialty_modules
+            ) VALUES (
+                ?1, ?2, ?3, 'Test Practice', 'America/Caracas',
+                'Main', 'Av. Test', 'Caracas', 'DC',
+                ?4, 15, 'active', 1, NULL, ?5
+            )",
+            rusqlite::params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                location_country,
+                modules_json
+            ],
+        )
+        .unwrap();
+}
+
 pub fn access() -> AccountAccess {
     AccountAccess {
         context: scope(),
@@ -60,6 +89,7 @@ pub fn access() -> AccountAccess {
         clinical_permissions: Some(serde_json::from_value(json!({"clinicalProfile":"read_write","conditions":"read_write","allergies":"read_write","encounters":"read_write","notes":"read_write","measurements":"read_write","immunizations":"read_write","antecedents":"read_write","carePlans":"read_write","declaredMedications":"read_write","diagnosticReports":"read_write","specialtyTemplates":"read_write"})).unwrap()),
         clinical_document_permissions: None,
         inventory_permissions: None,
+        billing_permissions: None,
         checked_at_millis: 1,
     }
 }

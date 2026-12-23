@@ -38,6 +38,7 @@ interface EditorModalProps {
   open: boolean;
   section: "conditions" | "allergies";
   patientId: string;
+  zone?: string;
   patientName?: string;
   identityLine?: string;
   editingRow: EntityView<ConditionState> | EntityView<AllergyState> | null;
@@ -50,6 +51,7 @@ export function ClinicalRiskEditorModal({
   open,
   section,
   patientId,
+  zone = "UTC",
   editingRow,
   onClose,
   onSaved,
@@ -374,7 +376,7 @@ export function ClinicalRiskEditorModal({
             </label>
             <DatePicker
               id={`${formId}-onset`}
-              timeZone="America/Caracas"
+              timeZone={zone}
               value={onsetDate}
               onChange={setOnsetDate}
             />
@@ -386,7 +388,7 @@ export function ClinicalRiskEditorModal({
             </label>
             <DatePicker
               id={`${formId}-secondary`}
-              timeZone="America/Caracas"
+              timeZone={zone}
               value={secondaryDate}
               onChange={setSecondaryDate}
             />

@@ -19,6 +19,7 @@ export function CareActionEditorModal({
   open,
   planId,
   patientId,
+  zone = "UTC",
   planTitle,
   goals,
   editingRow,
@@ -28,6 +29,7 @@ export function CareActionEditorModal({
   open: boolean;
   planId: string;
   patientId: string;
+  zone?: string;
   planTitle: string;
   goals: EntityView<CarePlanGoalState>[];
   editingRow: EntityView<CarePlanActionState> | null;
@@ -134,7 +136,7 @@ export function CareActionEditorModal({
           </label>
           <DatePicker
             id={`${formId}-action-due`}
-            timeZone="America/Caracas"
+            timeZone={zone}
             value={dueDate}
             onChange={setDueDate}
           />

@@ -48,15 +48,34 @@ where
     }
 }
 
+/// AUD-36: strict Decimal(5,2) validation (no scientific notation, no '+', max 2 fractional digits).
 fn validate_perinatal_cm(value: Option<&str>, min: f64, max: f64) -> Result<Option<String>> {
     let Some(raw) = value else {
         return Ok(None);
     };
-    let parsed: f64 = raw.trim().parse().map_err(|_| ClinicalError::validation())?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'.')
+    {
+        return Err(ClinicalError::validation());
+    }
+    let mut parts = trimmed.split('.');
+    let int_part = parts.next().unwrap_or("");
+    let frac_part = parts.next();
+    if parts.next().is_some()
+        || int_part.is_empty()
+        || int_part.len() > 3
+        || frac_part.is_some_and(|f| f.is_empty() || f.len() > 2)
+    {
+        return Err(ClinicalError::validation());
+    }
+    let parsed: f64 = trimmed.parse().map_err(|_| ClinicalError::validation())?;
     if !parsed.is_finite() || parsed < min || parsed > max {
         return Err(ClinicalError::validation());
     }
-    Ok(Some(raw.trim().to_owned()))
+    Ok(Some(trimmed.to_owned()))
 }
 
 fn validate_optional_note(value: Option<&str>, max_len: usize) -> Result<()> {
@@ -228,6 +247,7 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.require_pediatrics_enabled()?;
         let PerinatalProfileInput {
             patient_id,
             gestational_age_weeks,
@@ -268,7 +288,8 @@ impl ClinicalRecords<'_> {
 
         let current = self.profile(&patient_id, as_of)?;
         let version = next_version(current.version, &base)?;
-        let source = source.unwrap_or(SourceType::Unknown);
+        let source_explicit = source.is_some();
+        let next_source = source.or(current.source_type).unwrap_or(SourceType::Unknown);
 
         let next_weeks = gestational_age_weeks.unwrap_or(current.gestational_age_weeks);
         let next_days = gestational_age_days.unwrap_or(current.gestational_age_days);
@@ -365,7 +386,7 @@ impl ClinicalRecords<'_> {
             && current.perinatal_complications_note == next_perinatal_note
             && current.nicu_stay_days == next_nicu_days
             && current.neonatal_jaundice == next_jaundice
-            && current.source_type == Some(source)
+            && (!source_explicit || current.source_type == Some(next_source))
         {
             return Ok(MutationOutcome::NoChanges);
         }
@@ -413,10 +434,12 @@ impl ClinicalRecords<'_> {
         if let Some(v) = neonatal_jaundice {
             payload_map.insert("neonatalJaundice".into(), json!(v));
         }
-        payload_map.insert("sourceType".into(), json!(source));
+        if source_explicit {
+            payload_map.insert("sourceType".into(), json!(next_source));
+        }
 
         let draft = ClinicalProfile {
-            source_type: Some(source),
+            source_type: Some(next_source),
             gestational_age_weeks: next_weeks,
             gestational_age_days: next_days,
             birth_weight_g: next_birth_weight,

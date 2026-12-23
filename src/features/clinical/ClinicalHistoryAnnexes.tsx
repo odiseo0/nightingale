@@ -221,20 +221,42 @@ export function ClinicalHistoryPediatricAnnex({
         <div className="ch-subsection">
           <h4>Neurodesarrollo y tamizajes</h4>
           {latestDevelopment && (
-            <p className="ch-note-line">
-              <strong>
-                Evaluación (
-                <span className="tabular">
-                  {formatClinicalShortDate(latestDevelopment.assessedAt, zone)}
-                </span>
-                , <span className="tabular">{latestDevelopment.ageMonthsAtAssessment} m</span>):
-              </strong>{" "}
-              Motor grueso: {SPHERE_STATUS_LABELS[latestDevelopment.grossMotorStatus]} · Motor
-              fino: {SPHERE_STATUS_LABELS[latestDevelopment.fineMotorStatus]} · Lenguaje/audición:{" "}
-              {SPHERE_STATUS_LABELS[latestDevelopment.languageHearingStatus]} · Social/adaptativo:{" "}
-              {SPHERE_STATUS_LABELS[latestDevelopment.socialAdaptiveStatus]}
-              {latestDevelopment.regressionDetected ? " · Regresión de hitos reportada" : ""}
-            </p>
+            <>
+              <p className="ch-note-line">
+                <strong>
+                  Evaluación (
+                  <span className="tabular">
+                    {formatClinicalShortDate(latestDevelopment.assessedAt, zone)}
+                  </span>
+                  , <span className="tabular">{latestDevelopment.ageMonthsAtAssessment} m</span>):
+                </strong>{" "}
+                Motor grueso: {SPHERE_STATUS_LABELS[latestDevelopment.grossMotorStatus]} · Motor
+                fino: {SPHERE_STATUS_LABELS[latestDevelopment.fineMotorStatus]} · Lenguaje/audición:{" "}
+                {SPHERE_STATUS_LABELS[latestDevelopment.languageHearingStatus]} · Social/adaptativo:{" "}
+                {SPHERE_STATUS_LABELS[latestDevelopment.socialAdaptiveStatus]}
+                {latestDevelopment.regressionDetected ? " · Regresión de hitos reportada" : ""}
+                {latestDevelopment.redFlagSignal ? " · Señal de alerta" : ""}
+              </p>
+              {latestDevelopment.milestonesAchievedCodes &&
+                latestDevelopment.milestonesAchievedCodes.length > 0 && (
+                  <p className="ch-note-line">
+                    <strong>Hitos logrados:</strong>{" "}
+                    {latestDevelopment.milestonesAchievedCodes.join(", ")}
+                  </p>
+                )}
+              {latestDevelopment.milestonesPendingCodes &&
+                latestDevelopment.milestonesPendingCodes.length > 0 && (
+                  <p className="ch-note-line">
+                    <strong>Hitos pendientes:</strong>{" "}
+                    {latestDevelopment.milestonesPendingCodes.join(", ")}
+                  </p>
+                )}
+              {latestDevelopment.executiveFunctionNotes && (
+                <p className="ch-note-line">
+                  <strong>Funciones ejecutivas:</strong> {latestDevelopment.executiveFunctionNotes}
+                </p>
+              )}
+            </>
           )}
           {screenings.length > 0 && (
             <table className="ch-table">
@@ -243,18 +265,38 @@ export function ClinicalHistoryPediatricAnnex({
                   <th scope="col">Instrumento</th>
                   <th scope="col">Fecha</th>
                   <th scope="col">Puntaje</th>
-                  <th scope="col">Resultado</th>
+                  <th scope="col">Resultado / Alertas</th>
                 </tr>
               </thead>
               <tbody>
-                {screenings.map((scr) => (
-                  <tr key={scr.screeningId}>
-                    <td>{screeningInstrumentLabel(scr.instrumentCode)}</td>
-                    <td className="tabular">{formatClinicalShortDate(scr.screenedAt, zone)}</td>
-                    <td className="tabular">{scr.rawScore ?? "—"}</td>
-                    <td>{SCREENING_RISK_BAND_LABELS[scr.riskBand] ?? scr.riskBand}</td>
-                  </tr>
-                ))}
+                {screenings.map((scr) => {
+                  const asqParts = [
+                    scr.asq3CommunicationScore != null ? `Com: ${scr.asq3CommunicationScore}` : null,
+                    scr.asq3GrossMotorScore != null ? `MG: ${scr.asq3GrossMotorScore}` : null,
+                    scr.asq3FineMotorScore != null ? `MF: ${scr.asq3FineMotorScore}` : null,
+                    scr.asq3ProblemSolvingScore != null ? `Res: ${scr.asq3ProblemSolvingScore}` : null,
+                    scr.asq3PersonalSocialScore != null ? `PS: ${scr.asq3PersonalSocialScore}` : null,
+                  ].filter(Boolean);
+                  const details = [
+                    scr.selfHarmIdeationPositive ? "Alerta autolesión (+)" : null,
+                    asqParts.length > 0 ? `ASQ-3 (${asqParts.join(" · ")})` : null,
+                    scr.domainSummary ?? null,
+                    scr.followUpNote ? `Seg.: ${scr.followUpNote}` : null,
+                  ].filter(Boolean);
+                  return (
+                    <tr key={scr.screeningId}>
+                      <td>{screeningInstrumentLabel(scr.instrumentCode)}</td>
+                      <td className="tabular">{formatClinicalShortDate(scr.screenedAt, zone)}</td>
+                      <td className="tabular">{scr.rawScore ?? "—"}</td>
+                      <td>
+                        {SCREENING_RISK_BAND_LABELS[scr.riskBand] ?? scr.riskBand}
+                        {details.length > 0 && (
+                          <div className="ch-note-line tabular">{details.join(" · ")}</div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -266,9 +308,26 @@ export function ClinicalHistoryPediatricAnnex({
           <ul className="ch-compact-list">
             {adolescentAssessments.map((ado) => (
               <li key={ado.assessmentId}>
-                <span className="tabular">{formatClinicalShortDate(ado.assessedAt, zone)}</span>
-                {ado.tannerBreastGenital !== null ? ` · Tanner M/G: ${ado.tannerBreastGenital}` : ""}
-                {ado.tannerPubicHair !== null ? ` · Vello púbico: ${ado.tannerPubicHair}` : ""}
+                <strong className="tabular">{formatClinicalShortDate(ado.assessedAt, zone)}</strong>
+                {ado.tannerBreastGenital != null ? ` · Tanner M/G: ${ado.tannerBreastGenital}` : ""}
+                {ado.tannerPubicHair != null ? ` · Vello púbico: ${ado.tannerPubicHair}` : ""}
+                {ado.tannerTesticularVolumeMl != null
+                  ? ` · Volumen testicular: ${ado.tannerTesticularVolumeMl} ml`
+                  : ""}
+                {ado.thelarcheAgeYears != null ? ` · Telarquia: ${ado.thelarcheAgeYears} a` : ""}
+                {ado.pubarcheAgeYears != null ? ` · Pubarquia: ${ado.pubarcheAgeYears} a` : ""}
+                {ado.menarcheAgeYears != null ? ` · Menarquia: ${ado.menarcheAgeYears} a` : ""}
+                {ado.lastMenstrualPeriodDate != null
+                  ? ` · FUM: ${ado.lastMenstrualPeriodDate}`
+                  : ""}
+                {ado.menstrualCycleNotes ? ` · Ciclo: ${ado.menstrualCycleNotes}` : ""}
+                {ado.headsssHome ? ` · Hogar: ${ado.headsssHome}` : ""}
+                {ado.headsssEducation ? ` · Educación: ${ado.headsssEducation}` : ""}
+                {ado.headsssActivities ? ` · Actividades: ${ado.headsssActivities}` : ""}
+                {ado.headsssDrugs ? ` · Sustancias: ${ado.headsssDrugs}` : ""}
+                {ado.headsssSexuality ? ` · Sexualidad: ${ado.headsssSexuality}` : ""}
+                {ado.headsssSuicideMood ? ` · Ánimo/Riesgo: ${ado.headsssSuicideMood}` : ""}
+                {ado.headsssSafety ? ` · Seguridad: ${ado.headsssSafety}` : ""}
                 {ado.summaryNotes ? ` — ${ado.summaryNotes}` : ""}
               </li>
             ))}

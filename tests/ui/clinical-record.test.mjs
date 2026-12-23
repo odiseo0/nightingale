@@ -733,3 +733,31 @@ test("T10 historia clínica imprimible: modos por especialidad, filtros entered-
   assert.match(controlsCss, /\.notice\s*>\s*svg\s*\{[^}]*flex:\s*none;/s);
   assert.match(controlsCss, /p\[role="status"\]:has\(>\s*svg\.spin\)\s*\{[^}]*display:\s*inline-flex;/s);
 });
+
+test("T23 remediation behavioral checks: Pharmacy copy omits posology, parent_guidance blocked in Hub, and LOPNNA print silence", () => {
+  const sheetSrc = readFileSync("src/features/clinical/ClinicalHistorySheet.tsx", "utf8");
+  // AUD-19: Pharmacy copy must omit dosageInstructions and generalInstructions
+  const previewSrc = readFileSync("src/features/clinical/ClinicalDocumentPreview.tsx", "utf8");
+  const pharmacyBlock = previewSrc.split("Copia farmacia")[1] ?? "";
+  assert.ok(pharmacyBlock.length > 0, "Pharmacy copy section must exist");
+  assert.doesNotMatch(
+    pharmacyBlock.slice(0, 1200),
+    /dosageInstructions|generalInstructions/,
+    "Copia farmacia must not print posology or general instructions",
+  );
+
+  // AUD-30: Printed sheet must never leak confidential record omission text on paper
+  assert.doesNotMatch(
+    sheetSrc,
+    /Se omitieron registros confidenciales en esta impresión/,
+    "ClinicalHistorySheet must not print confidential omission metadata",
+  );
+
+  // AUD-54: No legacy .modal-actions anywhere in clinical components
+  const vacModal = readFileSync(
+    "src/features/clinical/ClinicalVaccinationCertificateEditorModal.tsx",
+    "utf8",
+  );
+  assert.doesNotMatch(vacModal, /className="modal-actions"/);
+  assert.match(vacModal, /className="dialog-actions"/);
+});

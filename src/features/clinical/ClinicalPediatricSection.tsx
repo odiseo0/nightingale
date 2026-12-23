@@ -43,6 +43,7 @@ interface Props {
   birthDate: string | null;
   sexAtBirth?: SexAtBirth | null;
   zone: string;
+  locationCountry?: string | null;
   canReadEncounters?: boolean;
   canWriteEncounters: boolean;
   canReadConditions: boolean;
@@ -71,6 +72,7 @@ export default function ClinicalPediatricSection({
   birthDate,
   sexAtBirth = null,
   zone,
+  locationCountry = null,
   canReadEncounters = true,
   canWriteEncounters,
   canReadMeasurements,
@@ -258,7 +260,7 @@ export default function ClinicalPediatricSection({
                   {latestVisit ? (
                     <>
                       <p>
-                        <strong>
+                        <strong className="tabular-nums">
                           {formatClinicalKnownDate(latestVisit.state.occurredAt, zone)}
                         </strong>
                       </p>
@@ -288,7 +290,7 @@ export default function ClinicalPediatricSection({
                   <h3>Próximo control</h3>
                   {latestVisit?.details.nextDate && (
                     <p>
-                      <strong>
+                      <strong className="tabular-nums">
                         {formatClinicalKnownDate(latestVisit.details.nextDate, zone)}
                       </strong>
                     </p>
@@ -310,7 +312,7 @@ export default function ClinicalPediatricSection({
                     </p>
                     <button
                       type="button"
-                      className="btn small-button"
+                      className="btn small-button tabular-nums"
                       onClick={() => setActiveTab("immunizations")}
                     >
                       Ver vacunas ({validImmunizationsCount})
@@ -341,6 +343,7 @@ export default function ClinicalPediatricSection({
               patientId={patientId}
               birthDate={birthDate}
               zone={zone}
+              locationCountry={locationCountry}
               canWriteImmunizations={canWriteImmunizations}
               moduleInactive={moduleInactive}
               encounters={encounters}
@@ -377,6 +380,7 @@ export default function ClinicalPediatricSection({
               <ClinicalPediatricAdolescentPanel
                 patientId={patientId}
                 zone={zone}
+                sexAtBirth={sexAtBirth}
                 encounters={encounters}
                 role={role}
                 canReadEncounters={canReadEncounters}
@@ -399,7 +403,7 @@ export default function ClinicalPediatricSection({
           canWriteMeasurements={canWriteMeasurements}
           canReadImmunizations={canReadImmunizations}
           canWriteImmunizations={canWriteImmunizations}
-          canMarkConfidential={role === "owner" && (!moduleInactive || adolescentModuleActive)}
+          canMarkConfidential={role === "owner" && adolescentModuleActive}
           immunizations={immunizations}
           previousNextAction={latestVisit?.details.nextAction}
           previousNextDate={latestVisit?.details.nextDate}

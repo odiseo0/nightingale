@@ -808,6 +808,346 @@ pub fn remove_stage_three(
     Ok(())
 }
 
+/// AUD-04 (LOPNNA): purge local intention rows for a single entity that was removed
+/// remotely (e.g. confidentialized by the account owner). Scoped strictly by
+/// `(account_id, user_id, device_id, entity_type, entity_id)`.
+pub fn purge_clinical_local_entity(
+    tx: &Transaction,
+    scope: &OperationContext,
+    entity_type: &str,
+    entity_id: &str,
+) -> super::super::domain::Result<()> {
+    tx.execute(
+        "DELETE FROM clinical_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_type=?4 AND entity_id=?5",
+        params![
+            scope.account_id.as_str(),
+            scope.user_id.as_str(),
+            scope.device_id.as_str(),
+            entity_type,
+            entity_id
+        ],
+    )
+    .map_err(storage_error)?;
+    Ok(())
+}
+
+/// AUD-04 (LOPNNA): on snapshot reset, purge already-accepted `clinical_local` rows
+/// for confidentializable entity types so absent (confidentialized) records cannot
+/// resurrect as unresolved provisional drafts. Unconfirmed offline intentions stay intact.
+pub fn purge_confirmed_clinical_local(
+    tx: &Transaction,
+    scope: &OperationContext,
+) -> super::super::domain::Result<()> {
+    let rows: Vec<(String, i64)> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT operation_id, expected_version FROM clinical_local
+                 WHERE account_id=?1 AND user_id=?2 AND device_id=?3
+                   AND entity_type IN ('clinical_encounter','patient_note','pediatric_adolescent_assessment')",
+            )
+            .map_err(storage_error)?;
+        let mapped = stmt
+            .query_map(
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str()
+                ],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .map_err(storage_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(storage_error)?;
+        mapped
+    };
+    for (op_id_str, expected_version) in rows {
+        // Query sync_outbox without permission_epoch filtering so Rejected/PermissionDenied
+        // receipts from prior epochs still purge confidential local drafts (AUD-63 / D58).
+        let outbox_row: Option<(String, Option<String>, Option<String>)> = tx
+            .query_row(
+                "SELECT status, result, last_error FROM sync_outbox
+                 WHERE operation_id=?1 AND account_id=?2 AND user_id=?3 AND device_id=?4",
+                params![
+                    op_id_str,
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str()
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        let Some((status_str, result_json_opt, last_error_opt)) = outbox_row else {
+            continue;
+        };
+        let parsed_result = result_json_opt
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok());
+        let decoded_err = last_error_opt
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<crate::platform::http::APICode>(s).ok());
+        let confirmed = status_str == "accepted"
+            && !matches!(
+                decoded_err,
+                Some(
+                    crate::platform::http::APICode::NotFound
+                        | crate::platform::http::APICode::ResultExpired
+                )
+            )
+            && parsed_result
+                .as_ref()
+                .and_then(|value| value.get("entityVersion"))
+                .and_then(Value::as_i64)
+                .is_some_and(|version| version > expected_version);
+        let denied_or_gone = status_str == "rejected"
+            && (matches!(
+                decoded_err,
+                Some(
+                    crate::platform::http::APICode::PermissionDenied
+                        | crate::platform::http::APICode::NotFound
+                )
+            ) || matches!(
+                last_error_opt.as_deref(),
+                Some("\"PERMISSION_DENIED\"" | "\"ACCESS_DENIED\"" | "\"NOT_FOUND\"")
+            ) || matches!(
+                parsed_result
+                    .as_ref()
+                    .and_then(|v| v.pointer("/error/code"))
+                    .and_then(Value::as_str),
+                Some("PERMISSION_DENIED" | "ACCESS_DENIED" | "NOT_FOUND")
+            ));
+        let unknown_gone = status_str == "unknown"
+            && (matches!(
+                decoded_err,
+                Some(
+                    crate::platform::http::APICode::NotFound
+                        | crate::platform::http::APICode::ResultExpired
+                )
+            ) || matches!(
+                last_error_opt.as_deref(),
+                Some("\"NOT_FOUND\"" | "\"RESULT_EXPIRED\"")
+            ));
+        if confirmed || denied_or_gone || unknown_gone {
+            tx.execute(
+                "DELETE FROM clinical_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND operation_id=?4",
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    op_id_str
+                ],
+            )
+            .map_err(storage_error)?;
+        }
+    }
+    Ok(())
+}
+
+/// Inspect SQLite directly (bypassing section read-permission checks) to find active
+/// non-confidential child records linked to `encounter_id` before allowing `false -> true`
+/// escalation under D58 / O5.
+pub fn linked_non_confidential_child_types(
+    connection: &Connection,
+    scope: &OperationContext,
+    encounter_id: &str,
+) -> super::super::domain::Result<Vec<&'static str>> {
+    let mut found = Vec::new();
+    let view_checks: &[(&str, &str)] = &[
+        (
+            "patient_notes",
+            "SELECT 1 FROM clinical_note_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' AND coalesce(json_extract(state,'$.isAdolescentConfidential'),0)!=1 LIMIT 1",
+        ),
+        (
+            "pediatric_adolescent_assessments",
+            "SELECT 1 FROM clinical_pediatric_adolescent_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' AND coalesce(json_extract(state,'$.isConfidential'),0)!=1 LIMIT 1",
+        ),
+        (
+            "pediatric_physical_exams",
+            "SELECT 1 FROM clinical_pediatric_physical_exam_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "pediatric_development_assessments",
+            "SELECT 1 FROM clinical_pediatric_development_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "pediatric_screenings",
+            "SELECT 1 FROM clinical_pediatric_screening_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "patient_measurements",
+            "SELECT 1 FROM clinical_measurement_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "patient_antecedents",
+            "SELECT 1 FROM clinical_antecedent_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "patient_immunizations",
+            "SELECT 1 FROM clinical_immunization_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "declared_medications",
+            "SELECT 1 FROM clinical_declared_medication_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "care_plans",
+            "SELECT 1 FROM clinical_care_plan_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "diagnostic_reports",
+            "SELECT 1 FROM clinical_diagnostic_report_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "specialty_records",
+            "SELECT 1 FROM clinical_specialty_record_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "dental_findings",
+            "SELECT 1 FROM clinical_dental_finding_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "dental_periodontal_charts",
+            "SELECT 1 FROM clinical_dental_periodontal_chart_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "dental_session_notes",
+            "SELECT 1 FROM clinical_dental_session_note_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "dental_lab_orders",
+            "SELECT 1 FROM clinical_dental_lab_order_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "pediatric_dental_preventive_records",
+            "SELECT 1 FROM clinical_pediatric_dental_preventive_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "clinical_documents",
+            "SELECT 1 FROM clinical_document_accepted WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND status!='voided' LIMIT 1",
+        ),
+        (
+            "clinical_documents",
+            "SELECT 1 FROM clinical_document_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(draft_state,'$.encounterId')=?4 AND coalesce(json_extract(draft_state,'$.status'),'draft')!='voided' LIMIT 1",
+        ),
+    ];
+    for &(label, sql) in view_checks {
+        if found.contains(&label) {
+            continue;
+        }
+        let hit: Option<i64> = connection
+            .query_row(
+                sql,
+                params![
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                    encounter_id
+                ],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        if hit.is_some() {
+            found.push(label);
+        }
+    }
+
+    // Also inspect pending local clinical drafts in clinical_local.
+    let mut local_stmt = connection
+        .prepare(
+            "SELECT DISTINCT entity_type FROM clinical_local
+             WHERE account_id=?1 AND user_id=?2 AND device_id=?3
+               AND entity_type != 'clinical_encounter'
+               AND json_extract(draft,'$.encounterId')=?4
+               AND coalesce(json_extract(draft,'$.recordStatus'),'valid')!='entered-in-error'
+               AND NOT (entity_type='patient_note' AND coalesce(json_extract(draft,'$.isAdolescentConfidential'),0)=1)
+               AND NOT (entity_type='pediatric_adolescent_assessment' AND coalesce(json_extract(draft,'$.isConfidential'),0)=1)",
+        )
+        .map_err(storage_error)?;
+    let local_types: Vec<String> = local_stmt
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                encounter_id
+            ],
+            |row| row.get(0),
+        )
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)?;
+    for entity_type in local_types {
+        let label = match entity_type.as_str() {
+            "patient_note" => "patient_notes",
+            "pediatric_adolescent_assessment" => "pediatric_adolescent_assessments",
+            "pediatric_physical_exam" => "pediatric_physical_exams",
+            "pediatric_development_assessment" => "pediatric_development_assessments",
+            "pediatric_screening" => "pediatric_screenings",
+            "patient_measurement" => "patient_measurements",
+            "patient_antecedent" => "patient_antecedents",
+            "patient_immunization" => "patient_immunizations",
+            "declared_medication" => "declared_medications",
+            "care_plan" => "care_plans",
+            "diagnostic_report" => "diagnostic_reports",
+            "specialty_record" => "specialty_records",
+            "dental_finding" => "dental_findings",
+            "dental_periodontal_chart" => "dental_periodontal_charts",
+            "dental_session_note" => "dental_session_notes",
+            "dental_lab_order" => "dental_lab_orders",
+            "pediatric_dental_preventive_record" => "pediatric_dental_preventive_records",
+            _ => continue,
+        };
+        if !found.contains(&label) {
+            found.push(label);
+        }
+    }
+
+    // Check billing_charges_view / billing_charges_local if present in SQLite (D58/O5).
+    for (tbl, sql) in [
+        (
+            "billing_charges_view",
+            "SELECT 1 FROM billing_charges_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND encounter_id=?4 AND status!='cancelled' LIMIT 1",
+        ),
+        (
+            "billing_charges_local",
+            "SELECT 1 FROM billing_charges_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND encounter_id=?4 LIMIT 1",
+        ),
+    ] {
+        if found.contains(&"patient_charges") {
+            break;
+        }
+        let exists: Option<i64> = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1",
+                params![tbl],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(storage_error)?;
+        if exists.is_some() {
+            let hit: Option<i64> = connection
+                .query_row(
+                    sql,
+                    params![
+                        scope.account_id.as_str(),
+                        scope.user_id.as_str(),
+                        scope.device_id.as_str(),
+                        encounter_id
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(storage_error)?;
+            if hit.is_some() {
+                found.push("patient_charges");
+            }
+        }
+    }
+
+    Ok(found)
+}
+
 pub fn read_account_specialty_modules(
     connection: &Connection,
     scope: &OperationContext,
@@ -828,5 +1168,164 @@ pub fn read_account_specialty_modules(
         Some(json) => serde_json::from_str::<Vec<String>>(&json)
             .map_err(|_| super::super::domain::ClinicalError::validation()),
         None => Ok(Vec::new()),
+    }
+}
+
+pub fn read_account_time_zone(
+    connection: &Connection,
+    scope: &OperationContext,
+) -> super::super::domain::Result<Option<String>> {
+    connection
+        .query_row(
+            "SELECT time_zone FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str()
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(storage_error)
+}
+
+pub fn read_account_location_country(
+    connection: &Connection,
+    scope: &OperationContext,
+) -> super::super::domain::Result<Option<String>> {
+    connection
+        .query_row(
+            "SELECT location_country FROM account_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str()
+            ],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(storage_error)
+}
+
+#[cfg(test)]
+mod second_pass_tests {
+    use super::*;
+    use crate::components::identity::domain::{AccessRole, AccessStatus, AccountAccess};
+    use serde_json::json;
+
+    fn test_conn() -> Connection {
+        crate::platform::sqlite::open(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    fn test_scope(epoch: i64) -> OperationContext {
+        serde_json::from_value(json!({
+            "accountId": "019a0000-0000-7000-8000-000000000001",
+            "userId": "019a0000-0000-7000-8000-000000000002",
+            "deviceId": "019a0000-0000-7000-8000-000000000003",
+            "permissionEpoch": epoch
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn purge_deletes_rejected_confidential_local_draft_after_epoch_bump() {
+        let mut conn = test_conn();
+        let scope_v1 = test_scope(1);
+        let scope_v2 = test_scope(2);
+        let op_id = "019a0000-0000-7000-8000-0000000000aa";
+        let enc_id = "019a0000-0000-7000-8000-0000000000bb";
+        let pat_id = "019a0000-0000-7000-8000-0000000000cc";
+        let payload = json!({ "patientId": pat_id, "body": "secret" }).to_string();
+
+        conn.execute(
+            "INSERT INTO sync_outbox (operation_id, account_id, user_id, device_id, permission_epoch, contract_version, action, entity_type, entity_key, expected_version, payload, depends_on, status, result, last_error, created_at)
+             VALUES (?1,?2,?3,?4,?5,1,'CreatePatientNote','patient_note',?6,0,?7,'[]','rejected',?8,'\"PERMISSION_DENIED\"',1000)",
+            params![
+                op_id,
+                scope_v1.account_id.as_str(),
+                scope_v1.user_id.as_str(),
+                scope_v1.device_id.as_str(),
+                scope_v1.permission_epoch,
+                enc_id,
+                payload,
+                json!({"error":{"code":"PERMISSION_DENIED"}}).to_string()
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO clinical_local (account_id, user_id, device_id, operation_id, entity_type, entity_id, patient_id, action, expected_version, depends_on, payload, draft, created_at)
+             VALUES (?1,?2,?3,?4,'patient_note',?5,?6,'CreatePatientNote',0,'[]',?7,?7,1000)",
+            params![
+                scope_v1.account_id.as_str(),
+                scope_v1.user_id.as_str(),
+                scope_v1.device_id.as_str(),
+                op_id,
+                enc_id,
+                pat_id,
+                payload
+            ],
+        )
+        .unwrap();
+
+        let tx = conn.transaction().unwrap();
+        purge_confirmed_clinical_local(&tx, &scope_v2).unwrap();
+        tx.commit().unwrap();
+
+        let remaining: i64 = conn
+            .query_row("SELECT count(*) FROM clinical_local", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(remaining, 0);
+    }
+
+    #[test]
+    fn linked_non_confidential_children_detects_meds_care_plans_and_documents() {
+        let conn = test_conn();
+        let scope = test_scope(1);
+        let _unused = (AccessRole::Owner, AccessStatus::Active, None::<AccountAccess>);
+        let enc_id = "01900000-0000-7000-8000-0000000000e1";
+        let pat_id = "01900000-0000-7000-8000-0000000000p1";
+        assert!(linked_non_confidential_child_types(&conn, &scope, enc_id).unwrap().is_empty());
+
+        conn.execute(
+            "INSERT INTO clinical_declared_medication_view (account_id, user_id, device_id, entity_id, patient_id, state, version)
+             VALUES (?1,?2,?3,'01900000-0000-7000-8000-0000000000m1',?4,?5,1)",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                pat_id,
+                json!({"encounterId": enc_id, "recordStatus": "valid"}).to_string()
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO clinical_care_plan_view (account_id, user_id, device_id, entity_id, patient_id, state, version)
+             VALUES (?1,?2,?3,'01900000-0000-7000-8000-0000000000c1',?4,?5,1)",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                pat_id,
+                json!({"encounterId": enc_id, "recordStatus": "valid"}).to_string()
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO clinical_document_accepted (account_id, user_id, device_id, document_id, patient_id, document_type, status, state, version)
+             VALUES (?1,?2,?3,'01900000-0000-7000-8000-0000000000d1',?4,'prescription','draft',?5,1)",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                pat_id,
+                json!({"encounterId": enc_id}).to_string()
+            ],
+        )
+        .unwrap();
+
+        let found = linked_non_confidential_child_types(&conn, &scope, enc_id).unwrap();
+        assert!(found.contains(&"declared_medications"));
+        assert!(found.contains(&"care_plans"));
+        assert!(found.contains(&"clinical_documents"));
     }
 }

@@ -724,8 +724,9 @@ export default function PatientEditorPage() {
               setProgress("Guardando el contacto responsable…");
               const contact = await createContactPerson({
                 fullName: contactName.trim(),
-                phoneCode: contactPhoneCode.trim() || "+58",
-                phone: contactPhone.trim(),
+                ...(contactPhone.trim()
+                  ? { phoneCode: contactPhoneCode.trim() || "+58", phone: contactPhone.trim() }
+                  : {}),
               });
               const extracted = extractContactPersonId(contact.entityKey);
               if (!extracted) throw new Error("sin clave de contacto");
@@ -881,8 +882,9 @@ export default function PatientEditorPage() {
           setProgress("Guardando el contacto responsable…");
           const contact = await createContactPerson({
             fullName: contactName.trim(),
-            phoneCode: contactPhoneCode.trim() || "+58",
-            phone: contactPhone.trim(),
+            ...(contactPhone.trim()
+              ? { phoneCode: contactPhoneCode.trim() || "+58", phone: contactPhone.trim() }
+              : {}),
           });
           const extracted = extractContactPersonId(contact.entityKey);
           if (!extracted) throw new Error("sin clave de contacto");

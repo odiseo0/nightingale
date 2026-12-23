@@ -726,4 +726,10 @@ test("T10 historia clínica imprimible: modos por especialidad, filtros entered-
   assert.match(sheetSrc, /canReadSection\(permissions\.diagnosticReports\)/);
   assert.doesNotMatch(sheetSrc, /3\. Perfil perinatal/);
   assert.match(recordPageSrc, /hasAnyClinicalRead\(permissions,\s*null\)/);
+  assert.doesNotMatch(recordPageSrc, /localTodayIso\(/);
+  assert.match(recordPageSrc, /civilToday\(resolvedZone\)/);
+
+  const controlsCss = readFileSync("src/styles/controls.css", "utf8");
+  assert.match(controlsCss, /\.notice\s*>\s*svg\s*\{[^}]*flex:\s*none;/s);
+  assert.match(controlsCss, /p\[role="status"\]:has\(>\s*svg\.spin\)\s*\{[^}]*display:\s*inline-flex;/s);
 });

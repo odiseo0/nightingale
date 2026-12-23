@@ -1,8 +1,8 @@
 # P-20261222-01-clinical-ui-consistency: Consistencia Visual, Adaptación por Especialidad y Rediseño Anti-Burnout del Registro Clínico
 
-**Status:** Waiting at checkpoint C05 (T01–T10 Done)
+**Status:** Completed (T01–T10 Done, C01–C05 Approved)
 **Created:** 2026-12-22
-**Updated:** 2026-12-22
+**Updated:** 2026-12-23
 **Task list:** [todo.md](todo.md)
 **Related plans:** [P-20261221-01-pediatrics-ve-clinical-record-desktop](../P-20261221-01-pediatrics-ve-clinical-record-desktop/plan.md) (en checkpoint `C02`; este corte complementa ergonomía y consistencia visual), [P-20261213-02-dentistry-module-desktop](../P-20261213-02-dentistry-module-desktop/plan.md) (Completed), [P-20261214-01-pediatric-dentistry-synergy-desktop](../P-20261214-01-pediatric-dentistry-synergy-desktop/plan.md) (Completed), [P-20261221-02-registration-wizard-desktop](../P-20261221-02-registration-wizard-desktop/plan.md) (Completed)
 

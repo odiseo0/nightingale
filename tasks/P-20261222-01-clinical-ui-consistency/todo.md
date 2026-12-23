@@ -1,7 +1,7 @@
 # Task List: P-20261222-01-clinical-ui-consistency
 
 **Plan:** [plan.md](plan.md)
-**Updated:** 2026-12-22
+**Updated:** 2026-12-23
 
 ## T01: Extraer cabecera compartida de paciente y pestañas superiores consistentes
 
@@ -82,8 +82,8 @@
 - [x] Si el módulo de Pediatría está desactivado, se conserva el historial en solo lectura y el aviso discreto sin bloquear la navegación entre sub-pestañas.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/clinical-pediatrics.test.mjs`
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
+- [x] Focused tests: `node --test tests/ui/clinical-pediatrics.test.mjs`
+- [x] Build or broader check: `pnpm build` y `pnpm test:ui`
 - [ ] Manual check: recorrer las sub-pestañas de Pediatría comprobando que el contenido es compacto, sin scroll infinito ni botones estirados.
 
 **Dependencies:** T02
@@ -110,8 +110,8 @@
 - [x] El eje X muestra unidades humanas (meses/años, cm o semanas PMA), los puntos ofrecen detalle interactivo accesible al hover/foco y la ausencia de sexo o fecha de nacimiento ofrece una acción directa hacia Perfil clínico.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/clinical-pediatrics.test.mjs tests/ui/architecture-and-design-rules.test.mjs`
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
+- [x] Focused tests: `node --test tests/ui/clinical-pediatrics.test.mjs tests/ui/architecture-and-design-rules.test.mjs`
+- [x] Build or broader check: `pnpm build` y `pnpm test:ui`
 - [ ] Manual check: inspeccionar los 5 indicadores de crecimiento con y sin red, y comprobar un paciente sin sexo registrado y otro con tomas múltiples.
 
 **Dependencies:** T02
@@ -138,8 +138,8 @@
 - [x] El calendario VPCD completo (0–9 años) inicia contraído mostrando primero la etapa actual del paciente, y ningún texto visible expone el código interno `R17`.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/clinical-pediatrics.test.mjs`
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
+- [x] Focused tests: `node --test tests/ui/clinical-pediatrics.test.mjs`
+- [x] Build or broader check: `pnpm build` y `pnpm test:ui`
 - [ ] Manual check: probar el filtro de vacunas, abrir ambos modales de desarrollo/tamizaje, verificar que el examen físico inicia en `«No examinado»` y expandir/contraer el calendario VPCD.
 
 **Dependencies:** T02
@@ -167,8 +167,8 @@
 - [x] El historial y la lectura remota bajo demanda siguen operativos ante errores de red con mensajes discretos.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/clinical-record.test.mjs tests/ui/clinical-visit.test.mjs`
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
+- [x] Focused tests: `node --test tests/ui/clinical-record.test.mjs tests/ui/clinical-visit.test.mjs`
+- [x] Build or broader check: `pnpm build` y `pnpm test:ui`
 - [ ] Manual check: abrir `Mediciones` en Medicina General con presión arterial y peso en ventana ancha y estrecha comprobando que los marcadores no se deforman.
 
 **Dependencies:** T02
@@ -202,8 +202,8 @@
 - [x] La creación de órdenes de laboratorio dental se abre en `<Modal>` consistente con el flujo de sesiones técnicas.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/clinical-specialty.test.mjs`
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
+- [x] Focused tests: `node --test tests/ui/clinical-specialty.test.mjs`
+- [x] Build or broader check: `pnpm build` y `pnpm test:ui`
 - [ ] Manual check: abrir Odontología con paciente sin alertas y con paciente con alergia declarada, verificar pestañas y crear una orden de laboratorio en modal.
 
 **Dependencies:** T03
@@ -230,8 +230,8 @@
 - [x] `git -c core.whitespace=cr-at-eol diff --check` finaliza sin errores.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/clinical-record.test.mjs tests/ui/clinical-pediatrics.test.mjs tests/ui/patients-directory.test.mjs tests/ui/clinical-specialty.test.mjs tests/ui/ui-hardening.test.mjs`
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
+- [x] Focused tests: `node --test tests/ui/clinical-record.test.mjs tests/ui/clinical-pediatrics.test.mjs tests/ui/patients-directory.test.mjs tests/ui/clinical-specialty.test.mjs tests/ui/ui-hardening.test.mjs`
+- [x] Build or broader check: `pnpm build` y `pnpm test:ui`
 - [ ] Manual check: revisión final del diff confirmando cero cambios en `src-tauri/` ni `docs/contracts/api-v1/`.
 
 **Dependencies:** T04, T05, T06, T07
@@ -266,8 +266,8 @@
 - [x] El modo edición de `PatientEditorPage.tsx` continúa funcionando intacto y `PatientsPage.tsx` mantiene cero imports o llamadas `clinical_`.
 
 **Verification:**
-- [ ] Focused tests: `node --test tests/ui/patients-directory.test.mjs`
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
+- [x] Focused tests: `node --test tests/ui/patients-directory.test.mjs`
+- [x] Build or broader check: `pnpm build` y `pnpm test:ui`
 - [ ] Manual check: registrar un paciente adulto y un menor pediátrico desde el wizard modal y confirmar que abre correctamente en su ficha.
 
 **Dependencies:** C03
@@ -318,7 +318,8 @@
 ---
 
 ## C05: Revisión de impresión formal de Historia Clínica
-- [ ] Vista previa y exportación PDF verificadas en Medicina General, Pediatría y Odontología
+- [x] Vista previa y exportación PDF verificadas en Medicina General, Pediatría y Odontología
 - [x] Correcciones de auditoría C05 aplicadas (paginación `@media print` en bloque sin `break-inside: avoid-page` en `.ch-section` y ocultando `dialog.modal`, limpieza de anexos al cerrar/cambiar paciente, `countConfidentialRecords` acotado por modo/permisos, `civilDateInZone` en crecimiento, numeración correlativa + título condicional + `Informes diagnósticos`, `ISOLATION_KIND_LABELS`, hallazgos focales pediátricos, `issuedAtIso` fijo al abrir, botón condicionado a `hasAnyClinicalRead(permissions, null)`)
+- [x] Revisión integral post-C05 corregida (Rules of Hooks y reset por `patientId` en `PatientRecordPage.tsx`, sincronización segura de defaults en wizard sin tocar, teléfono opcional en `PatientEditorPage.tsx`, spinner inline y `.notice > svg`, `civilToday(zone)` en `ClinicalRecordPage.tsx`)
 - [x] `pnpm build`, `pnpm test:ui` (`233 passed; 0 failed`) y `git -c core.whitespace=cr-at-eol diff --check` en verde
-- [ ] User review is complete
+- [x] User review is complete (aprobado el 2026-12-23)

@@ -80,6 +80,8 @@ export default function PatientRegistrationWizardModal({
   const contactGenRef = useRef(0);
   const savingRef = useRef(false);
   const wasOpenRef = useRef(false);
+  const basisTouchedRef = useRef(false);
+  const validFromTouchedRef = useRef(false);
   const todayCivil = civilToday(zone);
 
   const defaultBasis = pediatricsActive ? "minor_without_document" : "own_document";
@@ -119,6 +121,8 @@ export default function PatientRegistrationWizardModal({
   const [relationshipCreated, setRelationshipCreated] = useState(false);
 
   function resetWizard() {
+    basisTouchedRef.current = false;
+    validFromTouchedRef.current = false;
     const nextBasis = pediatricsActive ? "minor_without_document" : "own_document";
     const nextDocType = nextBasis === "minor_without_document" ? "school_id" : "national_id";
     setStepIndex(0);
@@ -182,6 +186,27 @@ export default function PatientRegistrationWizardModal({
       selectedContactId ||
       identifiers.some((i) => i.documentNumber.trim()),
   );
+
+  useEffect(() => {
+    if (!open || dirty || createdPatientId) return;
+    if (!basisTouchedRef.current) {
+      const nextBasis = pediatricsActive ? "minor_without_document" : "own_document";
+      setBasis(nextBasis);
+      setIdentifiers((prev) =>
+        prev.length === 1 && !prev[0].documentNumber.trim()
+          ? [
+              {
+                ...prev[0],
+                documentType: nextBasis === "minor_without_document" ? "school_id" : "national_id",
+              },
+            ]
+          : prev,
+      );
+    }
+    if (!validFromTouchedRef.current) {
+      setValidFrom(civilToday(zone));
+    }
+  }, [open, pediatricsActive, zone, dirty, createdPatientId]);
 
   const selectedContact =
     (selectedContactSnapshot && selectedContactSnapshot.contactPersonId === selectedContactId
@@ -614,6 +639,7 @@ export default function PatientRegistrationWizardModal({
                 value={basis}
                 onChange={(e) => {
                   const nextBasis = e.target.value as "own_document" | "minor_without_document";
+                  basisTouchedRef.current = true;
                   setBasis(nextBasis);
                   setStepError(null);
                   setIdentifiers((prev) =>
@@ -830,7 +856,10 @@ export default function PatientRegistrationWizardModal({
                   timeZone={zone}
                   required
                   value={validFrom}
-                  onChange={setValidFrom}
+                  onChange={(val) => {
+                    validFromTouchedRef.current = true;
+                    setValidFrom(val);
+                  }}
                 />
               </div>
               <div className="field">

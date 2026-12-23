@@ -368,6 +368,21 @@ textarea[rows="6"] {
   font-size: var(--type-base);
 }
 
+.notice > svg {
+  flex: none;
+  margin-block-start: 2px;
+}
+
+p[role="status"]:has(> svg.spin) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+p[role="status"]:has(> svg.spin) > svg {
+  flex: none;
+}
+
 .notice--danger {
   background: var(--color-status-red-bg);
   border-color: var(--color-status-red-border);

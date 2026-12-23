@@ -407,4 +407,26 @@ test("T09 patient registration wizard: adaptive steps, validation rules, and str
   const dentalLabPanel = readFileSync("src/features/clinical/ClinicalDentalLabPanel.tsx", "utf8");
   assert.match(dentalLabPanel, /closedBy=\{saving \? "none" : "any"\}/);
   assert.match(dentalLabPanel, /aria-invalid=/);
+
+  // Regresiones post-C05: Rules of Hooks y reset en PatientRecordPage, teléfono opcional en PatientEditorPage y defaults intactos en wizard
+  const recordPage = readFileSync("src/features/patients/PatientRecordPage.tsx", "utf8");
+  const recordEarlyReturnIdx = recordPage.indexOf("if (!patientId) {");
+  assert.ok(recordEarlyReturnIdx > 0, "PatientRecordPage early return should exist");
+  const recordAfterEarlyReturn = recordPage.slice(recordEarlyReturnIdx);
+  assert.doesNotMatch(
+    recordAfterEarlyReturn,
+    /\b(?:useEffect|useState|useMemo|useCallback|useRef|usePatientClinicalStrip)\s*\(/,
+    "PatientRecordPage must not call React hooks after early returns",
+  );
+  assert.match(recordPage, /setHistoryPage\(1\)/);
+
+  const editorPage = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
+  const contactCalls = [...editorPage.matchAll(/createContactPerson\(\{[\s\S]*?\}\);/g)];
+  assert.ok(contactCalls.length >= 2, "PatientEditorPage should contain both createContactPerson calls");
+  for (const [snippet] of contactCalls) {
+    assert.match(snippet, /contactPhone\.trim\(\)\s*\?\s*\{/);
+  }
+
+  assert.match(wizardModal, /basisTouchedRef/);
+  assert.match(wizardModal, /validFromTouchedRef/);
 });

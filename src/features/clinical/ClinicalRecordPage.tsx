@@ -25,6 +25,7 @@ import {
   type IdentifierState,
   type ProfileState,
 } from "../../shared/api/patients";
+import { civilToday } from "../appointments/presentation";
 import { relationshipKindLabel } from "../patients/presentation";
 import ClinicalHistoryPrintModal from "./ClinicalHistoryPrintModal";
 import ClinicalPairTabs, { buildActivePairTabs } from "./ClinicalPairTabs";
@@ -52,7 +53,6 @@ import {
   isPediatricDentistryComposed,
   isPediatricsModuleEnabled,
   isProfileHubSection,
-  localTodayIso,
   resolveRequestedSection,
   visibleChartSectionGroups,
   type ChartSectionId,
@@ -250,7 +250,8 @@ export default function ClinicalRecordPage() {
       }
 
       const nextErrors: Partial<Record<ChartSectionId, string>> = {};
-      const todayIso = localTodayIso();
+      const resolvedZone = accountRes?.account?.timeZone ?? "UTC";
+      const todayIso = civilToday(resolvedZone);
 
       if (canReadSection(perms.clinicalProfile)) {
         try {

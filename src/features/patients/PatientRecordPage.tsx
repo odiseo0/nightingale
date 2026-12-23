@@ -247,6 +247,36 @@ export default function PatientRecordPage() {
     };
   }, [patientId, zone, shouldLoadAdminData]);
 
+  useEffect(() => {
+    setProfile(null);
+    setProfileError(null);
+    setIdentifiers(null);
+    setContacts(null);
+    setUpcomingRows([]);
+    setHistoryRows([]);
+    setHistoryPage(1);
+  }, [patientId]);
+
+  const state = profile ? visibleOf(profile) : null;
+  const activeContacts = (contacts ?? [])
+    .map((row) => visibleOf(row))
+    .filter((rel): rel is RelationshipView => rel !== null && rel.relationship.status === "active");
+  const responsibleRel = activeContacts.find((rel) => rel.relationship.isResponsibleContact) ?? null;
+  const legalGuardianSummary = responsibleRel
+    ? `${responsibleRel.contactFullName} (${relationshipKindLabel[responsibleRel.relationship.relationshipKind] ?? responsibleRel.relationship.relationshipKind})`
+    : null;
+  const clinicalStrip = usePatientClinicalStrip({
+    patientId,
+    enabled: shouldLoadAdminData && canReadClinical,
+    clinicalAccess,
+    pediatricsActive,
+    birthDate: state?.birthDate ?? null,
+    legalGuardianSummary,
+    contactsReady: contactsState === "ready",
+    zone,
+    initialData: transition?.clinicalStrip ?? null,
+  });
+
   if (!patientId) {
     return (
       <div className="state-block" role="alert">
@@ -279,7 +309,6 @@ export default function PatientRecordPage() {
     navigate("/agenda");
   }
 
-  const state = profile ? visibleOf(profile) : null;
   const patientName = formatPatientDisplayName(state?.fullName);
   const today = civilToday(zone);
 
@@ -298,28 +327,10 @@ export default function PatientRecordPage() {
   const validDocs = (identifiers ?? [])
     .map((row) => visibleOf(row))
     .filter((doc): doc is IdentifierState => doc !== null && doc.verificationStatus !== "invalidated");
-  const activeContacts = (contacts ?? [])
-    .map((row) => visibleOf(row))
-    .filter((rel): rel is RelationshipView => rel !== null && rel.relationship.status === "active");
-  const responsibleRel = activeContacts.find((rel) => rel.relationship.isResponsibleContact) ?? null;
-  const legalGuardianSummary = responsibleRel
-    ? `${responsibleRel.contactFullName} (${relationshipKindLabel[responsibleRel.relationship.relationshipKind] ?? responsibleRel.relationship.relationshipKind})`
-    : null;
   const directPhone = state ? formatPatientPhone(state) : "";
   const mrnInfo = state ? formatMedicalRecordNumber(state.medicalRecordNumber) : null;
   const ageStage = pediatricAgeStageOf(state?.birthDate, today);
   const exactAge = formatAdministrativeExactAge(state?.birthDate, today);
-  const clinicalStrip = usePatientClinicalStrip({
-    patientId,
-    enabled: shouldLoadAdminData && canReadClinical,
-    clinicalAccess,
-    pediatricsActive,
-    birthDate: state?.birthDate ?? null,
-    legalGuardianSummary,
-    contactsReady: contactsState === "ready",
-    zone,
-    initialData: transition?.clinicalStrip ?? null,
-  });
 
   function renderVisitRow(visit: AppointmentState) {
     const tone = badgeToneForAppointment(visit.status, false);

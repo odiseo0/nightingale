@@ -1,5 +1,13 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { CircleNotch, IdentificationCard, PencilSimple, Plus } from "@phosphor-icons/react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleNotch,
+  IdentificationCard,
+  PencilSimple,
+  Plus,
+} from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
 import {
@@ -21,8 +29,11 @@ import {
 import { civilToday } from "../appointments/presentation";
 import { safeDay0MeasuredAtIso } from "./pediatric-helpers";
 import {
+  BIRTH_STEP_ERROR_KEYS,
   ClinicalPerinatalModalFields,
+  NEONATAL_STEP_ERROR_KEYS,
   validatePerinatalDraft,
+  validatePerinatalStep,
   type PerinatalDraftValues,
   type PerinatalFieldErrors,
 } from "./ClinicalPerinatalModalFields";
@@ -51,6 +62,12 @@ interface Props {
   embedded?: boolean;
   sectionDomId?: string;
 }
+
+const PROFILE_WIZARD_STEPS = [
+  { id: "base", label: "Datos base" },
+  { id: "birth", label: "Nacimiento" },
+  { id: "neonatal", label: "Neonatal" },
+] as const;
 
 const EMPTY_PERINATAL: PerinatalDraftValues = {
   gaWeeks: "",
@@ -104,14 +121,17 @@ export default function ClinicalProfileSection({
   sectionDomId,
 }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
   const [sex, setSex] = useState<string>("");
   const [perinatal, setPerinatal] = useState<PerinatalDraftValues>({ ...EMPTY_PERINATAL });
-  const [source, setSource] = useState<SourceType>("unknown");
+  const [source, setSource] = useState<SourceType>("professional");
   const [recordDay0Measurements, setRecordDay0Measurements] = useState(false);
   const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<PerinatalFieldErrors>({});
+  const profileFormId = useId();
+  const stepPanelRef = useRef<HTMLDivElement | null>(null);
   const busyRef = useRef(false);
   const activePatientIdRef = useRef(patientId);
   activePatientIdRef.current = patientId;
@@ -127,6 +147,7 @@ export default function ClinicalProfileSection({
 
   useEffect(() => {
     setModalOpen(false);
+    setStepIndex(0);
     setHistoryItems(null);
     setHistoryLoading(false);
     setHistoryError(null);
@@ -154,9 +175,10 @@ export default function ClinicalProfileSection({
   );
 
   function openEditModal() {
+    setStepIndex(0);
     setSex(profile?.sexAtBirth ?? "");
     setPerinatal(perinatalFromProfile(profile));
-    setSource(profile?.sourceType ?? "unknown");
+    setSource(profile?.sourceType ?? "professional");
     setRecordDay0Measurements(false);
     setCompletedSteps(new Set());
     setSaveError(null);
@@ -176,22 +198,76 @@ export default function ClinicalProfileSection({
   );
   const showDay0OptIn = canWriteMeasurements && Boolean(profile?.birthDate) && hasBirthAnthro;
 
-  async function handleSubmit(event: FormEvent) {
+  function focusFirstPerinatalError(errors: PerinatalFieldErrors, defer = false) {
+    const run = () => {
+      if (errors.weeks) weeksRef.current?.focus();
+      else if (errors.days) daysRef.current?.focus();
+      else if (errors.weight) weightRef.current?.focus();
+      else if (errors.birthLength) document.getElementById("perinatal-birth-length")?.focus();
+      else if (errors.birthHc) document.getElementById("perinatal-birth-hc")?.focus();
+      else if (errors.apgar1) document.getElementById("perinatal-apgar1")?.focus();
+      else if (errors.apgar5) document.getElementById("perinatal-apgar5")?.focus();
+      else if (errors.prenatalVisits) document.getElementById("perinatal-prenatal-visits")?.focus();
+      else if (errors.nicuDays) document.getElementById("perinatal-nicu")?.focus();
+    };
+    if (defer) {
+      requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  }
+
+  function validateCurrentStep(): boolean {
+    if (stepIndex === 1) {
+      const check = validatePerinatalStep(perinatal, "birth");
+      if (!check.ok) {
+        setFieldErrors(check.errors);
+        focusFirstPerinatalError(check.errors);
+        return false;
+      }
+    } else if (stepIndex === 2) {
+      const check = validatePerinatalStep(perinatal, "neonatal");
+      if (!check.ok) {
+        setFieldErrors(check.errors);
+        focusFirstPerinatalError(check.errors);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function goToStep(nextIndex: number) {
+    if (saving || nextIndex === stepIndex) return;
+    if (nextIndex > stepIndex && !validateCurrentStep()) return;
+    setFieldErrors({});
+    setSaveError(null);
+    setStepIndex(nextIndex);
+    requestAnimationFrame(() => {
+      stepPanelRef.current?.focus({ preventScroll: true });
+    });
+  }
+
+  function handleFormSubmit(event: FormEvent) {
     event.preventDefault();
+    if (stepIndex < PROFILE_WIZARD_STEPS.length - 1) {
+      goToStep(stepIndex + 1);
+      return;
+    }
+    void submitProfile();
+  }
+
+  async function submitProfile() {
     if (!writable || busyRef.current) return;
 
     const validation = validatePerinatalDraft(perinatal);
     if (!validation.ok) {
       setFieldErrors(validation.errors);
-      if (validation.errors.weeks) weeksRef.current?.focus();
-      else if (validation.errors.days) daysRef.current?.focus();
-      else if (validation.errors.weight) weightRef.current?.focus();
-      else if (validation.errors.birthLength) document.getElementById("perinatal-birth-length")?.focus();
-      else if (validation.errors.birthHc) document.getElementById("perinatal-birth-hc")?.focus();
-      else if (validation.errors.apgar1) document.getElementById("perinatal-apgar1")?.focus();
-      else if (validation.errors.apgar5) document.getElementById("perinatal-apgar5")?.focus();
-      else if (validation.errors.prenatalVisits) document.getElementById("perinatal-prenatal-visits")?.focus();
-      else if (validation.errors.nicuDays) document.getElementById("perinatal-nicu")?.focus();
+      const hasBirthError = BIRTH_STEP_ERROR_KEYS.some((k) => Boolean(validation.errors[k]));
+      const hasNeonatalError = NEONATAL_STEP_ERROR_KEYS.some((k) => Boolean(validation.errors[k]));
+      const targetStep = hasBirthError ? 1 : hasNeonatalError ? 2 : stepIndex;
+      const switched = targetStep !== stepIndex;
+      if (switched) setStepIndex(targetStep);
+      focusFirstPerinatalError(validation.errors, switched);
       return;
     }
     setFieldErrors({});
@@ -588,76 +664,179 @@ export default function ClinicalProfileSection({
           if (!saving) setModalOpen(false);
         }}
         title={hasProfileRecord ? "Editar perfil clínico" : "Registrar perfil clínico"}
-        maxWidth={680}
+        maxWidth={600}
+        closedBy={saving ? "none" : "any"}
+        footer={
+          <>
+            {stepIndex === 0 ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={saving}
+                onClick={() => setModalOpen(false)}
+              >
+                Cancelar
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                disabled={saving}
+                onClick={() => goToStep(stepIndex - 1)}
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+                Atrás
+              </button>
+            )}
+            <div className="profile-wizard-footer-actions">
+              {stepIndex < PROFILE_WIZARD_STEPS.length - 1 ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={saving}
+                    onClick={() => void submitProfile()}
+                  >
+                    {saving ? "Guardando…" : "Guardar"}
+                  </button>
+                  <button
+                    type="submit"
+                    form={profileFormId}
+                    className="btn btn--primary"
+                    disabled={saving}
+                  >
+                    Siguiente
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="submit"
+                  form={profileFormId}
+                  className="btn btn--primary"
+                  disabled={saving}
+                >
+                  {saving ? "Guardando…" : "Guardar registro"}
+                </button>
+              )}
+            </div>
+          </>
+        }
       >
-        <form className="fields" noValidate onSubmit={(e) => void handleSubmit(e)}>
-          <label className="field">
-            <span>Sexo</span>
-            <Select name="sexAtBirth" value={sex} onChange={(e) => setSex(e.target.value)}>
-              <option value="">Sin registrar</option>
-              {(Object.entries(SEX_AT_BIRTH_LABELS) as [SexAtBirth, string][]).map(
-                ([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ),
+        <div className="patient-wizard-body">
+          <ol className="patient-wizard-steps" aria-label="Pasos del perfil clínico">
+            {PROFILE_WIZARD_STEPS.map((step, idx) => {
+              const isCurrent = idx === stepIndex;
+              const isDone = idx < stepIndex;
+              return (
+                <li
+                  key={step.id}
+                  className={`patient-wizard-step${isCurrent ? " is-current" : ""}${isDone ? " is-done" : ""}`}
+                  aria-current={isCurrent ? "step" : undefined}
+                >
+                  <button
+                    type="button"
+                    className="patient-wizard-step-btn"
+                    disabled={saving || isCurrent}
+                    onClick={() => goToStep(idx)}
+                  >
+                    <span className="patient-wizard-step-num tabular" aria-hidden="true">
+                      {isDone ? <Check size={14} /> : idx + 1}
+                    </span>
+                    <span>{step.label}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+
+          <form id={profileFormId} className="fields" noValidate onSubmit={handleFormSubmit}>
+            <div ref={stepPanelRef} className="profile-wizard-step-panel" tabIndex={-1}>
+              {stepIndex === 0 && (
+                <>
+                  <fieldset className="profile-sex-fieldset">
+                    <legend>Sexo</legend>
+                    <div className="profile-sex-options">
+                      <label className="profile-sex-option">
+                        <input
+                          type="radio"
+                          name="sexAtBirth"
+                          value="female"
+                          checked={sex === "female"}
+                          onChange={() => setSex("female")}
+                        />
+                        <span>Femenino</span>
+                      </label>
+                      <label className="profile-sex-option">
+                        <input
+                          type="radio"
+                          name="sexAtBirth"
+                          value="male"
+                          checked={sex === "male"}
+                          onChange={() => setSex("male")}
+                        />
+                        <span>Masculino</span>
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  <label className="field">
+                    <span>Fuente</span>
+                    <Select
+                      name="sourceType"
+                      value={source}
+                      onChange={(e) => setSource(e.target.value as SourceType)}
+                    >
+                      {(Object.entries(SOURCE_TYPE_LABELS) as [SourceType, string][]).map(
+                        ([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ),
+                      )}
+                    </Select>
+                  </label>
+                </>
               )}
-            </Select>
-          </label>
 
-          <ClinicalPerinatalModalFields
-            values={perinatal}
-            errors={fieldErrors}
-            onChange={updatePerinatal}
-            showDay0OptIn={showDay0OptIn}
-            recordDay0Measurements={recordDay0Measurements}
-            onToggleDay0={setRecordDay0Measurements}
-            weeksRef={weeksRef}
-            daysRef={daysRef}
-            weightRef={weightRef}
-          />
-
-          <label className="field">
-            <span>Fuente</span>
-            <Select
-              name="sourceType"
-              value={source}
-              onChange={(e) => setSource(e.target.value as SourceType)}
-            >
-              {(Object.entries(SOURCE_TYPE_LABELS) as [SourceType, string][]).map(
-                ([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ),
+              {stepIndex === 1 && (
+                <ClinicalPerinatalModalFields
+                  step="birth"
+                  values={perinatal}
+                  errors={fieldErrors}
+                  onChange={updatePerinatal}
+                  showDay0OptIn={showDay0OptIn}
+                  recordDay0Measurements={recordDay0Measurements}
+                  onToggleDay0={setRecordDay0Measurements}
+                  weeksRef={weeksRef}
+                  daysRef={daysRef}
+                  weightRef={weightRef}
+                />
               )}
-            </Select>
-          </label>
 
-          <p className="small muted">
-            La ficha calcula la edad a partir de la fecha de nacimiento. Guardar confirma persistencia local, no aceptación remota.
-          </p>
+              {stepIndex === 2 && (
+                <ClinicalPerinatalModalFields
+                  step="neonatal"
+                  values={perinatal}
+                  errors={fieldErrors}
+                  onChange={updatePerinatal}
+                  showDay0OptIn={showDay0OptIn}
+                  recordDay0Measurements={recordDay0Measurements}
+                  onToggleDay0={setRecordDay0Measurements}
+                  weeksRef={weeksRef}
+                  daysRef={daysRef}
+                  weightRef={weightRef}
+                />
+              )}
+            </div>
 
-          {saveError && (
-            <p className="field-error small" role="alert">
-              {saveError}
-            </p>
-          )}
-
-          <div className="form-actions">
-            <button
-              type="button"
-              className="btn"
-              disabled={saving}
-              onClick={() => setModalOpen(false)}
-            >
-              Cancelar
-            </button>
-            <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? "Guardando…" : "Guardar registro"}
-            </button>
-          </div>
-        </form>
+            {saveError && (
+              <p className="field-error small" role="alert">
+                {saveError}
+              </p>
+            )}
+          </form>
+        </div>
       </Modal>
     </section>
   );

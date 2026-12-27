@@ -85,9 +85,9 @@
     overflow-y: auto;
   }
 
-  .field .ng-date-popover .ng-date-select,
-  .od-field .ng-date-popover .ng-date-select,
-  .ng-date-popover .ng-date-select {
+  .field .ng-date-popover select.ng-select.ng-date-select,
+  .od-field .ng-date-popover select.ng-select.ng-date-select,
+  .ng-date-popover select.ng-select.ng-date-select {
     padding: 4px 8px;
   }
 
@@ -694,9 +694,9 @@
   .field select,
   .od-field input:not([type="checkbox"]):not([type="radio"]),
   .od-field select,
-  .field .ng-date-popover .ng-date-select,
-  .od-field .ng-date-popover .ng-date-select,
-  .ng-date-popover .ng-date-select,
+  .field .ng-date-popover select.ng-select.ng-date-select,
+  .od-field .ng-date-popover select.ng-select.ng-date-select,
+  .ng-date-popover select.ng-select.ng-date-select,
   .perio-grades input,
   .perio-cell-inputs input,
   .perio-check,

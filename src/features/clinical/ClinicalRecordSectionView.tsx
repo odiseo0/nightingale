@@ -284,6 +284,7 @@ export function ClinicalRecordSectionView({
         patientId={patientId}
         patientName={patientName}
         identityLine={identityLine}
+        birthDate={birthDate}
         zone={zone}
         writable={canWriteChartSection(permissions, "declaredMedications")}
         canReadEncounters={canReadSection(permissions.encounters)}
@@ -423,6 +424,8 @@ export function ClinicalRecordSectionView({
         conditions={conditions}
         allergies={allergies}
         immunizations={immunizations}
+        measurements={measurements}
+        hasProvisionalProfile={Boolean(clinicalProfileView?.provisional)}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId || undefined)}
         onChanged={onLoadClinicalRecord}
         onOpenPediatricVisit={onOpenPediatricVisit}

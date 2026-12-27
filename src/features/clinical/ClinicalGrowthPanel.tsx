@@ -1,33 +1,57 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, CircleNotch, Info } from "@phosphor-icons/react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ArrowRight, CircleNotch, Info, Plus } from "@phosphor-icons/react";
 import Select from "../../components/primitives/Select";
 import {
   computeLocalGrowth,
   getGrowth,
+  type EncounterState,
+  type EntityView,
   type GrowthIndicator,
   type GrowthPoint,
   type GrowthReferenceCode,
   type GrowthResponse,
+  type MeasurementState,
   type SexAtBirth,
 } from "../../shared/api/clinical";
+import { ClinicalMeasurementEditorModal } from "./ClinicalMeasurementModals";
+import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
-import { formatClinicalShortDate, type ChartSectionId } from "./record-helpers";
+import {
+  formatClinicalShortDate,
+  type ChartSectionId,
+} from "./record-helpers";
 import {
   buildGrowthChartGeometry,
   dedupeGrowthAxisTicks,
   GROWTH_INDICATORS,
+  hasProvisionalGrowthMeasurements,
+  resolvePediatricVisitProfile,
   selectPlotPointsForReference,
   shouldAcceptRemoteGrowth,
   type GrowthXAxisMode,
 } from "./pediatric-helpers";
+import type { MeasurementKind } from "./visit-helpers";
 
 interface Props {
   patientId: string;
   zone: string;
   birthDate: string | null;
   sexAtBirth?: SexAtBirth | null;
+  canWriteMeasurements?: boolean;
+  canReadEncounters?: boolean;
+  encounters?: EntityView<EncounterState>[];
+  measurements?: EntityView<MeasurementState>[];
+  hasProvisionalProfile?: boolean;
+  onChanged?: () => Promise<void>;
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
 }
+
+const RELEVANT_GROWTH_KINDS = new Set<MeasurementState["kind"]>([
+  "weight",
+  "length",
+  "height",
+  "head_circumference",
+]);
 
 function isAuthOrPermissionError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -51,12 +75,24 @@ const REFERENCE_LABELS: Record<GrowthReferenceCode, string> = {
   intergrowth21_preterm: "INTERGROWTH-21st Preterm (27–64 sem PMA)",
 };
 
+const SHORT_REFERENCE_LABELS: Record<GrowthReferenceCode, string> = {
+  who2006: "OMS 2006",
+  who2007: "OMS 2007",
+  intergrowth21_preterm: "INTERGROWTH-21st",
+};
+
 /** Curvas de crecimiento OMS / INTERGROWTH-21st con carga local-first instantánea y bandas P3–P97. */
 export default function ClinicalGrowthPanel({
   patientId,
   zone,
   birthDate,
   sexAtBirth = null,
+  canWriteMeasurements = false,
+  canReadEncounters = false,
+  encounters = [],
+  measurements = [],
+  hasProvisionalProfile = false,
+  onChanged,
   onJumpToRecord,
 }: Props) {
   const [indicator, setIndicator] = useState<GrowthIndicator>("weight_for_age");
@@ -67,8 +103,60 @@ export default function ClinicalGrowthPanel({
   const [data, setData] = useState<GrowthResponse | null>(null);
   const [hoveredPointKey, setHoveredPointKey] = useState<string | null>(null);
   const [selectedPointKey, setSelectedPointKey] = useState<string | null>(null);
+  const [quickModalOpen, setQuickModalOpen] = useState(false);
+  const [quickKind, setQuickKind] = useState<MeasurementKind>("weight");
   const generationRef = useRef(0);
   const prevPatientIdRef = useRef(patientId);
+  const refSelectId = useId();
+  const visitProfile = resolvePediatricVisitProfile(birthDate, civilToday(zone));
+  const hasProvisional =
+    hasProvisionalProfile || hasProvisionalGrowthMeasurements(indicator, measurements);
+  const growthRevisionKey = measurements
+    .filter((row) => {
+      const kind = row.provisional?.state.kind ?? row.accepted?.state.kind;
+      return Boolean(kind && RELEVANT_GROWTH_KINDS.has(kind));
+    })
+    .map((row) => {
+      const id = row.provisional?.state.measurementId ?? row.accepted?.state.measurementId ?? "";
+      return `${id}:${row.accepted?.version ?? ""}:${row.provisional?.operationId ?? ""}`;
+    })
+    .sort()
+    .join("|");
+
+  function openQuickMeasurement(kind: MeasurementKind) {
+    setQuickKind(kind);
+    setQuickModalOpen(true);
+  }
+
+  async function handleQuickSaved(savedKind: MeasurementKind) {
+    if (onChanged) {
+      await onChanged();
+    }
+
+    let nextIndicator = indicator;
+    if (
+      savedKind === "weight" &&
+      (indicator === "length_height_for_age" || indicator === "head_circumference_for_age")
+    ) {
+      nextIndicator = "weight_for_age";
+    } else if (
+      (savedKind === "length" || savedKind === "height") &&
+      (indicator === "weight_for_age" || indicator === "head_circumference_for_age")
+    ) {
+      nextIndicator = "length_height_for_age";
+    } else if (
+      savedKind === "head_circumference" &&
+      indicator !== "head_circumference_for_age"
+    ) {
+      nextIndicator = "head_circumference_for_age";
+    }
+
+    if (nextIndicator !== indicator) {
+      setIndicator(nextIndicator);
+    } else if (!onChanged) {
+      await loadGrowth();
+    }
+  }
 
   const loadGrowth = useCallback(async () => {
     const gen = ++generationRef.current;
@@ -103,7 +191,7 @@ export default function ClinicalGrowthPanel({
     try {
       const res = await getGrowth(patientId, indicator, opts);
       if (gen !== generationRef.current) return;
-      if (shouldAcceptRemoteGrowth(localRes, res)) {
+      if (shouldAcceptRemoteGrowth(localRes, res, hasProvisional)) {
         setData(res);
         setOfflineFallback(false);
       }
@@ -124,7 +212,7 @@ export default function ClinicalGrowthPanel({
         setLoading(false);
       }
     }
-  }, [patientId, indicator, referenceFilter]);
+  }, [patientId, indicator, referenceFilter, hasProvisional, growthRevisionKey]);
 
   useEffect(() => {
     void loadGrowth();
@@ -185,6 +273,9 @@ export default function ClinicalGrowthPanel({
         )
       : null) ?? latestPoint;
   const xTicks = geometry ? dedupeGrowthAxisTicks(geometry.xTicks, xAxisMode) : [];
+  const hasSummaryMeta = Boolean(
+    latestPoint || data?.usesCorrectedAge || data?.velocityGPerDay,
+  );
 
   return (
     <section
@@ -193,22 +284,67 @@ export default function ClinicalGrowthPanel({
       aria-busy={loading}
     >
       <div className="pediatric-growth-header">
-        <div>
-          <h3 id="pediatric-growth-title" tabIndex={-1}>
-            Curvas de crecimiento
-          </h3>
-          <p className="muted">
-            Curvas de referencia OMS (0–19 años) e INTERGROWTH-21st para prematuros.
-          </p>
+        <h3 id="pediatric-growth-title" tabIndex={-1}>
+          Curvas de crecimiento
+        </h3>
+        <div className="growth-header-actions">
+          {canWriteMeasurements && (
+            <div
+              className="growth-quick-actions"
+              role="group"
+              aria-label="Registrar medición rápida"
+            >
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() => openQuickMeasurement("weight")}
+              >
+                <Plus size={14} aria-hidden="true" />
+                Peso
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() => openQuickMeasurement(visitProfile.defaultHeightMode)}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {visitProfile.defaultHeightMode === "length" ? "Longitud" : "Talla"}
+              </button>
+              {visitProfile.showHeadCircumferencePrimary && (
+                <button
+                  type="button"
+                  className="btn small-button"
+                  onClick={() => openQuickMeasurement("head_circumference")}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Perímetro cefálico
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn small-button"
+                title="Registrar temperatura, FC, FR, PA u otra medición"
+                aria-label="Registrar otra medición"
+                onClick={() =>
+                  openQuickMeasurement(
+                    visitProfile.showBloodPressurePrimary ? "blood_pressure" : "temperature",
+                  )
+                }
+              >
+                <Plus size={14} aria-hidden="true" />
+                Otra
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className={canWriteMeasurements ? "btn btn--subtle small-button" : "btn small-button"}
+            onClick={() => onJumpToRecord("measurements", "")}
+          >
+            Ir a Mediciones
+            <ArrowRight size={14} aria-hidden="true" />
+          </button>
         </div>
-        <button
-          type="button"
-          className="btn small-button"
-          onClick={() => onJumpToRecord("measurements", "")}
-        >
-          Ir a Mediciones
-          <ArrowRight size={14} aria-hidden="true" />
-        </button>
       </div>
 
       <div className="growth-ref-controls">
@@ -229,33 +365,34 @@ export default function ClinicalGrowthPanel({
             </button>
           ))}
         </div>
-        <label className="field">
-          <span>Referencia</span>
+        <div className="growth-ref-select">
+          <label htmlFor={refSelectId} className="growth-ref-select__label">
+            Referencia
+          </label>
           <Select
+            id={refSelectId}
+            className="select"
             value={referenceFilter}
             onChange={(e) =>
               setReferenceFilter(e.target.value as "" | GrowthReferenceCode)
             }
           >
-            <option value="">Automático</option>
+            <option value="">
+              {data?.referenceCode
+                ? `Automático · ${SHORT_REFERENCE_LABELS[data.referenceCode]}`
+                : "Automático"}
+            </option>
             <option value="intergrowth21_preterm">
               INTERGROWTH-21st Preterm (27–64 sem)
             </option>
             <option value="who2006">OMS 2006 (0–5 años)</option>
             <option value="who2007">OMS 2007 (5–19 años)</option>
           </Select>
-        </label>
+        </div>
       </div>
 
-      <div className="pediatric-growth-heading">
-        <div>
-          <h4>{meta.title}</h4>
-          {data?.referenceCode && (
-            <p className="muted">
-              {REFERENCE_LABELS[data.referenceCode]}
-              {data.referenceVersion ? ` · ${data.referenceVersion}` : ""}
-            </p>
-          )}
+      {hasSummaryMeta && (
+        <div className="pediatric-growth-heading">
           {(data?.usesCorrectedAge || data?.velocityGPerDay) && (
             <div className="pediatric-growth-badges">
               {data.usesCorrectedAge && (
@@ -268,19 +405,19 @@ export default function ClinicalGrowthPanel({
               )}
             </div>
           )}
+          {latestPoint && (
+            <div className="care-overview">
+              <strong>
+                {latestPoint.value} {meta.unit}
+              </strong>
+              <span className="muted">
+                {formatClinicalShortDate(latestPoint.measuredAt, zone)} ·{" "}
+                {formatPointAge(latestPoint)}
+              </span>
+            </div>
+          )}
         </div>
-        {latestPoint && (
-          <div className="care-overview">
-            <strong>
-              {latestPoint.value} {meta.unit}
-            </strong>
-            <span className="muted">
-              {formatClinicalShortDate(latestPoint.measuredAt, zone)} ·{" "}
-              {formatPointAge(latestPoint)}
-            </span>
-          </div>
-        )}
-      </div>
+      )}
 
       {showProfileCta && (
         <div className="notice growth-cta-notice" role="status">
@@ -609,6 +746,20 @@ export default function ClinicalGrowthPanel({
             </div>
           </details>
         </>
+      )}
+
+      {canWriteMeasurements && (
+        <ClinicalMeasurementEditorModal
+          open={quickModalOpen}
+          patientId={patientId}
+          zone={zone}
+          defaultKind={quickKind}
+          encounters={encounters}
+          canReadEncounters={canReadEncounters}
+          editingRow={null}
+          onClose={() => setQuickModalOpen(false)}
+          onSaved={handleQuickSaved}
+        />
       )}
     </section>
   );

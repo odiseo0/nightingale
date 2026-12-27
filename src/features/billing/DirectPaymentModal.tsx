@@ -291,7 +291,7 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
               ) : !applicableRate ? (
                 <span>
                   No se encontró tasa de cambio para <span className="tabular-nums">{paidOn}</span>.
-                  Registra la tasa antes de confirmar un pago en VES sobre un cargo en USD.
+                  La tasa BCV se sincroniza automáticamente; reintenta en unos segundos.
                 </span>
               ) : !convertedPreview ? (
                 <span>

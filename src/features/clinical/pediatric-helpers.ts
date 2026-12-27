@@ -7,6 +7,7 @@ import type {
   GrowthReferenceBandPoint,
   GrowthResponse,
   ImmunizationScheduleEvaluationResponse,
+  MeasurementState,
   PediatricVitalsResponse,
   ScreeningInstrumentCode,
   ScreeningRiskBand,
@@ -14,6 +15,13 @@ import type {
 } from "../../shared/api/clinical.ts";
 import { isValidClinicalDate } from "./record-helpers.ts";
 import { isStrictCivilDate } from "../../shared/ui/format.ts";
+import {
+  PEDIATRIC_AGE_STAGE_LABELS,
+  pediatricAgeStageOf,
+  type PediatricAgeStage,
+} from "../patients/directory-helpers.ts";
+
+export type { PediatricAgeStage };
 
 export interface GrowthIndicatorMeta {
   id: GrowthIndicator;
@@ -104,6 +112,92 @@ export function isInfantEligibleForFirstPediatricVisit(
   asOfDate: string,
 ): boolean {
   return civilAgeYearsOn(birthDate, asOfDate) === 0;
+}
+
+export interface PediatricVisitProfile {
+  stage: PediatricAgeStage;
+  stageShortLabel: string | null;
+  years: number | null;
+  days: number | null;
+  defaultHeightMode: "length" | "height";
+  showHeadCircumferencePrimary: boolean;
+  showBloodPressurePrimary: boolean;
+  showEarlyChildhoodPrimary: boolean;
+  showConfidentialPrimary: boolean;
+  feedingPlaceholder: string;
+  developmentPlaceholder: string;
+}
+
+/** Perfil adaptativo para la consulta pediátrica según la etapa etaria conocida del paciente. */
+export function resolvePediatricVisitProfile(
+  birthDate: string | null | undefined,
+  asOfDate: string,
+): PediatricVisitProfile {
+  const stage = pediatricAgeStageOf(birthDate, asOfDate);
+  const years = civilAgeYearsOn(birthDate ?? null, asOfDate);
+  const days = ageDaysOn(birthDate ?? null, asOfDate);
+  const stageShortLabel =
+    stage === "unknown"
+      ? null
+      : PEDIATRIC_AGE_STAGE_LABELS[stage].replace(/\s*\([^)]*\)\s*$/, "");
+
+  const defaultHeightMode: "length" | "height" =
+    days !== null && days < 730 ? "length" : "height";
+
+  const showHeadCircumferencePrimary =
+    stage === "unknown" ||
+    stage === "neonate" ||
+    stage === "infant" ||
+    stage === "toddler" ||
+    (years !== null && years < 3);
+
+  const showBloodPressurePrimary =
+    stage === "unknown" ||
+    stage === "school" ||
+    stage === "adolescent" ||
+    stage === "adult" ||
+    (years !== null && years >= 3);
+
+  const showEarlyChildhoodPrimary =
+    stage === "unknown" ||
+    stage === "neonate" ||
+    stage === "infant" ||
+    stage === "toddler" ||
+    stage === "preschool";
+
+  const showConfidentialPrimary =
+    stage === "unknown" ||
+    stage === "adolescent" ||
+    stage === "adult" ||
+    (years !== null && years >= 10);
+
+  const feedingPlaceholder =
+    stage === "neonate" || stage === "infant"
+      ? "Ej. Lactancia materna exclusiva, fórmula, inicio de ablactación"
+      : stage === "toddler" || stage === "preschool"
+        ? "Ej. Dieta familiar, lácteos, apetito y hábitos"
+        : "Ej. Hábitos alimentarios e hidratación";
+
+  const developmentPlaceholder =
+    stage === "neonate" || stage === "infant"
+      ? "Ej. Sostén cefálico, sonrisa social, sedestación"
+      : stage === "toddler" || stage === "preschool"
+        ? "Ej. Marcha, lenguaje, control de esfínteres"
+        : "Ej. Rendimiento escolar, sueño, actividad física";
+
+  return {
+    stage,
+    stageShortLabel,
+    years,
+    days,
+    defaultHeightMode,
+    showHeadCircumferencePrimary,
+    showBloodPressurePrimary,
+    showEarlyChildhoodPrimary,
+    showConfidentialPrimary,
+    feedingPlaceholder,
+    developmentPlaceholder,
+  };
 }
 
 export interface PediatricBatchMeasurementsDraft {
@@ -669,13 +763,78 @@ export function formatGrowthXAxisValue(x: number, mode: GrowthXAxisMode): string
   return `${Number(years.toFixed(1)).toString().replace(/\.0$/, "")} a`;
 }
 
+export function provisionalMeasurementKinds(
+  measurements: readonly EntityView<MeasurementState>[] = [],
+): Set<MeasurementState["kind"]> {
+  const kinds = new Set<MeasurementState["kind"]>();
+  for (const row of measurements) {
+    if (!row.provisional) continue;
+    const kind = row.provisional.state.kind ?? row.accepted?.state.kind;
+    if (kind) kinds.add(kind);
+  }
+  return kinds;
+}
+
+export function hasProvisionalGrowthMeasurements(
+  indicator: GrowthIndicator,
+  measurements: readonly EntityView<MeasurementState>[] = [],
+): boolean {
+  const kinds = provisionalMeasurementKinds(measurements);
+  if (kinds.size === 0) return false;
+  switch (indicator) {
+    case "weight_for_age":
+      return kinds.has("weight");
+    case "length_height_for_age":
+      return kinds.has("length") || kinds.has("height");
+    case "weight_for_length":
+    case "bmi_for_age":
+      return kinds.has("weight") || kinds.has("length") || kinds.has("height");
+    case "head_circumference_for_age":
+      return kinds.has("head_circumference");
+  }
+}
+
+export function mergeRemotePediatricVitals(
+  local: PediatricVitalsResponse | null,
+  remote: PediatricVitalsResponse,
+  provisionalKinds?: ReadonlySet<MeasurementState["kind"]>,
+  hasProvisionalProfile = false,
+): PediatricVitalsResponse {
+  if (
+    !local ||
+    (!hasProvisionalProfile && (!provisionalKinds || provisionalKinds.size === 0))
+  ) {
+    return remote;
+  }
+  const keepHr = Boolean(provisionalKinds?.has("heart_rate"));
+  const keepRr = Boolean(provisionalKinds?.has("respiratory_rate"));
+  const keepBp =
+    hasProvisionalProfile ||
+    Boolean(
+      provisionalKinds?.has("blood_pressure") ||
+        provisionalKinds?.has("height") ||
+        provisionalKinds?.has("length"),
+    );
+  if (!keepHr && !keepRr && !keepBp) {
+    return remote;
+  }
+  return {
+    ...remote,
+    heartRate: keepHr ? local.heartRate : remote.heartRate,
+    respiratoryRate: keepRr ? local.respiratoryRate : remote.respiratoryRate,
+    bloodPressure: keepBp ? local.bloodPressure : remote.bloodPressure,
+  };
+}
+
 export function shouldAcceptRemoteGrowth(
   local: GrowthResponse | null,
   remote: GrowthResponse,
+  hasProvisionalMeasurements = false,
 ): boolean {
   // AUD-39: accept authoritative remote responses even when count decreases (entered-in-error).
   if (!remote) return false;
   if (!local) return true;
+  if (hasProvisionalMeasurements) return false;
   if (
     remote.points.length === 0 &&
     (remote.referenceBands?.length ?? 0) === 0 &&
@@ -690,9 +849,11 @@ export function shouldAcceptRemoteGrowth(
 export function shouldAcceptRemoteImmunizationSchedule(
   local: ImmunizationScheduleEvaluationResponse | null,
   remote: ImmunizationScheduleEvaluationResponse,
+  hasProvisionalImmunizations = false,
 ): boolean {
   // AUD-39: accept authoritative remote responses even when valid dose counts decrease (entered-in-error).
   if (!local) return true;
+  if (hasProvisionalImmunizations) return false;
   return remote.series.length > 0 || local.series.length === 0;
 }
 
@@ -1494,4 +1655,79 @@ export function validatePediatricAdolescentDraft(
       lastMenstrualPeriodDate: lmp || null,
     },
   };
+}
+
+export const PEDIATRIC_CUSTOM_REASON_VALUE = "__custom__";
+
+/** Presets de motivo de consulta adaptados al tipo de consulta y etapa etaria del paciente. */
+export function getPediatricReasonPresets(
+  encounterKind: "well_child" | "morbidity",
+  ageStage: PediatricAgeStage,
+): string[] {
+  if (encounterKind === "morbidity") {
+    return [
+      "Consulta de morbilidad",
+      "Fiebre",
+      "Infección respiratoria / tos / congestión",
+      "Otalgia / dolor de oído",
+      "Dolor de garganta / odinofagia",
+      "Diarrea / vómitos / gastroenteritis",
+      "Dolor abdominal",
+      "Erupción cutánea / dermatitis",
+      "Traumatismo / caída",
+      "Control de evolución / reevaluación",
+    ];
+  }
+
+  let stageSpecific: string[];
+  switch (ageStage) {
+    case "neonate":
+      stageSpecific = [
+        "Control neonatal (primeros 28 días)",
+        "Evaluación de lactancia y peso",
+        "Control post-alta hospitalaria",
+      ];
+      break;
+    case "infant":
+      stageSpecific = [
+        "Control de crecimiento y desarrollo",
+        "Control de alimentación complementaria",
+        "Control de vacunación",
+      ];
+      break;
+    case "toddler":
+    case "preschool":
+      stageSpecific = [
+        "Control de crecimiento y desarrollo",
+        "Control de vacunación",
+        "Evaluación preescolar / aptitud",
+      ];
+      break;
+    case "school":
+      stageSpecific = [
+        "Control de crecimiento y desarrollo",
+        "Control escolar / aptitud deportiva",
+        "Control de vacunación",
+      ];
+      break;
+    case "adolescent":
+      stageSpecific = [
+        "Control integral del adolescente",
+        "Control de crecimiento y desarrollo",
+        "Aptitud deportiva / escolar",
+      ];
+      break;
+    default:
+      stageSpecific = [
+        "Control de crecimiento y desarrollo",
+        "Control de vacunación",
+      ];
+      break;
+  }
+
+  return [
+    "Control de niño sano",
+    ...stageSpecific,
+    "Seguimiento de control previo",
+  ];
 }

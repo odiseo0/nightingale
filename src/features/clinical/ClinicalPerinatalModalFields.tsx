@@ -19,6 +19,23 @@ export interface PerinatalDraftValues {
   perinatalComplicationsNote: string;
 }
 
+export type PerinatalWizardStep = "birth" | "neonatal";
+
+export const BIRTH_STEP_ERROR_KEYS = [
+  "weeks",
+  "days",
+  "weight",
+  "birthLength",
+  "birthHc",
+] as const;
+
+export const NEONATAL_STEP_ERROR_KEYS = [
+  "apgar1",
+  "apgar5",
+  "prenatalVisits",
+  "nicuDays",
+] as const;
+
 export interface PerinatalFieldErrors {
   weeks?: string;
   days?: string;
@@ -29,6 +46,20 @@ export interface PerinatalFieldErrors {
   apgar5?: string;
   prenatalVisits?: string;
   nicuDays?: string;
+}
+
+export function validatePerinatalStep(
+  values: PerinatalDraftValues,
+  step: PerinatalWizardStep,
+): { ok: boolean; errors: PerinatalFieldErrors } {
+  const { errors } = validatePerinatalDraft(values);
+  const keys: readonly (keyof PerinatalFieldErrors)[] =
+    step === "birth" ? BIRTH_STEP_ERROR_KEYS : NEONATAL_STEP_ERROR_KEYS;
+  const scoped: PerinatalFieldErrors = {};
+  for (const key of keys) {
+    if (errors[key]) scoped[key] = errors[key];
+  }
+  return { ok: Object.keys(scoped).length === 0, errors: scoped };
 }
 
 export function validatePerinatalDraft(values: PerinatalDraftValues): {
@@ -129,6 +160,7 @@ export function validatePerinatalDraft(values: PerinatalDraftValues): {
 }
 
 interface FieldsProps {
+  step: PerinatalWizardStep;
   values: PerinatalDraftValues;
   errors: PerinatalFieldErrors;
   onChange: (patch: Partial<PerinatalDraftValues>) => void;
@@ -140,8 +172,9 @@ interface FieldsProps {
   weightRef: React.RefObject<HTMLInputElement | null>;
 }
 
-/** T07 · Campos extendidos de historia perinatal y checkbox opt-in Día 0 (sin duplicación silenciosa). */
+/** T07 · Campos extendidos de historia perinatal por pasos y checkbox opt-in Día 0 (sin duplicación silenciosa). */
 export function ClinicalPerinatalModalFields({
+  step,
   values,
   errors,
   onChange,
@@ -152,141 +185,146 @@ export function ClinicalPerinatalModalFields({
   daysRef,
   weightRef,
 }: FieldsProps) {
-  return (
-    <fieldset className="perinatal-fieldset" aria-describedby="perinatal-hint">
-      <legend>Datos perinatales (opcional)</legend>
-      <p id="perinatal-hint" className="small muted perinatal-hint">
-        Rango: 22–44 sem, 0–6 d, 200–7000 g. En prematuros (&lt; 37 sem) permite edad corregida y curvas INTERGROWTH-21st Preterm.
-      </p>
+  if (step === "birth") {
+    return (
+      <fieldset className="perinatal-fieldset" aria-describedby="perinatal-hint">
+        <legend>Nacimiento y somatometría (opcional)</legend>
+        <p id="perinatal-hint" className="small muted perinatal-hint">
+          En prematuros (&lt; 37 sem) habilita edad corregida y curvas INTERGROWTH-21st.
+        </p>
 
-      <div className="perinatal-grid">
-        <div className="field">
-          <label htmlFor="perinatal-ga-weeks">Semanas de gestación</label>
-          <input
-            ref={weeksRef}
-            id="perinatal-ga-weeks"
-            type="number"
-            inputMode="numeric"
-            className="tabular-nums"
-            min={22}
-            max={44}
-            step={1}
-            value={values.gaWeeks}
-            aria-invalid={Boolean(errors.weeks)}
-            onChange={(e) => onChange({ gaWeeks: e.target.value })}
-            placeholder="Ej. 38"
-          />
-          {errors.weeks && (
-            <p className="field-error small" role="alert">
-              {errors.weeks}
-            </p>
-          )}
-        </div>
-        <div className="field">
-          <label htmlFor="perinatal-ga-days">Días</label>
-          <input
-            ref={daysRef}
-            id="perinatal-ga-days"
-            type="number"
-            inputMode="numeric"
-            className="tabular-nums"
-            min={0}
-            max={6}
-            step={1}
-            value={values.gaDays}
-            aria-invalid={Boolean(errors.days)}
-            onChange={(e) => onChange({ gaDays: e.target.value })}
-            placeholder="0–6"
-          />
-          {errors.days && (
-            <p className="field-error small" role="alert">
-              {errors.days}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="field-pair">
-        <div className="field">
-          <label htmlFor="perinatal-birth-weight">Peso al nacer (g)</label>
-          <input
-            ref={weightRef}
-            id="perinatal-birth-weight"
-            type="number"
-            inputMode="numeric"
-            className="tabular-nums"
-            min={200}
-            max={7000}
-            step={1}
-            value={values.birthWeightG}
-            aria-invalid={Boolean(errors.weight)}
-            onChange={(e) => onChange({ birthWeightG: e.target.value })}
-            placeholder="Ej. 3250"
-          />
-          {errors.weight && (
-            <p className="field-error small" role="alert">
-              {errors.weight}
-            </p>
-          )}
+        <div className="perinatal-grid">
+          <div className="field">
+            <label htmlFor="perinatal-ga-weeks">Semanas de gestación</label>
+            <input
+              ref={weeksRef}
+              id="perinatal-ga-weeks"
+              type="number"
+              inputMode="numeric"
+              enterKeyHint="next"
+              className="tabular-nums"
+              min={22}
+              max={44}
+              step={1}
+              value={values.gaWeeks}
+              aria-invalid={Boolean(errors.weeks)}
+              onChange={(e) => onChange({ gaWeeks: e.target.value })}
+              placeholder="Ej. 38"
+            />
+            {errors.weeks && (
+              <p className="field-error small" role="alert">
+                {errors.weeks}
+              </p>
+            )}
+          </div>
+          <div className="field">
+            <label htmlFor="perinatal-ga-days">Días</label>
+            <input
+              ref={daysRef}
+              id="perinatal-ga-days"
+              type="number"
+              inputMode="numeric"
+              enterKeyHint="next"
+              className="tabular-nums"
+              min={0}
+              max={6}
+              step={1}
+              value={values.gaDays}
+              aria-invalid={Boolean(errors.days)}
+              onChange={(e) => onChange({ gaDays: e.target.value })}
+              placeholder="0–6"
+            />
+            {errors.days && (
+              <p className="field-error small" role="alert">
+                {errors.days}
+              </p>
+            )}
+          </div>
         </div>
 
-        <label className="field">
-          <span>Vía del parto</span>
-          <Select
-            value={values.deliveryMode}
-            onChange={(e) => onChange({ deliveryMode: e.target.value as "" | DeliveryMode })}
-          >
-            <option value="">Sin registrar</option>
-            {(Object.entries(DELIVERY_MODE_LABELS) as [DeliveryMode, string][]).map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-          </Select>
-        </label>
-      </div>
+        <div className="field-pair">
+          <div className="field">
+            <label htmlFor="perinatal-birth-weight">Peso al nacer (g)</label>
+            <input
+              ref={weightRef}
+              id="perinatal-birth-weight"
+              type="number"
+              inputMode="numeric"
+              enterKeyHint="next"
+              className="tabular-nums"
+              min={200}
+              max={7000}
+              step={1}
+              value={values.birthWeightG}
+              aria-invalid={Boolean(errors.weight)}
+              onChange={(e) => onChange({ birthWeightG: e.target.value })}
+              placeholder="Ej. 3250"
+            />
+            {errors.weight && (
+              <p className="field-error small" role="alert">
+                {errors.weight}
+              </p>
+            )}
+          </div>
 
-      <div className="field-pair">
-        <div className="field">
-          <label htmlFor="perinatal-birth-length">Longitud al nacer (cm)</label>
-          <input
-            id="perinatal-birth-length"
-            type="text"
-            inputMode="decimal"
-            className="tabular-nums"
-            value={values.birthLengthCm}
-            aria-invalid={Boolean(errors.birthLength)}
-            onChange={(e) => onChange({ birthLengthCm: e.target.value })}
-            placeholder="Ej. 50.0"
-          />
-          {errors.birthLength && (
-            <p className="field-error small" role="alert">
-              {errors.birthLength}
-            </p>
-          )}
+          <label className="field">
+            <span>Vía del parto</span>
+            <Select
+              value={values.deliveryMode}
+              onChange={(e) => onChange({ deliveryMode: e.target.value as "" | DeliveryMode })}
+            >
+              <option value="">Sin registrar</option>
+              {(Object.entries(DELIVERY_MODE_LABELS) as [DeliveryMode, string][]).map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </Select>
+          </label>
         </div>
-        <div className="field">
-          <label htmlFor="perinatal-birth-hc">PC al nacer (cm)</label>
-          <input
-            id="perinatal-birth-hc"
-            type="text"
-            inputMode="decimal"
-            className="tabular-nums"
-            value={values.birthHeadCircumferenceCm}
-            aria-invalid={Boolean(errors.birthHc)}
-            onChange={(e) => onChange({ birthHeadCircumferenceCm: e.target.value })}
-            placeholder="Ej. 34.5"
-          />
-          {errors.birthHc && (
-            <p className="field-error small" role="alert">
-              {errors.birthHc}
-            </p>
-          )}
-        </div>
-      </div>
 
-      {showDay0OptIn && (
-        <div className="field">
+        <div className="field-pair">
+          <div className="field">
+            <label htmlFor="perinatal-birth-length">Longitud al nacer (cm)</label>
+            <input
+              id="perinatal-birth-length"
+              type="text"
+              inputMode="decimal"
+              enterKeyHint="next"
+              className="tabular-nums"
+              value={values.birthLengthCm}
+              aria-invalid={Boolean(errors.birthLength)}
+              onChange={(e) => onChange({ birthLengthCm: e.target.value })}
+              placeholder="Ej. 50.0"
+            />
+            {errors.birthLength && (
+              <p className="field-error small" role="alert">
+                {errors.birthLength}
+              </p>
+            )}
+          </div>
+          <div className="field">
+            <label htmlFor="perinatal-birth-hc">PC al nacer (cm)</label>
+            <input
+              id="perinatal-birth-hc"
+              type="text"
+              inputMode="decimal"
+              enterKeyHint="next"
+              className="tabular-nums"
+              value={values.birthHeadCircumferenceCm}
+              aria-invalid={Boolean(errors.birthHc)}
+              onChange={(e) => onChange({ birthHeadCircumferenceCm: e.target.value })}
+              placeholder="Ej. 34.5"
+            />
+            {errors.birthHc && (
+              <p className="field-error small" role="alert">
+                {errors.birthHc}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {showDay0OptIn && (
           <label className="checkbox-row" htmlFor="perinatal-day0-optin">
             <input
               id="perinatal-day0-optin"
@@ -294,13 +332,16 @@ export function ClinicalPerinatalModalFields({
               checked={recordDay0Measurements}
               onChange={(e) => onToggleDay0(e.target.checked)}
             />
-            <span>Registrar también peso/longitud/PC como mediciones del Día 0</span>
+            <span>Registrar también peso, longitud y PC como mediciones del Día 0</span>
           </label>
-          <p className="small muted">
-            Solo se crearán mediciones en la fecha de nacimiento si marcas esta opción.
-          </p>
-        </div>
-      )}
+        )}
+      </fieldset>
+    );
+  }
+
+  return (
+    <fieldset className="perinatal-fieldset">
+      <legend>Evaluación neonatal y notas (opcional)</legend>
 
       <div className="field-pair">
         <div className="field">
@@ -418,29 +459,31 @@ export function ClinicalPerinatalModalFields({
         </label>
       </div>
 
-      <label className="field">
-        <span>
-          Complicaciones prenatales <small>(opcional)</small>
-        </span>
-        <textarea
-          rows={2}
-          maxLength={1000}
-          value={values.prenatalComplicationsNote}
-          onChange={(e) => onChange({ prenatalComplicationsNote: e.target.value })}
-        />
-      </label>
+      <div className="field-pair">
+        <label className="field">
+          <span>
+            Complicaciones prenatales <small>(opcional)</small>
+          </span>
+          <textarea
+            rows={2}
+            maxLength={1000}
+            value={values.prenatalComplicationsNote}
+            onChange={(e) => onChange({ prenatalComplicationsNote: e.target.value })}
+          />
+        </label>
 
-      <label className="field">
-        <span>
-          Complicaciones perinatales <small>(opcional)</small>
-        </span>
-        <textarea
-          rows={2}
-          maxLength={1000}
-          value={values.perinatalComplicationsNote}
-          onChange={(e) => onChange({ perinatalComplicationsNote: e.target.value })}
-        />
-      </label>
+        <label className="field">
+          <span>
+            Complicaciones perinatales <small>(opcional)</small>
+          </span>
+          <textarea
+            rows={2}
+            maxLength={1000}
+            value={values.perinatalComplicationsNote}
+            onChange={(e) => onChange({ perinatalComplicationsNote: e.target.value })}
+          />
+        </label>
+      </div>
     </fieldset>
   );
 }

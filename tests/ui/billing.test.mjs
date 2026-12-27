@@ -207,8 +207,8 @@ test("billing modals enforce idempotent operationId, clean blob state, and separ
   assert.match(grantModal, /setError\(null\)/);
   assert.match(grantModal, /generateUuidV7/);
 
-  const ratesTab = read("src/features/billing/RatesTab.tsx");
-  assert.match(ratesTab, /civilToday/);
+  const billingPage = read("src/features/billing/BillingPage.tsx");
+  assert.doesNotMatch(billingPage, /Tasas BCV/);
 });
 
 test("billing CSS custom properties are all defined in tokens.css and meet responsive rules", () => {

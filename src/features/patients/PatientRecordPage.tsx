@@ -402,24 +402,25 @@ export default function PatientRecordPage() {
               patientStatus: state.status,
               clinicalStrip,
             }}
+            subtitle={(() => {
+              const parts = [
+                pediatricsActive && state.birthDate ? exactAge : null,
+                pediatricsActive && state.birthDate
+                  ? PEDIATRIC_AGE_STAGE_LABELS[ageStage].replace(/\s*\([^)]*\)\s*$/, "")
+                  : null,
+                clinicalStrip?.safetySexLabel ?? null,
+                pediatricsActive && clinicalStrip?.legalGuardianSummary
+                  ? `Rep.: ${clinicalStrip.legalGuardianSummary}`
+                  : null,
+              ].filter((part): part is string => Boolean(part));
+              return parts.length > 0 ? parts.join(" · ") : null;
+            })()}
             badges={
-              state.status !== "active" || (pediatricsActive && Boolean(state.birthDate)) ? (
+              state.status !== "active" ? (
                 <div className="profile-badges">
-                  {pediatricsActive && state.birthDate && (
-                    <>
-                      <span className="badge tabular" data-tone="neutral">
-                        {exactAge}
-                      </span>
-                      <span className="badge" data-tone="neutral">
-                        {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
-                      </span>
-                    </>
-                  )}
-                  {state.status !== "active" && (
-                    <span className="badge" data-tone="neutral">
-                      Inactivo
-                    </span>
-                  )}
+                  <span className="badge" data-tone="neutral">
+                    Inactivo
+                  </span>
                 </div>
               ) : undefined
             }
@@ -462,68 +463,6 @@ export default function PatientRecordPage() {
           />
 
           <div className="profile-grid">
-            <section
-              className={`profile-section profile-next panel${nextVisit ? " has-visit" : ""}`}
-              aria-labelledby="profile-next-title"
-            >
-              <h2 id="profile-next-title">Próxima cita</h2>
-              {appointmentsState === "loading" && (
-                <p className="muted" role="status">
-                  Cargando citas…
-                </p>
-              )}
-              {appointmentsState === "error" && (
-                <p className="muted" role="alert">
-                  No se pudieron leer las citas locales.
-                </p>
-              )}
-              {appointmentsState === "ready" && !nextVisit && (
-                <p className="muted">Sin citas próximas.</p>
-              )}
-              {appointmentsState === "ready" && nextVisit && (
-                <>
-                  <div className="profile-next-body">
-                    <div className="profile-next-info">
-                      <time className="small muted" dateTime={nextVisit.startsAt}>
-                        {civilOfInstant(zone, nextVisit.startsAt) === today
-                          ? `Hoy, ${formatDateFull(zone, nextVisit.startsAt).replace(",", "")}`
-                          : formatDateFull(zone, nextVisit.startsAt)}
-                      </time>
-                      <strong className="profile-next-hours tabular">
-                        {formatTime(zone, nextVisit.startsAt)} –{" "}
-                        {formatTimeEnd(zone, nextVisit.endsAt)}
-                      </strong>
-                      <span>{nextVisit.serviceName}</span>
-                    </div>
-                    <div className="profile-visit-actions">
-                      <span
-                        className="badge"
-                        data-tone={badgeToneForAppointment(nextVisit.status, false)}
-                      >
-                        {statusLabel[nextVisit.status] ?? nextVisit.status}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => openVisitInAgenda(nextVisit)}
-                      >
-                        Ver en agenda
-                        <ArrowRight size={16} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                  {followingVisits.length > 0 && (
-                    <details className="profile-extra">
-                      <summary>Otras citas próximas ({followingVisits.length})</summary>
-                      <ul className="record-list" role="list">
-                        {followingVisits.map(renderVisitRow)}
-                      </ul>
-                    </details>
-                  )}
-                </>
-              )}
-            </section>
-
             <section
               className="profile-section profile-contact panel"
               aria-labelledby="profile-contact-title"
@@ -627,6 +566,68 @@ export default function PatientRecordPage() {
                       );
                     })}
                 </div>
+              )}
+            </section>
+
+            <section
+              className={`profile-section profile-next panel${nextVisit ? " has-visit" : ""}`}
+              aria-labelledby="profile-next-title"
+            >
+              <h2 id="profile-next-title">Próxima cita</h2>
+              {appointmentsState === "loading" && (
+                <p className="muted" role="status">
+                  Cargando citas…
+                </p>
+              )}
+              {appointmentsState === "error" && (
+                <p className="muted" role="alert">
+                  No se pudieron leer las citas locales.
+                </p>
+              )}
+              {appointmentsState === "ready" && !nextVisit && (
+                <p className="muted">Sin citas próximas.</p>
+              )}
+              {appointmentsState === "ready" && nextVisit && (
+                <>
+                  <div className="profile-next-body">
+                    <div className="profile-next-info">
+                      <time className="small muted" dateTime={nextVisit.startsAt}>
+                        {civilOfInstant(zone, nextVisit.startsAt) === today
+                          ? `Hoy, ${formatDateFull(zone, nextVisit.startsAt).replace(",", "")}`
+                          : formatDateFull(zone, nextVisit.startsAt)}
+                      </time>
+                      <strong className="profile-next-hours tabular">
+                        {formatTime(zone, nextVisit.startsAt)} –{" "}
+                        {formatTimeEnd(zone, nextVisit.endsAt)}
+                      </strong>
+                      <span>{nextVisit.serviceName}</span>
+                    </div>
+                    <div className="profile-visit-actions">
+                      <span
+                        className="badge"
+                        data-tone={badgeToneForAppointment(nextVisit.status, false)}
+                      >
+                        {statusLabel[nextVisit.status] ?? nextVisit.status}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => openVisitInAgenda(nextVisit)}
+                      >
+                        Ver en agenda
+                        <ArrowRight size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  {followingVisits.length > 0 && (
+                    <details className="profile-extra">
+                      <summary>Otras citas próximas ({followingVisits.length})</summary>
+                      <ul className="record-list" role="list">
+                        {followingVisits.map(renderVisitRow)}
+                      </ul>
+                    </details>
+                  )}
+                </>
               )}
             </section>
 

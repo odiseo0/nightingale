@@ -34,6 +34,7 @@ const InventoryItemDetailPage = lazy(() => import("./features/inventory/Inventor
 const InventoryCycleCountPage = lazy(() => import("./features/inventory/InventoryCycleCountPage"));
 const InventoryRestockPage = lazy(() => import("./features/inventory/InventoryRestockPage"));
 const BillingPage = lazy(() => import("./features/billing/BillingPage"));
+const AnalyticsPage = lazy(() => import("./features/analytics/AnalyticsPage"));
 const DevelopmentPage = import.meta.env.DEV
   ? lazy(() => import("./app/DevelopmentPage"))
   : null;
@@ -69,6 +70,7 @@ const router = createHashRouter([
           { path: "/inventario/reposicion", element: <InventoryRestockPage /> },
           { path: "/inventario/articulo/:itemId", element: <InventoryItemDetailPage /> },
           { path: "/facturacion", element: <BillingPage /> },
+          { path: "/analitica", element: <AnalyticsPage /> },
           { path: "/cambios", element: <SyncReviewPage /> },
           { path: "/acceso", element: <AccessPage /> },
           { path: "/registro", element: <RegistrationWizard /> },

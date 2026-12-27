@@ -136,7 +136,7 @@ pub struct Mutation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum MutationOutcome {
     Saved { operation_id: String },
     NoChanges,

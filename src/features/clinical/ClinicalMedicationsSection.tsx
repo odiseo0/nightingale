@@ -28,6 +28,7 @@ interface Props {
   patientId: string;
   patientName: string;
   identityLine: string;
+  birthDate?: string | null;
   zone: string;
   writable: boolean;
   canReadEncounters: boolean;
@@ -46,6 +47,7 @@ export default function ClinicalMedicationsSection({
   patientId,
   patientName,
   identityLine,
+  birthDate,
   zone,
   writable,
   canReadEncounters,
@@ -483,6 +485,7 @@ export default function ClinicalMedicationsSection({
         patientId={patientId}
         patientName={patientName}
         identityLine={identityLine}
+        birthDate={birthDate}
         zone={zone}
         encounters={encounters}
         canReadEncounters={canReadEncounters}

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   formatMedicationInstructionsSummary,
   groupPlanAlternatives,
@@ -12,6 +13,13 @@ import {
   sortCareReviews,
   validateMedicationDates,
 } from "../../src/features/clinical/care-helpers.ts";
+import {
+  buildVademecumMedicationOptions,
+  extractFormPresentationAutofill,
+  extractPosologyAutofill,
+  isPediatricPatientByBirthDate,
+  rankMonographPosologies,
+} from "../../src/features/clinical/vademecum-medication-helpers.ts";
 
 test("validateMedicationDates valida fechas parciales y rechaza fin anterior a inicio", () => {
   assert.deepEqual(validateMedicationDates("2026-04", "2026-05-01"), {
@@ -386,4 +394,105 @@ test("3C helpers: isProvisionalOverdueLocal y groupPlanAlternatives sin finanzas
   assert.equal(grouped.length, 2);
   assert.equal(grouped[0].alternativeLabel, "plan_a");
   assert.equal(grouped[0].isSelectedAlternative, true);
+});
+
+test("vademecum-medication-helpers construye opciones conservando orden, calma mayúsculas y vincula monografías", () => {
+  const options = buildVademecumMedicationOptions(
+    [
+      {
+        id: "amoxicilina",
+        name: "AMOXICILINA",
+        sismedAliases: ["AMOXICILINA", "Amoxil"],
+        atc: { code: "J01CA04", description: "Penicilinas de amplio espectro" },
+        review: { status: "reviewed", date: null, reviewer: null },
+      },
+    ],
+    [
+      {
+        registrationNumber: "E.F.12345",
+        name: "AMOXIDUO 500 MG",
+        activeIngredientText: "AMOXICILINA TRIHIDRATO",
+        approvedAt: "2020-01-01",
+        validUntil: "2028-01-01",
+        representative: "Rep",
+        manufacturer: "LABORATORIOS EJEMPLO C.A.",
+        monographIds: [],
+        combinationMonographIds: ["amoxicilina"],
+        canonicalIngredientIds: [],
+        ingredientLinkStatus: "complete",
+        ingredientResolution: "source_text",
+        productReference: null,
+      },
+    ],
+  );
+
+  assert.equal(options.length, 2);
+  assert.equal(options[0].key, "m:amoxicilina");
+  assert.equal(options[0].label, "Amoxicilina");
+  assert.equal(options[0].monographId, "amoxicilina");
+  assert.match(options[0].subtitle, /Penicilinas de amplio espectro/);
+  assert.match(options[0].subtitle, /Amoxil/);
+
+  assert.equal(options[1].key, "p:E.F.12345");
+  assert.equal(options[1].label, "Amoxiduo 500 mg");
+  assert.equal(options[1].monographId, "amoxicilina");
+  assert.match(options[1].subtitle, /Laboratorios ejemplo C\.A\./);
+  assert.ok(options[1].label.length <= 180);
+});
+
+test("vademecum-medication-helpers prioriza posología según edad y extrae presentación dentro de 180 caracteres", () => {
+  const refNow = new Date(2026, 11, 26);
+  assert.equal(isPediatricPatientByBirthDate("2020-05-01", refNow), true);
+  assert.equal(isPediatricPatientByBirthDate("1995-05-01", refNow), false);
+  assert.equal(isPediatricPatientByBirthDate(null, refNow), null);
+
+  const posologies = [
+    {
+      population: "Adultos",
+      indication: "Infección respiratoria",
+      specificIndication: null,
+      pharmaceuticalForm: "Cápsulas",
+      route: "ORAL",
+      usualDose: "500 mg",
+      maximumFrequency: "Cada 8 horas",
+      commonAdjustments: null,
+      monitoring: null,
+    },
+    {
+      population: "Pediatría",
+      indication: "Otitis media",
+      specificIndication: null,
+      pharmaceuticalForm: "Suspensión oral",
+      route: "ORAL",
+      usualDose: "40-90 mg/kg/día divididos en dosis según criterio clínico",
+      maximumFrequency: "Cada 8 a 12 horas",
+      commonAdjustments: null,
+      monitoring: null,
+    },
+  ];
+
+  const pedRanked = rankMonographPosologies(posologies, true);
+  assert.equal(pedRanked[0].posology.population, "Pediatría");
+  assert.equal(pedRanked[0].matchesPatientAge, true);
+  assert.equal(pedRanked[0].fields.routeDescription, "Oral");
+  assert.equal(pedRanked[0].fields.frequencyDescription, "Cada 8 a 12 horas");
+
+  const adultRanked = rankMonographPosologies(posologies, false);
+  assert.equal(adultRanked[0].posology.population, "Adultos");
+
+  const autofill = extractPosologyAutofill({
+    ...posologies[0],
+    usualDose: "Dosis ".repeat(60),
+  });
+  assert.ok(autofill.doseDescription.length <= 180);
+
+  const formAutofill = extractFormPresentationAutofill({
+    substance: "Amoxicilina",
+    pharmaceuticalForm: "SUSPENSIÓN ORAL",
+    concentration: "250 MG/5 ML",
+  });
+  assert.equal(formAutofill.doseDescription, "250 mg/5 ml · Suspensión oral");
+
+  const vademecumField = readFileSync("src/features/clinical/ClinicalVademecumMedicationField.tsx", "utf8");
+  assert.match(vademecumField, /userEditedRef\s*=\s*useRef\(false\)/);
 });

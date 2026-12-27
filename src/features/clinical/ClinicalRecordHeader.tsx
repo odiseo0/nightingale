@@ -1,8 +1,10 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import {
   Baby,
   ClipboardText,
   ClockCounterClockwise,
   Compass,
+  DotsThree,
   Files,
   Flask,
   IdentificationCard,
@@ -105,7 +107,6 @@ export function ClinicalRecordHeader({
     ? pediatricAgeStageOf(stripData.birthDate, todayIso)
     : null;
   const isInactive = patientStatus !== null && patientStatus !== "active";
-  const hasBadges = Boolean((showPedBadges && adminExactAge && ageStage) || isInactive);
   const onboarding = useOptionalOnboarding();
   const clinicalTour = onboarding?.availableTours.find((tour) => tour.id === "clinical");
   const canStartClinicalTour = Boolean(
@@ -113,6 +114,114 @@ export function ClinicalRecordHeader({
       clinicalTour &&
       onboarding.isTourAvailableHere(clinicalTour),
   );
+  const hasOverflowActions = Boolean(onOpenPrintHistory || canStartClinicalTour);
+
+  const stageLabel =
+    showPedBadges && ageStage
+      ? PEDIATRIC_AGE_STAGE_LABELS[ageStage].replace(/\s*\([^)]*\)\s*$/, "")
+      : null;
+  const demographicParts = [
+    showPedBadges && adminExactAge ? adminExactAge : null,
+    stageLabel,
+    stripData.safetySexLabel,
+    stripData.pediatricsModuleActive && stripData.legalGuardianSummary
+      ? `Rep.: ${stripData.legalGuardianSummary}`
+      : null,
+  ].filter((part): part is string => Boolean(part));
+  const demographicSubtitle = demographicParts.length > 0 ? demographicParts.join(" · ") : null;
+
+  const menuTriggerId = useId();
+  const menuPopoverId = useId();
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuPopoverRef = useRef<HTMLDivElement | null>(null);
+  const menuFocusFirstOnOpenRef = useRef(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const popover = menuPopoverRef.current;
+    if (!popover) return;
+    const onToggle = (event: Event) => {
+      const nextOpen = (event as ToggleEvent).newState === "open";
+      setMenuOpen(nextOpen);
+      if (nextOpen) {
+        if (
+          typeof CSS !== "undefined" &&
+          !CSS.supports("position-area", "block-end") &&
+          menuTriggerRef.current
+        ) {
+          const rect = menuTriggerRef.current.getBoundingClientRect();
+          const menuWidth = popover.offsetWidth || 200;
+          const left = Math.max(
+            8,
+            Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8),
+          );
+          const top = Math.min(rect.bottom + 6, window.innerHeight - (popover.offsetHeight || 96) - 8);
+          popover.style.left = `${left}px`;
+          popover.style.top = `${top}px`;
+        }
+        if (menuFocusFirstOnOpenRef.current) {
+          menuFocusFirstOnOpenRef.current = false;
+          const firstItem = popover.querySelector<HTMLButtonElement>('[role="menuitem"]');
+          firstItem?.focus({ preventScroll: true });
+        }
+      } else {
+        menuFocusFirstOnOpenRef.current = false;
+      }
+    };
+    popover.addEventListener("toggle", onToggle);
+    return () => popover.removeEventListener("toggle", onToggle);
+  }, [hasOverflowActions]);
+
+  function closeMenu() {
+    const popover = menuPopoverRef.current as (HTMLDivElement & { hidePopover?: () => void }) | null;
+    if (popover?.matches(":popover-open")) {
+      popover.hidePopover?.();
+    }
+  }
+
+  function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+      menuFocusFirstOnOpenRef.current = true;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        const popover = menuPopoverRef.current as (HTMLDivElement & { showPopover?: () => void }) | null;
+        if (popover && !popover.matches(":popover-open")) {
+          popover.showPopover?.();
+        } else if (popover) {
+          popover.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+        }
+      }
+    }
+  }
+
+  function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const popover = menuPopoverRef.current;
+    if (!popover) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+      menuTriggerRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key === "Tab") {
+      closeMenu();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const items = Array.from(popover.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    if (items.length === 0) return;
+    event.preventDefault();
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? items.length - 1
+          : currentIndex < 0
+            ? 0
+            : (currentIndex + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length;
+    items[nextIndex]?.focus({ preventScroll: true });
+  }
 
   const tabLinkState: PatientRecordTransitionState = {
     patientId,
@@ -132,49 +241,18 @@ export function ClinicalRecordHeader({
       barOnboardingTarget={!renderSafetyStrip ? "clinical-safety-strip" : undefined}
       actionsAriaLabel="Acciones clínicas"
       tabLinkState={tabLinkState}
+      subtitle={demographicSubtitle}
       badges={
-        hasBadges ? (
+        isInactive ? (
           <div className="profile-badges">
-            {showPedBadges && adminExactAge && ageStage && (
-              <>
-                <span className="badge tabular" data-tone="neutral">
-                  {adminExactAge}
-                </span>
-                <span className="badge" data-tone="neutral">
-                  {PEDIATRIC_AGE_STAGE_LABELS[ageStage]}
-                </span>
-              </>
-            )}
-            {isInactive && (
-              <span className="badge" data-tone="neutral">
-                Inactivo
-              </span>
-            )}
+            <span className="badge" data-tone="neutral">
+              Inactivo
+            </span>
           </div>
         ) : undefined
       }
       actions={
         <div className="group" data-onboarding-target="clinical-quick-actions">
-          {canStartClinicalTour && (
-            <button
-              type="button"
-              className="btn btn--subtle"
-              onClick={() => onboarding?.startTour("clinical")}
-            >
-              <Compass size={16} aria-hidden="true" />
-              Guía clínica
-            </button>
-          )}
-          {onOpenPrintHistory && (
-            <button
-              type="button"
-              className="btn"
-              onClick={onOpenPrintHistory}
-            >
-              <Printer size={16} aria-hidden="true" />
-              Historia clínica
-            </button>
-          )}
           {canWriteNotes && (
             <button
               type="button"
@@ -194,6 +272,66 @@ export function ClinicalRecordHeader({
               <Plus size={16} aria-hidden="true" />
               Registrar atención
             </button>
+          )}
+          {hasOverflowActions && (
+            <div className="header-actions-overflow">
+              <button
+                ref={menuTriggerRef}
+                id={menuTriggerId}
+                type="button"
+                className="icon-btn header-actions-trigger"
+                aria-label="Más acciones"
+                title="Más acciones"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                popoverTarget={menuPopoverId}
+                onKeyDown={handleTriggerKeyDown}
+              >
+                <DotsThree size={18} aria-hidden="true" />
+              </button>
+              <div
+                ref={menuPopoverRef}
+                id={menuPopoverId}
+                popover="auto"
+                className="header-actions-popover"
+              >
+                <div
+                  className="header-actions-menu"
+                  role="menu"
+                  aria-labelledby={menuTriggerId}
+                  onKeyDown={handleMenuKeyDown}
+                >
+                  {onOpenPrintHistory && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-actions-menu__item"
+                      onClick={() => {
+                        closeMenu();
+                        onOpenPrintHistory();
+                      }}
+                    >
+                      <Printer size={16} aria-hidden="true" />
+                      <span>Historia clínica</span>
+                    </button>
+                  )}
+                  {canStartClinicalTour && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="header-actions-menu__item"
+                      onClick={() => {
+                        closeMenu();
+                        onboarding?.startTour("clinical");
+                      }}
+                    >
+                      <Compass size={16} aria-hidden="true" />
+                      <span>Guía clínica</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
         </div>
       }

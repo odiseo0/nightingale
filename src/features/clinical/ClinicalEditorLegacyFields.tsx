@@ -25,7 +25,7 @@ export function LegacyFields({
             name="sexAtBirth"
             value={value}
             set={set}
-            options={["", "male", "female", "other", "unknown"]}
+            options={["", "female", "male"]}
           />
           <LegacySelect
             label="Fuente"

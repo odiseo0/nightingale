@@ -609,8 +609,8 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
                   ) : !applicableRate ? (
                     <span>
                       No se encontró tasa de cambio para{" "}
-                      <span className="tabular-nums">{verifiedPaidOn}</span>. Registra la tasa antes
-                      de aprobar un pago en VES sobre un cargo en USD.
+                      <span className="tabular-nums">{verifiedPaidOn}</span>. La tasa BCV se
+                      sincroniza automáticamente; reintenta en unos segundos.
                     </span>
                   ) : !convertedPreview ? (
                     <span>

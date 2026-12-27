@@ -4,19 +4,24 @@ import {
   CircleNotch,
   Gauge,
   Heartbeat,
-  Info,
   Warning,
   Wind,
 } from "@phosphor-icons/react";
 import {
   computeLocalPediatricVitals,
   getPediatricVitals,
+  type EntityView,
+  type MeasurementState,
   type PediatricBpCategory,
   type PediatricVitalsResponse,
   type VitalBoundStatus,
 } from "../../shared/api/clinical";
 import { clinicalErrorMessage } from "./presentation";
-import { shouldAcceptRemotePediatricVitals } from "./pediatric-helpers";
+import {
+  mergeRemotePediatricVitals,
+  provisionalMeasurementKinds,
+  shouldAcceptRemotePediatricVitals,
+} from "./pediatric-helpers";
 import { formatClinicalKnownDate } from "./record-helpers";
 
 function isAuthOrPermissionError(error: unknown): boolean {
@@ -38,7 +43,17 @@ function isAuthOrPermissionError(error: unknown): boolean {
 interface Props {
   patientId: string;
   zone: string;
+  measurements?: EntityView<MeasurementState>[];
+  hasProvisionalProfile?: boolean;
 }
+
+const RELEVANT_VITALS_KINDS = new Set<MeasurementState["kind"]>([
+  "heart_rate",
+  "respiratory_rate",
+  "blood_pressure",
+  "height",
+  "length",
+]);
 
 const VITAL_STATUS_META: Record<
   VitalBoundStatus,
@@ -53,16 +68,16 @@ const BP_CATEGORY_META: Record<
   PediatricBpCategory,
   { label: string; tone: "neutral" | "amber" }
 > = {
-  normal: { label: "Normal (AAP 2017)", tone: "neutral" },
-  elevated: { label: "Elevada (AAP 2017)", tone: "amber" },
-  stage_1_range: { label: "Rango estadio 1 (AAP 2017)", tone: "amber" },
-  stage_2_range: { label: "Rango estadio 2 (AAP 2017)", tone: "amber" },
-  orientative_under_3y: { label: "Orientativo (<3 años)", tone: "neutral" },
+  normal: { label: "Normal", tone: "neutral" },
+  elevated: { label: "Elevada", tone: "amber" },
+  stage_1_range: { label: "Estadio 1", tone: "amber" },
+  stage_2_range: { label: "Estadio 2", tone: "amber" },
+  orientative_under_3y: { label: "Orientativo", tone: "neutral" },
   below_hypotension_threshold: {
-    label: "Bajo umbral de hipotensión (informativo)",
+    label: "Bajo umbral de hipotensión",
     tone: "amber",
   },
-  unavailable: { label: "Sin referencia AAP 2017", tone: "neutral" },
+  unavailable: { label: "Sin referencia", tone: "neutral" },
 };
 
 function StatusIcon({ tone }: { tone: "neutral" | "amber" }) {
@@ -77,16 +92,40 @@ function StatusIcon({ tone }: { tone: "neutral" | "amber" }) {
 export default function ClinicalPediatricVitalsPanel({
   patientId,
   zone,
+  measurements = [],
+  hasProvisionalProfile = false,
 }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<PediatricVitalsResponse | null>(null);
   const generationRef = useRef(0);
+  const prevPatientIdRef = useRef(patientId);
+
+  const vitalsRevisionKey = measurements
+    .filter((row) => {
+      const kind = row.provisional?.state.kind ?? row.accepted?.state.kind;
+      return Boolean(kind && RELEVANT_VITALS_KINDS.has(kind));
+    })
+    .map((row) => {
+      const id = row.provisional?.state.measurementId ?? row.accepted?.state.measurementId ?? "";
+      return `${id}:${row.accepted?.version ?? ""}:${row.provisional?.operationId ?? ""}`;
+    })
+    .sort()
+    .join("|");
+
+  const provisionalKindsKey = Array.from(provisionalMeasurementKinds(measurements))
+    .filter((kind) => RELEVANT_VITALS_KINDS.has(kind))
+    .sort()
+    .join(",");
 
   const loadVitals = useCallback(async () => {
     const gen = ++generationRef.current;
-    setData(null);
-    setLoading(true);
+    const switchedPatient = prevPatientIdRef.current !== patientId;
+    prevPatientIdRef.current = patientId;
+    if (switchedPatient) {
+      setData(null);
+      setLoading(true);
+    }
     setError(null);
     let localRes: PediatricVitalsResponse | null = null;
     try {
@@ -98,11 +137,20 @@ export default function ClinicalPediatricVitalsPanel({
       // Fallback to remote lookup when local data is unavailable.
     }
 
+    if (!localRes) {
+      setLoading(true);
+    }
+
     try {
       const res = await getPediatricVitals(patientId);
       if (gen !== generationRef.current) return;
+      const provisionalSet = provisionalKindsKey
+        ? new Set(provisionalKindsKey.split(",") as MeasurementState["kind"][])
+        : new Set<MeasurementState["kind"]>();
       if (shouldAcceptRemotePediatricVitals(localRes, res)) {
-        setData(res);
+        setData(
+          mergeRemotePediatricVitals(localRes, res, provisionalSet, hasProvisionalProfile),
+        );
       }
       setError(null);
     } catch (onlineErr: unknown) {
@@ -121,7 +169,7 @@ export default function ClinicalPediatricVitalsPanel({
         setLoading(false);
       }
     }
-  }, [patientId]);
+  }, [patientId, vitalsRevisionKey, provisionalKindsKey, hasProvisionalProfile]);
 
   useEffect(() => {
     void loadVitals();
@@ -147,34 +195,21 @@ export default function ClinicalPediatricVitalsPanel({
       aria-busy={loading}
     >
       <div className="pediatric-growth-header">
-        <div>
-          <h3 id="pediatric-vitals-title" tabIndex={-1}>
-            Signos vitales y presión arterial pediátrica
-          </h3>
-          <p className="muted">
-            Rangos orientativos de FC/FR por edad y percentiles AAP 2017 de PA (3–17 años).
-          </p>
-        </div>
-        {data && (
-          <span className="badge" data-tone="neutral">
-            <Info size={14} aria-hidden="true" />
-            {data.referenceVersion}
-          </span>
-        )}
+        <h3 id="pediatric-vitals-title" tabIndex={-1}>
+          Signos vitales
+        </h3>
       </div>
 
       {loading ? (
         <p className="muted" role="status">
-          <CircleNotch size={14} className="spin" aria-hidden="true" /> Evaluando signos vitales pediátricos...
+          <CircleNotch size={14} className="spin" aria-hidden="true" /> Cargando signos vitales...
         </p>
       ) : error ? (
         <p className="notice" role="alert">
           {error}
         </p>
       ) : !data || (!data.heartRate && !data.respiratoryRate && !data.bloodPressure) ? (
-        <p className="muted">
-          No hay tomas recientes de frecuencia cardíaca, respiratoria o presión arterial registradas para evaluar.
-        </p>
+        <p className="muted">Sin signos vitales registrados.</p>
       ) : (
         <div className="pediatric-vitals-grid">
           {data.heartRate && hrMeta && (
@@ -257,14 +292,14 @@ export default function ClinicalPediatricVitalsPanel({
                     ? " · "
                     : ""}
                   {data.bloodPressure.hypotensionThresholdSbp
-                    ? `Umbral hipotensión PALS/OMS-OPS: <${data.bloodPressure.hypotensionThresholdSbp} mmHg PAS`
+                    ? `Umbral hipotensión: <${data.bloodPressure.hypotensionThresholdSbp} mmHg PAS`
                     : ""}
                 </p>
               )}
               {data.bloodPressure.hypotensionSignal && (
                 <p className="notice small" role="status">
                   <Warning size={14} aria-hidden="true" />{" "}
-                  Señal informativa no bloqueante: PAS por debajo del umbral orientativo de hipotensión
+                  PAS por debajo del umbral orientativo de hipotensión
                   {data.bloodPressure.hypotensionThresholdSbp
                     ? ` (<${data.bloodPressure.hypotensionThresholdSbp} mmHg)`
                     : ""}.

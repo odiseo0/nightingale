@@ -621,11 +621,46 @@ p[role="status"]:has(> svg.spin) > svg {
   margin-block-start: 8px;
 }
 
+.help-modal-body {
+  display: grid;
+  gap: 12px;
+}
+
+.help-modal-body > p {
+  margin: 0;
+}
+
 .help-list {
   margin: 0;
   padding-inline-start: 20px;
   display: grid;
   gap: 6px;
+  font-size: var(--type-base);
+  color: var(--color-text-primary);
+  line-height: 1.5;
+}
+
+@media (min-width: 44rem) {
+  .help-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 24px;
+  }
+}
+
+.help-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  inline-size: 100%;
+}
+
+.help-modal-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .appointment-list-search-input {

@@ -21,6 +21,7 @@ import {
   type ImmunizationScheduleEvaluationResponse,
   type ImmunizationScheduleProfile,
   type ImmunizationSeriesStatus,
+  type ImmunizationState,
 } from "../../shared/api/clinical";
 import { civilToday } from "../appointments/presentation";
 import { isStrictCivilDate } from "../../shared/ui/format";
@@ -37,6 +38,7 @@ interface Props {
   canWriteImmunizations?: boolean;
   moduleInactive?: boolean;
   encounters?: EntityView<EncounterState>[];
+  immunizations?: EntityView<ImmunizationState>[];
   onChanged?: () => Promise<void> | void;
 }
 
@@ -106,6 +108,7 @@ export default function ClinicalImmunizationSchedulePanel({
   canWriteImmunizations = false,
   moduleInactive = false,
   encounters = [],
+  immunizations = [],
   onChanged,
 }: Props) {
   const formId = useId();
@@ -156,6 +159,16 @@ export default function ClinicalImmunizationSchedulePanel({
     [encounters],
   );
 
+  const hasProvisionalImmunizations = immunizations.some((row) => Boolean(row.provisional));
+  const immunizationsRevisionKey = immunizations
+    .map((row) => {
+      const id =
+        row.provisional?.state.immunizationId ?? row.accepted?.state.immunizationId ?? "";
+      return `${id}:${row.accepted?.version ?? ""}:${row.provisional?.operationId ?? ""}`;
+    })
+    .sort()
+    .join("|");
+
   const loadSchedule = useCallback(async () => {
     const gen = ++generationRef.current;
     const switchedPatient = prevPatientIdRef.current !== patientId;
@@ -194,7 +207,7 @@ export default function ClinicalImmunizationSchedulePanel({
     try {
       const res = await evaluateImmunizationSchedule(patientId, scheduleProfile);
       if (gen !== generationRef.current) return;
-      if (shouldAcceptRemoteImmunizationSchedule(localRes, res)) {
+      if (shouldAcceptRemoteImmunizationSchedule(localRes, res, hasProvisionalImmunizations)) {
         setData(res);
         applyFilterDefault(res);
       }
@@ -215,7 +228,7 @@ export default function ClinicalImmunizationSchedulePanel({
         setLoading(false);
       }
     }
-  }, [patientId, scheduleProfile]);
+  }, [patientId, scheduleProfile, hasProvisionalImmunizations, immunizationsRevisionKey]);
 
   useEffect(() => {
     void loadSchedule();
@@ -321,8 +334,11 @@ export default function ClinicalImmunizationSchedulePanel({
       });
       setActiveSeries(null);
       setDoseNotice(`Dosis de ${cleanName} registrada.`);
-      await loadSchedule();
-      await onChanged?.();
+      if (onChanged) {
+        await onChanged();
+      } else {
+        await loadSchedule();
+      }
     } catch (err: unknown) {
       setDoseError(clinicalErrorMessage(err));
     } finally {

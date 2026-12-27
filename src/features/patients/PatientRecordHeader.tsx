@@ -40,6 +40,14 @@ export function PatientRecordHeader({
     >
       <header className="profile-header">
         <div className="profile-identity">
+          <Link
+            className="icon-btn profile-back-desktop"
+            to="/pacientes"
+            aria-label="Volver al directorio"
+            title="Volver al directorio"
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+          </Link>
           <span
             className={`avatar avatar--tone-${avatarToneFor(patientId)}`}
             aria-hidden="true"
@@ -47,25 +55,25 @@ export function PatientRecordHeader({
             {initialsFor(patientName)}
           </span>
           <div>
-            <h1 id="page-title" tabIndex={-1}>
-              {patientName}
-            </h1>
-            {badges}
+            <div className="profile-title-row">
+              <h1 id="page-title" tabIndex={-1}>
+                {patientName}
+              </h1>
+              {badges}
+            </div>
             {subtitle && <p className="clinical-identity-meta">{subtitle}</p>}
           </div>
         </div>
 
-        <div
-          className="toolbar"
-          role="group"
-          aria-label={actionsAriaLabel}
-        >
-          <Link className="btn profile-back-desktop" to="/pacientes">
-            <ArrowLeft size={16} aria-hidden="true" />
-            Directorio
-          </Link>
-          {actions}
-        </div>
+        {actions && (
+          <div
+            className="toolbar"
+            role="group"
+            aria-label={actionsAriaLabel}
+          >
+            {actions}
+          </div>
+        )}
       </header>
 
       {belowHeader}

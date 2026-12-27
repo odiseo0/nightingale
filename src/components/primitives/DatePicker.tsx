@@ -268,7 +268,7 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
       const label =
         hourFormat === "12"
           ? formatDisplayTime24or12(h, 0, "12").replace(/:00\s*/, " ")
-          : `${valueStr} h`;
+          : valueStr;
       opts.push({ value: valueStr, label });
     }
     return opts;
@@ -554,7 +554,7 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
                 onChange={(e) => emitTimeChange(Number(e.target.value), parsed.minute)}
                 options={hourOptions}
               />
-              <span aria-hidden="true">:</span>
+              <span className="ng-date-time-sep" aria-hidden="true">:</span>
               <Select
                 aria-label="Minutos"
                 className="ng-date-select"

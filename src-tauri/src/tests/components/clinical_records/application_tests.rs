@@ -230,3 +230,19 @@ fn permissions_and_failed_intent_insert_preserve_atomicity() {
         "PERMISSION_DENIED"
     );
 }
+
+#[test]
+fn mutation_outcome_serializes_operation_id_in_camel_case() {
+    let saved = serde_json::to_value(MutationOutcome::Saved {
+        operation_id: "019d0000-0000-7000-8000-000000000001".into(),
+    })
+    .unwrap();
+    assert_eq!(
+        saved,
+        json!({ "saved": { "operationId": "019d0000-0000-7000-8000-000000000001" } })
+    );
+    assert_eq!(
+        serde_json::to_value(MutationOutcome::NoChanges).unwrap(),
+        json!("noChanges")
+    );
+}

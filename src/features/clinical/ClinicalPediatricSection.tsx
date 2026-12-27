@@ -10,6 +10,7 @@ import {
   type EncounterState,
   type EntityView,
   type ImmunizationState,
+  type MeasurementState,
   type SexAtBirth,
 } from "../../shared/api/clinical";
 import ClinicalGrowthPanel from "./ClinicalGrowthPanel";
@@ -59,6 +60,8 @@ interface Props {
   conditions: EntityView<ConditionState>[];
   allergies: EntityView<AllergyState>[];
   immunizations: EntityView<ImmunizationState>[];
+  measurements?: EntityView<MeasurementState>[];
+  hasProvisionalProfile?: boolean;
   onJumpToRecord: (section: ChartSectionId, recordId: string) => void;
   onChanged: () => Promise<void>;
   onOpenPediatricVisit?: (kind: "well_child" | "morbidity") => void;
@@ -84,6 +87,8 @@ export default function ClinicalPediatricSection({
   role = "",
   encounters,
   immunizations,
+  measurements = [],
+  hasProvisionalProfile = false,
   onJumpToRecord,
   onChanged,
   onOpenPediatricVisit,
@@ -323,7 +328,12 @@ export default function ClinicalPediatricSection({
               </div>
 
               {canReadMeasurements && (
-                <ClinicalPediatricVitalsPanel patientId={patientId} zone={zone} />
+                <ClinicalPediatricVitalsPanel
+                  patientId={patientId}
+                  zone={zone}
+                  measurements={measurements}
+                  hasProvisionalProfile={hasProvisionalProfile}
+                />
               )}
             </>
           )}
@@ -334,6 +344,12 @@ export default function ClinicalPediatricSection({
               zone={zone}
               birthDate={birthDate}
               sexAtBirth={sexAtBirth}
+              canWriteMeasurements={canWriteMeasurements}
+              canReadEncounters={canReadEncounters}
+              encounters={encounters}
+              measurements={measurements}
+              hasProvisionalProfile={hasProvisionalProfile}
+              onChanged={onChanged}
               onJumpToRecord={onJumpToRecord}
             />
           )}
@@ -344,6 +360,7 @@ export default function ClinicalPediatricSection({
               birthDate={birthDate}
               zone={zone}
               locationCountry={locationCountry}
+              immunizations={immunizations}
               canWriteImmunizations={canWriteImmunizations}
               moduleInactive={moduleInactive}
               encounters={encounters}

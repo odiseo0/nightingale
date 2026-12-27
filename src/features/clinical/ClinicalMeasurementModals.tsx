@@ -63,6 +63,7 @@ export function ClinicalMeasurementEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const valueInputRef = useRef<HTMLInputElement | null>(null);
   const measuredAtId = useId();
 
   const validEncounters = encounters
@@ -199,6 +200,7 @@ export function ClinicalMeasurementEditorModal({
         if (!saving) onClose();
       }}
       maxWidth={540}
+      initialFocusRef={!isEditing ? valueInputRef : undefined}
       title={isEditing ? "Corregir medición" : "Registrar medición"}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
@@ -236,8 +238,10 @@ export function ClinicalMeasurementEditorModal({
               <label className="field">
                 <span>Sistólica ({def.displayUnit})</span>
                 <input
+                  ref={valueInputRef}
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   maxLength={20}
                   value={systolicText}
                   onChange={(e) => setSystolicText(e.target.value)}
@@ -248,6 +252,7 @@ export function ClinicalMeasurementEditorModal({
                 <input
                   type="text"
                   inputMode="decimal"
+                  className="tabular-nums"
                   maxLength={20}
                   value={diastolicText}
                   onChange={(e) => setDiastolicText(e.target.value)}
@@ -260,8 +265,10 @@ export function ClinicalMeasurementEditorModal({
           <label className="field">
             <span>Valor ({def.displayUnit})</span>
             <input
+              ref={valueInputRef}
               type="text"
               inputMode="decimal"
+              className="tabular-nums"
               maxLength={20}
               value={valueText}
               onChange={(e) => setValueText(e.target.value)}

@@ -6,6 +6,7 @@ import {
   CalendarBlank,
   CalendarPlus,
   CaretLeft,
+  ChartBar,
   CircleNotch,
   Gear,
   MagnifyingGlass,
@@ -281,6 +282,7 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
   const isMoreActive =
     workArea === "facturacion" ||
     workArea === "inventario" ||
+    workArea === "analitica" ||
     workArea === "configuracion" ||
     /^\/(acceso|cambios|diagnostico|desarrollo)(\/|$)/.test(location.pathname);
 
@@ -382,6 +384,14 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
               <span>Inventario</span>
             </Link>
           )}
+          <Link
+            to="/analitica"
+            className="nav-link nav-link--wide"
+            aria-current={workArea === "analitica" ? "page" : undefined}
+          >
+            <ChartBar size={18} aria-hidden="true" />
+            <span>Analítica</span>
+          </Link>
           <Link
             to="/vademecum"
             className="nav-link nav-link--vademecum"
@@ -652,7 +662,7 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
               </span>
               <span className="phone-sheet-copy">
                 <strong>Facturación</strong>
-                <span className="small muted">Cargos, pagos, revisión y tasas BCV</span>
+                <span className="small muted">Cargos, pagos y revisión de reportes</span>
               </span>
             </NavLink>
           )}
@@ -671,6 +681,19 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
               </span>
             </NavLink>
           )}
+          <NavLink
+            to="/analitica"
+            className="phone-sheet-item"
+            onClick={() => setPhoneMenu(null)}
+          >
+            <span className="phone-sheet-icon" aria-hidden="true">
+              <ChartBar size={18} />
+            </span>
+            <span className="phone-sheet-copy">
+              <strong>Analítica</strong>
+              <span className="small muted">Citas, pacientes, finanzas e inventario</span>
+            </span>
+          </NavLink>
           {attentionCount > 0 && (
             <NavLink
               to="/cambios"
@@ -745,59 +768,67 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
         open={helpOpen}
         onClose={() => { setHelpOpen(false); setHelpNavigating(false); }}
         title="Ayuda"
+        maxWidth={780}
         restoreFocus={!helpNavigating}
-      >
-        <p className="muted">
-          Estás en <strong>{breadcrumb.current}</strong>. La navegación muestra solo superficies funcionales;{" "}
-          {import.meta.env.DEV
-            ? "el diagnóstico técnico vive fuera del trabajo diario en Desarrollo."
-            : "el diagnóstico técnico vive fuera del trabajo diario en Diagnóstico técnico."}
-        </p>
-        <ul className="help-list">
-          <li>Agenda: día, semana y mes de citas con detalle y acciones del ciclo.</li>
-          <li>Pacientes: directorio, ficha administrativa, registro y registro clínico.</li>
-          {canReadBilling && (
-            <li>Facturación: cargos, pagos, revisión de reportes, tasas BCV y métricas.</li>
-          )}
-          {canReadInventory && (
-            <li>Inventario: existencias del consultorio, lotes FEFO, instrumental y reposición.</li>
-          )}
-          <li>Por revisar: aparece solo cuando un conflicto o rechazo necesita tu decisión.</li>
-          <li>Vademecum: consulta en línea del catálogo venezolano de referencia (solo lectura).</li>
-          <li>Configuración: cuenta, servicios, horarios y permisos clínicos.</li>
-        </ul>
-        {helpOpen && (
-          <HelpOnboardingHub
-            onActionStart={() => {
-              setHelpNavigating(true);
-              setHelpOpen(false);
-            }}
-          />
-        )}
-        <div className="toolbar">
-          <NavLink
-            to="/diagnostico"
-            className="btn"
-            onClick={() => { setHelpNavigating(true); setHelpOpen(false); }}
-          >
-            Abrir diagnóstico técnico
-          </NavLink>
-          {import.meta.env.DEV && (
-            <NavLink
-              to="/desarrollo"
-              className="btn"
-              onClick={() => { setHelpNavigating(true); setHelpOpen(false); }}
+        footer={
+          <div className="help-modal-footer">
+            <div className="help-modal-footer__links">
+              <NavLink
+                to="/diagnostico"
+                className="btn"
+                onClick={() => { setHelpNavigating(true); setHelpOpen(false); }}
+              >
+                Abrir diagnóstico técnico
+              </NavLink>
+              {import.meta.env.DEV && (
+                <NavLink
+                  to="/desarrollo"
+                  className="btn"
+                  onClick={() => { setHelpNavigating(true); setHelpOpen(false); }}
+                >
+                  Herramientas de desarrollo
+                </NavLink>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => { setHelpNavigating(false); setHelpOpen(false); }}
             >
-              Herramientas de desarrollo
-            </NavLink>
+              Cerrar
+            </button>
+          </div>
+        }
+      >
+        <div className="help-modal-body">
+          <p className="muted">
+            Estás en <strong>{breadcrumb.current}</strong>. La navegación muestra solo superficies funcionales;{" "}
+            {import.meta.env.DEV
+              ? "el diagnóstico técnico vive fuera del trabajo diario en Desarrollo."
+              : "el diagnóstico técnico vive fuera del trabajo diario en Diagnóstico técnico."}
+          </p>
+          <ul className="help-list">
+            <li>Agenda: día, semana y mes de citas con detalle y acciones del ciclo.</li>
+            <li>Pacientes: directorio, ficha administrativa, registro y registro clínico.</li>
+            {canReadBilling && (
+              <li>Facturación: cargos, pagos y revisión de reportes.</li>
+            )}
+            {canReadInventory && (
+              <li>Inventario: existencias del consultorio, lotes FEFO, instrumental y reposición.</li>
+            )}
+            <li>Analítica: métricas de citas, pacientes, finanzas e inventario de la cuenta.</li>
+            <li>Por revisar: aparece solo cuando un conflicto o rechazo necesita tu decisión.</li>
+            <li>Vademecum: consulta en línea del catálogo venezolano de referencia (solo lectura).</li>
+            <li>Configuración: cuenta, servicios, horarios y permisos clínicos.</li>
+          </ul>
+          {helpOpen && (
+            <HelpOnboardingHub
+              onActionStart={() => {
+                setHelpNavigating(true);
+                setHelpOpen(false);
+              }}
+            />
           )}
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => { setHelpNavigating(false); setHelpOpen(false); }}
-          >
-            Cerrar
-          </button>
         </div>
       </Modal>
 

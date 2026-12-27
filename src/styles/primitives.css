@@ -435,9 +435,9 @@
   min-inline-size: 0;
 }
 
-.field .ng-date-popover .ng-date-select,
-.od-field .ng-date-popover .ng-date-select,
-.ng-date-popover .ng-date-select {
+.field .ng-date-popover select.ng-select.ng-date-select,
+.od-field .ng-date-popover select.ng-select.ng-date-select,
+.ng-date-popover select.ng-select.ng-date-select {
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 34px;
@@ -445,7 +445,14 @@
   gap: 6px;
   font-size: var(--type-small);
   line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   overflow: hidden;
+}
+
+.ng-date-popover select.ng-select.ng-date-select option {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ng-date-weekdays {
@@ -524,8 +531,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-block-start: 8px;
+  gap: 10px;
+  padding-block-start: 10px;
   border-block-start: 1px solid var(--color-border);
 }
 
@@ -536,17 +543,31 @@
   font-size: var(--type-small);
   font-weight: 600;
   color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
 .ng-date-time-controls {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  flex: none;
 }
 
-.ng-date-time-controls .ng-date-select {
+.ng-date-time-sep {
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  line-height: 1;
+}
+
+.field .ng-date-popover .ng-date-time-controls select.ng-select.ng-date-select,
+.od-field .ng-date-popover .ng-date-time-controls select.ng-select.ng-date-select,
+.ng-date-popover .ng-date-time-controls select.ng-select.ng-date-select {
   inline-size: auto;
-  min-inline-size: 4.5rem;
+  min-inline-size: 4rem;
+  flex: none;
+  padding-inline: 10px;
+  white-space: nowrap;
 }
 
 .ng-date-footer {

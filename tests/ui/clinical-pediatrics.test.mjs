@@ -21,12 +21,16 @@ import {
   buildVpcdSummaryNote,
   dedupeGrowthAxisTicks,
   findPediatricEncounters,
+  getPediatricReasonPresets,
   formatCorrectedAgeBadge,
   formatGrowthXAxisValue,
   GROWTH_INDICATORS,
+  hasProvisionalGrowthMeasurements,
   isInfantEligibleForFirstPediatricVisit,
+  mergeRemotePediatricVitals,
   PARENT_GUIDANCE_PRESETS,
   parsePediatricEncounter,
+  provisionalMeasurementKinds,
   recommendedGuidancePresetId,
   resolveEncounterKind,
   safeDay0MeasuredAtIso,
@@ -1590,4 +1594,174 @@ test("second-pass remediation regressions: pediatrics gating, annex alerts, LOPN
   assert.match(editorPage, /value\("encounterKind"\)\s*\|\|\s*"general"/);
   assert.match(editorPage, /if \(noteBody !== origBody\) notePatch\.body = noteBody/);
   assert.match(noteModal, /if \(cleanBody !== current\.body\)/);
+});
+
+test("resolvePediatricVisitProfile adapts modal fields by age stage", async () => {
+  const { resolvePediatricVisitProfile } = await import(
+    "../../src/features/clinical/pediatric-helpers.ts"
+  );
+
+  const neonate = resolvePediatricVisitProfile("2026-12-16", "2026-12-26");
+  assert.equal(neonate.stage, "neonate");
+  assert.equal(neonate.defaultHeightMode, "length");
+  assert.equal(neonate.showHeadCircumferencePrimary, true);
+  assert.equal(neonate.showBloodPressurePrimary, false);
+  assert.equal(neonate.showEarlyChildhoodPrimary, true);
+  assert.equal(neonate.showConfidentialPrimary, false);
+
+  const infant = resolvePediatricVisitProfile("2026-06-26", "2026-12-26");
+  assert.equal(infant.stage, "infant");
+  assert.equal(infant.defaultHeightMode, "length");
+  assert.equal(infant.showHeadCircumferencePrimary, true);
+  assert.equal(infant.showBloodPressurePrimary, false);
+  assert.equal(infant.showEarlyChildhoodPrimary, true);
+  assert.equal(infant.showConfidentialPrimary, false);
+
+  const preschool2y = resolvePediatricVisitProfile("2024-12-01", "2026-12-26");
+  assert.equal(preschool2y.stage, "preschool");
+  assert.equal(preschool2y.defaultHeightMode, "height");
+  assert.equal(preschool2y.showHeadCircumferencePrimary, true);
+  assert.equal(preschool2y.showBloodPressurePrimary, false);
+  assert.equal(preschool2y.showEarlyChildhoodPrimary, true);
+
+  const preschool4y = resolvePediatricVisitProfile("2022-12-01", "2026-12-26");
+  assert.equal(preschool4y.stage, "preschool");
+  assert.equal(preschool4y.defaultHeightMode, "height");
+  assert.equal(preschool4y.showHeadCircumferencePrimary, false);
+  assert.equal(preschool4y.showBloodPressurePrimary, true);
+  assert.equal(preschool4y.showEarlyChildhoodPrimary, true);
+
+  const school8y = resolvePediatricVisitProfile("2018-06-01", "2026-12-26");
+  assert.equal(school8y.stage, "school");
+  assert.equal(school8y.defaultHeightMode, "height");
+  assert.equal(school8y.showHeadCircumferencePrimary, false);
+  assert.equal(school8y.showBloodPressurePrimary, true);
+  assert.equal(school8y.showEarlyChildhoodPrimary, false);
+  assert.equal(school8y.showConfidentialPrimary, false);
+
+  const adolescent14y = resolvePediatricVisitProfile("2012-06-01", "2026-12-26");
+  assert.equal(adolescent14y.stage, "adolescent");
+  assert.equal(adolescent14y.defaultHeightMode, "height");
+  assert.equal(adolescent14y.showHeadCircumferencePrimary, false);
+  assert.equal(adolescent14y.showBloodPressurePrimary, true);
+  assert.equal(adolescent14y.showEarlyChildhoodPrimary, false);
+  assert.equal(adolescent14y.showConfidentialPrimary, true);
+
+  const unknown = resolvePediatricVisitProfile(null, "2026-12-26");
+  assert.equal(unknown.stage, "unknown");
+  assert.equal(unknown.showHeadCircumferencePrimary, true);
+  assert.equal(unknown.showBloodPressurePrimary, true);
+  assert.equal(unknown.showEarlyChildhoodPrimary, true);
+  assert.equal(unknown.showConfidentialPrimary, true);
+});
+
+test("getPediatricReasonPresets adapts well_child options by age stage and provides morbidity presets", () => {
+  const neonatePresets = getPediatricReasonPresets("well_child", "neonate");
+  assert.equal(neonatePresets[0], "Control de niño sano");
+  assert.ok(neonatePresets.some((p) => /neonatal/i.test(p)));
+
+  const adolescentPresets = getPediatricReasonPresets("well_child", "adolescent");
+  assert.equal(adolescentPresets[0], "Control de niño sano");
+  assert.ok(adolescentPresets.some((p) => /adolescente/i.test(p)));
+
+  const morbidityPresets = getPediatricReasonPresets("morbidity", "infant");
+  assert.equal(morbidityPresets[0], "Consulta de morbilidad");
+  assert.ok(morbidityPresets.includes("Fiebre"));
+
+  const stepsSrc = readFileSync("src/features/clinical/ClinicalPediatricVisitSteps.tsx", "utf8");
+  const modalSrc = readFileSync("src/features/clinical/ClinicalPediatricVisitModal.tsx", "utf8");
+  assert.match(stepsSrc, /\[encounterKind,\s*resetKey\]/);
+  assert.match(modalSrc, /<PediatricReasonField[\s\S]*resetKey=\{open\}/);
+});
+
+test("provisional-aware pediatric merge preserves unsynced local vitals, growth, and immunizations without breaking AUD-39", () => {
+  const localVitals = {
+    patientId: "p-1",
+    evaluatedOn: "2026-12-26",
+    ageDays: 53,
+    heartRate: { measuredAt: "2026-12-26", value: "111", status: "within_reference" },
+    respiratoryRate: { measuredAt: "2026-12-26", value: "30", status: "within_reference" },
+    bloodPressure: { measuredAt: "2026-12-26", systolicMmhg: "80", diastolicMmhg: "70", category: "orientative_under_3y" },
+  };
+  const staleRemote = {
+    patientId: "p-1",
+    evaluatedOn: "2026-12-26",
+    ageDays: 53,
+    heartRate: { measuredAt: "2026-12-22", value: "200", status: "above_reference" },
+    respiratoryRate: null,
+    bloodPressure: null,
+  };
+
+  // All 3 provisional vitals preserved when remote is stale
+  const allThreeMerged = mergeRemotePediatricVitals(
+    localVitals,
+    staleRemote,
+    new Set(["heart_rate", "respiratory_rate", "blood_pressure"]),
+  );
+  assert.equal(allThreeMerged.heartRate.value, "111");
+  assert.equal(allThreeMerged.respiratoryRate.value, "30");
+  assert.equal(allThreeMerged.bloodPressure.systolicMmhg, "80");
+
+  // Only provisional vital is preserved; non-provisional vital still accepts remote invalidation (null)
+  const partialMerged = mergeRemotePediatricVitals(
+    localVitals,
+    { ...staleRemote, heartRate: null },
+    new Set(["respiratory_rate"]),
+  );
+  assert.equal(partialMerged.heartRate, null);
+  assert.equal(partialMerged.respiratoryRate.value, "30");
+  assert.equal(partialMerged.bloodPressure, null);
+
+  // Provisional height/length preserves local bloodPressure (AAP 2017 height percentile)
+  const heightMerged = mergeRemotePediatricVitals(
+    localVitals,
+    staleRemote,
+    new Set(["height"]),
+  );
+  assert.equal(heightMerged.heartRate.value, "200");
+  assert.equal(heightMerged.bloodPressure.systolicMmhg, "80");
+
+  // Empty provisional set returns remote wholesale (AUD-39)
+  assert.equal(mergeRemotePediatricVitals(localVitals, staleRemote, new Set()), staleRemote);
+
+  // Provisional clinical profile (sex/perinatal) preserves local bloodPressure while accepting remote HR/RR
+  const profileMerged = mergeRemotePediatricVitals(localVitals, staleRemote, new Set(), true);
+  assert.equal(profileMerged.heartRate.value, "200");
+  assert.equal(profileMerged.respiratoryRate, null);
+  assert.equal(profileMerged.bloodPressure.systolicMmhg, "80");
+
+  // provisionalMeasurementKinds & hasProvisionalGrowthMeasurements
+  const sampleMeasurements = [
+    { accepted: { state: { kind: "weight" }, version: 1 }, provisional: null, operations: [] },
+    {
+      accepted: null,
+      provisional: { state: { kind: "heart_rate" }, operationId: "op-1", expectedVersion: 0 },
+      operations: [],
+    },
+    {
+      accepted: null,
+      provisional: { state: { kind: "length" }, operationId: "op-2", expectedVersion: 0 },
+      operations: [],
+    },
+  ];
+  const kinds = provisionalMeasurementKinds(sampleMeasurements);
+  assert.deepEqual([...kinds].sort(), ["heart_rate", "length"]);
+  assert.equal(hasProvisionalGrowthMeasurements("weight_for_age", sampleMeasurements), false);
+  assert.equal(hasProvisionalGrowthMeasurements("length_height_for_age", sampleMeasurements), true);
+  assert.equal(hasProvisionalGrowthMeasurements("weight_for_length", sampleMeasurements), true);
+  assert.equal(hasProvisionalGrowthMeasurements("bmi_for_age", sampleMeasurements), true);
+  assert.equal(hasProvisionalGrowthMeasurements("head_circumference_for_age", sampleMeasurements), false);
+
+  // Growth & immunization guards when provisional records exist
+  const localGrowth = { points: [{ measuredAt: "2026-12-26", value: "8" }], referenceBands: [] };
+  const remoteGrowth = { points: [], referenceBands: [] };
+  assert.equal(shouldAcceptRemoteGrowth(localGrowth, remoteGrowth, true), false);
+  assert.equal(shouldAcceptRemoteGrowth(null, remoteGrowth, true), true);
+  assert.equal(shouldAcceptRemoteGrowth(localGrowth, remoteGrowth, false), true);
+
+  const localImm = { series: [{ antigen: "bcg", validDosesRecorded: 1 }] };
+  const remoteImm = { series: [{ antigen: "bcg", validDosesRecorded: 0 }] };
+  assert.equal(shouldAcceptRemoteImmunizationSchedule(localImm, remoteImm, true), false);
+  assert.equal(shouldAcceptRemoteImmunizationSchedule(null, remoteImm, true), true);
+  assert.equal(shouldAcceptRemoteImmunizationSchedule(localImm, remoteImm, false), true);
 });

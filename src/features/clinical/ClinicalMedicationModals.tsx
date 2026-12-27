@@ -21,12 +21,15 @@ import {
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
 import Select from "../../components/primitives/Select";
+import ClinicalVademecumMedicationField from "./ClinicalVademecumMedicationField";
+import type { VademecumAutofillFields } from "./vademecum-medication-helpers";
 
 interface EditorProps {
   open: boolean;
   patientId: string;
   patientName?: string;
   identityLine?: string;
+  birthDate?: string | null;
   zone: string;
   encounters: EntityView<EncounterState>[];
   canReadEncounters: boolean;
@@ -39,6 +42,7 @@ interface EditorProps {
 export function DeclaredMedicationEditorModal({
   open,
   patientId,
+  birthDate,
   zone,
   encounters,
   canReadEncounters,
@@ -182,8 +186,36 @@ export function DeclaredMedicationEditorModal({
     }
   }
 
-  const hasOptionalDetails = Boolean(
-    doseDescription || frequencyDescription || routeDescription || prescriberName,
+  function handleApplyAutofill(
+    fields: Partial<VademecumAutofillFields>,
+    mode: "fill_empty" | "replace",
+  ) {
+    if (mode === "fill_empty") {
+      if (fields.doseDescription && !doseDescription.trim()) {
+        setDoseDescription(fields.doseDescription);
+      }
+      if (fields.frequencyDescription && !frequencyDescription.trim()) {
+        setFrequencyDescription(fields.frequencyDescription);
+      }
+      if (fields.routeDescription && !routeDescription.trim()) {
+        setRouteDescription(fields.routeDescription);
+      }
+      return;
+    }
+
+    if (fields.doseDescription !== undefined) {
+      setDoseDescription(fields.doseDescription);
+    }
+    if (fields.frequencyDescription !== undefined) {
+      setFrequencyDescription(fields.frequencyDescription);
+    }
+    if (fields.routeDescription !== undefined) {
+      setRouteDescription(fields.routeDescription);
+    }
+  }
+
+  const hasSecondaryDetails = Boolean(
+    startDate || endDate || prescriberName || encounterId,
   );
 
   return (
@@ -192,19 +224,52 @@ export function DeclaredMedicationEditorModal({
       onClose={() => {
         if (!saving) onClose();
       }}
+      maxWidth={640}
       title={isEditing ? "Editar medicamento declarado" : "Registrar medicamento declarado"}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        <label className="field">
-          <span>Medicamento</span>
-          <input
-            type="text"
-            maxLength={180}
-            value={medicationName}
-            onChange={(e) => setMedicationName(e.target.value)}
-            required
-          />
-        </label>
+        <ClinicalVademecumMedicationField
+          key={`${open ? "open" : "closed"}-${current?.medicationId ?? "new"}`}
+          inputId={`${formId}-med-name`}
+          value={medicationName}
+          birthDate={birthDate}
+          disabled={saving}
+          onValueChange={setMedicationName}
+          onApplyAutofill={handleApplyAutofill}
+        />
+
+        <div className="medication-dosage-grid">
+          <label className="field">
+            <span>Dosis</span>
+            <input
+              type="text"
+              maxLength={180}
+              placeholder="Ej. 500 mg"
+              value={doseDescription}
+              onChange={(e) => setDoseDescription(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Frecuencia</span>
+            <input
+              type="text"
+              maxLength={180}
+              placeholder="Ej. Cada 8 horas"
+              value={frequencyDescription}
+              onChange={(e) => setFrequencyDescription(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Vía</span>
+            <input
+              type="text"
+              maxLength={180}
+              placeholder="Ej. Oral"
+              value={routeDescription}
+              onChange={(e) => setRouteDescription(e.target.value)}
+            />
+          </label>
+        </div>
 
         <div className="field-pair">
           <label className="field">
@@ -242,63 +307,31 @@ export function DeclaredMedicationEditorModal({
           </label>
         </div>
 
-        <div className="field-pair">
-          <div className="field">
-            <label htmlFor={`${formId}-med-start`}>
-              Inicio conocido <small>(opcional)</small>
-            </label>
-            <DatePicker
-              id={`${formId}-med-start`}
-              timeZone={zone}
-              value={startDate}
-              onChange={setStartDate}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor={`${formId}-med-end`}>
-              Fin conocido <small>(opcional)</small>
-            </label>
-            <DatePicker
-              id={`${formId}-med-end`}
-              timeZone={zone}
-              value={endDate}
-              onChange={setEndDate}
-            />
-          </div>
-        </div>
-
-        <details className="medication-form-details" open={hasOptionalDetails}>
+        <details className="medication-form-details" open={hasSecondaryDetails}>
           <summary>
-            Datos informados <small>(opcional)</small>
+            Fechas y datos adicionales <small>(opcional)</small>
           </summary>
           <div className="fields">
-            <label className="field">
-              <span>Dosis declarada</span>
-              <input
-                type="text"
-                maxLength={180}
-                value={doseDescription}
-                onChange={(e) => setDoseDescription(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>Frecuencia declarada</span>
-              <input
-                type="text"
-                maxLength={180}
-                value={frequencyDescription}
-                onChange={(e) => setFrequencyDescription(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>Vía declarada</span>
-              <input
-                type="text"
-                maxLength={180}
-                value={routeDescription}
-                onChange={(e) => setRouteDescription(e.target.value)}
-              />
-            </label>
+            <div className="field-pair">
+              <div className="field">
+                <label htmlFor={`${formId}-med-start`}>Inicio conocido</label>
+                <DatePicker
+                  id={`${formId}-med-start`}
+                  timeZone={zone}
+                  value={startDate}
+                  onChange={setStartDate}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${formId}-med-end`}>Fin conocido</label>
+                <DatePicker
+                  id={`${formId}-med-end`}
+                  timeZone={zone}
+                  value={endDate}
+                  onChange={setEndDate}
+                />
+              </div>
+            </div>
             <label className="field">
               <span>Prescriptor informado</span>
               <input
@@ -310,9 +343,7 @@ export function DeclaredMedicationEditorModal({
             </label>
             {!isEditing && canReadEncounters && validEncounters.length > 0 && (
               <label className="field">
-                <span>
-                  Atención vinculada <small>(opcional)</small>
-                </span>
+                <span>Atención vinculada</span>
                 <Select
                   value={encounterId}
                   onChange={(e) => setEncounterId(e.target.value)}
@@ -329,10 +360,6 @@ export function DeclaredMedicationEditorModal({
             )}
           </div>
         </details>
-
-        <p className="small muted">
-          Guardar confirma persistencia local, no aceptación remota.
-        </p>
 
         {error && (
           <p className="field-error small" role="alert">

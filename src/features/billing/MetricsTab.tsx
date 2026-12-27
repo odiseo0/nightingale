@@ -7,22 +7,60 @@ import { amountByCurrency, billingErrorMessage, formatMoney } from "./presentati
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+interface MetricsTabProps {
+  externalPeriod?: {
+    fromDate: string;
+    untilDate: string;
+    timeZone: string;
+    reloadTick?: number;
+  };
+  externalState?: {
+    metrics: BillingMetricsView | null;
+    loading: boolean;
+    error: string | null;
+    timeZone: string;
+  };
+}
+
 function civilStartIso(zone: string, dateStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number);
   return new Date(civilMidnightUtc(zone, y, m, d)).toISOString();
 }
 
-export default function MetricsTab() {
-  const [fromDate, setFromDate] = useState("");
-  const [untilDate, setUntilDate] = useState("");
-  const [timeZone, setTimeZone] = useState<string | null>(null);
-  const [tzReady, setTzReady] = useState(false);
+export default function MetricsTab({ externalPeriod, externalState }: MetricsTabProps = {}) {
+  const [fromDate, setFromDate] = useState(externalPeriod?.fromDate ?? "");
+  const [untilDate, setUntilDate] = useState(externalPeriod?.untilDate ?? "");
+  const [timeZone, setTimeZone] = useState<string | null>(
+    externalState?.timeZone ?? externalPeriod?.timeZone ?? null,
+  );
+  const [tzReady, setTzReady] = useState(
+    Boolean(externalPeriod?.fromDate && externalPeriod?.untilDate),
+  );
   const [metrics, setMetrics] = useState<BillingMetricsView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const reqRef = useRef(0);
 
+  const extFromDate = externalPeriod?.fromDate ?? "";
+  const extUntilDate = externalPeriod?.untilDate ?? "";
+  const extTimeZone = externalPeriod?.timeZone ?? "";
+  const extStateTimeZone = externalState?.timeZone ?? "";
+  const hasExternalState = Boolean(externalState);
+  const hasExternalPeriod = Boolean(externalPeriod);
+
   useEffect(() => {
+    if (hasExternalState) {
+      setTimeZone(extStateTimeZone || null);
+      return;
+    }
+    if (hasExternalPeriod) {
+      if (!extFromDate || !extUntilDate) return;
+      setFromDate(extFromDate);
+      setUntilDate(extUntilDate);
+      setTimeZone(extTimeZone || null);
+      setTzReady(true);
+      return;
+    }
     let cancelled = false;
     const fallbackZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     getAccountView()
@@ -31,7 +69,7 @@ export default function MetricsTab() {
         const zone = screen.account?.timeZone ?? fallbackZone;
         const today = civilToday(zone);
         setTimeZone(zone);
-        setFromDate(shiftCivil(zone, today, -30));
+        setFromDate(shiftCivil(zone, today, -29));
         setUntilDate(today);
         setTzReady(true);
       })
@@ -39,17 +77,17 @@ export default function MetricsTab() {
         if (cancelled) return;
         const today = civilToday(fallbackZone);
         setTimeZone(fallbackZone);
-        setFromDate(shiftCivil(fallbackZone, today, -30));
+        setFromDate(shiftCivil(fallbackZone, today, -29));
         setUntilDate(today);
         setTzReady(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasExternalState, extStateTimeZone, hasExternalPeriod, extFromDate, extUntilDate, extTimeZone]);
 
   const load = useCallback(async () => {
-    if (!tzReady) return;
+    if (hasExternalState || !tzReady) return;
     if (!ISO_DATE_RE.test(fromDate) || !ISO_DATE_RE.test(untilDate)) {
       setError("Indica fechas válidas en formato AAAA-MM-DD para calcular métricas.");
       setMetrics(null);
@@ -81,15 +119,20 @@ export default function MetricsTab() {
     } finally {
       if (reqRef.current === reqId) setLoading(false);
     }
-  }, [tzReady, fromDate, untilDate, timeZone]);
+  }, [hasExternalState, tzReady, fromDate, untilDate, timeZone]);
 
   useEffect(() => {
-    if (!tzReady) return;
+    if (hasExternalState || !tzReady) return;
     void load();
     return () => {
       reqRef.current += 1;
     };
-  }, [tzReady, load]);
+  }, [hasExternalState, tzReady, load, externalPeriod?.reloadTick]);
+
+  const displayedMetrics = externalState ? externalState.metrics : metrics;
+  const displayedLoading = externalState ? externalState.loading : loading;
+  const displayedError = externalState ? externalState.error : error;
+  const displayedTimeZone = externalState ? externalState.timeZone : timeZone;
 
   return (
     <div className="billing-stack">
@@ -98,49 +141,51 @@ export default function MetricsTab() {
         <strong>Facturado y saldo pendiente</strong> usan la fecha de emisión;{" "}
         <strong>recaudado</strong> usa la fecha de aprobación o registro;{" "}
         <strong>anulaciones</strong> usan la fecha de anulación.
-        {timeZone ? ` Zona horaria de la cuenta: ${timeZone}.` : ""}
+        {displayedTimeZone ? ` Zona horaria de la cuenta: ${displayedTimeZone}.` : ""}
       </p>
 
-      <div className="billing-filters">
-        <div className="field">
-          <label htmlFor="metrics-from">Desde</label>
-          <input
-            id="metrics-from"
-            type="date"
-            className="tabular-nums"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="metrics-until">Hasta</label>
-          <input
-            id="metrics-until"
-            type="date"
-            className="tabular-nums"
-            value={untilDate}
-            onChange={(e) => setUntilDate(e.target.value)}
-          />
-        </div>
-        <div>
-          <button type="button" className="btn" onClick={() => void load()}>
-            Actualizar
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="billing-notice billing-notice--error" role="alert">
-          <WarningCircle size={18} aria-hidden="true" />
-          <span>{error}</span>
+      {!externalPeriod && !externalState && (
+        <div className="billing-filters">
+          <div className="field">
+            <label htmlFor="metrics-from">Desde</label>
+            <input
+              id="metrics-from"
+              type="date"
+              className="tabular-nums"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="metrics-until">Hasta</label>
+            <input
+              id="metrics-until"
+              type="date"
+              className="tabular-nums"
+              value={untilDate}
+              onChange={(e) => setUntilDate(e.target.value)}
+            />
+          </div>
+          <div>
+            <button type="button" className="btn" onClick={() => void load()}>
+              Actualizar
+            </button>
+          </div>
         </div>
       )}
 
-      {loading ? (
+      {displayedError && (
+        <div className="billing-notice billing-notice--error" role="alert">
+          <WarningCircle size={18} aria-hidden="true" />
+          <span>{displayedError}</span>
+        </div>
+      )}
+
+      {displayedLoading ? (
         <p className="muted" role="status">
           <CircleNotch size={16} className="spin" aria-hidden="true" /> Calculando métricas…
         </p>
-      ) : metrics ? (
+      ) : displayedMetrics ? (
         <>
           <div className="billing-metrics-split">
             {(["USD", "VES"] as const).map((currency) => (
@@ -149,25 +194,25 @@ export default function MetricsTab() {
                 <div className="billing-kpi-row">
                   <span className="billing-kpi-label">Facturado (por emisión)</span>
                   <span className="billing-kpi-value">
-                    {formatMoney(amountByCurrency(metrics.charged, currency), currency)}
+                    {formatMoney(amountByCurrency(displayedMetrics.charged, currency), currency)}
                   </span>
                 </div>
                 <div className="billing-kpi-row">
                   <span className="billing-kpi-label">Recaudado (por aprobación)</span>
                   <span className="billing-kpi-value">
-                    {formatMoney(amountByCurrency(metrics.collected, currency), currency)}
+                    {formatMoney(amountByCurrency(displayedMetrics.collected, currency), currency)}
                   </span>
                 </div>
                 <div className="billing-kpi-row">
                   <span className="billing-kpi-label">Saldo pendiente (por emisión)</span>
                   <span className="billing-kpi-value">
-                    {formatMoney(amountByCurrency(metrics.outstanding, currency), currency)}
+                    {formatMoney(amountByCurrency(displayedMetrics.outstanding, currency), currency)}
                   </span>
                 </div>
                 <div className="billing-kpi-row">
                   <span className="billing-kpi-label">Anulaciones</span>
                   <span className="billing-kpi-value">
-                    {formatMoney(amountByCurrency(metrics.annulments, currency), currency)}
+                    {formatMoney(amountByCurrency(displayedMetrics.annulments, currency), currency)}
                   </span>
                 </div>
               </section>
@@ -177,15 +222,15 @@ export default function MetricsTab() {
           <div className="billing-kpi-grid">
             <div className="billing-kpi-card">
               <span className="billing-kpi-label">Reportes pendientes de revisión</span>
-              <span className="billing-kpi-value">{metrics.pendingReview}</span>
+              <span className="billing-kpi-value">{displayedMetrics.pendingReview}</span>
             </div>
             <div className="billing-kpi-card">
               <span className="billing-kpi-label">Cargos con pago parcial</span>
-              <span className="billing-kpi-value">{metrics.partiallyPaid}</span>
+              <span className="billing-kpi-value">{displayedMetrics.partiallyPaid}</span>
             </div>
             <div className="billing-kpi-card">
               <span className="billing-kpi-label">Cargos pagados</span>
-              <span className="billing-kpi-value">{metrics.paidCharges}</span>
+              <span className="billing-kpi-value">{displayedMetrics.paidCharges}</span>
             </div>
           </div>
         </>

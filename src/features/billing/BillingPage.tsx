@@ -4,10 +4,8 @@ import { getBillingAccess, type BillingAccessView } from "../../shared/api/billi
 import { billingErrorMessage } from "./presentation";
 import ChargesTab from "./ChargesTab";
 import ReviewsTab from "./ReviewsTab";
-import RatesTab from "./RatesTab";
-import MetricsTab from "./MetricsTab";
 
-type BillingTab = "charges" | "reviews" | "rates" | "metrics";
+type BillingTab = "charges" | "reviews";
 
 export default function BillingPage() {
   const [access, setAccess] = useState<BillingAccessView | null>(null);
@@ -91,10 +89,6 @@ export default function BillingPage() {
     ...(access.billingRead || access.billingReview
       ? [{ id: "reviews" as const, label: "Revisión de reportes" }]
       : []),
-    ...(access.billingRead || access.billingReview
-      ? [{ id: "rates" as const, label: "Tasas BCV" }]
-      : []),
-    ...(access.billingRead ? [{ id: "metrics" as const, label: "Métricas" }] : []),
   ];
 
   const activeTab = tabs.some((item) => item.id === tab) ? tab : tabs[0].id;
@@ -167,10 +161,6 @@ export default function BillingPage() {
           {activeTab === "reviews" && (access.billingRead || access.billingReview) && (
             <ReviewsTab access={access} />
           )}
-          {activeTab === "rates" && (access.billingRead || access.billingReview) && (
-            <RatesTab canRegister={access.billingReview} />
-          )}
-          {activeTab === "metrics" && access.billingRead && <MetricsTab />}
         </div>
       </section>
     </div>

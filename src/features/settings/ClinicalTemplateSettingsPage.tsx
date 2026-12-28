@@ -58,7 +58,7 @@ function emptyField(): KeyedTemplateFieldDraft {
 export default function ClinicalTemplateSettingsPage() {
   const [searchParams] = useSearchParams();
   const originPatientId = searchParams.get("patientId");
-  const originSection = searchParams.get("section") || "specialtyTemplates";
+  const originSection = searchParams.get("seccion") || searchParams.get("section") || "specialtyTemplates";
 
   const [level, setLevel] = useState<ClinicalLevel>("none");
   const [loading, setLoading] = useState(true);

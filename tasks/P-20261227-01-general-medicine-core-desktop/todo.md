@@ -1,7 +1,7 @@
 # Task List: P-20261227-01-general-medicine-core-desktop
 
 **Plan:** [plan.md](plan.md)
-**Updated:** 2026-12-27
+**Updated:** 2026-12-28
 
 ## T01: Sincronizar contratos `api-v1`, crear migración SQLite `0038_general_medicine_core.sql` y comandos Rust IPC/sync (parte 1: diagnósticos y examen adulto)
 
@@ -19,7 +19,7 @@
 - [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
 - [ ] Manual check: verificar apertura de SQLite existente tras migrar a `0038` sin errores de esquema.
 
-**Dependencies:** API C01
+**Dependencies:** API C01 *(aprobado y saneado el 2026-12-28; contratos `221 paths, 476 HTTP schemas, 186 batch actions` listos)*
 
 **Files likely touched:**
 - `docs/contracts/api-v1/manifest.json`
@@ -94,9 +94,10 @@
 
 **Status:** Todo
 
-**Description:** Crear la ruta dedicada `/paciente/:patientId/clinica/consulta/nueva` y `/paciente/:patientId/clinica/consulta/:encounterId` en `src/App.tsx` con el componente marco `ClinicalConsultationWorkspace` (nunca un `<Modal>`), incluyendo `PatientRecordHeader` / `ClinicalSafetyStrip` fijo arriba, protección `useBlocker` contra salida con cambios sin guardar, navegación ligera por anclas laterales y patrón reutilizable de **divulgación progresiva** (Nivel 1 visible, Nivel 2 plegable a 1 clic, **auto-expandido siempre que exista dato guardado**).
+**Description:** Crear la ruta dedicada `/paciente/:patientId/clinica/consulta/nueva` y `/paciente/:patientId/clinica/consulta/:encounterId` en `src/App.tsx` (**declaradas explícitamente antes de `/paciente/:patientId/clinica/:section/nuevo` y `/:section/:entityId/editar` para evitar colisión de rutas**) con el componente marco `ClinicalConsultationWorkspace` (nunca un `<Modal>`), incluyendo `PatientRecordHeader` / `ClinicalSafetyStrip` fijo arriba, protección `useBlocker` contra salida con cambios sin guardar, navegación ligera por anclas laterales y patrón reutilizable de **divulgación progresiva** (Nivel 1 visible, Nivel 2 plegable a 1 clic, **auto-expandido siempre que exista dato guardado**).
 
 **Acceptance criteria:**
+- [ ] Las rutas `/paciente/:patientId/clinica/consulta/nueva` y `/paciente/:patientId/clinica/consulta/:encounterId` se registran antes de `/paciente/:patientId/clinica/:section/nuevo` en `src/App.tsx` sin colisión de parámetros.
 - [ ] La consulta abre en ruta completa dedicada con `ClinicalSafetyStrip` visible y `useBlocker` activo ante cambios sin guardar.
 - [ ] El marco soporta *slots* limpios reutilizables para futuras especialidades sin mezclar lógica pediátrica o dental.
 - [ ] Cualquier campo de Nivel 2 que contenga un valor guardado se muestra automáticamente visible en lectura y edición.
@@ -206,15 +207,15 @@
 
 ---
 
-## T08: Cablear credenciales `CD-O02` en `AccountSettingsPage` y habilitar `"general"` como "Campos personalizados" (corrigiendo `?seccion=`)
+## T08: Cablear credenciales `CD-O02` en `AccountSettingsPage` y habilitar `"general"` como "Campos personalizados" (corrigiendo `?section=` → `?seccion=` en destino y callers)
 
 **Status:** Todo
 
-**Description:** Añadir el bloque de *"Perfil profesional y credenciales (`CD-O02`)"* en `AccountSettingsPage.tsx` conectado a `update_professional_profile` (`publicName`, `licenseMpps`, `medicalBoardNumber`, `specialtyTitle`, `professionalSubtitle`), y actualizar `ClinicalTemplateSettingsPage.tsx` y `ClinicalRecordPage.tsx` para corregir `?section=` → `?seccion=` y habilitar el ámbito `"general"` presentado al usuario como **"Campos personalizados"**.
+**Description:** Añadir el bloque de *"Perfil profesional y credenciales (`CD-O02`)"* en `AccountSettingsPage.tsx` conectado a `update_professional_profile` (`publicName`, `licenseMpps`, `medicalBoardNumber`, `specialtyTitle`, `professionalSubtitle`), y actualizar `ClinicalTemplateSettingsPage.tsx`, `ClinicalSpecialtySection.tsx` (líneas 133, 164), `ClinicalPediatricSection.tsx` (línea 195) y `ClinicalRecordPage.tsx` para unificar el query param `?section=` → `?seccion=` (pudiendo aceptar ambos parámetros como fallback seguro en `ClinicalTemplateSettingsPage.tsx`) y habilitar el ámbito `"general"` presentado al usuario como **"Campos personalizados"**.
 
 **Acceptance criteria:**
 - [ ] El propietario puede editar y guardar sus credenciales `CD-O02` desde `AccountSettingsPage.tsx` con aviso claro de cambios sin guardar.
-- [ ] `ClinicalTemplateSettingsPage.tsx` permite crear y gestionar campos personalizados para `"general"` y retorna correctamente con `?seccion=`.
+- [ ] `ClinicalTemplateSettingsPage.tsx` permite crear y gestionar campos personalizados para `"general"`, los callers `ClinicalSpecialtySection.tsx` y `ClinicalPediatricSection.tsx` enlazan con `?seccion=` (manteniendo fallback compatible para `?section=`) y el retorno a `ClinicalRecordPage.tsx` preserva `?seccion=`.
 - [ ] En la ficha clínica de Medicina General los campos personalizados conviven en Nivel 2 sin romper registros previos de Pediatría u Odontología.
 
 **Verification:**
@@ -227,6 +228,8 @@
 **Files likely touched:**
 - `src/features/settings/AccountSettingsPage.tsx`
 - `src/features/settings/ClinicalTemplateSettingsPage.tsx`
+- `src/features/clinical/ClinicalSpecialtySection.tsx`
+- `src/features/clinical/ClinicalPediatricSection.tsx`
 - `src/features/clinical/specialty-helpers.ts`
 - `src/features/clinical/ClinicalRecordPage.tsx`
 - `tests/ui/settings-general-medicine.test.tsx`

@@ -2,7 +2,7 @@
 
 **Status:** Approved
 **Created:** 2026-12-27
-**Updated:** 2026-12-27
+**Updated:** 2026-12-28
 **Task list:** [todo.md](todo.md)
 **Related plans:**
 - Espejo de API (propietario de contratos y migraciones): [P-20261227-01-general-medicine-core-api](../../../nightingale-api/tasks/P-20261227-01-general-medicine-core-api/plan.md)
@@ -55,7 +55,7 @@ Transformar la experiencia diaria de **Medicina General** en Nightingale Desktop
   - Conflicto/rechazo remoto (`409 ENCOUNTER_CLOSED` o permiso revocado): conservación en `SyncReviewPage` / aviso claro junto al dato.
   - Fallo de red al emitir documento o consultar auditoría: mensaje claro sin perder el borrador local guardado.
 - **Contratos compartidos antes de paralelo:**
-  - Cada Ola de Desktop depende del checkpoint API correspondiente (`API C01` → Ola 1 Desktop, `API C02` → Ola 2 Desktop, `API C03` → Ola 3 Desktop) y de copiar `contracts/api-v1/` a `docs/contracts/api-v1/`.
+  - Cada Ola de Desktop depende del checkpoint API correspondiente (`API C01` → Ola 1 Desktop, `API C02` → Ola 2 Desktop, `API C03` → Ola 3 Desktop) y de copiar `contracts/api-v1/` a `docs/contracts/api-v1/`. **`API C01` fue aprobado y sus contratos `api-v1` saneados el 2026-12-28** (`221 paths, 476 HTTP schemas, 186 batch actions`), desbloqueando Ola 1 Desktop (`T01`–`T09`).
 
 ## Dependency Order
 
@@ -94,7 +94,7 @@ Fase 3 · Ola 3 (requiere API C03 y C02)
 - [ ] T05: Implementar bloques GP parte 1 — vitales con precarga del día, IMC adulto, SOAP y examen físico adulto plegable
 - [ ] T06: Implementar bloques GP parte 2 — diagnósticos de consulta, emisión/impresión en línea de documentos y seguimiento 1-clic
 - [ ] T07: Actualizar cabecera (edad GP), `ClinicalOverviewPanel` (tendencias GP) y `ClinicalHistoryPrintModal`/`Sheet`
-- [ ] T08: Cablear credenciales `CD-O02` en `AccountSettingsPage` y habilitar `"general"` como "Campos personalizados" (corrigiendo `?seccion=`)
+- [ ] T08: Cablear credenciales `CD-O02` en `AccountSettingsPage` y habilitar `"general"` como "Campos personalizados" (corrigiendo `?section=` → `?seccion=` en destino y callers)
 - [ ] T09: Añadir pruebas UI/design-system de Ola 1 y ejecutar validación manual *"Prueba de una tarde"*
 
 ### C01: Checkpoint Fin Ola 1 Desktop

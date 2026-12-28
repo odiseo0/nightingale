@@ -130,7 +130,7 @@ export default function ClinicalSpecialtySection({
         <div className="group">
           <Link
             className="btn small-button"
-            to={`/configuracion/plantillas?patientId=${patientId}&section=specialtyTemplates`}
+            to={`/configuracion/plantillas?patientId=${patientId}&seccion=specialtyTemplates`}
           >
             <SlidersHorizontal size={14} aria-hidden="true" />
             Plantillas clínicas
@@ -161,7 +161,7 @@ export default function ClinicalSpecialtySection({
         <p className="notice">
           No hay una plantilla aceptada y activa instalada en este equipo.{" "}
           <Link
-            to={`/configuracion/plantillas?patientId=${patientId}&section=specialtyTemplates`}
+            to={`/configuracion/plantillas?patientId=${patientId}&seccion=specialtyTemplates`}
           >
             Ir a Plantillas clínicas
           </Link>{" "}

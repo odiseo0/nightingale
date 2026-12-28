@@ -192,7 +192,7 @@ export default function ClinicalPediatricSection({
           <div className="group">
             <Link
               className="btn small-button"
-              to={`/configuracion/plantillas?patientId=${patientId}&section=pediatric`}
+              to={`/configuracion/plantillas?patientId=${patientId}&seccion=pediatric`}
             >
               <SlidersHorizontal size={14} aria-hidden="true" />
               Plantillas clínicas

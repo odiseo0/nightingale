@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getAccountView, type AccountView, type SpecialtyModule } from "../../shared/api/account";
+import { getAccountView, type AccountView, type ProfessionalProfileView, type SpecialtyModule } from "../../shared/api/account";
 import {
   getBookingContext,
   listAppointments,
@@ -87,6 +87,7 @@ export function useGeneralConsultation({
   const [zone, setZone] = useState("UTC");
   const [viewerRole, setViewerRole] = useState<"owner" | "assistant">("assistant");
   const [account, setAccount] = useState<AccountView | null>(null);
+  const [professional, setProfessional] = useState<ProfessionalProfileView | null>(null);
   const [enabledModules, setEnabledModules] = useState<SpecialtyModule[]>([]);
   const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
   const [identifiers, setIdentifiers] = useState<IdentifierState[]>([]);
@@ -104,6 +105,7 @@ export function useGeneralConsultation({
   const [activeEncounterRow, setActiveEncounterRow] = useState<api.EntityView<api.EncounterState> | null>(null);
   const [activeEncounterId, setActiveEncounterId] = useState<string | null>(initialEncounterId ?? null);
   const [diagnoses, setDiagnoses] = useState<api.EntityView<api.EncounterDiagnosisState>[]>([]);
+  const [addenda, setAddenda] = useState<api.EntityView<api.EncounterAddendumState>[]>([]);
   const [examRow, setExamRow] = useState<api.EntityView<api.GeneralPhysicalExamState> | null>(null);
   const [documents, setDocuments] = useState<ClinicalDocumentView[]>([]);
   const [generalTemplates, setGeneralTemplates] = useState<Array<api.SpecialtyTemplateState & { readOnly?: boolean }>>([]);
@@ -175,6 +177,7 @@ export function useGeneralConsultation({
     setActiveEncounterId(null);
     setActiveEncounterRow(null);
     setDiagnoses([]);
+    setAddenda([]);
     setExamRow(null);
     setDocuments([]);
     setTemplateValues({});
@@ -231,6 +234,7 @@ export function useGeneralConsultation({
       setZone(activeZone);
       setViewerRole(accountRes?.viewerRole ?? "assistant");
       setAccount(accountRes?.account ?? null);
+      setProfessional(accountRes?.professional ?? null);
       setEnabledModules(modules);
       setPatientProfile(visiblePatientOf(patientRes));
       setIdentifiers(idsRes.map((r) => visiblePatientOf(r)).filter((d): d is IdentifierState => d !== null && d.verificationStatus !== "invalidated"));
@@ -259,7 +263,7 @@ export function useGeneralConsultation({
       }
       const todayIso = civilToday(activeZone);
 
-      const [profRes, allergyRows, condRows, allergyRev, condRev, measRes, measViewRows, encRow, dxRows, examRows, docRows, tplRows, tplVersionRows, specRecords] = await Promise.all([
+      const [profRes, allergyRows, condRows, allergyRev, condRev, measRes, measViewRows, encRow, dxRows, addendaRows, examRows, docRows, tplRows, tplVersionRows, specRecords] = await Promise.all([
         canReadChartSection(perms, "clinicalProfile") ? api.getClinicalProfile(patientId, todayIso).catch(() => null) : Promise.resolve(null),
         canReadChartSection(perms, "allergies") ? api.listAllergies(patientId).catch(() => []) : Promise.resolve([]),
         canReadChartSection(perms, "conditions") ? api.listConditions(patientId).catch(() => []) : Promise.resolve([]),
@@ -269,6 +273,7 @@ export function useGeneralConsultation({
         canReadChartSection(perms, "measurements") ? api.listMeasurementViews(patientId).catch(() => []) : Promise.resolve([]),
         targetEncounterId && canReadChartSection(perms, "encounters") ? api.getEncounter(patientId, targetEncounterId).catch(() => null) : Promise.resolve(null),
         targetEncounterId && canReadChartSection(perms, "encounters") ? api.listEncounterDiagnoses(patientId, targetEncounterId, false).catch(() => []) : Promise.resolve([]),
+        targetEncounterId && canReadChartSection(perms, "encounters") ? api.listEncounterAddenda(patientId, targetEncounterId, false).catch(() => []) : Promise.resolve([]),
         canReadChartSection(perms, "encounters") ? api.listGeneralPhysicalExams(patientId, false).catch(() => []) : Promise.resolve([]),
         dPerms?.clinicalDocumentsRead === "granted" ? listClinicalDocuments({ patientId }).catch(() => []) : Promise.resolve([]),
         canReadChartSection(perms, "specialtyTemplates") ? api.listSpecialtyTemplates().catch(() => []) : Promise.resolve([]),
@@ -291,6 +296,7 @@ export function useGeneralConsultation({
       activeEncounterRowRef.current = typedEncRow;
       setActiveEncounterRow(typedEncRow);
       setDiagnoses(dxRows as api.EntityView<api.EncounterDiagnosisState>[]);
+      setAddenda(addendaRows as api.EntityView<api.EncounterAddendumState>[]);
       setDocuments(docRows);
 
       const matchedExam = targetEncounterId
@@ -472,6 +478,15 @@ export function useGeneralConsultation({
   const canWriteEncounters = Boolean(permissions && canWriteChartSection(permissions, "encounters") && !isReadOnlyEncounter);
   const canWriteMeasurements = Boolean(permissions && canWriteChartSection(permissions, "measurements") && !isReadOnlyEncounter);
   const canWriteConditions = Boolean(permissions && canWriteChartSection(permissions, "conditions"));
+  const canCloseEncounter = Boolean(
+    viewerRole === "owner" &&
+      professional?.status === "active" &&
+      canWriteEncounters &&
+      activeEncounterId &&
+      activeEncounterRow &&
+      !isEncounterClosed &&
+      !isEncounterInvalidated,
+  );
   const level2HasSavedData = useMemo(
     () =>
       reasonSourceType !== "patient" ||
@@ -487,6 +502,7 @@ export function useGeneralConsultation({
   }, [diagnoses]);
 
   function validateStepZero(): string | null {
+    if (isReadOnlyEncounter) return null;
     const vitalsError = gpMode && canWriteMeasurements ? validateConsultationVitals(vitalsDraft) : null;
     if (vitalsError) return vitalsError;
     if (permissions && canWriteChartSection(permissions, "specialtyTemplates") && gpMode) {
@@ -787,6 +803,37 @@ export function useGeneralConsultation({
     }
   }
 
+  async function closeActiveEncounter(): Promise<{ ok: boolean; error: string | null }> {
+    if (savingRef.current || !canCloseEncounter || !activeEncounterRowRef.current || !activeEncounterIdRef.current) {
+      return { ok: false, error: null };
+    }
+    if (dirtyRef.current || docsDirtyRef.current) {
+      return { ok: false, error: "Guarda o descarta los cambios pendientes antes de cerrar la consulta." };
+    }
+    const base = baseOfClinical(activeEncounterRowRef.current);
+    if (!base) {
+      return { ok: false, error: "No se encontró la versión base de la consulta para cerrarla." };
+    }
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const targetId = activeEncounterIdRef.current;
+      await api.closeEncounter(targetId, base);
+      await loadWorkspace({ preserveForm: false, encounterIdOverride: targetId });
+      await onSavedRef.current?.(targetId);
+      showToast("Consulta cerrada en este equipo", { tone: "success" });
+      return { ok: true, error: null };
+    } catch (err: unknown) {
+      const msg = clinicalErrorMessage(err);
+      setSaveError(msg);
+      return { ok: false, error: msg };
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   /** Guarda primero la consulta (si hay cambios o aún no existe) y luego abre el agendamiento del seguimiento. */
   async function handleFollowUp(days: number | null) {
     if (savingRef.current) return;
@@ -877,6 +924,7 @@ export function useGeneralConsultation({
     zone,
     viewerRole,
     account,
+    professional,
     enabledModules,
     identifiers,
     permissions,
@@ -885,6 +933,7 @@ export function useGeneralConsultation({
     activeEncounterIdRef,
     encStateView,
     diagnoses,
+    addenda,
     conditions,
     examRow,
     documents,
@@ -926,6 +975,7 @@ export function useGeneralConsultation({
     canWriteEncounters,
     canWriteMeasurements,
     canWriteConditions,
+    canCloseEncounter,
     level2HasSavedData,
     primaryDxLabel,
     patientName,
@@ -936,6 +986,7 @@ export function useGeneralConsultation({
     loadWorkspace,
     validateStepZero,
     saveConsultationCore,
+    closeActiveEncounter,
     handleFollowUp,
     canNotifyReceptionCheckout,
     finishAndNotifyReception,

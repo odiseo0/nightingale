@@ -25,7 +25,7 @@ test("hourFormat preference switches time formatting between 24h and 12h and res
   }
 });
 
-test("all 7 settings routes exist and App.css keeps zero pure white", () => {
+test("all 9 settings routes exist and App.css keeps zero pure white", () => {
   const appTsx = readFileSync("src/App.tsx", "utf8");
   for (const route of [
     "cuenta",
@@ -35,6 +35,8 @@ test("all 7 settings routes exist and App.css keeps zero pure white", () => {
     "permisos-clinicos",
     "dispositivos",
     "plantillas",
+    "exportacion",
+    "auditoria",
   ]) {
     assert.match(appTsx, new RegExp(`path:\\s*"${route}"`));
   }

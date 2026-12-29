@@ -2,8 +2,9 @@
 use super::super::{
     application::{
         self, AccountChange, AccountDevicesPage, AccountError, AccountInvitationView,
-        AccountMemberView, AccountMutationResult, AccountPage, MemberBillingPermissionsView,
-        MemberClinicalPermissionsView, MemberInventoryPermissionsView, Result,
+        AccountMemberView, AccountMutationResult, AccountPage, AuditEventView, AuditEventsQuery,
+        MemberBillingPermissionsView, MemberClinicalPermissionsView,
+        MemberInventoryPermissionsView, Result,
     },
     domain::{
         AccountDetailsPatch, AccountPolicyPatch, AccountStatus, AccountView, HourFormat,
@@ -280,6 +281,43 @@ pub struct DeviceVersionRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OperationIdRequest {
     pub operation_id: OperationId,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AuditEventsRequest {
+    #[serde(default = "default_page")]
+    pub page: u64,
+    #[serde(default = "default_audit_shows_req")]
+    pub shows: u16,
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub object_type: Option<String>,
+    #[serde(default)]
+    pub object_id: Option<String>,
+}
+
+impl Default for AuditEventsRequest {
+    fn default() -> Self {
+        Self {
+            page: default_page(),
+            shows: default_audit_shows_req(),
+            from: None,
+            until: None,
+            action: None,
+            object_type: None,
+            object_id: None,
+        }
+    }
+}
+
+fn default_audit_shows_req() -> u16 {
+    50
 }
 
 fn selected_access(connection: &Connection) -> Result<AccountAccess> {
@@ -662,6 +700,28 @@ pub async fn account_check_operation_result(
     desktop::check_operation_result(app, request.operation_id).await
 }
 
+#[tauri::command]
+pub async fn account_list_audit_events(
+    app: AppHandle,
+    request: Option<AuditEventsRequest>,
+) -> Result<AccountPage<AuditEventView>> {
+    let req = request.unwrap_or_default();
+    let query = AuditEventsQuery {
+        page: req.page,
+        shows: req.shows,
+        from: req.from,
+        until: req.until,
+        action: req.action,
+        object_type: req.object_type,
+        object_id: req.object_id,
+    };
+    query.validate()?;
+    match desktop::query_owner(app, desktop::AccountQuery::ListAuditEvents(query)).await? {
+        desktop::AccountQueryOutput::AuditEvents(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -892,6 +952,7 @@ mod tests {
             "account_revoke_device",
             "account_restore_device",
             "account_check_operation_result",
+            "account_list_audit_events",
         ] {
             assert!(build.contains(&format!("\"{command}\"")));
             assert!(lib.contains(&format!(

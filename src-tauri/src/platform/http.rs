@@ -58,6 +58,7 @@ pub enum APICode {
     GrantAnchorExpired,
     SubscriptionSuspended,
     RequestTooLarge,
+    EncounterClosed,
     #[serde(other)]
     Unknown,
 }
@@ -378,6 +379,100 @@ impl APITransport {
 
         Ok(APIResponse {
             value,
+            correlation_id: raw.correlation_id,
+        })
+    }
+
+    pub(crate) fn with_response_limit(mut self, limit: usize) -> Self {
+        self.response_limit = limit;
+        self
+    }
+
+    pub(crate) async fn request_text_with_query(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&Secret>,
+        query: &[(&str, &str)],
+        accept: &str,
+    ) -> APIResult<APIResponse<String>> {
+        let started = std::time::Instant::now();
+        let result = self
+            .request_text_inner(method, path, token, query, accept)
+            .await;
+
+        use super::observability::{Event, Kind, Outcome, emit};
+
+        let mut event = Event::new(
+            Kind::Http,
+            if result.is_ok() {
+                Outcome::Success
+            } else {
+                Outcome::Failed
+            },
+            started.elapsed(),
+        );
+        match &result {
+            Ok(response) => event.correlation_id = response.correlation_id.clone(),
+            Err(error) => {
+                event.correlation_id = error.correlation_id.clone();
+                event.code = Some(error.code);
+            }
+        }
+        emit(&event);
+
+        result
+    }
+
+    async fn request_text_inner(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&Secret>,
+        query: &[(&str, &str)],
+        accept: &str,
+    ) -> APIResult<APIResponse<String>> {
+        let raw = self
+            .send_raw(method, path, token, None, query, accept)
+            .await?;
+        let fail = |code| APIFailure {
+            status: Some(raw.status.as_u16()),
+            code,
+            correlation_id: raw.correlation_id.clone(),
+            retry_after_seconds: raw.retry_after_seconds,
+        };
+        if !raw.status.is_success() {
+            let error = serde_json::from_slice::<RemoteError>(&raw.bytes).ok();
+            return Err(match error {
+                Some(error) => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: error.code,
+                    correlation_id: Some(error.correlation_id),
+                    retry_after_seconds: raw.retry_after_seconds,
+                },
+                None => fail(fallback_code(raw.status)),
+            });
+        }
+        if raw.status != reqwest::StatusCode::OK {
+            return Err(fail(APICode::InvalidResponse));
+        }
+        let expected_media = accept
+            .split(';')
+            .next()
+            .unwrap_or(accept)
+            .trim()
+            .to_ascii_lowercase();
+        let actual_media = raw
+            .content_type
+            .as_deref()
+            .and_then(|ct| ct.split(';').next())
+            .map(|ct| ct.trim().to_ascii_lowercase());
+        if actual_media.as_deref() != Some(expected_media.as_str()) {
+            return Err(fail(APICode::InvalidResponse));
+        }
+        let text = String::from_utf8(raw.bytes).map_err(|_| fail(APICode::InvalidResponse))?;
+        Ok(APIResponse {
+            value: text,
             correlation_id: raw.correlation_id,
         })
     }
@@ -1429,5 +1524,15 @@ mod tests {
             assert!(raw_mfa.starts_with("POST /v1/auth/login/mfa "));
             assert!(!raw_mfa.to_ascii_lowercase().contains("authorization:"));
         });
+    }
+
+    #[test]
+    fn encounter_closed_api_code_round_trips_without_falling_back_to_unknown() {
+        let decoded: APICode = serde_json::from_str("\"ENCOUNTER_CLOSED\"").unwrap();
+        assert_eq!(decoded, APICode::EncounterClosed);
+        assert_eq!(
+            serde_json::to_string(&decoded).unwrap(),
+            "\"ENCOUNTER_CLOSED\""
+        );
     }
 }

@@ -39,6 +39,10 @@ pub struct PediatricDevelopmentAssessment {
     pub executive_function_notes: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -68,6 +72,10 @@ pub struct PediatricScreening {
     pub follow_up_note: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -478,6 +486,7 @@ impl ClinicalRecords<'_> {
             .assessed_at
             .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339());
         let id = ids.new_id().to_string();
+        let now = super::domain::now_rfc3339(clock);
         let item = PediatricDevelopmentAssessment {
             assessment_id: id.clone(),
             patient_id: input.patient_id,
@@ -501,6 +510,8 @@ impl ClinicalRecords<'_> {
             executive_function_notes: input.executive_function_notes,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
         validate_development(&item)?;
@@ -582,6 +593,7 @@ impl ClinicalRecords<'_> {
             &current.milestones_pending_codes,
         );
         validate_development(&current)?;
+        current.updated_at = Some(super::domain::now_rfc3339(clock));
         current.version = next_version(current.version, &Some(base.clone()))?;
         self.mutate(
             Mutation {
@@ -618,6 +630,7 @@ impl ClinicalRecords<'_> {
         current.record_status = RecordStatus::EnteredInError;
         current.correction_reason = correction_reason.clone();
         current.red_flag_signal = None;
+        current.updated_at = Some(super::domain::now_rfc3339(clock));
         current.version = next_version(current.version, &Some(base.clone()))?;
         let payload = correction_reason
             .map(|r| json!({ "correctionReason": r }))
@@ -703,6 +716,7 @@ impl ClinicalRecords<'_> {
             .screened_at
             .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339());
         let id = ids.new_id().to_string();
+        let now = super::domain::now_rfc3339(clock);
         let item = PediatricScreening {
             screening_id: id.clone(),
             patient_id: input.patient_id,
@@ -721,6 +735,8 @@ impl ClinicalRecords<'_> {
             follow_up_note: input.follow_up_note,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
         validate_screening(&item)?;
@@ -790,6 +806,7 @@ impl ClinicalRecords<'_> {
             self.require_neonatology_enabled()?;
         }
         validate_screening(&current)?;
+        current.updated_at = Some(super::domain::now_rfc3339(clock));
         current.version = next_version(current.version, &Some(base.clone()))?;
         self.mutate(
             Mutation {
@@ -825,6 +842,7 @@ impl ClinicalRecords<'_> {
         validate_text_len(correction_reason.as_deref(), 500)?;
         current.record_status = RecordStatus::EnteredInError;
         current.correction_reason = correction_reason.clone();
+        current.updated_at = Some(super::domain::now_rfc3339(clock));
         current.version = next_version(current.version, &Some(base.clone()))?;
         let payload = correction_reason
             .map(|r| json!({ "correctionReason": r }))

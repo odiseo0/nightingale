@@ -65,6 +65,17 @@ export const actionLabel: Record<string, string> = {
   MarkInventoryRestockOrderSent: "Marcar orden como enviada",
   ReceiveInventoryRestockOrder: "Recibir orden de reposición",
   CancelInventoryRestockOrder: "Cancelar orden de reposición",
+  CreatePatientEncounter: "Registrar consulta",
+  UpdatePatientEncounter: "Editar consulta",
+  InvalidatePatientEncounter: "Anular consulta por error",
+  ClosePatientEncounter: "Cerrar consulta",
+  AddPatientEncounterAddendum: "Añadir adenda a consulta",
+  AddEncounterDiagnosis: "Añadir diagnóstico de consulta",
+  UpdateEncounterDiagnosis: "Editar diagnóstico de consulta",
+  InvalidateEncounterDiagnosis: "Anular diagnóstico de consulta",
+  CaptureGeneralPhysicalExam: "Registrar examen físico adulto",
+  UpdateGeneralPhysicalExam: "Editar examen físico adulto",
+  InvalidateGeneralPhysicalExam: "Anular examen físico adulto",
 };
 
 export const entityLabel: Record<string, string> = {
@@ -86,7 +97,46 @@ export const entityLabel: Record<string, string> = {
   inventory_batch: "Lote de inventario",
   inventory_restock_order: "Orden de reposición",
   inventory_movement: "Movimiento Kardex",
+  clinical_encounter: "Consulta clínica",
+  clinical_encounter_addendum: "Adenda de consulta",
+  encounter_diagnosis: "Diagnóstico de consulta",
+  general_physical_exam: "Examen físico adulto",
 };
+
+/** Explicación clara en español para códigos de revisión conocidos en `SyncReviewPage`. */
+export function reviewCodeMessage(code: string | null | undefined): string | null {
+  switch (code) {
+    case "ENCOUNTER_CLOSED":
+      return "Esta consulta ya fue cerrada formalmente. El texto original no admite cambios; para añadir aclaratorias, abre la consulta y registra una adenda.";
+    case "PERMISSION_DENIED":
+      return "No cuentas con permiso vigente para aplicar este cambio. Revisa tu acceso con el propietario de la cuenta.";
+    case "INVALID_STATE_TRANSITION":
+      return "El estado actual del registro ya no permite esta acción.";
+    default:
+      return null;
+  }
+}
+
+export function isClinicalEntityType(entityType: string): boolean {
+  return (
+    entityType.startsWith("clinical_") ||
+    entityType.startsWith("pediatric_") ||
+    entityType.startsWith("specialty_") ||
+    entityType.startsWith("dental_") ||
+    entityType === "patient_condition" ||
+    entityType === "patient_allergy" ||
+    entityType === "patient_note" ||
+    entityType === "patient_measurement" ||
+    entityType === "patient_antecedent" ||
+    entityType === "patient_immunization" ||
+    entityType === "encounter_diagnosis" ||
+    entityType === "general_physical_exam" ||
+    entityType === "declared_medication" ||
+    entityType.startsWith("care_plan") ||
+    entityType.startsWith("diagnostic_report") ||
+    entityType === "report_attachment"
+  );
+}
 
 /** Solo estos estados requieren una decisión del personal; pendiente,
  * enviando, reintento y resultado desconocido siguen su recuperación

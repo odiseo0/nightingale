@@ -395,28 +395,29 @@
 
 ## T12: Crear migración SQLite `0040_encounter_closure_addenda.sql` + UX de cierre con fricción segura y adendas
 
-**Status:** Todo
+**Status:** Done *(aprobado en `C03` el `2026-12-29`)*
 
-**Description:** Copiar contratos de `API C03` a `docs/contracts/api-v1/`, crear `src-tauri/migrations/0040_encounter_closure_addenda.sql` e implementar comandos Rust IPC/sync para `ClosePatientEncounter` y `AddPatientEncounterAddendum`. Añadir en `ClinicalConsultationWorkspace`, la ficha clínica y `ClinicalHistorySheet.tsx` el flujo de **"Cerrar consulta"** con *fricción segura* (`DESIGN-RULES.md` §6, explicando que luego solo admitirá adendas o anulación por error con motivo) y el panel limpio de **"Añadir adenda"**.
+**Description:** Verificar integridad de contratos de `API C03` en `docs/contracts/api-v1/` (sin mutar `../nightingale-api`), crear `src-tauri/migrations/0040_encounter_closure_addenda.sql` (`PRAGMA user_version = 40`) e implementar comandos Rust IPC/sync para `ClosePatientEncounter` (`owner`-only + profesional activo vinculado) y `AddPatientEncounterAddendum` (`encounters: read_write` + herencia LOPNNA + `depends_on` offline). Añadir en `ClinicalConsultationWorkspace.tsx`, `ClinicalGeneralConsultationModal.tsx`, la ficha clínica (`ClinicalVisitsSection.tsx` / `EncounterClinicalDetails.tsx` / `ClinicalEditorPage.tsx` / `ClinicalVisitModals.tsx`) y `ClinicalHistorySheet.tsx` el flujo **"Cerrar consulta"** con *fricción segura* (`DESIGN-RULES.md` §6) y el panel **"Añadir adenda"**.
 
 **Acceptance criteria:**
-- [ ] Una consulta `closed` bloquea edición del cuerpo original en UI y muestra claramente fecha/autor de cierre + lista cronológica de adendas.
-- [ ] La adenda se guarda offline en `sync_outbox`, aparece en la impresión de Historia Clínica y respeta confidencialidad LOPNNA.
-- [ ] `cargo test --workspace --locked` y `pnpm test:ui` pasan en verde.
+- [x] Una consulta `closed` bloquea edición del cuerpo original en UI (`ClinicalEditorPage`, `ClinicalVisitModals`, `ClinicalOverviewPanel`, `ClinicalMedicationsSection`) y en Rust (`ENCOUNTER_CLOSED`), exige `owner` + `correctionReason` al anular por error y muestra fecha/autor de cierre + lista cronológica de adendas.
+- [x] La adenda se guarda offline en `sync_outbox` con `depends_on`, se ordena por instante RFC3339 real (`Date.parse` / `chrono`), aparece en la impresión de Historia Clínica (`ClinicalHistoryEncounterBlock.tsx`) y respeta confidencialidad LOPNNA.
+- [x] `cargo test --workspace --locked` (`652 passed; 0 failed; 9 ignored` + `5` + `1`) y `pnpm test:ui` (`288/288 pass`) pasan en verde.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` y `cargo test --workspace --locked encounters`
-- [ ] Build or broader check: `pnpm build` y `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'` *(o `BuildTools`)*
-- [ ] Manual check: cerrar una consulta, confirmar bloqueo de edición, añadir una adenda y verificarla en impresión.
+- [x] `encounter_closure_addenda_migration_upgrades_from_39_and_rolls_back` (`sqlite/mod.rs`) y aserciones `user_version = 40` actualizadas en todos los tests Rust.
+- [x] `encounter_closure_tests.rs` (incluye `close_encounter_denies_owner_without_active_linked_professional`), `ipc_tests.rs` (4 nuevos comandos registrados en `build.rs`/`lib.rs`/`capabilities/default.json`) y `tests/ui/encounter-closure-addenda.test.mjs` (`4/4 pass`).
+- [x] `pnpm build` (exit `0`), `pnpm test:ui` (`288/288 pass`), `cargo test --workspace --locked` (`652 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test).
+- [x] Manual check en `C03`: cerrar una consulta, confirmar bloqueo de edición, añadir una adenda y verificarla en impresión.
 
 **Dependencies:** API C03, C02
 
 **Files likely touched:**
-- `docs/contracts/api-v1/manifest.json`
 - `src-tauri/migrations/0040_encounter_closure_addenda.sql`
-- `src-tauri/src/components/clinical_records/`
-- `src/features/clinical/ClinicalConsultationWorkspace.tsx`
-- `src/features/clinical/ClinicalHistorySheet.tsx`
+- `src-tauri/src/components/clinical_records/{encounter_addendum.rs,stage_two.rs,adapters/{inbound.rs,outbound.rs,projector.rs}}`
+- `src-tauri/src/components/services/adapters/outbound.rs`
+- `src/features/clinical/{EncounterClosureModal.tsx,EncounterAddendaPanel.tsx,EncounterInvalidateModal.tsx,ClinicalHistoryEncounterBlock.tsx,encounter-editor-diff.ts,ClinicalConsultationWorkspace.tsx,ClinicalGeneralConsultationModal.tsx,ClinicalVisitsSection.tsx,ClinicalRecordPage.tsx,ClinicalEditorPage.tsx,ClinicalVisitModals.tsx,ClinicalOverviewPanel.tsx,ClinicalMedicationsSection.tsx,ClinicalHistorySheet.tsx,ClinicalHistoryPrintModal.tsx,history-print-helpers.ts}`
+- `tests/ui/encounter-closure-addenda.test.mjs`
 
 **Estimated scope:** M
 
@@ -424,24 +425,30 @@
 
 ## T13: Construir Centro de Exportación Portable (`owner`-only, CSV y JSON por paciente online/offline)
 
-**Status:** Todo
+**Status:** Done *(aprobado en `C03` el `2026-12-29`)*
 
-**Description:** Añadir en Configuración (solo visible para `owner`) una sección sobria de **Respaldo y Exportación** que permita descargar el directorio de pacientes en CSV (vía API o SQLite local offline con la misma sanitización anti-inyección) y exportar el expediente estructurado de un paciente en JSON (aclarando que los archivos adjuntos binarios se respaldan aparte).
+**Description:** Añadir en Configuración (`/configuracion/exportacion`, solo visible para `owner`) la vista sobria **Respaldo y exportación** que permite descargar el directorio de pacientes en CSV (vía API o SQLite local offline con la misma sanitización anti-inyección de fórmulas `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`) y exportar el expediente clínico estructurado de un paciente en JSON (42 claves `PatientClinicalExportResponse`, aviso explícito de que los archivos adjuntos binarios se respaldan aparte).
 
 **Acceptance criteria:**
-- [ ] La vista es inaccesible para `assistant` y funciona tanto conectado (API) como desconectado (desde SQLite local).
-- [ ] La exportación CSV local aplica la misma neutralización de fórmulas (`=`, `+`, `-`, `@`) que el servidor.
-- [ ] El archivo generado es legible, completo y no mezcla datos de otras cuentas.
+- [x] La vista es inaccesible para `assistant` en UI y Rust (`PERMISSION_DENIED`), funciona online y offline (fallback solo en `TemporaryFailure`/`ServiceUnavailable`), valida HTTP `200`, `Content-Type` y JSON objeto en respuestas remotas, pagina todos los pacientes (`shows: 500`) y muestra errores reales.
+- [x] La exportación CSV local aplica los 13 encabezados exactos, `identifiers` en formato `type:country:number` (`"; "`), terminador `\r\n` y la misma neutralización de fórmulas que el servidor.
+- [x] El JSON offline incluye las 42 claves del contrato OpenAPI, respeta `includeEnteredInError` en condiciones/alergias (vía `list_for_owner_export`), autoriza por `owner` activo y no mezcla cuentas.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` y `cargo test --workspace --locked export`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: exportar CSV de pacientes y JSON de un paciente con consultas y adendas en modo offline.
+- [x] `exports_tests.rs` (`csv_sanitization_matches_api_formula_neutralization_and_quoting`, `local_exports_are_owner_only_account_scoped_and_match_openapi_schema`, `online_exports_use_contract_routes_and_only_fallback_on_network_errors`, `local_export_respects_include_entered_in_error_and_owner_without_section_perms`, `online_exports_reject_wrong_content_type_and_invalid_json`).
+- [x] `tests/ui/export-settings.test.mjs` dentro de `pnpm test:ui` (`288/288 pass`).
+- [x] `pnpm build` (exit `0`) y `cargo test --workspace --locked` (`652 passed; 0 failed; 9 ignored` + `5` + `1`).
+- [x] Manual check en `C03`: exportar CSV de pacientes y JSON de un paciente con consultas y adendas en modo offline.
 
 **Dependencies:** T12
 
 **Files likely touched:**
-- `src-tauri/src/components/patients/`
+- `src-tauri/src/components/exports/`
+- `src-tauri/src/components/clinical_records/{export.rs,application.rs}`
+- `src-tauri/src/components/patients/adapters/outbound.rs`
+- `src-tauri/src/components/clinical_documents/repository.rs`
+- `src-tauri/src/platform/http.rs`
+- `src/shared/api/exports.ts`
 - `src/features/settings/ExportSettingsPage.tsx`
 - `src/features/settings/SettingsLayout.tsx`
 - `src/App.tsx`
@@ -453,34 +460,73 @@
 
 ## T14: Construir Visor de Auditoría para `owner` y ejecutar compuerta final de etapa
 
-**Status:** Todo
+**Status:** Done *(aprobado en `C03` el `2026-12-29`)*
 
-**Description:** Añadir en Configuración (solo `owner`, conectado a `GET /v1/accounts/{id}/audit-events`) un visor paginado y sobrio de eventos de auditoría (con filtros básicos por rango/acción y manejo claro de estado sin red), y ejecutar la compuerta final completa de todo el repositorio Desktop.
+**Description:** Añadir en Configuración (`/configuracion/auditoria`, solo `owner`, conectado online-only a `GET /v1/accounts/{account_id}/audit-events`) el visor paginado y sobrio de eventos de auditoría (filtros `<DatePicker>` `Desde`/`Hasta` con rango semiabierto `[from, until)` y manejo DST de medianoche, `<Select>` `Acción`, estado offline calmado sin caché engañosa, guardas contra condiciones de carrera y tabla responsiva accesible `.table-scroll` + `data-table--cards`), y ejecutar la compuerta final completa de todo el repositorio Desktop.
 
 **Acceptance criteria:**
-- [ ] El visor de auditoría muestra eventos paginados en `tabular-nums` para `owner` y maneja limpiamente la ausencia de red sin errores crípticos.
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan al 100% sin regresiones.
-- [ ] `git diff --check` termina limpio.
+- [x] El visor de auditoría muestra eventos paginados en `tabular-nums` para `owner`, limpia filas previas ante ausencia de red (`setPageData(null)`), muestra aviso calmado con `WifiSlash` y `Reintentar`, y usa `<nav>` para paginación.
+- [x] `pnpm build` (exit `0`), `pnpm test:ui` (`288/288 pass`, 9 rutas de Configuración en `settings-preferences.test.mjs`, todos los `.tsx` clínicos `< 1000` líneas, `App.css` con 19 `@import`s) y `cargo test --workspace --locked` (`652 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test) pasan sin regresiones.
+- [x] `cargo clippy --workspace --all-targets --locked` (exit `0`, 0 warnings en archivos de Ola 3; 9 warnings preexistentes en líneas no tocadas), `rustfmt --edition 2024 --config skip_children=true --check` limpio en los 11 archivos Rust nuevos y en todos los hunks Rust modificados de Ola 3, `git -c core.whitespace=cr-at-eol diff --check` limpio (`0`), EOL `HEAD` exacto preservado (`git diff --shortstat` === `--ignore-cr-at-eol`), `../nightingale-api` y `docs/contracts/api-v1/` intactos.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build` y `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'` *(o `BuildTools`)*
-- [ ] Manual check: revisar visor de auditoría con eventos de exportación y consultas emitidas.
+- [x] `list_audit_events_validates_filters_parses_mixed_object_keys_and_enforces_owner` (`account/online_tests.rs`) + `account_commands_have_specific_permissions_and_registration` (`account/adapters/inbound.rs`).
+- [x] `tests/ui/audit-settings.test.mjs` (incluye DST `America/Havana` `2026-03-08` y `America/Santiago` `2026-09-06`) y `tests/ui/settings-preferences.test.mjs` (9 rutas).
+- [x] `pnpm build` (exit `0`), `pnpm test:ui` (`288/288 pass`), `cargo test --workspace --locked` (`652 passed; 0 failed; 9 ignored` + `5` + `1`), `cargo clippy --workspace --all-targets --locked` (exit `0`).
+- [x] Manual check en `C03`: revisar visor de auditoría con eventos de exportación y consultas emitidas.
 
 **Dependencies:** T13
 
 **Files likely touched:**
+- `src-tauri/src/components/account/{application.rs,adapters/{online.rs,desktop.rs,inbound.rs}}`
+- `src-tauri/src/tests/components/account/online_tests.rs`
 - `src/features/settings/AuditLogSettingsPage.tsx`
 - `src/features/settings/SettingsLayout.tsx`
 - `src/App.tsx`
+- `src/styles/settings.css`
 - `src/shared/api/audit.ts`
 - `tests/ui/audit-settings.test.mjs`
+- `tests/ui/settings-preferences.test.mjs`
 
 **Estimated scope:** S
 
 ---
 
 ## C03: Checkpoint Final de Etapa Desktop
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan en verde
-- [ ] Verificación de flujo completo, modo offline y aislamiento de especialidades completada
-- [ ] Aprobación final del usuario completada
+- [x] `pnpm build` (exit `0`), `pnpm test:ui` (`288/288`), `cargo test --workspace --locked` (`652 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test), `cargo clippy --workspace --all-targets --locked` (0 warnings en Ola 3) y `git -c core.whitespace=cr-at-eol diff --check` pasan en verde tras auditoría independiente de dos ejes (**Standards** y **Spec/Correctitud**) y remediación Rondas 2 y 3
+- [x] Contratos `docs/contracts/api-v1/` intactos y `../nightingale-api` sin modificaciones
+- [x] Verificación manual del flujo completo (cierre/adendas/impresión, exportación CSV/JSON offline, visor de auditoría `owner`) y aprobación final del usuario (aprobado el `2026-12-29`)
+
+### Evidencia de revisión independiente de dos ejes y remediación Ola 3 (2026-12-29)
+- **Standards (revisado por subagente read-only, remediado):** `.notice` con `<span>` único para prosa en línea en `ExportSettingsPage.tsx` y `ClinicalEditorPage.tsx`; `settings-inline-heading` en encabezados `<FileCsv>`/`<FileJs>` y avisos `<Lock>` (`svg { display: block }` de Tailwind v4 Preflight); restauración de LF en `ipc_tests.rs` (EOL exacto de `HEAD` en los 53 archivos modificados); eliminación de mención a sync en `EncounterClosureModal.tsx:51`; `<nav>` en `audit-pagination`; `line-height: 1.5` en `.encounter-closure-check` y `1.67` en `.audit-subcode`.
+- **Spec & Correctitud (revisado por subagente read-only vs. `docs/contracts/api-v1/` y `../nightingale-api`, remediado):** `list_for_owner_export` / `read_for_owner_export` en `clinical_records/application.rs` y `export.rs` (incluye condiciones/alergias `entered-in-error` cuando `includeEnteredInError: true` y autoriza por `owner` activo sin depender de permisos por sección); `services::adapters::outbound::has_active_own_professional` en `close_encounter`; `parent_encounter_hidden_or_invalidated` fail-closed ante `Err`/`None`; ordenamiento RFC3339 real de adendas en Rust y TS (`EncounterAddendaPanel.tsx`, `history-print-helpers.ts`); `ClinicalRecordPage.tsx` fail-closed (`role = "assistant"`); bloqueo de edición de encuentros `closed` en `ClinicalOverviewPanel.tsx`, `ClinicalMedicationsSection.tsx`, `ClinicalVisitModals.tsx` y refresco al montar en `ClinicalEditorPage.tsx`; validación HTTP `200`, `Content-Type` y objeto JSON en `http.rs` y `exports/adapters/online.rs`; paginación completa de pacientes y error visible en `ExportSettingsPage.tsx`; `URL.revokeObjectURL` diferido (`60_000 ms`) en `src/shared/api/exports.ts`; guardas `accessGenRef`/`eventsGenRef`/`mountedRef` en `AuditLogSettingsPage.tsx`; resolución de saltos DST de medianoche (`America/Havana`, `America/Santiago`) en `src/shared/api/audit.ts`. *(Se conserva `skip_serializing_if = "Option::is_none"` en `EncounterAddendum.captured_at_local` para validar contra OpenAPI `ClinicalEncounterAddendumResponse`.)*
+- **Verificación final Ronda 1:** `pnpm build` (exit `0`), `pnpm test:ui` (`288/288`), `cargo test --workspace --locked` (`648 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test), `cargo clippy --workspace --all-targets --locked` (exit `0`, 0 warnings en archivos de Ola 3; 10 warnings preexistentes en archivos/líneas no tocados), `rustfmt --edition 2024 --config skip_children=true --check` exit `0` en los 11 `.rs` nuevos de Ola 3, `git -c core.whitespace=cr-at-eol diff --check` exit `0`, `git diff --shortstat` === `--ignore-cr-at-eol` (`53 files changed, 1859 insertions(+), 398 deletions(-)`).
+
+### Evidencia de remediación exhaustiva post-revisión — Ronda 2 (2026-12-29)
+- **Backend / Exportación / Sync (`13` hallazgos Spec + `9` Standards):**
+  - `clinical_documents/repository.rs`: `export_patient_documents` ahora consulta `sync_outbox` vía `SqliteOperationStore::operation_result` e ignora borradores locales `rejected`/`conflict` o `accepted` obsoletos (`accepted_version >= confirmed_version`).
+  - `platform/http.rs`: agregado `APICode::EncounterClosed` con test de ida y vuelta.
+  - `clinical_records/{domain,pediatric_development,pediatric_physical_exam,pediatric_adolescent,immunization_rules}.rs`, `projector.rs`, `stage_one.rs`, `stage_two.rs`, `reports.rs`: campos `createdAt`/`updatedAt` añadidos a los 11 structs clínicos (después de chequeos `NoChanges` al editar/invalidar/cerrar), `date_precision = Some("instant")` en adendas y `uploadedAt`/`correctionReason`/`createdAt`/`updatedAt` en borradores locales de adjuntos.
+  - `clinical_records/export.rs` + `exports/`: `cmp_rfc3339_then_id` compartido, `normalize_export_timestamps` + normalización de `encounterKind` (`"general"`), `clinicalLockStatus` (`"open"`) y `reasonSourceType` (`"unknown"`), limpieza de `reportId` huérfano cuando `!include_entered_in_error`, fallback de `specialtyTemplates` provisionales offline, preservación de `exportedAt` del servidor y fallback `has_local_only_provisional_patient` ante `APICode::NotFound`.
+  - `clinical_records/adapters/{outbound,inbound}.rs`: añadida `clinical_encounter_addendum` a la compuerta D58 (`linked_non_confidential_child_types`), eliminado `clippy::let_and_return` en `purge_confirmed_clinical_local` y renombrado `EncounterDiagnosisListRequest` → `EncounterChildListRequest`; `account/application.rs`: limpiado `AuditEventsQuery`.
+- **UI Clínica (`ClinicalNotesSection.tsx` extraído):** `ClinicalVisitsSection.tsx` modularizado (`~762` líneas; todos los `.tsx` clínicos `< 1000`, máx. `995`); `compareEncounterAddenda` y `resolveEncounterAuthorLabel` compartidos; `EncounterAddendaPanel.tsx` con reset por `encounterId`, `sectionId` opcional y `headingLevel`; `EncounterClosureModal.tsx` con etiqueta unificada `"Cerrar consulta"` y foco sin `preventScroll`; `canCloseEncounter` requiere `professional?.status === "active"`; `validateStepZero()` omitido en solo lectura; `ClinicalHistoryPanel.tsx` consulta `listEncounterAddenda(..., true)`; autor impreso en `ClinicalHistoryEncounterBlock.tsx`; `ClinicalEditorPage.tsx` con encabezados honestos de solo lectura y sin `isEncounterClosedOrInvalidated`; tokens y `max-inline-size: 65ch` en `clinical-core.css`.
+- **Configuración, Auditoría y `SyncReview`:** `SyncReviewPage.tsx` / `sync/presentation.ts` con etiquetas españolas y mensajes explícitos (`ENCOUNTER_CLOSED`, `PERMISSION_DENIED`, `INVALID_STATE_TRANSITION`) + ruta de fallback clínica; `shared/api/audit.ts` con `readApiErrorParts`/`formatApiError` y stringificación segura; `ExportSettingsPage.tsx` y `AuditLogSettingsPage.tsx` con `accessError` + `"Reintentar"`, `mountedRef`/generaciones, `patientsTruncated`, `selectedIsVisible`, `<div className="field">` + `<label htmlFor>`, `hourCycle`, clamping de paginación, refresco de `memberNames` al reconectar, `.audit-cell-stack`, `className="page-heading"`, `role="status"` y `max-inline-size: 65ch`.
+- **Pruebas y verificación final Ronda 2:** `exports_tests.rs` (validación raíz completa `PatientClinicalExportResponse` contra `openapi.json`, borradores `conflict`/`rejected` obsoletos, adjuntos huérfanos, plantillas provisionales y `exportedAt` del servidor; corregidos nombres de columna `sync_outbox` y `clinical_local` en los nuevos tests), `encounter_closure_tests.rs`, `platform/http.rs` y `tests/ui/{encounter-closure-addenda,export-settings,audit-settings,general-medicine-e2e}.test.mjs`. Verificado: `pnpm build` (exit `0`), `pnpm test:ui` (`288/288 pass`, `0` fail), `nightingale_lib` (`650/651` en corrida `--test-threads=4` + `icd10_search_matches_codes_and_spanish_terms_under_50ms` `ok` aislado en `0.41s` ⇒ `651/651 pass; 9 ignored`), `core_persistence` (`5/5 pass`), doc-test (`1/1 pass`), `cargo clippy --workspace --all-targets --locked` (exit `0`, `0` warnings en Ola 3; `9` warnings preexistentes en líneas no tocadas), `rustfmt --edition 2024 --config skip_children=true --check` limpio en los 11 `.rs` nuevos y todos los hunks Rust modificados de Ola 3 (`RUSTFMT_MODIFIED_HUNKS_CLEAN=1`), `git -c core.whitespace=cr-at-eol diff --check` exit `0`, `git diff --shortstat` === `--ignore-cr-at-eol`, `docs/contracts/api-v1/` intacto y `../nightingale-api` sin ediciones de esta sesión.
+
+### Evidencia de auditoría independiente y remediación — Ronda 3 (2026-12-29)
+- **Backend / Exportación / Sync (`7` hallazgos Spec + `Standards` Judgement #4, #5, #7):**
+  - `clinical_records/export.rs`: helpers `strip_null_fields`, `fill_default_str_fields`, `fill_default_bool_fields`, `fill_default_array_fields`, `export_stage_three`, `export_section_values` (sin `clippy::too_many_arguments`) y `filter_by_parent_id`; normalización completa de campos opcionales no-anulables (`closedAt` en encuentros abiertos, `capturedAtLocal` en medicación/antecedentes/inmunizaciones/adendas, `sourceType` en informes, `fundingSource`/`recordKind`/`sourceType` en inmunizaciones, defaults de condiciones/alergias/exámenes/pediatría/odontología) y corrección de `recordedAt` → `sessionAt` en `dental_session_notes`.
+  - `sync/adapters/outbound.rs` + `clinical_documents/repository.rs`: extraído `read_operation_result_row` y añadido `operation_result_any_epoch`; `export_patient_documents` ahora bloquea borradores `rejected`/`conflict` de épocas previas y borradores huérfanos sin fila en `sync_outbox` cuando existe documento aceptado.
+  - `clinical_records/domain.rs`: extraído `now_rfc3339(clock)` compartido y reutilizado en `stage_one.rs`, `stage_two.rs`, `encounter_addendum.rs`, `reports.rs`, `pediatric_adolescent.rs`, `pediatric_development.rs` y `pediatric_physical_exam.rs`.
+  - `clinical_records/adapters/outbound.rs`: `clinical_encounter_addendum_view` consulta ahora por columna indexada `encounter_id=?4` (en lugar de `json_extract`).
+  - `account/adapters/inbound.rs`: `impl Default` válido en `AuditEventsRequest` (`page: 1`, `shows: 50`).
+- **Frontend / UX / CSS (`4` Hard Standards + Spec #4–#7 + Judgement #1, #2, #3, #6, #7):**
+  - Creado `src/shared/api/errors.ts` (`readApiErrorParts`, `formatApiError`) importado por `ExportSettingsPage.tsx` y reexportado desde `audit.ts`; movido `resolveEncounterAuthorLabel` a `history-print-helpers.ts`; añadido `clinicalRecordVersionStatusLabel` en `clinical/presentation.ts` y eliminada la rama/importación muerta `getRemoteNoteHistory` de `ClinicalVisitsSection.tsx`.
+  - `ClinicalNotesSection.tsx`: `scrollIntoView` respeta `prefers-reduced-motion: reduce` y añade `.tabular` en números de versión.
+  - `ClinicalConsultationWorkspace.tsx` y `ClinicalVisitsSection.tsx`: reset de modales de cierre/anulación al cambiar paciente/ruta/selección; copy condicional del pie de consulta según `c.canCloseEncounter`.
+  - `ClinicalEditorPage.tsx`: prosa de aviso anulado envuelta en `<span>` para `65ch`.
+  - `ExportSettingsPage.tsx`: guardas `csvBusyRef`/`jsonBusyRef` + `mountedRef`, aviso honesto de truncamiento (sin prometer búsqueda remota en filtro local), `role="alert"` movido al `<p>` interno.
+  - `AuditLogSettingsPage.tsx`: clamping de paginación protegido con `if (clamped !== page)`, `role="alert"` movido al `<p>` interno y copy `"No se guarda copia local en este equipo."`.
+  - `sync/presentation.ts` y `SyncReviewPage.tsx`: `isClinicalEntityType` ampliado a todas las entidades clínicas y variables locales para `reviewCodeMessage`/`isClinicalEntityType`.
+  - CSS (`controls.css`, `settings.css`, `clinical-core.css`): `.sync-review-card > p { max-inline-size: 65ch; }` y `flex: none` en SVG de `.settings-inline-heading`, `.encounter-closure-inline__head` y `.encounter-addenda-panel__title`.
+- **Pruebas y verificación final Ronda 3:** `exports_tests.rs` (nuevo test `local_export_normalizes_open_encounters_optional_non_nullables_and_session_at` con validación raíz OpenAPI + casos de época previa y borrador huérfano en `export_patient_documents_ignores_stale_rejected_and_accepted_local_drafts`) y aserciones UI actualizadas en `tests/ui/{encounter-closure-addenda,export-settings,audit-settings}.test.mjs`. Verificado: `pnpm build` (exit `0`), `pnpm test:ui` (`288/288 pass`, `0` fail), `cargo test --workspace --locked -- --test-threads=4` (**`652 passed; 0 failed; 9 ignored`** en `nightingale_lib`, **`5/5`** `core_persistence`, **`1/1`** `doc-test`), `exports_tests` (`8/8 pass` tras ajuste en `export.rs`), `cargo clippy --workspace --all-targets --locked` (exit `0`, **`0` warnings en Ola 3**; `9` warnings preexistentes en líneas no tocadas), `rustfmt --edition 2024 --config skip_children=true --check` limpio en los 11 `.rs` nuevos y todos los hunks Rust modificados de Ola 3 (`RUSTFMT_MODIFIED_HUNKS_CLEAN=1`), `git -c core.whitespace=cr-at-eol diff --check` exit `0`, `git diff --shortstat` === `--ignore-cr-at-eol`, `docs/contracts/api-v1/` intacto y `../nightingale-api` sin modificaciones.

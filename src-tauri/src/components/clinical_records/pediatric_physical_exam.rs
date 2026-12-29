@@ -77,6 +77,10 @@ pub struct PediatricPhysicalExam {
     pub summary_notes: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -306,6 +310,7 @@ impl ClinicalRecords<'_> {
             .examined_at
             .unwrap_or_else(|| chrono::DateTime::<chrono::Utc>::from(clock.now()).to_rfc3339());
         let id = ids.new_id().to_string();
+        let now = super::domain::now_rfc3339(clock);
         let item = PediatricPhysicalExam {
             exam_id: id.clone(),
             patient_id: input.patient_id,
@@ -339,6 +344,8 @@ impl ClinicalRecords<'_> {
             summary_notes: input.summary_notes,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
         validate_exam(&item)?;
@@ -437,6 +444,7 @@ impl ClinicalRecords<'_> {
         }
         current = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
         validate_exam(&current)?;
+        current.updated_at = Some(super::domain::now_rfc3339(clock));
         current.version = next_version(current.version, &Some(base.clone()))?;
         self.mutate(
             Mutation {
@@ -472,6 +480,7 @@ impl ClinicalRecords<'_> {
         validate_text_len(correction_reason.as_deref(), 500)?;
         current.record_status = RecordStatus::EnteredInError;
         current.correction_reason = correction_reason.clone();
+        current.updated_at = Some(super::domain::now_rfc3339(clock));
         current.version = next_version(current.version, &Some(base.clone()))?;
         let payload = correction_reason
             .map(|r| json!({ "correctionReason": r }))

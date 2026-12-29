@@ -7,6 +7,7 @@ import {
   listDentalLabOrders,
   listDentalPeriodontalCharts,
   listDentalSessionNotes,
+  listEncounterAddenda,
   listEncounterDiagnoses,
   listGeneralPhysicalExams,
   listPediatricAdolescentAssessments,
@@ -25,6 +26,7 @@ import {
   type DentalPeriodontalChartState,
   type DentalSessionNoteState,
   type DiagnosticReportState,
+  type EncounterAddendumState,
   type EncounterDiagnosisState,
   type EncounterState,
   type EntityView,
@@ -151,6 +153,7 @@ export default function ClinicalHistoryPrintModal({
   const [dentalSessions, setDentalSessions] = useState<EntityView<DentalSessionNoteState>[]>([]);
   const [dentalLabOrders, setDentalLabOrders] = useState<EntityView<DentalLabOrderState>[]>([]);
   const [encounterDiagnoses, setEncounterDiagnoses] = useState<EntityView<EncounterDiagnosisState>[]>([]);
+  const [encounterAddenda, setEncounterAddenda] = useState<EntityView<EncounterAddendumState>[]>([]);
   const [generalPhysicalExams, setGeneralPhysicalExams] = useState<EntityView<GeneralPhysicalExamState>[]>([]);
 
   useEffect(() => {
@@ -163,6 +166,7 @@ export default function ClinicalHistoryPrintModal({
       setDentalSessions([]);
       setDentalLabOrders([]);
       setEncounterDiagnoses([]);
+      setEncounterAddenda([]);
       setGeneralPhysicalExams([]);
       setLoadingExtra(false);
       return;
@@ -182,6 +186,7 @@ export default function ClinicalHistoryPrintModal({
     setDentalSessions([]);
     setDentalLabOrders([]);
     setEncounterDiagnoses([]);
+    setEncounterAddenda([]);
     setGeneralPhysicalExams([]);
   }, [patientId]);
 
@@ -206,6 +211,7 @@ export default function ClinicalHistoryPrintModal({
       canReadDental && (modes.includes("dental") || modes.includes("pediatric_dentistry"));
     if (!loadGeneral) {
       setEncounterDiagnoses([]);
+      setEncounterAddenda([]);
       setGeneralPhysicalExams([]);
     }
     if (!loadPed) {
@@ -228,6 +234,7 @@ export default function ClinicalHistoryPrintModal({
     setLoadingExtra(true);
     void Promise.all([
       loadGeneral ? listEncounterDiagnoses(patientId, null, false).catch(() => []) : Promise.resolve([]),
+      loadGeneral ? listEncounterAddenda(patientId, null, false).catch(() => []) : Promise.resolve([]),
       loadGeneral ? listGeneralPhysicalExams(patientId, false).catch(() => []) : Promise.resolve([]),
       loadPed ? listPediatricPhysicalExams(patientId).catch(() => []) : Promise.resolve([]),
       loadPed ? listPediatricDevelopment(patientId).catch(() => []) : Promise.resolve([]),
@@ -239,9 +246,10 @@ export default function ClinicalHistoryPrintModal({
       loadDental ? listDentalSessionNotes(patientId).catch(() => []) : Promise.resolve([]),
       loadDental ? listDentalLabOrders(patientId).catch(() => []) : Promise.resolve([]),
     ])
-      .then(([dxRows, genExams, exams, devs, scrs, ados, perios, sessions, labs]) => {
+      .then(([dxRows, addRows, genExams, exams, devs, scrs, ados, perios, sessions, labs]) => {
         if (cancelled) return;
         setEncounterDiagnoses(dxRows);
+        setEncounterAddenda(addRows);
         setGeneralPhysicalExams(genExams);
         setPhysicalExams(exams);
         setDevelopments(devs);
@@ -269,11 +277,12 @@ export default function ClinicalHistoryPrintModal({
         notes,
         adolescentAssessments,
         encounterDiagnoses,
+        encounterAddenda,
         canReadEncounters: canReadSection(permissions.encounters),
         canReadNotes: canReadSection(permissions.notes),
         includeAdolescent: includeAdolescentInMode,
       }),
-    [encounters, notes, adolescentAssessments, encounterDiagnoses, permissions.encounters, permissions.notes, includeAdolescentInMode],
+    [encounters, notes, adolescentAssessments, encounterDiagnoses, encounterAddenda, permissions.encounters, permissions.notes, includeAdolescentInMode],
   );
 
   const sheetProps = {
@@ -305,6 +314,7 @@ export default function ClinicalHistoryPrintModal({
     encounters,
     notes,
     encounterDiagnoses,
+    encounterAddenda,
     generalPhysicalExams,
     dentalFindings,
     physicalExams,

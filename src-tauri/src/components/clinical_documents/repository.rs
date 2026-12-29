@@ -1,5 +1,6 @@
 use super::domain::{
-    ClinicalDocumentError, ClinicalDocumentState, DocumentStatus, DocumentType, Result,
+    ArtifactStatus, ClinicalDocumentError, ClinicalDocumentState, DocumentStatus, DocumentType,
+    Result,
 };
 use crate::shared_kernel::id::OperationContext;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -552,5 +553,98 @@ impl SqliteClinicalDocumentRepository {
         )
         .map_err(storage_error)?;
         Ok(())
+    }
+
+    /// Exporta los documentos clínicos del paciente en formato `ExportClinicalDocumentEntry`
+    /// fusionando vistas aceptadas y solo las intenciones locales no resueltas ni rechazadas
+    /// de la misma cuenta (evita sobrescribir documentos emitidos/anulados con borradores viejos).
+    pub fn export_patient_documents(
+        connection: &Connection,
+        scope: &OperationContext,
+        patient_id: &str,
+        include_voided: bool,
+    ) -> Result<Vec<Value>> {
+        use crate::components::sync::adapters::outbound::SqliteOperationStore;
+        use crate::components::sync::domain::OperationStatus;
+        use crate::shared_kernel::id::OperationId;
+
+        let mut accepted_versions: std::collections::BTreeMap<String, i64> =
+            std::collections::BTreeMap::new();
+        let mut by_id: std::collections::BTreeMap<String, ClinicalDocumentState> =
+            std::collections::BTreeMap::new();
+        for row in Self::list_accepted_for_patient(connection, scope, patient_id)? {
+            accepted_versions.insert(row.document_id.clone(), row.state.version);
+            by_id.insert(row.document_id, row.state);
+        }
+        for row in Self::list_local_for_patient(connection, scope, patient_id)? {
+            let op_id = match OperationId::try_from(row.operation_id.clone()) {
+                Ok(id) => id,
+                Err(_) => continue,
+            };
+            let op_result = SqliteOperationStore
+                .operation_result_any_epoch(connection, scope, &op_id)
+                .map_err(storage_error)?;
+            let accepted_version = accepted_versions.get(&row.document_id).copied();
+            let Some(res) = op_result.as_ref() else {
+                // Never let an orphaned/pruned local draft overwrite an accepted document.
+                if accepted_version.is_some() {
+                    continue;
+                }
+                by_id.insert(row.document_id, row.draft_state);
+                continue;
+            };
+            if matches!(
+                res.status,
+                OperationStatus::Rejected | OperationStatus::Conflict
+            ) {
+                continue;
+            }
+            let confirmed = res.review_code.is_none()
+                && res.status == OperationStatus::Accepted
+                && res
+                    .result
+                    .as_ref()
+                    .and_then(|value| value.get("entityVersion"))
+                    .and_then(Value::as_i64)
+                    .is_some_and(|confirmed_version| {
+                        confirmed_version > row.expected_version
+                            && accepted_version.is_some_and(|ver| ver >= confirmed_version)
+                    });
+            if confirmed {
+                continue;
+            }
+            by_id.insert(row.document_id, row.draft_state);
+        }
+        let mut entries = Vec::new();
+        for state in by_id.into_values() {
+            if !include_voided && state.status == DocumentStatus::Voided {
+                continue;
+            }
+            let mut download_paths = serde_json::Map::new();
+            if state.status != DocumentStatus::Draft {
+                for artifact in &state.artifacts {
+                    if matches!(
+                        artifact.status,
+                        ArtifactStatus::Ready | ArtifactStatus::Pending
+                    ) {
+                        let copy_kind = artifact.copy_kind.as_str();
+                        download_paths.insert(
+                            copy_kind.to_owned(),
+                            Value::String(format!(
+                                "/v1/accounts/{}/clinical-documents/{}/artifacts/{copy_kind}/download",
+                                scope.account_id.as_str(),
+                                state.id,
+                            )),
+                        );
+                    }
+                }
+            }
+            let document_json = serde_json::to_value(&state).map_err(storage_error)?;
+            entries.push(serde_json::json!({
+                "document": document_json,
+                "artifactDownloadPaths": Value::Object(download_paths),
+            }));
+        }
+        Ok(entries)
     }
 }

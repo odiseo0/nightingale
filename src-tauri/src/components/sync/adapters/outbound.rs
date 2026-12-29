@@ -69,6 +69,23 @@ fn json_column<T: serde::de::DeserializeOwned>(
         .map_err(|error| conversion_error(index, error))
 }
 
+fn read_operation_result_row(row: &rusqlite::Row) -> rusqlite::Result<StoredOperationResult> {
+    let error: Option<String> = row.get(17)?;
+    let code = error.and_then(|value| serde_json::from_str::<APICode>(&value).ok());
+
+    Ok(StoredOperationResult {
+        operation: read_operation(row)?,
+        status: serde_json::from_value(serde_json::Value::String(row.get(15)?))
+            .map_err(|error| conversion_error(15, error))?,
+        result: row
+            .get::<_, Option<String>>(16)?
+            .map(|value| serde_json::from_str(&value))
+            .transpose()
+            .map_err(|error| conversion_error(16, error))?,
+        review_code: code.filter(|code| matches!(code, APICode::NotFound | APICode::ResultExpired)),
+    })
+}
+
 fn read_operation(row: &rusqlite::Row) -> rusqlite::Result<PendingOperation> {
     let scope = (
         row.get::<_, Option<String>>(9)?,
@@ -304,24 +321,31 @@ impl SqliteOperationStore {
                     scope.device_id.as_str(),
                     scope.permission_epoch
                 ],
-                |row| {
-                    let error: Option<String> = row.get(17)?;
-                    let code = error.and_then(|value| serde_json::from_str::<APICode>(&value).ok());
+                read_operation_result_row,
+            )
+            .optional()
+            .map_err(storage_error)
+    }
 
-                    Ok(StoredOperationResult {
-                        operation: read_operation(row)?,
-                        status: serde_json::from_value(serde_json::Value::String(row.get(15)?))
-                            .map_err(|error| conversion_error(15, error))?,
-                        result: row
-                            .get::<_, Option<String>>(16)?
-                            .map(|value| serde_json::from_str(&value))
-                            .transpose()
-                            .map_err(|error| conversion_error(16, error))?,
-                        review_code: code.filter(|code| {
-                            matches!(code, APICode::NotFound | APICode::ResultExpired)
-                        }),
-                    })
-                },
+    pub fn operation_result_any_epoch(
+        &self,
+        connection: &Connection,
+        scope: &OperationContext,
+        id: &crate::shared_kernel::id::OperationId,
+    ) -> Result<Option<StoredOperationResult>> {
+        connection
+            .query_row(
+                &format!(
+                    "SELECT {OPERATION_COLUMNS},status,result,last_error FROM sync_outbox
+            WHERE operation_id=?1 AND account_id=?2 AND user_id=?3 AND device_id=?4"
+                ),
+                params![
+                    id.as_str(),
+                    scope.account_id.as_str(),
+                    scope.user_id.as_str(),
+                    scope.device_id.as_str(),
+                ],
+                read_operation_result_row,
             )
             .optional()
             .map_err(storage_error)

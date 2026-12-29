@@ -197,10 +197,12 @@ test("strict boundary invariants: PatientsPage clean, print sheet includes CD-O0
   assert.match(riskSectionSrc, /state\.icd10Code/);
 
   const visitsSrc = readFileSync("src/features/clinical/ClinicalVisitsSection.tsx", "utf8");
+  const notesSrc = readFileSync("src/features/clinical/ClinicalNotesSection.tsx", "utf8");
   assert.match(visitsSrc, /<EncounterClinicalDetails/);
   assert.match(visitsSrc, /visit-soap-grid/);
   assert.match(visitsSrc, /visit-list-card/);
-  assert.match(visitsSrc, /chart-section-panel card clinical-notes-section/);
+  assert.match(visitsSrc, /<ClinicalNotesSection/);
+  assert.match(notesSrc, /chart-section-panel card clinical-notes-section/);
 
   const detailsSrc = readFileSync("src/features/clinical/EncounterClinicalDetails.tsx", "utf8");
   assert.match(detailsSrc, /visit-exam-grid/);

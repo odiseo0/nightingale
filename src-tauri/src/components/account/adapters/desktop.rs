@@ -306,6 +306,7 @@ pub enum AccountQuery {
         page: u64,
         shows: u16,
     },
+    ListAuditEvents(application::AuditEventsQuery),
 }
 
 pub enum AccountQueryOutput {
@@ -315,6 +316,7 @@ pub enum AccountQueryOutput {
     MemberBillingPermissions(application::MemberBillingPermissionsView),
     Invitations(application::AccountPage<application::AccountInvitationView>),
     Devices(application::AccountDevicesPage),
+    AuditEvents(application::AccountPage<application::AuditEventView>),
 }
 
 pub async fn query_owner(app: AppHandle, query: AccountQuery) -> Result<AccountQueryOutput> {
@@ -358,6 +360,9 @@ pub async fn query_owner(app: AppHandle, query: AccountQuery) -> Result<AccountQ
         )),
         AccountQuery::ListDevices { page, shows } => Ok(AccountQueryOutput::Devices(
             remote.list_devices(page, shows).await?,
+        )),
+        AccountQuery::ListAuditEvents(query) => Ok(AccountQueryOutput::AuditEvents(
+            remote.list_audit_events(&query).await?,
         )),
     }
 }

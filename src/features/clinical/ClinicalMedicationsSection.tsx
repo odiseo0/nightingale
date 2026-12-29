@@ -94,6 +94,10 @@ export default function ClinicalMedicationsSection({
     )
     .sort((a, b) => b.state.occurredAt.localeCompare(a.state.occurredAt));
 
+  const editableEncounters = validEncounters.filter(
+    (item) => item.state.clinicalLockStatus !== "closed",
+  );
+
   const encountersWithInstructions = validEncounters
     .map(({ row, state }) => ({
       row,
@@ -125,7 +129,7 @@ export default function ClinicalMedicationsSection({
       navigate(`/paciente/${patientId}/clinica/encounters/nuevo`);
       return;
     }
-    const target = validEncounters.find((e) => e.state.encounterId === chosenEncounterId);
+    const target = editableEncounters.find((e) => e.state.encounterId === chosenEncounterId);
     navigate(`/paciente/${patientId}/clinica/encounters/${chosenEncounterId}/editar`, {
       state: target ? { row: target.row } : undefined,
     });
@@ -182,7 +186,7 @@ export default function ClinicalMedicationsSection({
               type="button"
               className="btn btn--primary small-button"
               onClick={() => {
-                setChosenEncounterId(validEncounters.length > 0 ? validEncounters[0].state.encounterId : "new");
+                setChosenEncounterId(editableEncounters.length > 0 ? editableEncounters[0].state.encounterId : "new");
                 setChooseVisitOpen(true);
               }}
             >
@@ -530,7 +534,7 @@ export default function ClinicalMedicationsSection({
               onChange={(e) => setChosenEncounterId(e.target.value)}
               required
             >
-              {validEncounters.map(({ state }) => (
+              {editableEncounters.map(({ state }) => (
                 <option key={state.encounterId} value={state.encounterId}>
                   {formatClinicalKnownDate(state.occurredAt, zone)} ·{" "}
                   {state.reason || "Atención clínica"}
@@ -539,7 +543,7 @@ export default function ClinicalMedicationsSection({
               <option value="new">Registrar una nueva atención</option>
             </Select>
           </label>
-          {validEncounters.length > 0 && (
+          {editableEncounters.length > 0 && (
             <p className="small muted">
               Si eliges una atención guardada, el cambio quedará en su historial de versiones.
             </p>

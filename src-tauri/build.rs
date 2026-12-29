@@ -93,6 +93,10 @@ fn main() {
             "clinical_create_encounter",
             "clinical_update_encounter",
             "clinical_invalidate_encounter",
+            "clinical_close_encounter",
+            "clinical_add_encounter_addendum",
+            "clinical_list_encounter_addenda",
+            "clinical_get_encounter_addendum",
             "clinical_create_note",
             "clinical_update_note",
             "clinical_invalidate_note",
@@ -296,6 +300,7 @@ fn main() {
             "account_revoke_invitation",
             "account_set_membership_status",
             "account_list_devices",
+            "account_list_audit_events",
             "account_revoke_device",
             "account_restore_device",
             "account_check_operation_result",
@@ -405,6 +410,8 @@ fn main() {
             "billing_list_exchange_rates",
             "billing_register_exchange_rate",
             "billing_get_metrics",
+            "exports_patients_csv",
+            "exports_patient_clinical_json",
         ]),
     ))
     .expect("failed to build Tauri application")

@@ -2,6 +2,7 @@ import type { AccountView, SpecialtyModule } from "../../shared/api/account.ts";
 import type {
   AllergyState,
   ConditionState,
+  EncounterAddendumState,
   EncounterDiagnosisState,
   EncounterState,
   EntityView,
@@ -176,6 +177,45 @@ export function filterPrintableEncounterDiagnoses(
   );
 }
 
+export function resolveEncounterAuthorLabel(
+  authorUserId: string | null | undefined,
+  professional: { userId: string; publicName: string } | null | undefined,
+  fallbackLabel: string,
+): string {
+  if (professional && authorUserId && professional.userId === authorUserId) {
+    return professional.publicName.trim() || fallbackLabel;
+  }
+  return fallbackLabel;
+}
+
+export function compareEncounterAddenda(
+  a: Pick<EncounterAddendumState, "createdAt" | "addendumId">,
+  b: Pick<EncounterAddendumState, "createdAt" | "addendumId">,
+): number {
+  const ta = Date.parse(a.createdAt ?? "");
+  const tb = Date.parse(b.createdAt ?? "");
+  const cmp =
+    Number.isFinite(ta) && Number.isFinite(tb)
+      ? ta - tb
+      : (a.createdAt ?? "").localeCompare(b.createdAt ?? "");
+  return cmp || (a.addendumId ?? "").localeCompare(b.addendumId ?? "");
+}
+
+export function filterPrintableEncounterAddenda(
+  rows: readonly EntityView<EncounterAddendumState>[],
+  options: ConfidentialFilterOptions,
+): EncounterAddendumState[] {
+  const allowConfidential = options.isOwner && options.includeConfidential;
+  const out: EncounterAddendumState[] = [];
+  for (const row of rows) {
+    const st = rowState(row);
+    if (!st) continue;
+    if (st.isAdolescentConfidential === true && !allowConfidential) continue;
+    out.push(st);
+  }
+  return out.sort(compareEncounterAddenda);
+}
+
 export function civilDateInZone(
   instant: string | null | undefined,
   zone = "UTC",
@@ -203,6 +243,7 @@ export function countConfidentialRecords(input: {
   notes: readonly EntityView<NoteState>[];
   adolescentAssessments: readonly EntityView<PediatricAdolescentAssessmentState>[];
   encounterDiagnoses?: readonly EntityView<EncounterDiagnosisState>[];
+  encounterAddenda?: readonly EntityView<EncounterAddendumState>[];
   canReadEncounters?: boolean;
   canReadNotes?: boolean;
   includeAdolescent?: boolean;
@@ -221,6 +262,16 @@ export function countConfidentialRecords(input: {
           !confidentialEncounterIds.has(dx.encounterId),
       ).length
     : 0;
+  const addendumCount = canReadEnc
+    ? (input.encounterAddenda ?? []).filter((row) => {
+        const st = rowState(row);
+        return (
+          st !== null &&
+          st.isAdolescentConfidential === true &&
+          !confidentialEncounterIds.has(st.encounterId)
+        );
+      }).length
+    : 0;
   const noteCount = canReadNotes
     ? filterPrintableValid(input.notes).filter((note) => note.isAdolescentConfidential === true)
         .length
@@ -231,7 +282,7 @@ export function countConfidentialRecords(input: {
           (item) => item.isConfidential === true,
         ).length
       : 0;
-  return confidentialEncounters.length + dxCount + noteCount + adoCount;
+  return confidentialEncounters.length + dxCount + addendumCount + noteCount + adoCount;
 }
 
 export interface LatestMeasurementSummary {

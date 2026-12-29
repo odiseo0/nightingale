@@ -211,6 +211,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0039_waiting_room_handoff",
         sql: include_str!("../../../migrations/0039_waiting_room_handoff.sql"),
     },
+    Migration {
+        version: 40,
+        name: "0040_encounter_closure_addenda",
+        sql: include_str!("../../../migrations/0040_encounter_closure_addenda.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -1440,7 +1445,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            39
+            40
         );
         let (name, home_address, mrn): (String, Option<String>, Option<String>) = connection
             .query_row(
@@ -1570,15 +1575,26 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            39
+            40
         );
         for (sql, expected) in [
-            ("SELECT count(*) FROM clinical_document_accepted WHERE document_id='doc1'", 1),
-            ("SELECT count(*) FROM clinical_document_local WHERE operation_id='op-doc1'", 1),
-            ("SELECT count(*) FROM clinical_pediatric_development_view WHERE entity_id='dev1'", 1),
+            (
+                "SELECT count(*) FROM clinical_document_accepted WHERE document_id='doc1'",
+                1,
+            ),
+            (
+                "SELECT count(*) FROM clinical_document_local WHERE operation_id='op-doc1'",
+                1,
+            ),
+            (
+                "SELECT count(*) FROM clinical_pediatric_development_view WHERE entity_id='dev1'",
+                1,
+            ),
         ] {
             assert_eq!(
-                connection.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap(),
+                connection
+                    .query_row(sql, [], |r| r.get::<_, i64>(0))
+                    .unwrap(),
                 expected
             );
         }
@@ -1646,7 +1662,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            39
+            40
         );
         let perms: Option<String> = connection
             .query_row(
@@ -1701,7 +1717,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            39
+            40
         );
         let (public_name, mpps): (String, Option<String>) = connection
             .query_row(
@@ -1733,6 +1749,73 @@ INVALID SQL;",
                 "INSERT INTO clinical_document_local
                     (account_id,user_id,device_id,operation_id,document_id,patient_id,document_type,action,expected_version,payload,draft_state,created_at)
                  VALUES ('a','u','d','op1','doc2','pat1','medical_leave','CreateMedicalLeaveDraft',0,'{}','{}',1)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            connection
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+    }
+
+    #[test]
+    fn encounter_closure_addenda_migration_upgrades_from_39_and_rolls_back() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..39]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_encounter_view
+                    (account_id,user_id,device_id,entity_id,patient_id,section,state,version)
+                 VALUES ('a','u','d','enc1','pat1',NULL,'{\"encounterId\":\"enc1\"}',1)",
+                [],
+            )
+            .unwrap();
+        let broken_sql = format!("{}\nINVALID SQL;", MIGRATIONS[39].sql);
+        let mut broken = MIGRATIONS.to_vec();
+        broken[39].sql = &broken_sql;
+        assert!(migrate(&mut connection, &broken).is_err());
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            39
+        );
+        assert!(
+            !connection
+                .table_exists(None, "clinical_encounter_addendum_view")
+                .unwrap()
+        );
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            40
+        );
+        assert!(
+            connection
+                .table_exists(None, "clinical_encounter_addendum_view")
+                .unwrap()
+        );
+        let enc_count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM clinical_encounter_view WHERE entity_id='enc1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(enc_count, 1);
+        connection
+            .execute(
+                "INSERT INTO clinical_encounter_addendum_view
+                    (account_id,user_id,device_id,entity_id,patient_id,encounter_id,state,version)
+                 VALUES ('a','u','d','add1','pat1','enc1','{\"addendumId\":\"add1\"}',1)",
                 [],
             )
             .unwrap();

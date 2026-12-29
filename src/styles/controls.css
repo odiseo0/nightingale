@@ -402,6 +402,7 @@ p[role="status"]:has(> svg.spin) > svg {
 
 .empty > p,
 .notice > p,
+.notice > span,
 .state-block > p {
   max-inline-size: 65ch;
 }
@@ -619,6 +620,10 @@ p[role="status"]:has(> svg.spin) > svg {
 
 .prep-step-icon--pending {
   color: var(--color-text-tertiary);
+}
+
+.sync-review-card > p {
+  max-inline-size: 65ch;
 }
 
 .sync-review-card > .fact-grid,

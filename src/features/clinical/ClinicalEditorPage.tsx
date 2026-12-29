@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useBlocker, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleNotch, Lock } from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
@@ -20,11 +21,11 @@ import {
   type ProfileState,
 } from "../../shared/api/patients";
 import {
-  formatMedicationInstructionsSummary,
   parseEncounterIndications,
   serializeEncounterIndications,
   type MedicationInstructionEntry,
 } from "./care-helpers";
+import { buildEncounterEditPayload } from "./encounter-editor-diff";
 import { ClinicalEditorActions, ClinicalEditorPatientBar } from "./ClinicalEditorActions";
 import { ClinicalEditorContextSidebar } from "./ClinicalEditorContextSidebar";
 import {
@@ -49,7 +50,6 @@ import {
   formatClinicalKnownDate,
   isAdolescentMedicineModuleEnabled,
   isPediatricsModuleEnabled,
-  SOURCE_TYPE_LABELS,
 } from "./record-helpers";
 import {
   buildCorrectionDiff,
@@ -212,7 +212,7 @@ export default function ClinicalEditorPage() {
             }).catch(() => undefined),
           );
         }
-        if (entityId && !initialRow) {
+        if (entityId) {
           const getter = key === "notes" ? api.getNote : key === "encounters" ? api.getEncounter : null;
           if (getter) {
             tasks.push(
@@ -256,6 +256,13 @@ export default function ClinicalEditorPage() {
   const activeRow = loadedRow;
   const current = activeRow ? api.visibleClinical(activeRow) : null;
   const isEditing = Boolean(entityId && current);
+  const isClosedEncounter =
+    key === "encounters" &&
+    isEditing &&
+    current?.clinicalLockStatus === "closed";
+  const isInvalidatedRecord =
+    isEditing && current?.recordStatus === "entered-in-error";
+  const isLockedReadOnly = isClosedEncounter || isInvalidatedRecord;
   const base = activeRow ? baseOfClinical(activeRow) : undefined;
 
   useEffect(() => {
@@ -398,7 +405,7 @@ export default function ClinicalEditorPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!patientId || busyRef.current) return;
+    if (!patientId || busyRef.current || isLockedReadOnly) return;
     setError("");
 
     if (key === "encounters") {
@@ -424,89 +431,19 @@ export default function ClinicalEditorPage() {
           setError("Escribe el motivo de la corrección.");
           return;
         }
-        const source = value("reasonSourceType", String(current.reasonSourceType ?? "unknown"));
-        const parsedOrig = parseEncounterIndications(
-          current.indications ? String(current.indications) : null,
-        );
-        const generalIndicationsNext = value("indications", parsedOrig.generalIndications).trim();
-        const combinedIndicationsNext =
-          serializeEncounterIndications(generalIndicationsNext, medicationInstructions) ?? "";
-        const origCombinedIndications = current.indications ? String(current.indications) : "";
-
-        const nextMap: Record<string, string> = {
-          occurredAt: occurredIso,
-          endedAt: endedIso ?? "",
-          reason: value("reason").trim(),
-          reasonSourceType: source,
-          historyPresentIllness: value("historyPresentIllness").trim(),
-          findings: value("findings").trim(),
-          assessment: value("assessment").trim(),
-          generalIndications: generalIndicationsNext,
-          medicationInstructions: formatMedicationInstructionsSummary(medicationInstructions),
-          encounterKind: value("encounterKind").trim(),
-          iceIdeas: value("iceIdeas").trim(),
-          iceConcerns: value("iceConcerns").trim(),
-          iceExpectations: value("iceExpectations").trim(),
-          whyNowNote: value("whyNowNote").trim(),
-          socratesSummary: value("socratesSummary").trim(),
-          isAdolescentConfidential: value("isAdolescentConfidential") === "true" ? "true" : "false",
-        };
-        const origMap: Record<string, string> = {
-          occurredAt: String(current.occurredAt ?? ""),
-          endedAt: current.endedAt ? String(current.endedAt) : "",
-          reason: current.reason ? String(current.reason) : "",
-          reasonSourceType: String(current.reasonSourceType ?? "unknown"),
-          historyPresentIllness: current.historyPresentIllness ? String(current.historyPresentIllness) : "",
-          findings: current.findings ? String(current.findings) : "",
-          assessment: current.assessment ? String(current.assessment) : "",
-          generalIndications: parsedOrig.generalIndications,
-          medicationInstructions: formatMedicationInstructionsSummary(
-            parsedOrig.medicationInstructions,
-          ),
-          encounterKind: current.encounterKind ? String(current.encounterKind) : "",
-          iceIdeas: current.iceIdeas ? String(current.iceIdeas) : "",
-          iceConcerns: current.iceConcerns ? String(current.iceConcerns) : "",
-          iceExpectations: current.iceExpectations ? String(current.iceExpectations) : "",
-          whyNowNote: current.whyNowNote ? String(current.whyNowNote) : "",
-          socratesSummary: current.socratesSummary ? String(current.socratesSummary) : "",
-          isAdolescentConfidential: current.isAdolescentConfidential ? "true" : "false",
-        };
-        const diff = buildCorrectionDiff(origMap, nextMap, [
-          { key: "occurredAt", label: "Fecha y hora", format: (v) => formatClinicalKnownDate(v, zone) },
-          { key: "endedAt", label: "Fin de la atención", format: (v) => formatClinicalKnownDate(v, zone) },
-          { key: "reason", label: "Motivo" },
-          { key: "reasonSourceType", label: "Fuente del motivo", format: (v) => SOURCE_TYPE_LABELS[v as api.SourceType] ?? v },
-          { key: "historyPresentIllness", label: "Historia actual" },
-          { key: "findings", label: "Hallazgos" },
-          { key: "assessment", label: "Valoración" },
-          { key: "generalIndications", label: "Indicaciones" },
-          { key: "medicationInstructions", label: "Indicaciones de medicación" },
-          { key: "encounterKind", label: "Tipo de atención" },
-          { key: "iceIdeas", label: "Ideas (ICE)" },
-          { key: "iceConcerns", label: "Preocupaciones (ICE)" },
-          { key: "iceExpectations", label: "Expectativas (ICE)" },
-          { key: "whyNowNote", label: "¿Por qué hoy?" },
-          { key: "socratesSummary", label: "Resumen SOCRATES" },
-          { key: "isAdolescentConfidential", label: "Confidencial LOPNNA" },
-        ]);
+        const { diff, patch } = buildEncounterEditPayload({
+          current,
+          occurredIso,
+          endedIso,
+          correctionReason,
+          value,
+          medicationInstructions,
+          zone,
+        });
         if (diff.length === 0) {
           setStatus("error");
           setError("Cambia al menos un dato del registro antes de continuar.");
           return;
-        }
-        const patch: Record<string, unknown> = { correctionReason };
-        for (const item of diff) {
-          if (item.key === "generalIndications" || item.key === "medicationInstructions") continue;
-          if (item.key === "isAdolescentConfidential") {
-            patch.isAdolescentConfidential = nextMap.isAdolescentConfidential === "true";
-          } else if (item.key === "encounterKind") {
-            patch.encounterKind = nextMap.encounterKind || "general";
-          } else {
-            patch[item.key] = nextMap[item.key] || null;
-          }
-        }
-        if (combinedIndicationsNext !== origCombinedIndications) {
-          patch.indications = combinedIndicationsNext || null;
         }
         setCorrectionDiff(diff);
         setPendingPatch(patch);
@@ -769,29 +706,55 @@ export default function ClinicalEditorPage() {
             <div className="clinical-history-head">
               <div>
                 <h2 id="clinical-editor-title" tabIndex={-1}>
-                  {isEditing
+                  {isLockedReadOnly
                     ? key === "notes"
-                      ? "Corregir nota clínica"
-                      : key === "encounters"
-                        ? "Corregir atención clínica"
-                        : `Editar · ${sectionLabels[key]}`
-                    : key === "notes"
-                      ? "Nueva nota clínica"
-                      : key === "encounters"
-                        ? "Registrar atención clínica"
-                        : `Añadir · ${sectionLabels[key]}`}
+                      ? "Nota clínica (solo lectura)"
+                      : "Atención clínica (solo lectura)"
+                    : isEditing
+                      ? key === "notes"
+                        ? "Corregir nota clínica"
+                        : key === "encounters"
+                          ? "Corregir atención clínica"
+                          : `Editar · ${sectionLabels[key]}`
+                      : key === "notes"
+                        ? "Nueva nota clínica"
+                        : key === "encounters"
+                          ? "Registrar atención clínica"
+                          : `Añadir · ${sectionLabels[key]}`}
                 </h2>
-                <p className="small muted">
-                  Guardar confirma persistencia local, no aceptación remota.
-                </p>
+                {!isLockedReadOnly && (
+                  <p className="small muted">
+                    Guardar confirma persistencia local, no aceptación remota.
+                  </p>
+                )}
               </div>
             </div>
 
             <form id="clinical-editor-form" onSubmit={(e) => void submit(e)}>
+              {isClosedEncounter && (
+                <p className="notice" role="status">
+                  <span>
+                    Esta atención está cerrada formalmente y no admite cambios en el texto original.{" "}
+                    <Link to={`/paciente/${patientId}/clinica?seccion=encounters&registro=${entityId}`}>
+                      Abrir atención para añadir adendas
+                    </Link>
+                  </span>
+                </p>
+              )}
+              {isInvalidatedRecord && (
+                <p className="notice" role="alert">
+                  <span>Este registro fue anulado por error y se muestra en solo lectura.</span>
+                </p>
+              )}
+              <fieldset disabled={isLockedReadOnly} className="consultation-fieldset">
               {isEditing && current && (
                 <div className="clinical-editor-visit">
                   <strong>
-                    Registro vigente · Versión {String(current.version ?? 1)}
+                    {isInvalidatedRecord
+                      ? `Registro anulado por error · Versión ${String(current.version ?? 1)}`
+                      : isClosedEncounter
+                        ? `Atención cerrada · Versión ${String(current.version ?? 1)}`
+                        : `Registro vigente · Versión ${String(current.version ?? 1)}`}
                   </strong>
                   <span>
                     {key === "notes"
@@ -919,12 +882,14 @@ export default function ClinicalEditorPage() {
                 </p>
               )}
               {status === "saving" && <p role="status">Guardando localmente…</p>}
+              </fieldset>
 
               <ClinicalEditorActions
                 patientId={patientId}
                 sectionKey={key}
                 isEditing={isEditing}
                 dirty={dirty}
+                readOnly={isLockedReadOnly}
                 status={status}
                 busyRef={busyRef}
                 linkedAppointmentId={linkedApptId}

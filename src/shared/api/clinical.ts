@@ -180,6 +180,29 @@ export const invalidateAllergy = (id: string, base: EditBase, reason?: string) =
 export const createEncounter = (input: NewEncounterInput) => create("clinical_create_encounter", input);
 export const updateEncounter = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_encounter", id, base, patch);
 export const invalidateEncounter = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_encounter", id, base, reason ?? null);
+export const closeEncounter = (id: string, base: EditBase) => invoke<MutationOutcome>("clinical_close_encounter", { request: { entityId: id, base } });
+export interface NewEncounterAddendumInput {
+  patientId: string;
+  encounterId: string;
+  body: string;
+  capturedAtLocal?: string | null;
+}
+export interface EncounterAddendumState {
+  addendumId: string;
+  patientId: string;
+  encounterId: string;
+  body: string;
+  authorUserId: string;
+  capturedAtLocal?: string | null;
+  isAdolescentConfidential?: boolean;
+  createdAt: string;
+  version: number;
+}
+export const addEncounterAddendum = (input: NewEncounterAddendumInput) => create("clinical_add_encounter_addendum", input);
+export const listEncounterAddenda = (patientId: string, encounterId: string | null = null, includeInvalidated = false) =>
+  invoke<EntityView<EncounterAddendumState>[]>("clinical_list_encounter_addenda", { request: { patientId, encounterId, includeInvalidated } });
+export const getEncounterAddendum = (patientId: string, addendumId: string) =>
+  invoke<EntityView<EncounterAddendumState>>("clinical_get_encounter_addendum", { request: { patientId, entityId: addendumId } });
 export const createNote = (input: NewNoteInput) => create("clinical_create_note", input);
 export const updateNote = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_note", id, base, patch);
 export const invalidateNote = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_note", id, base, reason ?? null);
@@ -1119,7 +1142,7 @@ export interface EncounterState {
   whyNowNote?: string | null;
   socratesSummary?: string | null;
   isAdolescentConfidential?: boolean;
-  clinicalLockStatus?: string | null;
+  clinicalLockStatus?: "open" | "closed" | null;
   closedAt?: string | null;
   closedByUserId?: string | null;
   recordStatus: "valid" | "entered-in-error";

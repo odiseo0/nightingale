@@ -3,6 +3,8 @@ import { ArrowLeft, ArrowRight, CalendarPlus, Check, CircleNotch, FloppyDisk, Lo
 import Modal from "../../components/primitives/Modal";
 import ConsultationDocumentsPanel from "./ConsultationDocumentsPanel";
 import ConsultationSoapCard from "./ConsultationSoapCard";
+import EncounterAddendaPanel from "./EncounterAddendaPanel";
+import { EncounterClosureInlineConfirm } from "./EncounterClosureModal";
 import EncounterDiagnosesBlock from "./EncounterDiagnosesBlock";
 import GeneralConsultationVitalsBlock from "./GeneralConsultationVitalsBlock";
 import GeneralPhysicalExamBlock from "./GeneralPhysicalExamBlock";
@@ -42,6 +44,8 @@ export default function ClinicalGeneralConsultationModal({
   const baseId = useId();
   const [stepIndex, setStepIndex] = useState(0);
   const [discardPromptOpen, setDiscardPromptOpen] = useState(false);
+  const [closurePromptOpen, setClosurePromptOpen] = useState(false);
+  const [closureError, setClosureError] = useState<string | null>(null);
   const stepPanelRef = useRef<HTMLDivElement | null>(null);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
   const hadSideMutationsRef = useRef(false);
@@ -70,6 +74,8 @@ export default function ClinicalGeneralConsultationModal({
     if (open) {
       setStepIndex(0);
       setDiscardPromptOpen(false);
+      setClosurePromptOpen(false);
+      setClosureError(null);
       hadSideMutationsRef.current = false;
     }
   }, [open, patientId, encounterId]);
@@ -105,7 +111,7 @@ export default function ClinicalGeneralConsultationModal({
 
   function goToStep(nextIndex: number) {
     if (c.saving || nextIndex === stepIndex || nextIndex < 0 || nextIndex >= WIZARD_STEPS.length) return;
-    if (stepIndex === 0 && nextIndex > 0) {
+    if (c.canWriteEncounters && stepIndex === 0 && nextIndex > 0) {
       const step0Err = c.validateStepZero();
       if (step0Err) {
         c.setSaveError(step0Err);
@@ -175,7 +181,7 @@ export default function ClinicalGeneralConsultationModal({
   }
 
   async function handleFollowUp(days: number | null) {
-    if (!c.docsDirty) {
+    if (c.canWriteEncounters && !c.docsDirty) {
       const step0Err = c.validateStepZero();
       if (step0Err) {
         c.setSaveError(step0Err);
@@ -212,6 +218,26 @@ export default function ClinicalGeneralConsultationModal({
             </button>
           )}
           <div className="profile-wizard-footer-actions">
+            {c.canCloseEncounter && hasUnsaved && (
+              <span id={`${baseId}-close-hint`} className="small muted">
+                Guarda los cambios pendientes para cerrar.
+              </span>
+            )}
+            {c.canCloseEncounter && (
+              <button
+                type="button"
+                className="btn"
+                disabled={c.saving || hasUnsaved}
+                aria-describedby={hasUnsaved ? `${baseId}-close-hint` : undefined}
+                onClick={() => {
+                  setClosureError(null);
+                  setClosurePromptOpen(true);
+                }}
+              >
+                <Lock size={16} aria-hidden="true" />
+                Cerrar consulta
+              </button>
+            )}
             {!c.loading && !c.fatalError && c.canWriteEncounters && !isLastStep && (
               <button
                 type="button"
@@ -307,6 +333,26 @@ export default function ClinicalGeneralConsultationModal({
           </div>
         )}
 
+        {closurePromptOpen && (
+          <EncounterClosureInlineConfirm
+            busy={c.saving}
+            error={closureError}
+            onCancel={() => {
+              setClosurePromptOpen(false);
+              setClosureError(null);
+            }}
+            onConfirm={async () => {
+              const result = await c.closeActiveEncounter();
+              if (result.ok) {
+                setClosurePromptOpen(false);
+                setClosureError(null);
+              } else if (result.error) {
+                setClosureError(result.error);
+              }
+            }}
+          />
+        )}
+
         {c.loading ? (
           <div className="state-block" role="status">
             <CircleNotch size={24} className="spin" aria-hidden="true" />
@@ -364,6 +410,26 @@ export default function ClinicalGeneralConsultationModal({
               <p className="notice" role="status">
                 Esta cuenta tiene módulos de especialidad activos ({c.enabledModules.join(", ")}). La captura exclusiva de Medicina General permanece deshabilitada.
               </p>
+            )}
+
+            {c.isEncounterClosed && c.encStateView && !c.isEncounterInvalidated && (
+              <EncounterAddendaPanel
+                key={c.encStateView.encounterId}
+                encounter={c.encStateView}
+                addenda={c.addenda}
+                zone={c.zone}
+                canWriteEncounters={Boolean(c.permissions && c.permissions.encounters === "read_write")}
+                isOwner={c.viewerRole === "owner"}
+                professional={c.professional}
+                headingLevel="h3"
+                onChanged={() => {
+                  hadSideMutationsRef.current = true;
+                  return c.loadWorkspace({
+                    preserveForm: true,
+                    encounterIdOverride: c.encStateView?.encounterId ?? undefined,
+                  });
+                }}
+              />
             )}
 
             <div

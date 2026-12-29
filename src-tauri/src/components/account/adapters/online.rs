@@ -1,8 +1,8 @@
 use super::super::application::{
     AccountDeviceView, AccountDevicesPage, AccountError, AccountInvitationView, AccountMemberView,
-    AccountMutationResult, AccountOnlinePort, AccountPage, MemberBillingPermissionsView,
-    MemberClinicalPermissionsView, MemberInventoryPermissionsView, MutationStatus, RefreshStatus,
-    Result,
+    AccountMutationResult, AccountOnlinePort, AccountPage, AuditEventView, AuditEventsQuery,
+    MemberBillingPermissionsView, MemberClinicalPermissionsView, MemberInventoryPermissionsView,
+    MutationStatus, RefreshStatus, Result,
 };
 use crate::{
     components::{
@@ -269,6 +269,47 @@ impl OnlineAccount<'_> {
             total: response.value.total,
             current_device_id: self.scope.device_id.as_str().to_owned(),
         })
+    }
+
+    pub async fn list_audit_events(
+        &self,
+        query: &AuditEventsQuery,
+    ) -> Result<AccountPage<AuditEventView>> {
+        query.validate()?;
+        let page_str = query.page.to_string();
+        let shows_str = query.shows.to_string();
+        let mut params = vec![("page", page_str.as_str()), ("shows", shows_str.as_str())];
+        if let Some(from) = query.from.as_deref() {
+            params.push(("from", from));
+        }
+        if let Some(until) = query.until.as_deref() {
+            params.push(("until", until));
+        }
+        if let Some(action) = query.action.as_deref() {
+            params.push(("action", action));
+        }
+        if let Some(object_type) = query.object_type.as_deref() {
+            params.push(("objectType", object_type));
+        }
+        if let Some(object_id) = query.object_id.as_deref() {
+            params.push(("objectId", object_id));
+        }
+        let response = self
+            .http
+            .request_with_query::<AccountPage<AuditEventView>>(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/audit-events",
+                    self.scope.account_id.as_str()
+                ),
+                Some(self.token),
+                None,
+                &params,
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
     }
 
     pub async fn check_operation_result(

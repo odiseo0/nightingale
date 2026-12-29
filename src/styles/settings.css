@@ -297,6 +297,74 @@
   margin-inline-start: auto;
 }
 
+.settings-inline-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-inline-heading > svg {
+  flex: none;
+}
+
+.page-header > div > p {
+  max-inline-size: 65ch;
+}
+
+.audit-cell-stack {
+  display: grid;
+  gap: 2px;
+}
+
+.audit-filters {
+  display: grid;
+  gap: 12px 16px;
+  align-items: end;
+  min-inline-size: 0;
+}
+
+.audit-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.audit-subcode {
+  display: block;
+  font-size: var(--type-small);
+  line-height: 1.67;
+  font-weight: 400;
+  color: var(--color-text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.audit-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.audit-pagination > p {
+  margin: 0;
+}
+
+@media (min-width: 48rem) {
+  .audit-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  }
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .audit-filter-actions .btn,
+  .audit-pagination .btn {
+    min-block-size: 44px;
+  }
+}
+
 @media (min-width: 38rem) {
   .settings-grid-2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));

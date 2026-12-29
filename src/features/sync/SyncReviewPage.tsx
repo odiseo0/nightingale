@@ -14,7 +14,14 @@ import {
 } from "../../shared/api/appointments";
 import ConflictReviewModal from "../appointments/ConflictReviewModal";
 import { formatDateTime, formatTime, formatTimeEnd, patientNameOf } from "../appointments/presentation";
-import { actionLabel, entityLabel, needsIntervention, reviewRoute } from "./presentation";
+import {
+  actionLabel,
+  entityLabel,
+  isClinicalEntityType,
+  needsIntervention,
+  reviewCodeMessage,
+  reviewRoute,
+} from "./presentation";
 
 type Phase = "loading" | "ready" | "no-session" | "error";
 
@@ -136,6 +143,8 @@ export default function SyncReviewPage() {
             const row = appointmentRows.get(review.operationId);
             const accepted = row?.accepted?.state ?? null;
             const proposed = row?.provisional?.state ?? null;
+            const codeMessage = reviewCodeMessage(review.code);
+            const clinicalEntity = isClinicalEntityType(review.entityType);
             return (
               <li key={review.operationId} className="card card--padded sync-review-card">
                 <p className="text-strong">
@@ -147,7 +156,10 @@ export default function SyncReviewPage() {
                   {" · "}{entityLabel[review.entityType] ?? review.entityType}
                   {" · "}{actionLabel[review.action] ?? review.action}
                 </p>
-                {review.code && <p className="small muted">Referencia: {review.code}</p>}
+                {review.code && (
+                  <p className="small muted">Referencia: {review.code}</p>
+                )}
+                {codeMessage && <p className="small">{codeMessage}</p>}
                 <p className="small muted">
                   Registrado el {formatDateTime(zone, new Date(review.createdAtMillis).toISOString())}.
                 </p>
@@ -201,9 +213,12 @@ export default function SyncReviewPage() {
                       )}
                     </>
                   ) : (
-                    <Link className="btn" to="/agenda">
+                    <Link
+                      className="btn"
+                      to={clinicalEntity ? "/pacientes" : "/agenda"}
+                    >
                       <Question size={16} aria-hidden="true" />
-                      Ir a su sección
+                      {clinicalEntity ? "Ir a pacientes" : "Ir a su sección"}
                     </Link>
                   )}
                 </div>

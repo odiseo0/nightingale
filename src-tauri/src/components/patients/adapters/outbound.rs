@@ -1205,3 +1205,276 @@ impl app::PatientBookingQuery for SqlitePatientRepository<'_> {
 
 // Trait methods used by the booking composition above.
 use app::PatientRepository as _;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportPatientCsvIdentifier {
+    pub document_type: String,
+    pub issuing_country: String,
+    pub document_number: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportPatientCsvRow {
+    pub patient_id: String,
+    pub medical_record_number: Option<String>,
+    pub full_name: Option<String>,
+    pub birth_date: Option<String>,
+    pub phone_code: Option<String>,
+    pub phone: Option<String>,
+    pub home_address: Option<String>,
+    pub status: String,
+    pub completion_status: String,
+    pub identification_basis: Option<String>,
+    pub identifiers: Vec<ExportPatientCsvIdentifier>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportPatientAdminBundle {
+    pub patient: Value,
+    pub identifiers: Vec<Value>,
+    pub contacts: Vec<Value>,
+    pub contact_relationships: Vec<Value>,
+}
+
+/// Exporta todos los perfiles de paciente de la cuenta activa fusionando vista aceptada
+/// y cambios provisionales locales (nunca mezcla cuentas, usuarios ni dispositivos).
+pub fn export_all_patient_rows(
+    c: &Connection,
+    s: &OperationContext,
+) -> app::Result<Vec<ExportPatientCsvRow>> {
+    let accepted_profiles: BTreeMap<String, ProfileRecord> = read_profiles(c, s)
+        .map_err(storage_error)?
+        .into_iter()
+        .map(|row| (row.patient_id.clone(), row))
+        .collect();
+    let merged_profiles = profile_rows(c, s)?;
+
+    let mut identifiers_by_patient: BTreeMap<String, Vec<ExportPatientCsvIdentifier>> =
+        BTreeMap::new();
+    for id_row in documents::rows(c, s)? {
+        let Some(id_state) = id_row.visible() else {
+            continue;
+        };
+        identifiers_by_patient
+            .entry(id_state.patient_id.clone())
+            .or_default()
+            .push(ExportPatientCsvIdentifier {
+                document_type: id_state.document_type.clone(),
+                issuing_country: id_state.issuing_country.clone(),
+                document_number: id_state.document_number.clone(),
+            });
+    }
+
+    let mut out = Vec::new();
+    for row in merged_profiles {
+        let Some(state) = row.visible() else {
+            continue;
+        };
+        let accepted = accepted_profiles.get(&state.patient_id);
+        out.push(ExportPatientCsvRow {
+            patient_id: state.patient_id.clone(),
+            medical_record_number: state
+                .medical_record_number
+                .clone()
+                .or_else(|| accepted.and_then(|a| a.medical_record_number.clone())),
+            full_name: state.full_name.clone(),
+            birth_date: state.birth_date.clone(),
+            phone_code: state.phone_code.clone(),
+            phone: state.phone.clone(),
+            home_address: state.home_address.clone(),
+            status: state.status.clone(),
+            completion_status: state.completion_status.clone(),
+            identification_basis: state.identification_basis.clone(),
+            identifiers: identifiers_by_patient
+                .remove(&state.patient_id)
+                .unwrap_or_default(),
+            created_at: accepted.and_then(|a| a.created_at.clone()),
+            updated_at: accepted.and_then(|a| a.updated_at.clone()),
+        });
+    }
+    Ok(out)
+}
+
+/// Exporta los datos administrativos de un único paciente en paridad 1:1 con
+/// `PatientProfileResponse`, `PatientIdentifierResponse`, `ContactResponse` y `RelationshipResponse`.
+pub fn export_patient_admin(
+    c: &Connection,
+    s: &OperationContext,
+    patient_id: &str,
+) -> app::Result<Option<ExportPatientAdminBundle>> {
+    let _ = PatientId::try_from(patient_id.to_owned())?;
+    let merged_profiles = profile_rows(c, s)?;
+    let Some(profile_row) = merged_profiles
+        .into_iter()
+        .find(|row| row.visible().is_some_and(|st| st.patient_id == patient_id))
+    else {
+        return Ok(None);
+    };
+    let Some(state) = profile_row.visible() else {
+        return Ok(None);
+    };
+    let accepted_profile = read_profiles(c, s)
+        .map_err(storage_error)?
+        .into_iter()
+        .find(|rec| rec.patient_id == patient_id);
+    let version = profile_row
+        .accepted
+        .as_ref()
+        .map(|a| a.version)
+        .unwrap_or(1)
+        .max(1);
+    let patient_json = json!({
+        "accountId": s.account_id.as_str(),
+        "patientId": state.patient_id,
+        "medicalRecordNumber": state.medical_record_number,
+        "fullName": state.full_name,
+        "birthDate": state.birth_date,
+        "phoneCode": state.phone_code,
+        "phone": state.phone,
+        "homeAddress": state.home_address,
+        "identificationBasis": state.identification_basis,
+        "completionStatus": state.completion_status,
+        "status": state.status,
+        "createdAt": accepted_profile.as_ref().and_then(|r| r.created_at.clone()),
+        "updatedAt": accepted_profile.as_ref().and_then(|r| r.updated_at.clone()),
+        "version": version,
+    });
+
+    let accepted_identifiers: BTreeMap<String, IdentifierRecord> = read_identifiers(c, s)
+        .map_err(storage_error)?
+        .into_iter()
+        .filter(|rec| rec.patient_id == patient_id)
+        .map(|rec| (rec.identifier_id.clone(), rec))
+        .collect();
+    let mut identifiers = Vec::new();
+    for id_row in documents::rows(c, s)? {
+        let Some(id_state) = id_row.visible() else {
+            continue;
+        };
+        if id_state.patient_id != patient_id {
+            continue;
+        }
+        let acc = accepted_identifiers.get(&id_state.id);
+        let ver = id_row
+            .accepted
+            .as_ref()
+            .map(|a| a.version)
+            .unwrap_or(1)
+            .max(1);
+        identifiers.push(json!({
+            "id": id_state.id,
+            "patientId": id_state.patient_id,
+            "issuingCountry": id_state.issuing_country,
+            "documentType": id_state.document_type,
+            "documentNumber": id_state.document_number,
+            "verificationStatus": id_state.verification_status,
+            "createdAt": acc.and_then(|r| r.created_at.clone()),
+            "updatedAt": acc.and_then(|r| r.updated_at.clone()),
+            "version": ver,
+        }));
+    }
+
+    let accepted_relationships: BTreeMap<String, RelationshipRecord> = read_relationships(c, s)
+        .map_err(storage_error)?
+        .into_iter()
+        .filter(|rec| rec.patient_id == patient_id)
+        .map(|rec| (rec.contact_person_id.clone(), rec))
+        .collect();
+    let mut contact_relationships = Vec::new();
+    let mut contact_ids = std::collections::BTreeSet::new();
+    for rel_row in relationships::rows(c, s)? {
+        let Some(rel_state) = rel_row.visible() else {
+            continue;
+        };
+        if rel_state.patient_id != patient_id {
+            continue;
+        }
+        let acc = accepted_relationships.get(&rel_state.contact_person_id);
+        let ver = rel_row
+            .accepted
+            .as_ref()
+            .map(|a| a.version)
+            .unwrap_or(1)
+            .max(1);
+        contact_ids.insert(rel_state.contact_person_id.clone());
+        contact_relationships.push(json!({
+            "accountId": s.account_id.as_str(),
+            "patientId": rel_state.patient_id,
+            "contactPersonId": rel_state.contact_person_id,
+            "relationshipKind": rel_state.relationship_kind,
+            "isResponsibleContact": rel_state.is_responsible_contact,
+            "representationStatus": rel_state.representation_status,
+            "verifiedAt": acc.and_then(|r| r.verified_at.clone()),
+            "verifiedByUserId": acc.and_then(|r| r.verified_by_user_id.clone()),
+            "validFrom": rel_state.valid_from,
+            "validUntil": rel_state.valid_until,
+            "status": rel_state.status,
+            "createdAt": acc.and_then(|r| r.created_at.clone()),
+            "updatedAt": acc.and_then(|r| r.updated_at.clone()),
+            "version": ver,
+        }));
+    }
+
+    let accepted_contacts: BTreeMap<String, ContactRecord> = read_contacts(c, s)
+        .map_err(storage_error)?
+        .into_iter()
+        .map(|rec| (rec.contact_person_id.clone(), rec))
+        .collect();
+    let merged_contacts = contacts::rows(c, s)?;
+    let mut contacts_out = Vec::new();
+    for c_row in merged_contacts {
+        let Some(c_state) = c_row.visible() else {
+            continue;
+        };
+        if !contact_ids.contains(&c_state.contact_person_id) {
+            continue;
+        }
+        let acc = accepted_contacts.get(&c_state.contact_person_id);
+        let ver = c_row
+            .accepted
+            .as_ref()
+            .map(|a| a.version)
+            .unwrap_or(1)
+            .max(1);
+        contacts_out.push(json!({
+            "id": c_state.contact_person_id,
+            "accountId": s.account_id.as_str(),
+            "fullName": c_state.full_name,
+            "phoneCode": c_state.phone_code,
+            "phone": c_state.phone,
+            "issuingCountry": c_state.issuing_country,
+            "documentType": c_state.document_type,
+            "documentNumber": c_state.document_number,
+            "status": c_state.status,
+            "createdAt": acc.and_then(|r| r.created_at.clone()),
+            "updatedAt": acc.and_then(|r| r.updated_at.clone()),
+            "version": ver,
+        }));
+    }
+
+    Ok(Some(ExportPatientAdminBundle {
+        patient: patient_json,
+        identifiers,
+        contacts: contacts_out,
+        contact_relationships,
+    }))
+}
+
+/// True when the patient exists locally only as an unsynced provisional offline record.
+pub fn has_local_only_provisional_patient(
+    c: &Connection,
+    s: &OperationContext,
+    patient_id: &str,
+) -> app::Result<bool> {
+    let _ = PatientId::try_from(patient_id.to_owned())?;
+    let merged_profiles = profile_rows(c, s)?;
+    Ok(merged_profiles.into_iter().any(|row| {
+        row.accepted.is_none()
+            && row
+                .provisional
+                .as_ref()
+                .is_some_and(|p| p.state.patient_id == patient_id)
+    }))
+}

@@ -3,6 +3,7 @@ use super::application::{
     next_version, storage_error,
 };
 use super::domain::*;
+use crate::components::identity::domain::ClinicalLevel;
 use crate::shared_kernel::id::OperationId;
 use crate::shared_kernel::{Clock, IdGenerator};
 use chrono::{DateTime, Utc};
@@ -137,6 +138,7 @@ impl ClinicalRecords<'_> {
         }
 
         let id = ids.new_id().to_string();
+        let now = now_rfc3339(clock);
         let encounter = Encounter {
             encounter_id: id.clone(),
             patient_id: input.patient_id,
@@ -165,6 +167,8 @@ impl ClinicalRecords<'_> {
             closed_by_user_id: None,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
         let depends_on: Vec<_> = self
@@ -278,6 +282,7 @@ impl ClinicalRecords<'_> {
             encounter.why_now_note.as_deref(),
             encounter.socrates_summary.as_deref(),
         ])?;
+        encounter.updated_at = Some(now_rfc3339(clock));
         encounter.version = next_version(encounter.version, &Some(base.clone()))?;
 
         self.save(
@@ -294,6 +299,61 @@ impl ClinicalRecords<'_> {
         )
     }
 
+    pub fn close_encounter(
+        &mut self,
+        id: &str,
+        base: EditBase,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        self.authorize(Section::Encounters, ClinicalLevel::ReadWrite)?;
+        if self.access.role != crate::components::identity::domain::AccessRole::Owner {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "solo el propietario de la cuenta puede cerrar formalmente una atención",
+            ));
+        }
+        let has_prof =
+            crate::components::services::adapters::outbound::has_active_own_professional(
+                self.connection,
+                &self.access.context,
+            )
+            .map_err(storage_error)?;
+        if !has_prof {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "el propietario debe tener un perfil profesional activo vinculado para cerrar una atención",
+            ));
+        }
+        let mut encounter: Encounter = self.visible(Section::Encounters, id)?;
+        ensure_editable(encounter.record_status)?;
+        if encounter.clinical_lock_status.as_deref() == Some("closed") {
+            return Err(ClinicalError::new(
+                "ENCOUNTER_CLOSED",
+                "la atención ya se encuentra cerrada",
+            ));
+        }
+        let now = now_rfc3339(clock);
+        encounter.clinical_lock_status = Some("closed".into());
+        encounter.closed_at = Some(now.clone());
+        encounter.closed_by_user_id = Some(self.access.context.user_id.as_str().to_owned());
+        encounter.updated_at = Some(now);
+        encounter.version = next_version(encounter.version, &Some(base.clone()))?;
+
+        self.save(
+            Section::Encounters,
+            "ClosePatientEncounter",
+            id.into(),
+            encounter.patient_id.clone(),
+            Some(base),
+            vec![],
+            json!({}),
+            serde_json::to_value(encounter).map_err(|_| ClinicalError::validation())?,
+            ids,
+            clock,
+        )
+    }
+
     pub fn invalidate_encounter(
         &mut self,
         id: &str,
@@ -304,8 +364,15 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         let mut encounter: Encounter = self.visible(Section::Encounters, id)?;
         let is_closed = encounter.clinical_lock_status.as_deref() == Some("closed");
-        if encounter.is_adolescent_confidential || is_closed {
+        if encounter.is_adolescent_confidential {
             self.require_owner_role()?;
+        } else if is_closed
+            && self.access.role != crate::components::identity::domain::AccessRole::Owner
+        {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "solo el propietario puede anular una atención cerrada",
+            ));
         }
         ensure_editable(encounter.record_status)?;
         validate_present_text(reason.as_deref())?;
@@ -318,6 +385,7 @@ impl ClinicalRecords<'_> {
         let trimmed_reason = reason.map(|s| s.trim().to_owned());
         encounter.record_status = RecordStatus::EnteredInError;
         encounter.correction_reason = trimmed_reason.clone();
+        encounter.updated_at = Some(now_rfc3339(clock));
         encounter.version = next_version(encounter.version, &Some(base.clone()))?;
 
         self.save(
@@ -375,6 +443,7 @@ impl ClinicalRecords<'_> {
         let (encounter_id, depends_on) =
             self.resolve_encounter(input.encounter, &input.patient_id, input.is_adolescent_confidential)?;
         let id = ids.new_id().to_string();
+        let now = now_rfc3339(clock);
         let note = Note {
             note_id: id.clone(),
             patient_id: input.patient_id,
@@ -384,6 +453,8 @@ impl ClinicalRecords<'_> {
             is_adolescent_confidential: input.is_adolescent_confidential,
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
 
@@ -446,6 +517,7 @@ impl ClinicalRecords<'_> {
             validate_instant(captured)?;
         }
 
+        note.updated_at = Some(now_rfc3339(clock));
         note.version = next_version(note.version, &Some(base.clone()))?;
 
         self.save(
@@ -478,6 +550,7 @@ impl ClinicalRecords<'_> {
         validate_present_text(reason.as_deref())?;
         note.record_status = RecordStatus::EnteredInError;
         note.correction_reason = reason.clone();
+        note.updated_at = Some(now_rfc3339(clock));
         note.version = next_version(note.version, &Some(base.clone()))?;
 
         self.save(
@@ -512,6 +585,7 @@ impl ClinicalRecords<'_> {
         let (encounter_id, depends_on) =
             self.resolve_encounter(input.encounter, &input.patient_id, false)?;
         let id = ids.new_id().to_string();
+        let now = now_rfc3339(clock);
         let antecedent = Antecedent {
             antecedent_id: id.clone(),
             patient_id: input.patient_id,
@@ -524,6 +598,8 @@ impl ClinicalRecords<'_> {
             captured_at_local: Some(captured_at_local),
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
 
@@ -581,6 +657,7 @@ impl ClinicalRecords<'_> {
         if let Some(local) = antecedent.captured_at_local.as_deref() {
             validate_instant(local)?;
         }
+        antecedent.updated_at = Some(now_rfc3339(clock));
         antecedent.version = next_version(antecedent.version, &Some(base.clone()))?;
 
         self.save(
@@ -610,6 +687,7 @@ impl ClinicalRecords<'_> {
         validate_present_text(reason.as_deref())?;
         antecedent.record_status = RecordStatus::EnteredInError;
         antecedent.correction_reason = reason.clone();
+        antecedent.updated_at = Some(now_rfc3339(clock));
         antecedent.version = next_version(antecedent.version, &Some(base.clone()))?;
 
         self.save(
@@ -1016,6 +1094,7 @@ impl ClinicalRecords<'_> {
             .map_err(|_| ClinicalError::validation())?
             .date_naive();
         let id = ids.new_id().to_string();
+        let now = now_rfc3339(clock);
 
         let measurement = Measurement {
             measurement_id: id.clone(),
@@ -1035,6 +1114,8 @@ impl ClinicalRecords<'_> {
             age_years: age_on(birth_date.as_deref(), age_as_of)?,
             age_as_of: age_as_of.to_string(),
             patient_version,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
 
@@ -1102,6 +1183,7 @@ impl ClinicalRecords<'_> {
         measurement.age_years = age_on(birth_date.as_deref(), age_as_of)?;
         measurement.age_as_of = age_as_of.to_string();
         measurement.patient_version = patient_version;
+        measurement.updated_at = Some(now_rfc3339(clock));
         measurement.version = next_version(measurement.version, &Some(base.clone()))?;
 
         self.save(
@@ -1131,6 +1213,7 @@ impl ClinicalRecords<'_> {
         validate_present_text(reason.as_deref())?;
         measurement.record_status = RecordStatus::EnteredInError;
         measurement.correction_reason = reason.clone();
+        measurement.updated_at = Some(now_rfc3339(clock));
         measurement.version = next_version(measurement.version, &Some(base.clone()))?;
 
         self.save(
@@ -1256,6 +1339,7 @@ impl ClinicalRecords<'_> {
         let (encounter_id, depends_on) =
             self.resolve_encounter(input.encounter, &input.patient_id, false)?;
         let id = ids.new_id().to_string();
+        let now = now_rfc3339(clock);
         let immunization = Immunization {
             immunization_id: id.clone(),
             patient_id: input.patient_id,
@@ -1280,6 +1364,8 @@ impl ClinicalRecords<'_> {
             captured_at_local: Some(captured_at_local),
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
 
@@ -1373,6 +1459,7 @@ impl ClinicalRecords<'_> {
         if let Some(local) = immunization.captured_at_local.as_deref() {
             validate_instant(local)?;
         }
+        immunization.updated_at = Some(now_rfc3339(clock));
         immunization.version = next_version(immunization.version, &Some(base.clone()))?;
 
         self.save(
@@ -1402,6 +1489,7 @@ impl ClinicalRecords<'_> {
         validate_present_text(reason.as_deref())?;
         immunization.record_status = RecordStatus::EnteredInError;
         immunization.correction_reason = reason.clone();
+        immunization.updated_at = Some(now_rfc3339(clock));
         immunization.version = next_version(immunization.version, &Some(base.clone()))?;
 
         self.save(
@@ -1700,6 +1788,22 @@ impl ClinicalRecords<'_> {
                             date_precision: Some("minute".into()),
                             version: s["version"].as_i64().unwrap_or(1),
                             record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),
+                        });
+                    }
+                }
+            }
+            if let Ok(rows) = self.list_encounter_addenda(patient_id, None, false) {
+                for view in rows {
+                    if let Some(s) = view.visible() {
+                        items.push(HistoryReference {
+                            entity_type: "clinical_encounter_addendum".into(),
+                            entity_id: s["addendumId"].as_str().unwrap_or_default().into(),
+                            patient_id: patient_id.into(),
+                            source_section: "encounters".into(),
+                            occurred_at: s["createdAt"].as_str().map(str::to_owned),
+                            date_precision: Some("instant".into()),
+                            version: s["version"].as_i64().unwrap_or(1),
+                            record_status: "valid".into(),
                         });
                     }
                 }

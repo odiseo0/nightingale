@@ -346,6 +346,94 @@ pub struct AccountPage<T> {
     pub total: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEventView {
+    pub id: String,
+    pub account_id: Option<String>,
+    pub actor_kind: String,
+    pub actor_user_id: Option<String>,
+    pub actor_device_id: Option<String>,
+    pub operator_ref: Option<String>,
+    pub action: String,
+    pub object_type: String,
+    pub object_key: serde_json::Value,
+    pub outcome: String,
+    pub operation_id: Option<String>,
+    pub correlation_id: String,
+    pub occurred_at: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct AuditEventsQuery {
+    pub page: u64,
+    pub shows: u16,
+    pub from: Option<String>,
+    pub until: Option<String>,
+    pub action: Option<String>,
+    pub object_type: Option<String>,
+    pub object_id: Option<String>,
+}
+
+impl AuditEventsQuery {
+    pub fn validate(&self) -> Result<()> {
+        if !(1..=100_000).contains(&self.page) || !(1..=500).contains(&self.shows) {
+            return Err(AccountError::new(
+                "VALIDATION_ERROR",
+                "parámetros de paginación inválidos",
+            ));
+        }
+
+        let parsed_from = match self.from.as_deref() {
+            Some(value) => Some(chrono::DateTime::parse_from_rfc3339(value).map_err(|_| {
+                AccountError::new("VALIDATION_ERROR", "la fecha inicial no es válida")
+            })?),
+            None => None,
+        };
+        let parsed_until = match self.until.as_deref() {
+            Some(value) => Some(chrono::DateTime::parse_from_rfc3339(value).map_err(|_| {
+                AccountError::new("VALIDATION_ERROR", "la fecha final no es válida")
+            })?),
+            None => None,
+        };
+        if let (Some(from), Some(until)) = (parsed_from, parsed_until)
+            && from >= until
+        {
+            return Err(AccountError::new(
+                "VALIDATION_ERROR",
+                "la fecha inicial debe ser anterior a la fecha final",
+            ));
+        }
+
+        if let Some(action) = self.action.as_deref()
+            && action.trim().is_empty()
+        {
+            return Err(AccountError::new(
+                "VALIDATION_ERROR",
+                "el filtro de acción no puede estar vacío",
+            ));
+        }
+        if let Some(object_type) = self.object_type.as_deref()
+            && object_type.trim().is_empty()
+        {
+            return Err(AccountError::new(
+                "VALIDATION_ERROR",
+                "el filtro de tipo de objeto no puede estar vacío",
+            ));
+        }
+        if let Some(object_id) = self.object_id.as_deref() {
+            crate::shared_kernel::id::canonical_uuid_v7(object_id).map_err(|_| {
+                AccountError::new(
+                    "VALIDATION_ERROR",
+                    "el identificador de objeto no es válido",
+                )
+            })?;
+        }
+
+        Ok(())
+    }
+}
+
 pub fn require_owner_read(access: &AccountAccess) -> Result<()> {
     require_access(access)?;
     if access.role != AccessRole::Owner {

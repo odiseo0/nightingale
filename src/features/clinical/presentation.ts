@@ -6,3 +6,9 @@ export const canReadSection = (level: ClinicalLevel) => level !== "none";
 export const canWriteSection = (level: ClinicalLevel) => level === "read_write";
 export const clinicalErrorMessage = (error: unknown) => typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : "No se pudo completar la acción clínica.";
 export const informationStatusLabel: Record<string,string> = { not_recorded:"Sin revisión registrada",not_asked:"No preguntado",unknown:"Información desconocida",none_known:"Ninguna conocida",has_entries:"Con registros" };
+export function clinicalRecordVersionStatusLabel(status: unknown): string {
+  const value = String(status ?? "valid");
+  if (value === "entered-in-error") return "Anulada por error";
+  if (value === "valid" || !value) return "Vigente";
+  return value;
+}

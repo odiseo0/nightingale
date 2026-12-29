@@ -600,6 +600,7 @@ export default function ClinicalOverviewPanel({
             {latestEncounter && (
               <div className="group">
                 {canWriteEncounters &&
+                  latestEncounter.clinicalLockStatus !== "closed" &&
                   (onEditEncounter && latestEncounterRow?.row ? (
                     <button
                       type="button"

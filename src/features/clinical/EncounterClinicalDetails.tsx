@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { CheckCircle, WarningCircle } from "@phosphor-icons/react";
+import type { ProfessionalProfileView } from "../../shared/api/account";
 import {
+  listEncounterAddenda,
   listEncounterDiagnoses,
   listGeneralPhysicalExams,
   visibleClinical,
+  type EncounterAddendumState,
   type EncounterDiagnosisState,
+  type EncounterState,
   type EntityView,
   type GeneralPhysicalExamState,
 } from "../../shared/api/clinical";
@@ -12,32 +16,49 @@ import {
   GENERAL_EXAM_STATUS_LABELS,
   GENERAL_EXAM_SYSTEMS,
 } from "./consultation-helpers";
+import EncounterAddendaPanel from "./EncounterAddendaPanel";
 
 interface EncounterClinicalDetailsProps {
   patientId: string;
   encounterId: string;
+  encounter?: EncounterState | null;
+  zone?: string;
+  canWriteEncounters?: boolean;
+  isOwner?: boolean;
+  professional?: ProfessionalProfileView | null;
+  onChanged?: () => void | Promise<void>;
 }
 
 /**
- * Muestra diagnósticos de consulta (`encounter_diagnoses`) y examen físico
- * adulto (`general_physical_exams`) dentro del detalle de "Atenciones"
+ * Muestra diagnósticos de consulta (`encounter_diagnoses`), examen físico
+ * adulto (`general_physical_exams`) y adendas de cierre dentro de "Atenciones"
  * respetando la regla "Cero datos ocultos" y lectura histórica `D31`.
  */
 export default function EncounterClinicalDetails({
   patientId,
   encounterId,
+  encounter = null,
+  zone = "UTC",
+  canWriteEncounters = false,
+  isOwner = false,
+  professional = null,
+  onChanged,
 }: EncounterClinicalDetailsProps) {
   const [diagnoses, setDiagnoses] = useState<EncounterDiagnosisState[]>([]);
   const [exam, setExam] = useState<GeneralPhysicalExamState | null>(null);
+  const [addenda, setAddenda] = useState<EntityView<EncounterAddendumState>[]>([]);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setDiagnoses([]);
     setExam(null);
+    setAddenda([]);
     void Promise.all([
       listEncounterDiagnoses(patientId, encounterId, false).catch(() => []),
       listGeneralPhysicalExams(patientId, false).catch(() => []),
-    ]).then(([dxRows, examRows]) => {
+      listEncounterAddenda(patientId, encounterId, false).catch(() => []),
+    ]).then(([dxRows, examRows, addendumRows]) => {
       if (cancelled) return;
       const validDx = (dxRows as EntityView<EncounterDiagnosisState>[])
         .map((r) => visibleClinical(r))
@@ -53,19 +74,25 @@ export default function EncounterClinicalDetails({
               e !== null && e.recordStatus === "valid" && e.encounterId === encounterId,
           ) ?? null;
       setExam(matched);
+      setAddenda(addendumRows as EntityView<EncounterAddendumState>[]);
     });
     return () => {
       cancelled = true;
     };
-  }, [patientId, encounterId]);
+  }, [patientId, encounterId, reloadNonce, encounter?.clinicalLockStatus]);
 
   const evaluatedSystems = exam
     ? GENERAL_EXAM_SYSTEMS.filter((sys) => exam[sys.statusField] !== "not_examined")
     : [];
   const summaryNotes = exam?.summaryNotes?.trim() ?? "";
   const hasExam = Boolean(exam && (evaluatedSystems.length > 0 || summaryNotes));
+  const showAddendaPanel = Boolean(
+    encounter &&
+      (encounter.clinicalLockStatus === "closed" || addenda.length > 0) &&
+      encounter.recordStatus === "valid",
+  );
 
-  if (diagnoses.length === 0 && !hasExam) return null;
+  if (diagnoses.length === 0 && !hasExam && !showAddendaPanel) return null;
 
   return (
     <>
@@ -137,6 +164,23 @@ export default function EncounterClinicalDetails({
             </div>
           )}
         </section>
+      )}
+
+      {showAddendaPanel && encounter && (
+        <EncounterAddendaPanel
+          key={encounter.encounterId}
+          encounter={encounter}
+          addenda={addenda}
+          zone={zone}
+          canWriteEncounters={canWriteEncounters}
+          isOwner={isOwner}
+          professional={professional}
+          headingLevel="h4"
+          onChanged={async () => {
+            setReloadNonce((n) => n + 1);
+            await onChanged?.();
+          }}
+        />
       )}
     </>
   );

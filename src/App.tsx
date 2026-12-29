@@ -27,6 +27,8 @@ const TeamClinicalSettingsPage = lazy(() => import("./features/settings/TeamClin
 const ClinicalTemplateSettingsPage = lazy(() => import("./features/settings/ClinicalTemplateSettingsPage"));
 const CommunicationsSettingsPage = lazy(() => import("./features/settings/CommunicationsSettingsPage"));
 const DevicesSettingsPage = lazy(() => import("./features/settings/DevicesSettingsPage"));
+const ExportSettingsPage = lazy(() => import("./features/settings/ExportSettingsPage"));
+const AuditLogSettingsPage = lazy(() => import("./features/settings/AuditLogSettingsPage"));
 const VademecumMonographPage = lazy(() => import("./features/vademecum/VademecumMonographPage"));
 const VademecumPage = lazy(() => import("./features/vademecum/VademecumPage"));
 const VademecumProductPage = lazy(() => import("./features/vademecum/VademecumProductPage"));
@@ -90,6 +92,8 @@ const router = createHashRouter([
               { path: "permisos-clinicos", element: <TeamClinicalSettingsPage /> },
               { path: "dispositivos", element: <DevicesSettingsPage /> },
               { path: "plantillas", element: <ClinicalTemplateSettingsPage /> },
+              { path: "exportacion", element: <ExportSettingsPage /> },
+              { path: "auditoria", element: <AuditLogSettingsPage /> },
             ],
           },
           ...(DevelopmentPage

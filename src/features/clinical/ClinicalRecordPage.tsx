@@ -63,7 +63,7 @@ export default function ClinicalRecordPage() {
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [zone, setZone] = useState("UTC");
-  const [role, setRole] = useState<string>("owner");
+  const [role, setRole] = useState<string>("assistant");
   const [accountInfo, setAccountInfo] = useState<AccountView | null>(null);
   const [professionalInfo, setProfessionalInfo] = useState<ProfessionalProfileView | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
@@ -230,9 +230,7 @@ export default function ClinicalRecordPage() {
         setEnabledSpecialtyModules(accountModules);
       }
       setProfessionalInfo(accountRes?.professional ?? null);
-      if (accountRes?.viewerRole) {
-        setRole(accountRes.viewerRole);
-      }
+      setRole(accountRes?.viewerRole ?? "assistant");
 
       const visiblePatient = visiblePatientOf(patientRes);
       setPatientProfile(visiblePatient);
@@ -824,6 +822,7 @@ export default function ClinicalRecordPage() {
               zone={zone}
               locationCountry={accountInfo?.locationCountry ?? null}
               role={role}
+              professional={professionalInfo}
               permissions={permissions}
               clinicalDocumentPermissions={clinicalDocumentPermissions}
               clinicalProfile={clinicalProfile}

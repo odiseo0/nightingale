@@ -128,6 +128,27 @@ pub(super) fn read_offers(c: &Connection, s: &OperationContext) -> Result<Vec<Se
     .collect::<rusqlite::Result<Vec<_>>>()
     .map_err(storage_error)
 }
+pub fn has_active_own_professional(
+    c: &Connection,
+    s: &OperationContext,
+) -> std::result::Result<bool, rusqlite::Error> {
+    use rusqlite::OptionalExtension;
+    c.query_row(
+        "SELECT 1 FROM professional_view
+          WHERE account_id=?1 AND user_id=?2 AND device_id=?3
+            AND professional_user_id=?2 AND status='active'
+          LIMIT 1",
+        params![
+            s.account_id.as_str(),
+            s.user_id.as_str(),
+            s.device_id.as_str()
+        ],
+        |_| Ok(true),
+    )
+    .optional()
+    .map(|v| v.unwrap_or(false))
+}
+
 pub(super) fn read_professionals(
     c: &Connection,
     s: &OperationContext,

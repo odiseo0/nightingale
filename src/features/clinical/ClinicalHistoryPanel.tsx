@@ -23,6 +23,7 @@ import DatePicker from "../../components/primitives/DatePicker";
 import Select from "../../components/primitives/Select";
 import {
   getRemoteClinicalHistory,
+  listEncounterAddenda,
   listEncounterDiagnoses,
   listGeneralPhysicalExams,
   type AllergyState,
@@ -34,6 +35,7 @@ import {
   type ConditionState,
   type DeclaredMedicationState,
   type DiagnosticReportState,
+  type EncounterAddendumState,
   type EncounterDiagnosisState,
   type EncounterState,
   type EntityView,
@@ -165,6 +167,7 @@ export default function ClinicalHistoryPanel({
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState<string | null>(null);
   const [encounterDiagnoses, setEncounterDiagnoses] = useState<EntityView<EncounterDiagnosisState>[]>([]);
+  const [encounterAddenda, setEncounterAddenda] = useState<EntityView<EncounterAddendumState>[]>([]);
   const [generalPhysicalExams, setGeneralPhysicalExams] = useState<EntityView<GeneralPhysicalExamState>[]>([]);
   const loadGenRef = useRef(0);
   const detailTitleRef = useRef<HTMLHeadingElement | null>(null);
@@ -194,18 +197,22 @@ export default function ClinicalHistoryPanel({
   useEffect(() => {
     if (!canReadChartSection(permissions, "encounters")) {
       setEncounterDiagnoses([]);
+      setEncounterAddenda([]);
       setGeneralPhysicalExams([]);
       return;
     }
     let cancelled = false;
     setEncounterDiagnoses([]);
+    setEncounterAddenda([]);
     setGeneralPhysicalExams([]);
     void Promise.all([
       listEncounterDiagnoses(patientId, null, true).catch(() => []),
+      listEncounterAddenda(patientId, null, true).catch(() => []),
       listGeneralPhysicalExams(patientId, true).catch(() => []),
-    ]).then(([dxRows, examRows]) => {
+    ]).then(([dxRows, addRows, examRows]) => {
       if (cancelled) return;
       setEncounterDiagnoses(dxRows as EntityView<EncounterDiagnosisState>[]);
+      setEncounterAddenda(addRows as EntityView<EncounterAddendumState>[]);
       setGeneralPhysicalExams(examRows as EntityView<GeneralPhysicalExamState>[]);
     });
     return () => {
@@ -235,6 +242,7 @@ export default function ClinicalHistoryPanel({
       specialtyTemplateVersions,
       clinicalProfile,
       encounterDiagnoses,
+      encounterAddenda,
       generalPhysicalExams,
     }),
     [
@@ -254,6 +262,7 @@ export default function ClinicalHistoryPanel({
       specialtyTemplateVersions,
       clinicalProfile,
       encounterDiagnoses,
+      encounterAddenda,
       generalPhysicalExams,
     ],
   );

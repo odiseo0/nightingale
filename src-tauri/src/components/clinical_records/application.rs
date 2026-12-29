@@ -187,6 +187,39 @@ impl ClinicalRecords<'_> {
             .collect())
     }
 
+    pub(crate) fn list_for_owner_export(
+        &self,
+        section: Section,
+        patient_id: &str,
+    ) -> Result<Vec<EntityView>> {
+        if self.access.status != AccessStatus::Active || self.access.role != AccessRole::Owner {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "solo el propietario de la cuenta puede exportar el expediente clínico completo",
+            ));
+        }
+        let ids = super::adapters::outbound::list_ids(
+            self.connection,
+            &self.access.context,
+            section.table(),
+            entity_type(section),
+            patient_id,
+        )?;
+        ids.into_iter()
+            .map(|id| read_entity(self.connection, &self.access.context, section, &id))
+            .collect()
+    }
+
+    pub(crate) fn read_for_owner_export(&self, section: Section, id: &str) -> Result<EntityView> {
+        if self.access.status != AccessStatus::Active || self.access.role != AccessRole::Owner {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "solo el propietario de la cuenta puede exportar el expediente clínico completo",
+            ));
+        }
+        read_entity(self.connection, &self.access.context, section, id)
+    }
+
     pub(crate) fn is_hidden_confidential(&self, section: Section, view: &EntityView) -> bool {
         matches!(section, Section::Encounters | Section::Notes)
             && self.access.role != AccessRole::Owner

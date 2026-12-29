@@ -3,6 +3,7 @@ pub(crate) mod appointments;
 pub(crate) mod billing;
 pub(crate) mod clinical_documents;
 pub(crate) mod clinical_records;
+pub(crate) mod exports_tests;
 pub(crate) mod identity;
 pub(crate) mod inventory;
 pub(crate) mod patients;

@@ -96,6 +96,10 @@
     "allow-clinical-create-encounter",
     "allow-clinical-update-encounter",
     "allow-clinical-invalidate-encounter",
+    "allow-clinical-close-encounter",
+    "allow-clinical-add-encounter-addendum",
+    "allow-clinical-list-encounter-addenda",
+    "allow-clinical-get-encounter-addendum",
     "allow-clinical-create-note",
     "allow-clinical-update-note",
     "allow-clinical-invalidate-note",
@@ -299,6 +303,7 @@
     "allow-account-revoke-invitation",
     "allow-account-set-membership-status",
     "allow-account-list-devices",
+    "allow-account-list-audit-events",
     "allow-account-revoke-device",
     "allow-account-restore-device",
     "allow-account-check-operation-result",
@@ -407,6 +412,8 @@
     "allow-billing-revoke-grant",
     "allow-billing-list-exchange-rates",
     "allow-billing-register-exchange-rate",
-    "allow-billing-get-metrics"
+    "allow-billing-get-metrics",
+    "allow-exports-patients-csv",
+    "allow-exports-patient-clinical-json"
 ]
 }

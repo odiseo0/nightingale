@@ -439,6 +439,10 @@
     text-align: end;
   }
 
+  .audit-cell-stack {
+    text-align: end;
+  }
+
   :is(.inv-table, .data-table--cards) tbody td[colspan] {
     display: block;
     justify-content: flex-start;

@@ -6,11 +6,14 @@ import {
   CircleNotch,
   Clock,
   Desktop,
+  DownloadSimple,
   FileText,
+  ShieldCheck,
   SlidersHorizontal,
   UsersThree,
   type IconProps,
 } from "@phosphor-icons/react";
+import { getAccountView } from "../../shared/api/account";
 import { getClinicalAccess } from "../../shared/api/clinical";
 import { canReadSection } from "../clinical/presentation";
 
@@ -51,9 +54,18 @@ const CLINICAL_GROUP: SettingsSectionGroup = {
   ],
 };
 
-/** S12 · Configuración con las siete secciones del producto en barra lateral agrupada. */
+const OWNER_GROUP: SettingsSectionGroup = {
+  label: "Control y respaldo",
+  items: [
+    { to: "/configuracion/exportacion", label: "Respaldo y exportación", Icon: DownloadSimple },
+    { to: "/configuracion/auditoria", label: "Auditoría", Icon: ShieldCheck },
+  ],
+};
+
+/** S12 · Configuración con secciones agrupadas según rol y permisos clínicos. */
 export default function SettingsLayout() {
   const [canTemplates, setCanTemplates] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
 
   useEffect(() => {
     getClinicalAccess()
@@ -63,9 +75,18 @@ export default function SettingsLayout() {
         );
       })
       .catch(() => setCanTemplates(false));
+    getAccountView()
+      .then((view) => {
+        setIsOwner(view.viewerRole === "owner");
+      })
+      .catch(() => setIsOwner(false));
   }, []);
 
-  const groups = canTemplates ? [...BASE_GROUPS, CLINICAL_GROUP] : BASE_GROUPS;
+  const groups = [
+    ...BASE_GROUPS,
+    ...(canTemplates ? [CLINICAL_GROUP] : []),
+    ...(isOwner ? [OWNER_GROUP] : []),
+  ];
   const allItems = groups.flatMap((group) => group.items);
 
   return (

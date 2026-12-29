@@ -5,6 +5,7 @@ pub mod clinical_documents;
 pub mod clinical_records;
 pub mod devices;
 pub mod diagnostics;
+pub mod exports;
 pub mod identity;
 pub mod inventory;
 pub mod patients;

@@ -7,6 +7,7 @@ import {
   type ConditionState,
   type DiagnosticReportState,
   type DeclaredMedicationState,
+  type EncounterAddendumState,
   type EncounterDiagnosisState,
   type EncounterState,
   type EntityView,
@@ -85,6 +86,7 @@ export interface HistoryLookupSources {
   specialtyTemplateVersions?: readonly SpecialtyTemplateState[];
   clinicalProfile?: ClinicalProfileState | null;
   encounterDiagnoses?: readonly EntityView<EncounterDiagnosisState>[];
+  encounterAddenda?: readonly EntityView<EncounterAddendumState>[];
   generalPhysicalExams?: readonly EntityView<GeneralPhysicalExamState>[];
 }
 
@@ -377,6 +379,27 @@ export function resolveHistoryEntry(
       hasLocalDetail: true,
       canOpen: Boolean(dx.encounterId && dx.recordStatus === "valid"),
       isConfidential: Boolean(dx.isAdolescentConfidential),
+    };
+  }
+
+  if (kind === "clinical_encounter_addendum") {
+    const addendum = (sources.encounterAddenda ?? [])
+      .map((r) => visibleClinical(r))
+      .find((a) => a?.addendumId === item.entityId);
+    if (!addendum) return { ...base, targetEntityId: "", canOpen: false };
+    const details: HistoryDetailField[] = [];
+    pushDetail(details, "Texto de la adenda", addendum.body);
+    return {
+      ...base,
+      title: "Adenda clínica",
+      preview: excerpt(addendum.body),
+      details,
+      targetSection: "encounters",
+      targetEntityId: addendum.encounterId,
+      openLabel: "Abrir atención",
+      hasLocalDetail: true,
+      canOpen: Boolean(addendum.encounterId),
+      isConfidential: Boolean(addendum.isAdolescentConfidential),
     };
   }
 

@@ -141,6 +141,10 @@ pub fn run() {
             components::clinical_records::adapters::inbound::clinical_create_encounter,
             components::clinical_records::adapters::inbound::clinical_update_encounter,
             components::clinical_records::adapters::inbound::clinical_invalidate_encounter,
+            components::clinical_records::adapters::inbound::clinical_close_encounter,
+            components::clinical_records::adapters::inbound::clinical_add_encounter_addendum,
+            components::clinical_records::adapters::inbound::clinical_list_encounter_addenda,
+            components::clinical_records::adapters::inbound::clinical_get_encounter_addendum,
             components::clinical_records::adapters::inbound::clinical_create_note,
             components::clinical_records::adapters::inbound::clinical_update_note,
             components::clinical_records::adapters::inbound::clinical_invalidate_note,
@@ -344,6 +348,7 @@ pub fn run() {
             components::account::adapters::inbound::account_revoke_invitation,
             components::account::adapters::inbound::account_set_membership_status,
             components::account::adapters::inbound::account_list_devices,
+            components::account::adapters::inbound::account_list_audit_events,
             components::account::adapters::inbound::account_revoke_device,
             components::account::adapters::inbound::account_restore_device,
             components::account::adapters::inbound::account_check_operation_result,
@@ -441,6 +446,8 @@ pub fn run() {
             components::billing::adapters::inbound::billing_list_exchange_rates,
             components::billing::adapters::inbound::billing_register_exchange_rate,
             components::billing::adapters::inbound::billing_get_metrics,
+            components::exports::adapters::inbound::exports_patients_csv,
+            components::exports::adapters::inbound::exports_patient_clinical_json,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

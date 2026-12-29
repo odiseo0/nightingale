@@ -188,7 +188,7 @@ fn migration_0039_defaults_existing_rows_to_not_arrived_and_preserves_local_inte
     let version: i64 = c
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 39);
+    assert_eq!(version, 40);
 
     let (arrival_status, arrived_at, started_at, out_at): (String, Option<String>, Option<String>, Option<String>) = c
         .query_row(

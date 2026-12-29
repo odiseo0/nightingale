@@ -773,6 +773,7 @@ impl ClinicalRecords<'_> {
             return Err(too_large());
         }
         let attachment_id = ids.new_id().to_string();
+        let now = super::domain::now_rfc3339(clock);
 
         self.mutate(
             Mutation {
@@ -801,7 +802,11 @@ impl ClinicalRecords<'_> {
                     "contentType": input.content_type,
                     "byteSize": input.byte_size,
                     "sha256": input.sha256,
+                    "uploadedAt": now,
                     "recordStatus": "valid",
+                    "correctionReason": Value::Null,
+                    "createdAt": now,
+                    "updatedAt": now,
                     "version": 1,
                 }),
             },

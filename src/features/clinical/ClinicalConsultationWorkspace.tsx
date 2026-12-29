@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CalendarPlus, CircleNotch, FloppyDisk, Lock } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
@@ -6,6 +6,8 @@ import { PatientRecordHeader } from "../patients/PatientRecordHeader";
 import { ClinicalSafetyStrip } from "./ClinicalSafetyStrip";
 import ConsultationDocumentsPanel from "./ConsultationDocumentsPanel";
 import ConsultationSoapCard, { ProgressiveDisclosure } from "./ConsultationSoapCard";
+import EncounterAddendaPanel from "./EncounterAddendaPanel";
+import { EncounterClosureModal } from "./EncounterClosureModal";
 import EncounterDiagnosesBlock from "./EncounterDiagnosesBlock";
 import GeneralConsultationVitalsBlock from "./GeneralConsultationVitalsBlock";
 import GeneralPhysicalExamBlock from "./GeneralPhysicalExamBlock";
@@ -34,6 +36,8 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
   const bypassBlockerOnceRef = useRef(false);
   const promotedEncounterIdRef = useRef<string | null>(null);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
+  const [closureOpen, setClosureOpen] = useState(false);
+  const [closureError, setClosureError] = useState<string | null>(null);
 
   const c = useGeneralConsultation({
     patientId,
@@ -66,6 +70,11 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
     }
     return c.dirtyRef.current && !c.savedExitRef.current;
   });
+
+  useEffect(() => {
+    setClosureOpen(false);
+    setClosureError(null);
+  }, [patientId, routeEncounterId]);
 
   useEffect(() => {
     if (!(c.dirty || c.docsDirty) || c.savedExitRef.current) return;
@@ -123,6 +132,9 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
           <button type="button" className="consultation-workspace__anchor" onClick={() => scrollToAnchor("consulta-diagnosticos")}>Diagnósticos</button>
           {(c.docPermissions?.clinicalDocumentsRead === "granted" || c.docPermissions?.clinicalDocumentsDraft === "granted") && (
             <button type="button" className="consultation-workspace__anchor" onClick={() => scrollToAnchor("consulta-documentos")}>Documentos</button>
+          )}
+          {c.isEncounterClosed && c.encStateView && !c.isEncounterInvalidated && (
+            <button type="button" className="consultation-workspace__anchor" onClick={() => scrollToAnchor("consulta-adendas")}>Adendas</button>
           )}
           <button type="button" className="consultation-workspace__anchor" onClick={() => scrollToAnchor("consulta-seguimiento")}>Seguimiento</button>
         </nav>
@@ -226,6 +238,26 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
             onChanged={(encId) => c.loadWorkspace({ preserveForm: true, encounterIdOverride: encId ?? c.activeEncounterIdRef.current ?? undefined })}
           />
 
+          {c.isEncounterClosed && c.encStateView && !c.isEncounterInvalidated && (
+            <EncounterAddendaPanel
+              key={c.encStateView.encounterId}
+              encounter={c.encStateView}
+              addenda={c.addenda}
+              zone={c.zone}
+              canWriteEncounters={Boolean(c.permissions && c.permissions.encounters === "read_write")}
+              isOwner={c.viewerRole === "owner"}
+              professional={c.professional}
+              sectionId="consulta-adendas"
+              headingLevel="h2"
+              onChanged={() =>
+                c.loadWorkspace({
+                  preserveForm: true,
+                  encounterIdOverride: c.encStateView?.encounterId ?? undefined,
+                })
+              }
+            />
+          )}
+
           <section id="consulta-seguimiento" className="consultation-card" aria-labelledby={`${baseId}-followup-title`}>
             <div className="consultation-card__header">
               <h2 id={`${baseId}-followup-title`} className="consultation-card__title">
@@ -244,11 +276,15 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
           </section>
 
           <footer className="consultation-footer-bar">
-            <div>
+            <div id={`${baseId}-footer-status`}>
               {c.saveError ? (
                 <span className="field-error" role="alert">{c.saveError}</span>
               ) : c.dirty || c.docsDirty ? (
-                <span className="small muted">Tienes cambios sin guardar en esta consulta.</span>
+                <span className="small muted">
+                  {c.canCloseEncounter
+                    ? "Guarda los cambios pendientes antes de cerrar la consulta."
+                    : "Tienes cambios sin guardar en esta consulta."}
+                </span>
               ) : (
                 <span className="small muted">Sin cambios pendientes.</span>
               )}
@@ -264,6 +300,21 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
                   Finalizar y avisar a recepción
                 </button>
               )}
+              {c.canCloseEncounter && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={c.saving || c.dirty || c.docsDirty}
+                  aria-describedby={c.dirty || c.docsDirty ? `${baseId}-footer-status` : undefined}
+                  onClick={() => {
+                    setClosureError(null);
+                    setClosureOpen(true);
+                  }}
+                >
+                  <Lock size={16} aria-hidden="true" />
+                  Cerrar consulta
+                </button>
+              )}
               <button type="button" className="btn btn--primary" disabled={!c.canWriteEncounters || c.saving} onClick={() => void c.saveConsultationCore()}>
                 <FloppyDisk size={16} aria-hidden="true" />
                 {c.saving ? "Guardando…" : "Guardar consulta"}
@@ -272,6 +323,22 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
           </footer>
         </div>
       </div>
+
+      <EncounterClosureModal
+        open={closureOpen}
+        busy={c.saving}
+        error={closureError}
+        onClose={() => setClosureOpen(false)}
+        onConfirm={async () => {
+          const result = await c.closeActiveEncounter();
+          if (result.ok) {
+            setClosureOpen(false);
+            setClosureError(null);
+          } else if (result.error) {
+            setClosureError(result.error);
+          }
+        }}
+      />
 
       <Modal open={blocker.state === "blocked"} title="Cambios sin guardar" onClose={() => blocker.reset?.()} initialFocusRef={keepEditingRef} alert>
         <p className="muted">Si sales ahora, los cambios no guardados de esta consulta se perderán.</p>

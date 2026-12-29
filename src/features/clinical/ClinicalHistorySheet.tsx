@@ -12,6 +12,7 @@ import type {
   DentalPeriodontalChartState,
   DentalSessionNoteState,
   DiagnosticReportState,
+  EncounterAddendumState,
   EncounterDiagnosisState,
   EncounterState,
   EntityView,
@@ -38,20 +39,17 @@ import {
   ClinicalHistoryDentalAnnex,
   ClinicalHistoryPediatricAnnex,
 } from "./ClinicalHistoryAnnexes";
+import { ClinicalHistoryEncounterBlock } from "./ClinicalHistoryEncounterBlock";
 import {
   CARE_PLAN_STATUS_LABELS,
   MEDICATION_REVIEW_LABELS,
-  parseEncounterIndications,
 } from "./care-helpers";
-import {
-  GENERAL_EXAM_STATUS_LABELS,
-  GENERAL_EXAM_SYSTEMS,
-} from "./consultation-helpers";
 import {
   buildPediatricGrowthRows,
   filterPrintableAdolescentAssessments,
   filterPrintableAllergies,
   filterPrintableConditions,
+  filterPrintableEncounterAddenda,
   filterPrintableEncounterDiagnoses,
   filterPrintableEncounters,
   filterPrintableNotes,
@@ -76,12 +74,6 @@ import {
 } from "./record-helpers";
 import { ANTECEDENT_CATEGORY_LABELS } from "./visit-helpers";
 import { REPORT_KIND_LABELS, REPORT_STATUS_LABELS } from "./report-helpers";
-
-const ENCOUNTER_KIND_LABELS: Record<string, string> = {
-  well_child: "Control Niño Sano",
-  morbidity: "Morbilidad",
-  general: "Atención general",
-};
 
 export interface ClinicalHistorySheetProps {
   mode: HistoryPrintSpecialtyMode;
@@ -112,6 +104,7 @@ export interface ClinicalHistorySheetProps {
   encounters: EntityView<EncounterState>[];
   notes: EntityView<NoteState>[];
   encounterDiagnoses?: EntityView<EncounterDiagnosisState>[];
+  encounterAddenda?: EntityView<EncounterAddendumState>[];
   generalPhysicalExams?: EntityView<GeneralPhysicalExamState>[];
   dentalFindings: EntityView<DentalFindingState>[];
   physicalExams: EntityView<PediatricPhysicalExamState>[];
@@ -226,6 +219,18 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
   const generalExamByEncounter = new Map<string, GeneralPhysicalExamState>();
   for (const ex of printableGeneralExams) {
     if (ex.encounterId) generalExamByEncounter.set(ex.encounterId, ex);
+  }
+  const printableEncounterAddenda = canReadEncounters
+    ? filterPrintableEncounterAddenda(props.encounterAddenda ?? [], {
+        isOwner,
+        includeConfidential,
+      })
+    : [];
+  const addendaByEncounter = new Map<string, EncounterAddendumState[]>();
+  for (const add of printableEncounterAddenda) {
+    const bucket = addendaByEncounter.get(add.encounterId) ?? [];
+    bucket.push(add);
+    addendaByEncounter.set(add.encounterId, bucket);
   }
   const prof = props.professional ?? null;
   const profCredentialsLine = [
@@ -760,145 +765,16 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
             {sectionNum()}. Evolución clínica: Atenciones y notas
           </h3>
           {canReadEncounters && (
-            <div className="ch-subsection">
-              <h4>
-                Atenciones ({displayedEncounters.length}
-                {encounterLimit !== null && allPrintableEncounters.length > displayedEncounters.length
-                  ? ` de ${allPrintableEncounters.length}`
-                  : ""}
-                )
-              </h4>
-              {displayedEncounters.length === 0 ? (
-                <p className="ch-empty">Sin atenciones registradas.</p>
-              ) : (
-                <div className="ch-encounter-list">
-                  {displayedEncounters.map((enc) => (
-                    <div key={enc.encounterId} className="ch-encounter-card">
-                      <div className="ch-encounter-head">
-                        <strong className="tabular">
-                          {formatSheetDateTime(enc.occurredAt, zone)}
-                        </strong>
-                        <span>
-                          {ENCOUNTER_KIND_LABELS[enc.encounterKind ?? "general"] ?? "Atención"}
-                        </span>
-                      </div>
-                      {enc.reason && (
-                        <p>
-                          <strong>Motivo:</strong> {enc.reason}
-                        </p>
-                      )}
-                      {enc.historyPresentIllness && (
-                        <p>
-                          <strong>Enfermedad actual:</strong> {enc.historyPresentIllness}
-                        </p>
-                      )}
-                      {enc.findings && (
-                        <p>
-                          <strong>Hallazgos:</strong> {enc.findings}
-                        </p>
-                      )}
-                      {enc.assessment && (
-                        <p>
-                          <strong>Valoración:</strong> {enc.assessment}
-                        </p>
-                      )}
-                      {enc.indications && (() => {
-                        const parsedInd = parseEncounterIndications(enc.indications);
-                        return (
-                          <>
-                            {parsedInd.generalIndications && (
-                              <p>
-                                <strong>Indicaciones:</strong> {parsedInd.generalIndications}
-                              </p>
-                            )}
-                            {parsedInd.medicationInstructions.length > 0 && (
-                              <p>
-                                <strong>Indicaciones de medicación:</strong>{" "}
-                                {parsedInd.medicationInstructions
-                                  .map((m) => `${m.name}: ${m.instructions}`)
-                                  .join(" · ")}
-                              </p>
-                            )}
-                          </>
-                        );
-                      })()}
-                      {enc.informantContactId && (
-                        <p>
-                          <strong>Informante:</strong> Contacto registrado
-                        </p>
-                      )}
-                      {(enc.iceIdeas || enc.iceConcerns || enc.iceExpectations) && (
-                        <p>
-                          <strong>ICE:</strong>{" "}
-                          {[
-                            enc.iceIdeas ? `Ideas: ${enc.iceIdeas}` : null,
-                            enc.iceConcerns ? `Preocupaciones: ${enc.iceConcerns}` : null,
-                            enc.iceExpectations ? `Expectativas: ${enc.iceExpectations}` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      )}
-                      {enc.whyNowNote && (
-                        <p>
-                          <strong>¿Por qué hoy?:</strong> {enc.whyNowNote}
-                        </p>
-                      )}
-                      {enc.socratesSummary && (
-                        <p>
-                          <strong>SOCRATES:</strong> {enc.socratesSummary}
-                        </p>
-                      )}
-                      {(() => {
-                        const dxList = diagnosesByEncounter.get(enc.encounterId) ?? [];
-                        if (dxList.length === 0) return null;
-                        return (
-                          <p>
-                            <strong>Diagnósticos:</strong>{" "}
-                            {dxList.map((dx, idx) => {
-                              const rolePart = dx.diagnosisRole === "primary" ? " (Principal)" : "";
-                              return (
-                                <span key={dx.diagnosisId}>
-                                  {idx > 0 ? "; " : ""}
-                                  {dx.icd10Code ? (
-                                    <>
-                                      <span className="tabular">{dx.icd10Code}</span> —{" "}
-                                    </>
-                                  ) : null}
-                                  {dx.label}
-                                  {rolePart}
-                                </span>
-                              );
-                            })}
-                          </p>
-                        );
-                      })()}
-                      {(() => {
-                        const ex = generalExamByEncounter.get(enc.encounterId);
-                        if (!ex) return null;
-                        const evaluated = GENERAL_EXAM_SYSTEMS.filter(
-                          (sys) => ex[sys.statusField] !== "not_examined",
-                        );
-                        const parts = [
-                          ...evaluated.map((sys) => {
-                            const statusLabel = GENERAL_EXAM_STATUS_LABELS[ex[sys.statusField]];
-                            const note = ex[sys.noteField];
-                            return `${sys.label}: ${statusLabel}${note ? ` (${note})` : ""}`;
-                          }),
-                          ex.summaryNotes ? `Resumen: ${ex.summaryNotes}` : null,
-                        ].filter(Boolean);
-                        if (parts.length === 0) return null;
-                        return (
-                          <p>
-                            <strong>Examen físico adulto:</strong> {parts.join(" · ")}
-                          </p>
-                        );
-                      })()}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <ClinicalHistoryEncounterBlock
+              encounters={displayedEncounters}
+              encounterLimit={encounterLimit}
+              totalEncounterCount={allPrintableEncounters.length}
+              diagnosesByEncounter={diagnosesByEncounter}
+              generalExamByEncounter={generalExamByEncounter}
+              addendaByEncounter={addendaByEncounter}
+              professional={prof}
+              formatDateTime={(instant) => formatSheetDateTime(instant, zone)}
+            />
           )}
 
           {canReadNotes && (

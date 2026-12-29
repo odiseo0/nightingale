@@ -64,6 +64,7 @@ export function ClinicalEncounterModal({
 }: EncounterModalProps) {
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
+  const isClosedEncounter = current?.clinicalLockStatus === "closed";
   const editingEncounterId = current?.encounterId ?? null;
   const occurredLabelId = useId();
   const endedLabelId = useId();
@@ -262,7 +263,7 @@ export function ClinicalEncounterModal({
 
   function requestEncounterClose() {
     if (saving) return;
-    if (encounterDirty && !confirmDiscard) {
+    if (!isClosedEncounter && encounterDirty && !confirmDiscard) {
       setConfirmDiscard(true);
       return;
     }
@@ -272,7 +273,7 @@ export function ClinicalEncounterModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (busyRef.current) return;
+    if (busyRef.current || isClosedEncounter) return;
     setError(null);
 
     const origOccurredLocal = current ? toLocalDateTimeInput(current.occurredAt, zone) : "";
@@ -459,6 +460,13 @@ export function ClinicalEncounterModal({
       initialFocusRef={reasonInputRef}
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
+        {isClosedEncounter && (
+          <p className="notice small" role="status">
+            <span>
+              Esta atención está cerrada formalmente y no admite cambios en el texto original. Para aclaratorias posteriores, registra una adenda desde la ficha de la atención.
+            </span>
+          </p>
+        )}
         {activeAllergies.length > 0 && (
           <div className="clinical-modal-safety" role="status">
             <ShieldWarning size={16} aria-hidden="true" />
@@ -468,6 +476,7 @@ export function ClinicalEncounterModal({
           </div>
         )}
 
+        <fieldset disabled={isClosedEncounter} className="consultation-fieldset">
         <fieldset className="clinical-editor-group">
           <legend>Datos de la atención</legend>
           <div className={!isEditing ? "field-pair" : undefined}>
@@ -688,10 +697,11 @@ export function ClinicalEncounterModal({
               value={correctionReason}
               onChange={(e) => setCorrectionReason(e.target.value)}
               placeholder="Ej. Precisión del dato clínico"
-              required
+              required={!isClosedEncounter}
             />
           </label>
         )}
+        </fieldset>
 
         <p className="small muted">
           Guardar confirma persistencia local, no aceptación remota.
@@ -728,9 +738,9 @@ export function ClinicalEncounterModal({
             disabled={saving}
             onClick={() => (confirmDiscard ? setConfirmDiscard(false) : requestEncounterClose())}
           >
-            {confirmDiscard ? "Seguir editando" : "Cancelar"}
+            {confirmDiscard ? "Seguir editando" : isClosedEncounter ? "Cerrar" : "Cancelar"}
           </button>
-          <button type="submit" className="btn btn--primary" disabled={saving}>
+          <button type="submit" className="btn btn--primary" disabled={saving || isClosedEncounter}>
             {saving ? "Guardando…" : isEditing ? "Guardar corrección" : "Guardar atención"}
           </button>
         </div>

@@ -364,6 +364,10 @@ pub struct Condition {
     #[serde(default)]
     pub icd10_display: Option<String>,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -384,6 +388,10 @@ pub struct Allergy {
     pub onset_date: Option<ClinicalDate>,
     pub last_occurrence_date: Option<ClinicalDate>,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -531,6 +539,10 @@ pub struct Encounter {
     pub closed_by_user_id: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -546,6 +558,10 @@ pub struct Note {
     pub is_adolescent_confidential: bool,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -576,6 +592,10 @@ pub struct Antecedent {
     pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -599,6 +619,10 @@ pub struct Measurement {
     pub age_years: Option<u32>,
     pub age_as_of: String,
     pub patient_version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -643,6 +667,10 @@ pub struct Immunization {
     pub captured_at_local: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
     pub version: i64,
 }
 
@@ -650,4 +678,9 @@ pub fn validate_instant(value: &str) -> Result<()> {
     chrono::DateTime::parse_from_rfc3339(value)
         .map(|_| ())
         .map_err(|_| ClinicalError::validation())
+}
+
+pub(crate) fn now_rfc3339(clock: &impl crate::shared_kernel::Clock) -> String {
+    chrono::DateTime::<chrono::Utc>::from(clock.now())
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }

@@ -1,4 +1,5 @@
 use super::super::domain::*;
+use super::super::encounter_addendum::EncounterAddendum;
 use super::super::encounter_diagnosis::EncounterDiagnosis;
 use super::super::general_physical_exam::GeneralPhysicalExam;
 use super::super::pediatric_adolescent::PediatricAdolescentAssessment;
@@ -114,6 +115,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 icd10_code: value.icd10_code.clone(),
                 icd10_display: value.icd10_display.clone(),
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             Ok(Some((
@@ -175,6 +178,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 onset_date: date(value.onset_date.clone())?,
                 last_occurrence_date: date(value.last_occurrence_date.clone())?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             Ok(Some((
@@ -221,6 +226,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 closed_by_user_id: value.closed_by_user_id.as_ref().map(id),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             Ok(Some((
@@ -241,6 +248,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 is_adolescent_confidential: value.is_adolescent_confidential,
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             Ok(Some((
@@ -270,6 +279,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 age_years: age(value.age_years)?,
                 age_as_of: value.age_as_of.clone(),
                 patient_version: value.patient_version,
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             Ok(Some((
@@ -310,6 +321,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 captured_at_local: value.captured_at_local.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             Ok(Some((
@@ -337,6 +350,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 captured_at_local: value.captured_at_local.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             Ok(Some((
@@ -542,6 +557,8 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 executive_function_notes: value.executive_function_notes.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             patient_row(
@@ -572,6 +589,8 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 follow_up_note: value.follow_up_note.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             patient_row(
@@ -617,6 +636,8 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 summary_notes: value.summary_notes.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             patient_row(
@@ -650,6 +671,27 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 state.diagnosis_id.clone(),
                 state.patient_id.clone(),
                 vec![],
+                json(&state)?,
+                value.version,
+            )?
+        }
+        remote::RemoteState::ClinicalEncounterAddendum(value) => {
+            let state = EncounterAddendum {
+                addendum_id: id(&value.addendum_id),
+                patient_id: id(&value.patient_id),
+                encounter_id: id(&value.encounter_id),
+                body: value.body.clone(),
+                author_user_id: id(&value.author_user_id),
+                captured_at_local: value.captured_at_local.clone(),
+                is_adolescent_confidential: value.is_adolescent_confidential,
+                created_at: value.created_at.clone(),
+                version: value.version,
+            };
+            patient_row(
+                "clinical_encounter_addendum",
+                state.addendum_id.clone(),
+                state.patient_id.clone(),
+                vec![("encounter_id", state.encounter_id.clone())],
                 json(&state)?,
                 value.version,
             )?
@@ -719,6 +761,8 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 summary_notes: value.summary_notes.clone(),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
+                created_at: Some(value.created_at.clone()),
+                updated_at: Some(value.updated_at.clone()),
                 version: value.version,
             };
             patient_row(
@@ -784,6 +828,7 @@ impl RemoteProjector for ClinicalProjector {
             "clinical_pediatric_physical_exam_view",
             "clinical_general_physical_exam_view",
             "clinical_encounter_diagnosis_view",
+            "clinical_encounter_addendum_view",
             "clinical_pediatric_adolescent_view",
         ] {
             tx.execute(
@@ -880,7 +925,9 @@ impl RemoteProjector for ClinicalProjector {
 
                     if matches!(
                         entity_type_string,
-                        "pediatric_adolescent_assessment" | "encounter_diagnosis"
+                        "pediatric_adolescent_assessment"
+                            | "encounter_diagnosis"
+                            | "clinical_encounter_addendum"
                     ) && let StageThreeIdentity::PatientOwned { entity_id, .. } = identity
                     {
                         purge_clinical_local_entity(tx, scope, entity_type_string, entity_id)

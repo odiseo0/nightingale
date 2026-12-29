@@ -49,6 +49,7 @@ interface ClinicalEditorActionsProps {
   sectionKey: ClinicalSectionKey;
   isEditing: boolean;
   dirty: boolean;
+  readOnly?: boolean;
   status: "idle" | "saving" | "saved" | "error";
   busyRef: MutableRefObject<boolean>;
   linkedAppointmentId: string;
@@ -63,6 +64,7 @@ export function ClinicalEditorActions({
   sectionKey,
   isEditing,
   dirty,
+  readOnly = false,
   status,
   busyRef,
   linkedAppointmentId,
@@ -130,7 +132,7 @@ export function ClinicalEditorActions({
       <button
         type="submit"
         className="btn btn--primary"
-        disabled={status === "saving"}
+        disabled={status === "saving" || readOnly}
       >
         {submitLabel}
       </button>

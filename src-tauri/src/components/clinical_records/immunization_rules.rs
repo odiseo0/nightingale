@@ -1516,6 +1516,8 @@ mod tests {
             captured_at_local: Some("2026-06-01T10:00:00Z".into()),
             record_status: RecordStatus::Valid,
             correction_reason: None,
+            created_at: None,
+            updated_at: None,
             version: 1,
         }
     }

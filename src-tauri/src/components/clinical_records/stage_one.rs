@@ -493,6 +493,7 @@ impl ClinicalRecords<'_> {
                 input.icd10_display.as_deref(),
             )?;
         let id = ids.new_id().to_string();
+        let now = now_rfc3339(clock);
         let condition = Condition {
             condition_id: id.clone(),
             patient_id: input.patient_id,
@@ -505,6 +506,8 @@ impl ClinicalRecords<'_> {
             icd10_code,
             icd10_display,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
         let payload = condition_payload(&condition)?;
@@ -574,6 +577,7 @@ impl ClinicalRecords<'_> {
         )?;
         condition.icd10_code = norm_code;
         condition.icd10_display = norm_display;
+        condition.updated_at = Some(now_rfc3339(clock));
         condition.version = next_version(condition.version, &Some(base.clone()))?;
 
         self.mutate(
@@ -607,6 +611,7 @@ impl ClinicalRecords<'_> {
         validate_present_text(reason.as_deref())?;
         condition.verification_status = ConditionVerificationStatus::EnteredInError;
         condition.correction_reason = reason.clone();
+        condition.updated_at = Some(now_rfc3339(clock));
         condition.version = next_version(condition.version, &Some(base.clone()))?;
 
         self.mutate(
@@ -636,6 +641,7 @@ impl ClinicalRecords<'_> {
         validate_present_text(Some(&input.substance))?;
         validate_present_text(input.reaction_description.as_deref())?;
         let id = ids.new_id().to_string();
+        let now = now_rfc3339(clock);
         let allergy = Allergy {
             allergy_id: id.clone(),
             patient_id: input.patient_id,
@@ -649,6 +655,8 @@ impl ClinicalRecords<'_> {
             onset_date: input.onset_date,
             last_occurrence_date: input.last_occurrence_date,
             correction_reason: None,
+            created_at: Some(now.clone()),
+            updated_at: Some(now),
             version: 1,
         };
         let payload = allergy_payload(&allergy)?;
@@ -713,6 +721,7 @@ impl ClinicalRecords<'_> {
         allergy = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
         validate_present_text(Some(&allergy.substance))?;
         validate_present_text(allergy.reaction_description.as_deref())?;
+        allergy.updated_at = Some(now_rfc3339(clock));
         allergy.version = next_version(allergy.version, &Some(base.clone()))?;
 
         self.mutate(
@@ -746,6 +755,7 @@ impl ClinicalRecords<'_> {
         validate_present_text(reason.as_deref())?;
         allergy.verification_status = AllergyVerificationStatus::EnteredInError;
         allergy.correction_reason = reason.clone();
+        allergy.updated_at = Some(now_rfc3339(clock));
         allergy.version = next_version(allergy.version, &Some(base.clone()))?;
 
         self.mutate(

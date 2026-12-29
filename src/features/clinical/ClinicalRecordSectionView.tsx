@@ -1,3 +1,4 @@
+import type { ProfessionalProfileView } from "../../shared/api/account";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import * as api from "../../shared/api/clinical";
 import type { ClinicalDocumentView, DocumentType } from "../../shared/api/clinical-documents";
@@ -32,6 +33,7 @@ interface ClinicalRecordSectionViewProps {
   zone: string;
   locationCountry?: string | null;
   role: string;
+  professional?: ProfessionalProfileView | null;
   permissions: api.ClinicalPermissions;
   clinicalDocumentPermissions: api.ClinicalDocumentPermissions | null;
   clinicalProfile: api.ClinicalProfileState | null;
@@ -90,6 +92,7 @@ export function ClinicalRecordSectionView({
   zone,
   locationCountry = null,
   role,
+  professional = null,
   permissions,
   clinicalDocumentPermissions,
   clinicalProfile,
@@ -252,6 +255,8 @@ export function ClinicalRecordSectionView({
         patientId={patientId}
         zone={zone}
         writable={canWriteChartSection(permissions, activeSection)}
+        isOwner={role === "owner"}
+        professional={professional}
         permissions={permissions}
         encounters={encounters}
         notes={notes}

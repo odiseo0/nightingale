@@ -627,3 +627,136 @@ fn update_account_specialty_modules_refreshes_access_and_submits_payload() {
         );
     });
 }
+
+#[test]
+fn list_audit_events_validates_filters_parses_mixed_object_keys_and_enforces_owner() {
+    use crate::components::account::application::AuditEventsQuery;
+
+    let bad_range = AuditEventsQuery {
+        page: 1,
+        shows: 50,
+        from: Some("2026-12-29T12:00:00Z".into()),
+        until: Some("2026-12-29T12:00:00Z".into()),
+        action: None,
+        object_type: None,
+        object_id: None,
+    };
+    assert_eq!(bad_range.validate().unwrap_err().code, "VALIDATION_ERROR");
+
+    let bad_object_id = AuditEventsQuery {
+        page: 1,
+        shows: 50,
+        from: None,
+        until: None,
+        action: None,
+        object_type: None,
+        object_id: Some("not-a-uuidv7".into()),
+    };
+    assert_eq!(
+        bad_object_id.validate().unwrap_err().code,
+        "VALIDATION_ERROR"
+    );
+
+    let blank_action = AuditEventsQuery {
+        page: 1,
+        shows: 50,
+        from: None,
+        until: None,
+        action: Some("   ".into()),
+        object_type: None,
+        object_id: None,
+    };
+    assert_eq!(
+        blank_action.validate().unwrap_err().code,
+        "VALIDATION_ERROR"
+    );
+
+    let mut assistant = access();
+    assistant.role = AccessRole::Assistant;
+    assert_eq!(
+        application::require_owner_read(&assistant)
+            .unwrap_err()
+            .code,
+        "PERMISSION_DENIED"
+    );
+
+    tauri::async_runtime::block_on(async {
+        let server = TestApi::new(1, |request| {
+            assert!(request.starts_with(&format!("GET /v1/accounts/{ACCOUNT}/audit-events?")));
+            assert!(request.contains("page=2"));
+            assert!(request.contains("shows=25"));
+            assert!(request.contains("action=ClosePatientEncounter"));
+            assert!(request.contains("objectType=clinical_encounter"));
+            assert!(request.contains("objectId=019a1234-0000-7000-8000-000000000055"));
+            assert!(request.contains("from=2026-12-20T04%3A00%3A00Z"));
+            assert!(request.contains("until=2026-12-21T04%3A00%3A00Z"));
+            (
+                200,
+                json!({
+                    "items": [
+                        {
+                            "id": "019a1234-0000-7000-8000-000000000070",
+                            "accountId": ACCOUNT,
+                            "actorKind": "staff",
+                            "actorUserId": USER,
+                            "actorDeviceId": DEVICE,
+                            "operatorRef": null,
+                            "action": "ClosePatientEncounter",
+                            "objectType": "clinical_encounter",
+                            "objectKey": "019a1234-0000-7000-8000-000000000055",
+                            "outcome": "accepted",
+                            "operationId": "019a1234-0000-7000-8000-000000000071",
+                            "correlationId": CORRELATION,
+                            "occurredAt": "2026-12-20T15:30:00Z"
+                        },
+                        {
+                            "id": "019a1234-0000-7000-8000-000000000072",
+                            "accountId": ACCOUNT,
+                            "actorKind": "operator",
+                            "actorUserId": null,
+                            "actorDeviceId": null,
+                            "operatorRef": "ops-1",
+                            "action": "ExportPatientsCsv",
+                            "objectType": "account",
+                            "objectKey": { "accountId": ACCOUNT },
+                            "outcome": "conflict",
+                            "operationId": null,
+                            "correlationId": CORRELATION,
+                            "occurredAt": "2026-12-20T16:00:00Z"
+                        }
+                    ],
+                    "total": 27
+                }),
+            )
+        });
+        let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+        let token = Secret::new("synthetic-secret".into()).unwrap();
+        let acc = access();
+        let remote = OnlineAccount {
+            http: &http,
+            token: &token,
+            scope: &acc.context,
+        };
+        let query = AuditEventsQuery {
+            page: 2,
+            shows: 25,
+            from: Some("2026-12-20T04:00:00Z".into()),
+            until: Some("2026-12-21T04:00:00Z".into()),
+            action: Some("ClosePatientEncounter".into()),
+            object_type: Some("clinical_encounter".into()),
+            object_id: Some("019a1234-0000-7000-8000-000000000055".into()),
+        };
+        let page = remote.list_audit_events(&query).await.unwrap();
+        assert_eq!(page.total, 27);
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(
+            page.items[0].object_key,
+            json!("019a1234-0000-7000-8000-000000000055")
+        );
+        assert_eq!(page.items[1].actor_kind, "operator");
+        assert_eq!(page.items[1].object_key, json!({ "accountId": ACCOUNT }));
+        assert_eq!(page.items[1].operation_id, None);
+        assert_eq!(page.items[1].outcome, "conflict");
+        server.finish();
+    });
+}

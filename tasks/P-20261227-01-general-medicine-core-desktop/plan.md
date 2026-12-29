@@ -1,6 +1,6 @@
 # P-20261227-01-general-medicine-core-desktop: Medicina General Fluida y Base Clínica Transversal (Desktop)
 
-**Status:** In Progress (Ola 1 `T01`–`T09` + `C01` y Ola 2 `T10`–`T11` + `C02` aprobados; lista para Ola 3 `T12`–`T14`)
+**Status:** Completed (Olas 1–3 y checkpoints `C01`–`C03` aprobados el `2026-12-29`)
 **Created:** 2026-12-27
 **Updated:** 2026-12-29
 **Task list:** [todo.md](todo.md)
@@ -110,13 +110,13 @@ Fase 3 · Ola 3 (requiere API C03 y C02)
 - [x] Relevo Recepción ↔ Consultorio ↔ Cobro validado sin fugas clínicas ni dependencias circulares (aprobado el `2026-12-29`)
 
 ### Phase 3: Ola 3 — Confianza Médico-Legal, Portabilidad y Auditoría
-- [ ] T12: Crear migración SQLite `0040_encounter_closure_addenda.sql` + UX de cierre con fricción segura y adendas
-- [ ] T13: Construir Centro de Exportación Portable (`owner`-only, CSV y JSON por paciente online/offline)
-- [ ] T14: Construir Visor de Auditoría para `owner` y ejecutar compuerta final de etapa
+- [x] T12: Crear migración SQLite `0040_encounter_closure_addenda.sql` + UX de cierre con fricción segura y adendas
+- [x] T13: Construir Centro de Exportación Portable (`owner`-only, CSV y JSON por paciente online/offline)
+- [x] T14: Construir Visor de Auditoría para `owner` y ejecutar compuerta final de etapa
 
 ### C03: Checkpoint Final de Etapa Desktop
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan sin regresiones
-- [ ] Verificación de flujo completo, offline/recuperación y aprobación final del usuario
+- [x] `pnpm build` (exit `0`), `pnpm test:ui` (`288/288`), `cargo test --workspace --locked` (`652 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test) y `cargo clippy --workspace --all-targets --locked` (0 warnings en Ola 3) pasan sin regresiones tras auditoría independiente de dos ejes y remediación Rondas 2 y 3 (ver evidencia en `todo.md`)
+- [x] Verificación de flujo completo, offline/recuperación y aprobación final del usuario (aprobado el `2026-12-29`)
 
 ## Risks and Mitigations
 

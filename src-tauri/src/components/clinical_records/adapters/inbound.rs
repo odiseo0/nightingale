@@ -824,7 +824,7 @@ pub fn clinical_invalidate_pediatric_adolescent_assessment(
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct EncounterDiagnosisListRequest {
+pub struct EncounterChildListRequest {
     pub patient_id: String,
     #[serde(default)]
     pub encounter_id: Option<String>,
@@ -835,7 +835,7 @@ pub struct EncounterDiagnosisListRequest {
 #[tauri::command]
 pub fn clinical_list_encounter_diagnoses(
     connection: State<Mutex<Connection>>,
-    request: EncounterDiagnosisListRequest,
+    request: EncounterChildListRequest,
 ) -> std::result::Result<Vec<EntityView>, ClinicalError> {
     with(&connection, |records| {
         records.list_encounter_diagnoses(
@@ -1017,5 +1017,74 @@ pub fn clinical_invalidate_general_physical_exam(
             &UuidV7Generator,
             &SystemClock,
         )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CloseEncounterRequest {
+    pub entity_id: String,
+    pub base: BaseDto,
+}
+
+#[tauri::command]
+pub fn clinical_close_encounter(
+    connection: State<Mutex<Connection>>,
+    request: CloseEncounterRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.close_encounter(
+            &request.entity_id,
+            request.base.base()?,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_add_encounter_addendum(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let input = parse(request.input)?;
+    with(&connection, |records| {
+        records.add_encounter_addendum(input, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_list_encounter_addenda(
+    connection: State<Mutex<Connection>>,
+    request: EncounterChildListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_encounter_addenda(
+            &request.patient_id,
+            request.encounter_id.as_deref(),
+            request.include_invalidated,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_encounter_addendum(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    with(&connection, |records| {
+        let entity_id = request
+            .entity_id
+            .as_deref()
+            .ok_or_else(ClinicalError::validation)?;
+        let view = records.encounter_addendum_view(entity_id)?;
+        if view.visible().and_then(|s| s["patientId"].as_str()) != Some(request.patient_id.as_str())
+        {
+            return Err(ClinicalError::new(
+                "NOT_FOUND",
+                "la adenda clínica no está disponible",
+            ));
+        }
+        Ok(view)
     })
 }

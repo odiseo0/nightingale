@@ -2,7 +2,7 @@ import type { MutableRefObject } from "react";
 import { Clock, Plus } from "@phosphor-icons/react";
 import type { BookingContext } from "../../shared/api/appointments";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
-import { patientNameOf, statusLabel } from "./presentation";
+import { arrivalBadgeTone, arrivalStatusLabel, patientNameOf, statusLabel } from "./presentation";
 import { formatClockMinute, type DailyTimelineResult } from "./schedule-view";
 
 interface Props {
@@ -108,6 +108,14 @@ export default function DailyTimeline({
                   <span className="badge" data-tone={tone}>
                     {badgeText}
                   </span>
+                  {!needsReview && state.arrivalStatus !== "not_arrived" && (
+                    <span
+                      className="badge"
+                      data-tone={arrivalBadgeTone(state.arrivalStatus)}
+                    >
+                      {arrivalStatusLabel[state.arrivalStatus] ?? state.arrivalStatus}
+                    </span>
+                  )}
                 </span>
               </button>
             </li>

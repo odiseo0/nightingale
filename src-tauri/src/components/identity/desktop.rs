@@ -33,9 +33,10 @@ use crate::{
 use rusqlite::Connection;
 use serde::Serialize;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 const PROFILE: &str = "desktop";
+const SYNC_UPDATED_EVENT: &str = "nightingale:sync-updated";
 
 pub(crate) struct PendingMfa {
     pub(crate) challenge_id: String,
@@ -1155,6 +1156,7 @@ async fn run_cycle(app: &AppHandle, trigger: CycleTrigger) -> Result<CycleReport
             .last_success
             .lock()
             .map_err(|_| locked())? = Some((report.status.context.clone(), time));
+        let _ = app.emit(SYNC_UPDATED_EVENT, ());
     }
 
     Ok(report)
@@ -1240,12 +1242,15 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
                     .ok_or_else(|| NightingaleError::validation("sin cuenta activa"))?;
                 let http = app.state::<DesktopSession>().transport(&config)?;
                 let coord = app.state::<SyncCoordinator>();
+                let app_for_emit = app.clone();
                 SyncEngine {
                     coordinator: &coord,
                     http: &http,
                     database: &c,
                 }
-                .listen_once(&cred, &access.context, &DesktopProjector)
+                .listen_once_with(&cred, &access.context, &DesktopProjector, move || {
+                    let _ = app_for_emit.emit(SYNC_UPDATED_EVENT, ());
+                })
                 .await
             }
             .await;

@@ -100,6 +100,8 @@ pub struct ConfirmAppointmentRequest {
     pub base: EditBaseRequest,
 }
 
+pub type ArrivalAppointmentRequest = ConfirmAppointmentRequest;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RescheduleAppointmentRequest {
@@ -295,6 +297,69 @@ pub fn appointments_complete_appointment(
     request: LifecycleAppointmentRequest,
 ) -> super::super::application::AppResult<LocalMutationResult> {
     complete_appointment(&mut *connection.lock().map_err(|_| locked())?, request)
+}
+
+pub(crate) fn check_in_appointment(
+    connection: &mut Connection,
+    request: ArrivalAppointmentRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    let appointment = appointment_id(&request.appointment_id)?;
+    let base = request.base.try_into()?;
+    run(connection, |repo, access| {
+        repo.check_in_appointment(access, appointment, base, &UuidV7Generator, &SystemClock)
+    })
+}
+
+pub(crate) fn start_appointment_consultation(
+    connection: &mut Connection,
+    request: ArrivalAppointmentRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    let appointment = appointment_id(&request.appointment_id)?;
+    let base = request.base.try_into()?;
+    run(connection, |repo, access| {
+        repo.start_appointment_consultation(
+            access,
+            appointment,
+            base,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+pub(crate) fn check_out_appointment(
+    connection: &mut Connection,
+    request: ArrivalAppointmentRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    let appointment = appointment_id(&request.appointment_id)?;
+    let base = request.base.try_into()?;
+    run(connection, |repo, access| {
+        repo.check_out_appointment(access, appointment, base, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn appointments_check_in_appointment(
+    connection: State<Mutex<Connection>>,
+    request: ArrivalAppointmentRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    check_in_appointment(&mut *connection.lock().map_err(|_| locked())?, request)
+}
+
+#[tauri::command]
+pub fn appointments_start_appointment_consultation(
+    connection: State<Mutex<Connection>>,
+    request: ArrivalAppointmentRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    start_appointment_consultation(&mut *connection.lock().map_err(|_| locked())?, request)
+}
+
+#[tauri::command]
+pub fn appointments_check_out_appointment(
+    connection: State<Mutex<Connection>>,
+    request: ArrivalAppointmentRequest,
+) -> super::super::application::AppResult<LocalMutationResult> {
+    check_out_appointment(&mut *connection.lock().map_err(|_| locked())?, request)
 }
 
 #[tauri::command]

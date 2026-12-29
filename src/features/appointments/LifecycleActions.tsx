@@ -88,6 +88,7 @@ export default function LifecycleActions({
 
   const actions = computeAppointmentActions({
     status: state.status,
+    arrivalStatus: state.arrivalStatus,
     startsAt: state.startsAt,
     noShowGraceMinutes,
     nowMs: Date.now(),

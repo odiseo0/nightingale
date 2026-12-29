@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   CalendarBlank,
   CaretLeft,
@@ -19,7 +19,17 @@ import {
   type BookingContext,
   type EntityRow,
 } from "../../shared/api/appointments";
-import { getAccountView } from "../../shared/api/account";
+import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
+import {
+  getBillingAccess,
+  listLocalCharges,
+  listLocalDrafts,
+  type BillingAccessView,
+  type ChargeView,
+  type LocalChargeDraftView,
+} from "../../shared/api/billing";
+import { getClinicalAccess } from "../../shared/api/clinical";
+import { subscribeSyncUpdates } from "../../shared/api/sync-events";
 import {
   listBlocks,
   listExceptions,
@@ -49,6 +59,8 @@ import { patientNameOf } from "./presentation";
 import { isStrictCivilDate } from "../../shared/ui/format";
 import AppointmentDetail from "./AppointmentDetail";
 import BookingForm from "./BookingForm";
+import DailyQueuePanel from "./DailyQueuePanel";
+import { resolveAttendRoute } from "./daily-queue-helpers";
 import DailyTimeline from "./DailyTimeline";
 import MonthPage from "./MonthPage";
 import OnboardingBanner from "../onboarding/OnboardingBanner";
@@ -78,9 +90,15 @@ const STATUS_FILTER_OPTIONS: [AgendaStatusFilter, string][] = [
 type SessionState = "loading" | "ready" | "no-session";
 
 export default function AgendaPage() {
+  const navigate = useNavigate();
   const [session, setSession] = useState<SessionState>("loading");
   const [context, setContext] = useState<BookingContext | null>(null);
   const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
+  const [enabledSpecialtyModules, setEnabledSpecialtyModules] = useState<SpecialtyModule[]>([]);
+  const [canAttendClinical, setCanAttendClinical] = useState(false);
+  const [billingAccess, setBillingAccess] = useState<BillingAccessView | null>(null);
+  const [localCharges, setLocalCharges] = useState<ChargeView[]>([]);
+  const [localDrafts, setLocalDrafts] = useState<LocalChargeDraftView[]>([]);
   const [practiceName, setPracticeName] = useState("");
   const [zone, setZone] = useState("UTC");
   const [civil, setCivil] = useState<string | null>(null);
@@ -180,15 +198,21 @@ export default function AgendaPage() {
   const loadContext = useCallback(async () => {
     setSession("loading");
     try {
-      const [data, screen, rulesResult, exceptionsResult, blocksResult] = await Promise.all([
-        getBookingContext(),
-        getAccountView(),
-        listRules().catch(() => [] as ScheduleRow<RuleState>[]),
-        listExceptions().catch(() => [] as ScheduleRow<ExceptionState>[]),
-        listBlocks().catch(() => [] as ScheduleRow<BlockState>[]),
-      ]);
+      const [data, screen, rulesResult, exceptionsResult, blocksResult, clinicalAccess, billing] =
+        await Promise.all([
+          getBookingContext(),
+          getAccountView(),
+          listRules().catch(() => [] as ScheduleRow<RuleState>[]),
+          listExceptions().catch(() => [] as ScheduleRow<ExceptionState>[]),
+          listBlocks().catch(() => [] as ScheduleRow<BlockState>[]),
+          getClinicalAccess().catch(() => null),
+          getBillingAccess().catch(() => null),
+        ]);
       setContext(data);
       setViewerRole(screen.viewerRole ?? null);
+      setEnabledSpecialtyModules(screen.account?.enabledSpecialtyModules ?? []);
+      setCanAttendClinical(clinicalAccess?.clinicalPermissions.encounters === "read_write");
+      setBillingAccess(billing);
       setPracticeName(screen.account?.displayName?.trim() ?? "");
       setZone(data.timeZone);
       setCivil((current) => current ?? civilToday(data.timeZone));
@@ -205,6 +229,8 @@ export default function AgendaPage() {
     void loadContext();
   }, [loadContext]);
 
+  const billingRead = billingAccess?.billingRead === true;
+
   const loadDay = useCallback(async () => {
     if (civil === null) return;
     const request = ++generation.current;
@@ -212,18 +238,29 @@ export default function AgendaPage() {
     if (!hadContent) setInitialLoading(true);
     try {
       const range = dayRange(zone, civil);
-      const page = await collectAllPages((pageNumber, shows) =>
-        listAppointments({
-          ...range,
-          page: pageNumber,
-          shows,
-          ...(filters.professionalId ? { professionalId: filters.professionalId } : {}),
-          ...(filters.serviceId ? { serviceId: filters.serviceId } : {}),
-        }),
-      );
+      const [page, chargesResult, draftsResult] = await Promise.all([
+        collectAllPages((pageNumber, shows) =>
+          listAppointments({
+            ...range,
+            page: pageNumber,
+            shows,
+            ...(filters.professionalId ? { professionalId: filters.professionalId } : {}),
+            ...(filters.serviceId ? { serviceId: filters.serviceId } : {}),
+          }),
+        ),
+        billingRead ? listLocalCharges().catch(() => [] as ChargeView[]) : Promise.resolve([] as ChargeView[]),
+        billingRead ? listLocalDrafts().catch(() => [] as LocalChargeDraftView[]) : Promise.resolve([] as LocalChargeDraftView[]),
+      ]);
       if (request !== generation.current) return;
       rowsRef.current = page.items;
       setRows(page.items);
+      if (billingRead) {
+        setLocalCharges(chargesResult);
+        setLocalDrafts(draftsResult);
+      } else {
+        setLocalCharges([]);
+        setLocalDrafts([]);
+      }
       setError(null);
     } catch (loadError: unknown) {
       if (request !== generation.current) return;
@@ -233,7 +270,7 @@ export default function AgendaPage() {
         setInitialLoading(false);
       }
     }
-  }, [zone, civil, filters]);
+  }, [zone, civil, filters, billingRead]);
 
   useEffect(() => {
     if (session !== "ready" || civil === null || view !== "day") return;
@@ -244,6 +281,17 @@ export default function AgendaPage() {
       window.clearInterval(timer);
     };
   }, [session, civil, view, loadDay]);
+
+  useEffect(() => {
+    if (session !== "ready") return;
+    return subscribeSyncUpdates(() => {
+      if (view === "day") {
+        void loadDay();
+      } else {
+        setRefreshNonce((n) => n + 1);
+      }
+    });
+  }, [session, view, loadDay]);
 
   /* Retorno de foco tras volver del detalle propio (ventana estrecha). */
   useEffect(() => {
@@ -299,6 +347,16 @@ export default function AgendaPage() {
 
   const canBook = professionals.length > 0 && offers.length > 0;
   const today = civilToday(zone);
+  const showDailyQueue =
+    view === "day" &&
+    !initialLoading &&
+    !error &&
+    rows !== null &&
+    (civil === today ||
+      rows.some((item) => {
+        const s = visibleOf(item);
+        return s !== null && s.arrivalStatus !== "not_arrived";
+      }));
 
   const timeline = useMemo(() => {
     if (civil === null || view !== "day") return null;
@@ -601,6 +659,33 @@ export default function AgendaPage() {
                 Reintentar
               </button>
             </div>
+          )}
+
+          {showDailyQueue && rows && (
+            <DailyQueuePanel
+              rows={rows}
+              context={context}
+              zone={zone}
+              showProfessional={showProfessional}
+              canAttendClinical={canAttendClinical}
+              billingRead={billingRead}
+              charges={localCharges}
+              drafts={localDrafts}
+              onOpenAppointment={openAppointment}
+              onNavigateToConsultation={(appt) =>
+                navigate(
+                  resolveAttendRoute({
+                    patientId: appt.patientId,
+                    appointmentId: appt.appointmentId,
+                    enabledSpecialtyModules,
+                  }),
+                )
+              }
+              onMutated={(message) => {
+                setNotice(message);
+                refreshAll();
+              }}
+            />
           )}
 
           {!initialLoading && !error && timeline && (

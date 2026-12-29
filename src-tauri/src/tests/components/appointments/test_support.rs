@@ -63,6 +63,9 @@ pub fn access() -> AccountAccess {
             "CancelAppointment",
             "CompleteAppointment",
             "MarkAppointmentNoShow",
+            "CheckInAppointment",
+            "StartAppointmentConsultation",
+            "CheckOutAppointment",
         ]
         .map(str::to_owned)
         .to_vec(),

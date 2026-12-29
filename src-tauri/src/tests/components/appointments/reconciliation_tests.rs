@@ -69,6 +69,10 @@ fn accepted_record(id: &str, version: i64, status: &str) -> AppointmentRecord {
         ends_at: "2026-05-04T13:30:00Z".into(),
         status: status.into(),
         confirmed_at: None,
+        arrival_status: "not_arrived".into(),
+        arrived_at: None,
+        consultation_started_at: None,
+        checked_out_at: None,
         snapshots: snapshots(),
         booking_reason: None,
         created_at: None,
@@ -91,6 +95,10 @@ fn history_record(id: &str, version: i64, status: &str) -> AppointmentHistoryRec
         ends_at: "2026-05-04T13:30:00Z".into(),
         status: status.into(),
         confirmed_at: None,
+        arrival_status: "not_arrived".into(),
+        arrived_at: None,
+        consultation_started_at: None,
+        checked_out_at: None,
         snapshots: snapshots(),
     }
 }

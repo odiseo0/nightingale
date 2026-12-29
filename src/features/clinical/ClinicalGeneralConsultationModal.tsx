@@ -130,30 +130,48 @@ export default function ClinicalGeneralConsultationModal({
     return c.saveConsultationCore();
   }
 
-  async function handleSaveAndFinish() {
+  function validateBeforeFinish(requireStepZero: boolean): boolean {
     if (c.docsDirty) {
       c.setSaveError("Tienes un borrador de documento sin guardar. Guárdalo o cancélalo antes de finalizar.");
       setStepIndex(3);
-      return;
+      return false;
     }
+    if (requireStepZero) {
+      const step0Err = c.validateStepZero();
+      if (step0Err) {
+        c.setSaveError(step0Err);
+        setStepIndex(0);
+        requestAnimationFrame(() => stepPanelRef.current?.focus({ preventScroll: true }));
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async function handleSaveAndFinish() {
+    if (!validateBeforeFinish(false)) return;
     if (c.activeEncounterIdRef.current && !c.dirty) {
       c.savedExitRef.current = true;
       closeAndSync();
       return;
     }
-    const step0Err = c.validateStepZero();
-    if (step0Err) {
-      c.setSaveError(step0Err);
-      setStepIndex(0);
-      requestAnimationFrame(() => stepPanelRef.current?.focus({ preventScroll: true }));
-      return;
-    }
+    if (!validateBeforeFinish(true)) return;
     const savedId = await c.saveConsultationCore();
     if (!savedId) return;
     hadSideMutationsRef.current = false;
     c.savedExitRef.current = true;
     setDiscardPromptOpen(false);
     onClose();
+  }
+
+  async function handleCheckoutAndClose() {
+    const needsSave = !c.isEncounterClosed && c.canWriteEncounters && (c.dirty || !c.activeEncounterIdRef.current);
+    if (!validateBeforeFinish(needsSave)) return;
+    const ok = await c.finishAndNotifyReception();
+    if (ok) {
+      c.savedExitRef.current = true;
+      closeAndSync();
+    }
   }
 
   async function handleFollowUp(days: number | null) {
@@ -225,24 +243,33 @@ export default function ClinicalGeneralConsultationModal({
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
             ) : !c.loading && !c.canWriteEncounters ? (
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={c.saving}
-                onClick={requestClose}
-              >
-                Cerrar
-              </button>
+              <>
+                {c.canNotifyReceptionCheckout && (
+                  <button type="button" className="btn" disabled={c.saving} onClick={() => void handleCheckoutAndClose()}>
+                    Finalizar y avisar a recepción
+                  </button>
+                )}
+                <button type="button" className="btn btn--primary" disabled={c.saving} onClick={requestClose}>
+                  Cerrar
+                </button>
+              </>
             ) : (
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={c.loading || c.saving || !c.canWriteEncounters}
-                onClick={() => void handleSaveAndFinish()}
-              >
-                <Check size={16} aria-hidden="true" />
-                {c.saving ? "Guardando…" : "Guardar y finalizar"}
-              </button>
+              <>
+                {c.canNotifyReceptionCheckout && (
+                  <button type="button" className="btn" disabled={c.loading || c.saving} onClick={() => void handleCheckoutAndClose()}>
+                    Finalizar y avisar a recepción
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={c.loading || c.saving || !c.canWriteEncounters}
+                  onClick={() => void handleSaveAndFinish()}
+                >
+                  <Check size={16} aria-hidden="true" />
+                  {c.saving ? "Guardando…" : "Guardar y finalizar"}
+                </button>
+              </>
             )}
           </div>
         </>

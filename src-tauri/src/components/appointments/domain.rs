@@ -126,6 +126,128 @@ impl TryFrom<&str> for AppointmentStatus {
     }
 }
 
+/// Waiting-room / operational arrival state, orthogonal to `AppointmentStatus`
+/// and to `sync_status`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ArrivalStatus {
+    #[default]
+    NotArrived,
+    Waiting,
+    InConsultation,
+    CheckedOut,
+}
+
+impl ArrivalStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotArrived => "not_arrived",
+            Self::Waiting => "waiting",
+            Self::InConsultation => "in_consultation",
+            Self::CheckedOut => "checked_out",
+        }
+    }
+}
+
+impl TryFrom<&str> for ArrivalStatus {
+    type Error = AppointmentsError;
+
+    fn try_from(value: &str) -> Result<Self> {
+        match value {
+            "not_arrived" => Ok(Self::NotArrived),
+            "waiting" => Ok(Self::Waiting),
+            "in_consultation" => Ok(Self::InConsultation),
+            "checked_out" => Ok(Self::CheckedOut),
+            _ => Err(AppointmentsError::validation(
+                "arrivalStatus inválido; se requiere not_arrived, waiting, in_consultation o checked_out",
+            )),
+        }
+    }
+}
+
+/// Validates operational timestamp invariants matching the API contract.
+pub fn validate_arrival_invariants(
+    status: AppointmentStatus,
+    arrival: ArrivalStatus,
+    arrived_at: Option<Timestamp>,
+    consultation_started_at: Option<Timestamp>,
+    checked_out_at: Option<Timestamp>,
+) -> Result<()> {
+    match arrival {
+        ArrivalStatus::NotArrived => {
+            if arrived_at.is_some() || consultation_started_at.is_some() || checked_out_at.is_some()
+            {
+                return Err(AppointmentsError::validation(
+                    "los tiempos operativos deben ser nulos cuando el paciente no ha llegado",
+                ));
+            }
+        }
+        ArrivalStatus::Waiting => {
+            if arrived_at.is_none() || consultation_started_at.is_some() || checked_out_at.is_some()
+            {
+                return Err(AppointmentsError::validation(
+                    "el estado waiting requiere arrivedAt y prohíbe tiempos de consulta o salida",
+                ));
+            }
+        }
+        ArrivalStatus::InConsultation => {
+            let Some(started) = consultation_started_at else {
+                return Err(AppointmentsError::validation(
+                    "el estado in_consultation requiere consultationStartedAt",
+                ));
+            };
+            if checked_out_at.is_some() || arrived_at.is_some_and(|arrived| arrived > started) {
+                return Err(AppointmentsError::validation(
+                    "el estado in_consultation requiere tiempos coherentes y checkedOutAt nulo",
+                ));
+            }
+        }
+        ArrivalStatus::CheckedOut => {
+            let (Some(started), Some(out)) = (consultation_started_at, checked_out_at) else {
+                return Err(AppointmentsError::validation(
+                    "el estado checked_out requiere consultationStartedAt y checkedOutAt",
+                ));
+            };
+            if started > out || arrived_at.is_some_and(|arrived| arrived > started) {
+                return Err(AppointmentsError::validation(
+                    "el estado checked_out requiere tiempos de inicio y salida coherentes",
+                ));
+            }
+        }
+    }
+
+    if matches!(
+        status,
+        AppointmentStatus::Cancelled | AppointmentStatus::NoShow
+    ) && arrival != ArrivalStatus::NotArrived
+    {
+        return Err(AppointmentsError::validation(
+            "una cita cancelada o con inasistencia debe tener arrivalStatus not_arrived",
+        ));
+    }
+
+    if status == AppointmentStatus::Completed && arrival == ArrivalStatus::Waiting {
+        return Err(AppointmentsError::validation(
+            "una cita completada no puede permanecer en arrivalStatus waiting",
+        ));
+    }
+
+    Ok(())
+}
+
+/// Formats a UTC `Timestamp` as RFC 3339 `...Z` without trailing fractional zeros.
+pub(crate) fn format_utc_z(ts: Timestamp) -> String {
+    let s = ts.to_string();
+    if let Some(dot) = s.find('.') {
+        let end = s.len().saturating_sub(1);
+        let frac = s[dot + 1..end].trim_end_matches('0');
+        if frac.is_empty() {
+            return format!("{}Z", &s[..dot]);
+        }
+        return format!("{}.{frac}Z", &s[..dot]);
+    }
+    s
+}
+
 /// History entry action; the desktop only produces `staff` actors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryAction {
@@ -372,7 +494,7 @@ impl Snapshots {
     }
 }
 
-/// The six contract transitions as domain intents, not free status assignment.
+/// The nine contract transitions as domain intents, not free status assignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppointmentTransition {
     Create,
@@ -381,6 +503,59 @@ pub enum AppointmentTransition {
     Cancel,
     Complete,
     MarkNoShow,
+    CheckIn,
+    StartConsultation,
+    CheckOut,
+}
+
+/// Validates combined `(status, arrival_status)` transitions and returns the
+/// resulting `ArrivalStatus`. Mirrors `nightingale-api` `_transition_allowed`.
+pub fn validate_arrival_transition(
+    transition: AppointmentTransition,
+    status: AppointmentStatus,
+    arrival: ArrivalStatus,
+) -> Result<ArrivalStatus> {
+    use AppointmentStatus as S;
+    use AppointmentTransition as T;
+    use ArrivalStatus as A;
+
+    let allowed = match transition {
+        T::Create => false,
+        T::CheckOut => {
+            matches!(status, S::Scheduled | S::Confirmed | S::Completed)
+                && arrival == A::InConsultation
+        }
+        T::Confirm => status == S::Scheduled && arrival == A::NotArrived,
+        T::CheckIn => matches!(status, S::Scheduled | S::Confirmed) && arrival == A::NotArrived,
+        T::StartConsultation => {
+            matches!(status, S::Scheduled | S::Confirmed)
+                && matches!(arrival, A::NotArrived | A::Waiting)
+        }
+        T::Reschedule | T::Cancel => {
+            matches!(status, S::Scheduled | S::Confirmed)
+                && matches!(arrival, A::NotArrived | A::Waiting)
+        }
+        T::Complete => {
+            matches!(status, S::Scheduled | S::Confirmed)
+                && matches!(arrival, A::NotArrived | A::InConsultation | A::CheckedOut)
+        }
+        T::MarkNoShow => matches!(status, S::Scheduled | S::Confirmed) && arrival == A::NotArrived,
+    };
+
+    if !allowed {
+        return Err(AppointmentsError::invalid_state(
+            "la transición no está permitida desde el estado actual de cita y llegada",
+        ));
+    }
+
+    Ok(match transition {
+        T::CheckIn => A::Waiting,
+        T::StartConsultation => A::InConsultation,
+        T::CheckOut => A::CheckedOut,
+        T::Reschedule | T::Cancel => A::NotArrived,
+        T::Confirm | T::Complete | T::MarkNoShow => arrival,
+        T::Create => A::NotArrived,
+    })
 }
 
 /// Optional owner-entered clinical booking reason (1–240 chars, trimmed).

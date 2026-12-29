@@ -17,6 +17,37 @@ export const statusLabel: Record<string, string> = {
   no_show: "Ausencia",
 };
 
+export const arrivalStatusLabel: Record<string, string> = {
+  not_arrived: "Por llegar",
+  waiting: "En espera",
+  in_consultation: "En consulta",
+  checked_out: "Atención finalizada",
+};
+
+export function arrivalBadgeTone(
+  arrivalStatus: string,
+): "neutral" | "amber" | "blue" | "green" {
+  switch (arrivalStatus) {
+    case "waiting":
+      return "amber";
+    case "in_consultation":
+      return "blue";
+    case "checked_out":
+      return "green";
+    default:
+      return "neutral";
+  }
+}
+
+/** Ventana de consulta de citas (±180 días) compatible con `MAX_LIST_RANGE_DAYS = 366`. */
+export function appointmentListWindow(nowMs = Date.now()): { from: string; until: string } {
+  const halfYearMs = 180 * 86_400_000;
+  return {
+    from: new Date(nowMs - halfYearMs).toISOString(),
+    until: new Date(nowMs + halfYearMs).toISOString(),
+  };
+}
+
 export const syncLabel: Record<string, string> = {
   pending: "Guardada en este equipo · Pendiente de aceptación",
   in_flight: "Enviando cambio",
@@ -366,4 +397,7 @@ export const historyActionLabel: Record<string, string> = {
   cancelled: "Cita cancelada",
   completed: "Atención registrada",
   no_show: "Ausencia registrada",
+  checked_in: "Llegada registrada",
+  consultation_started: "Consulta iniciada",
+  checked_out: "Salida registrada",
 };

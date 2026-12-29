@@ -182,6 +182,31 @@ fn validate_depends_on(
     Ok(out)
 }
 
+fn clock_utc_timestamp(
+    clock: &impl crate::shared_kernel::Clock,
+) -> app::AppResult<jiff::Timestamp> {
+    let millis = clock
+        .now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|value| i64::try_from(value.as_millis()).ok())
+        .ok_or_else(|| AppointmentsError::internal("reloj local inválido"))?;
+    jiff::Timestamp::from_millisecond(millis)
+        .map_err(|_| AppointmentsError::internal("reloj local fuera de rango"))
+}
+
+fn max_with_optional_instant(
+    now: jiff::Timestamp,
+    prior: Option<&str>,
+) -> app::AppResult<jiff::Timestamp> {
+    let Some(prior_raw) = prior else {
+        return Ok(now);
+    };
+    let prior_ts = jiff::Timestamp::from_str(prior_raw)
+        .map_err(|_| AppointmentsError::internal("instante operativo local inválido"))?;
+    Ok(if now >= prior_ts { now } else { prior_ts })
+}
+
 fn draft_of(
     state: &app::AppointmentState,
     status: dom::AppointmentStatus,
@@ -209,6 +234,7 @@ pub(super) fn prepare(
     s: &crate::shared_kernel::id::OperationContext,
     mutation: app::AppointmentMutation,
     ids: &impl crate::shared_kernel::IdGenerator,
+    clock: &impl crate::shared_kernel::Clock,
 ) -> app::AppResult<PreparedChange> {
     match mutation {
         app::AppointmentMutation::Create { data, depends_on } => {
@@ -237,6 +263,10 @@ pub(super) fn prepare(
                 ends_at: data.interval.ends_at.timestamp().to_string(),
                 status: status.as_str().into(),
                 confirmed_at: None,
+                arrival_status: dom::ArrivalStatus::NotArrived.as_str().into(),
+                arrived_at: None,
+                consultation_started_at: None,
+                checked_out_at: None,
                 service_name: data.snapshots.service_name,
                 offered_duration_minutes: data.snapshots.offered_duration_minutes,
                 professional_name: data.snapshots.professional_name,
@@ -289,8 +319,14 @@ pub(super) fn prepare(
                 .ok_or_else(missing)?;
             let context = edit_base(&row, &base)?;
             let current = row.visible().ok_or_else(missing)?;
-            let next =
-                dom::apply_transition(AppointmentTransition::Confirm, Some(current.status()?))?;
+            let current_status = current.status()?;
+            let current_arrival = current.arrival_status()?;
+            dom::validate_arrival_transition(
+                AppointmentTransition::Confirm,
+                current_status,
+                current_arrival,
+            )?;
+            let next = dom::apply_transition(AppointmentTransition::Confirm, Some(current_status))?;
             let draft = draft_of(current, next, current.confirmed_at.clone())?;
 
             // EmptyAppointmentPayload: confirmation time comes from the server.
@@ -317,8 +353,15 @@ pub(super) fn prepare(
                 .ok_or_else(missing)?;
             let context = edit_base(&row, &base)?;
             let current = row.visible().ok_or_else(missing)?;
+            let current_status = current.status()?;
+            let current_arrival = current.arrival_status()?;
+            dom::validate_arrival_transition(
+                AppointmentTransition::Reschedule,
+                current_status,
+                current_arrival,
+            )?;
             let next =
-                dom::apply_transition(AppointmentTransition::Reschedule, Some(current.status()?))?;
+                dom::apply_transition(AppointmentTransition::Reschedule, Some(current_status))?;
 
             let new_start = interval.starts_at.timestamp().to_string();
             let new_end = interval.ends_at.timestamp().to_string();
@@ -346,8 +389,9 @@ pub(super) fn prepare(
             state.status = next.as_str().into();
             state.starts_at = new_start;
             state.ends_at = new_end;
-            // Rescheduling invalidates the confirmation until acceptance.
+            // Rescheduling invalidates the confirmation and resets arrival state.
             state.confirmed_at = None;
+            state.reset_arrival();
             let draft = serde_json::to_value(&state)
                 .map_err(|_| AppointmentsError::internal("borrador de cita inválido"))?;
             let payload = json!({
@@ -400,7 +444,92 @@ pub(super) fn prepare(
             reason,
             AppointmentTransition::MarkNoShow,
         ),
+        app::AppointmentMutation::CheckIn { appointment, base } => arrival_action(
+            c,
+            s,
+            appointment,
+            base,
+            AppointmentTransition::CheckIn,
+            clock,
+        ),
+        app::AppointmentMutation::StartConsultation { appointment, base } => arrival_action(
+            c,
+            s,
+            appointment,
+            base,
+            AppointmentTransition::StartConsultation,
+            clock,
+        ),
+        app::AppointmentMutation::CheckOut { appointment, base } => arrival_action(
+            c,
+            s,
+            appointment,
+            base,
+            AppointmentTransition::CheckOut,
+            clock,
+        ),
     }
+}
+
+fn arrival_action(
+    c: &Connection,
+    s: &crate::shared_kernel::id::OperationContext,
+    appointment: dom::AppointmentId,
+    base: app::EditBase,
+    transition: AppointmentTransition,
+    clock: &impl crate::shared_kernel::Clock,
+) -> app::AppResult<PreparedChange> {
+    let row = super::outbound::appointment_rows(c, s)?
+        .into_iter()
+        .find(|row| {
+            row.visible()
+                .is_some_and(|v| v.appointment_id == appointment.as_str())
+        })
+        .ok_or_else(missing)?;
+    let context = edit_base(&row, &base)?;
+    let current = row.visible().ok_or_else(missing)?;
+    let current_status = current.status()?;
+    let current_arrival = current.arrival_status()?;
+    let next_arrival =
+        dom::validate_arrival_transition(transition, current_status, current_arrival)?;
+    let now = clock_utc_timestamp(clock)?;
+
+    let mut state = current.clone();
+    state.arrival_status = next_arrival.as_str().into();
+
+    let action = match transition {
+        AppointmentTransition::CheckIn => {
+            state.arrived_at = Some(dom::format_utc_z(now));
+            "CheckInAppointment"
+        }
+        AppointmentTransition::StartConsultation => {
+            let started = max_with_optional_instant(now, state.arrived_at.as_deref())?;
+            state.consultation_started_at = Some(dom::format_utc_z(started));
+            "StartAppointmentConsultation"
+        }
+        AppointmentTransition::CheckOut => {
+            let out = max_with_optional_instant(now, state.consultation_started_at.as_deref())?;
+            state.checked_out_at = Some(dom::format_utc_z(out));
+            "CheckOutAppointment"
+        }
+        _ => {
+            return Err(AppointmentsError::internal(
+                "transición de sala de espera inválida",
+            ));
+        }
+    };
+
+    let draft = serde_json::to_value(&state)
+        .map_err(|_| AppointmentsError::internal("borrador de cita inválido"))?;
+
+    // EmptyAppointmentPayload: operational timestamps are assigned by the server on acceptance.
+    Ok(PreparedChange::new(
+        action,
+        appointment.as_str().into(),
+        draft,
+        json!({}),
+        context,
+    ))
 }
 
 fn lifecycle(
@@ -420,8 +549,19 @@ fn lifecycle(
         .ok_or_else(missing)?;
     let context = edit_base(&row, &base)?;
     let current = row.visible().ok_or_else(missing)?;
-    let next = dom::apply_transition(transition, Some(current.status()?))?;
-    let draft = draft_of(current, next, current.confirmed_at.clone())?;
+    let current_status = current.status()?;
+    let current_arrival = current.arrival_status()?;
+    let next_arrival =
+        dom::validate_arrival_transition(transition, current_status, current_arrival)?;
+    let next = dom::apply_transition(transition, Some(current_status))?;
+    let mut state = current.clone();
+    state.status = next.as_str().into();
+    state.arrival_status = next_arrival.as_str().into();
+    if transition == AppointmentTransition::Cancel {
+        state.reset_arrival();
+    }
+    let draft = serde_json::to_value(&state)
+        .map_err(|_| AppointmentsError::internal("borrador de cita inválido"))?;
 
     let action = match transition {
         AppointmentTransition::Cancel => "CancelAppointment",

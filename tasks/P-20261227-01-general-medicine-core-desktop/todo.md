@@ -1,7 +1,7 @@
 # Task List: P-20261227-01-general-medicine-core-desktop
 
 **Plan:** [plan.md](plan.md)
-**Updated:** 2026-12-28
+**Updated:** 2026-12-29
 
 ## T01: Sincronizar contratos `api-v1`, crear migración SQLite `0038_general_medicine_core.sql` y comandos Rust IPC/sync (parte 1: diagnósticos y examen adulto)
 
@@ -250,14 +250,21 @@
 - [x] `cargo test --workspace --locked` con BuildTools MSVC (`nightingale_lib`: `630 passed; 0 failed; 9 ignored`; `core_persistence`: `5 passed; 0 failed`; doc-test: `1 passed; 0 failed`)
 - [x] `git -c core.whitespace=cr-at-eol diff --check` (exit 0, sin salida)
 - [x] `git -C ../nightingale-api status --short` (vacío)
-- [ ] Manual check en `C01`: ejecutar checklist *"Prueba de una tarde"* y aprobar checkpoint.
+- [x] Manual check en `C01`: ejecutar checklist *"Prueba de una tarde"* y aprobar checkpoint.
 
 ---
 
 ## C01: Checkpoint Fin Ola 1 Desktop
-- [x] `pnpm build`, `pnpm test:ui` (`271/271`) y `cargo test --workspace --locked` (`630 passed; 0 failed; 9 ignored` + `5` + `1`) pasan en verde tras remediación (Rondas 1 y 2)
-- [ ] *"Prueba de una tarde"* validada sin *screen-hopping* ni *alert fatigue*
-- [ ] Revisión del usuario completada
+- [x] `pnpm build`, `pnpm test:ui` (`274/274`) y `cargo test --workspace --locked` (`630 passed; 0 failed; 9 ignored` + `5` + `1`) pasan en verde tras remediación (Rondas 1 y 2) y pulido UX/UI post-`C01`
+- [x] *"Prueba de una tarde"* validada sin *screen-hopping* ni *alert fatigue*
+- [x] Revisión del usuario completada (aprobado el `2026-12-29`)
+
+### Pulido UX/UI post-`C01` verificado (2026-12-29, veredicto `PASS`)
+- Opción explícita **Medicina General (consulta base)** en `AccountSettingsPage.tsx`.
+- **Modal Wizard** de 4 pasos (`ClinicalGeneralConsultationModal.tsx` + `useGeneralConsultation.ts`) para nueva/editar consulta GP, conservando la ruta dedicada `ClinicalConsultationWorkspace.tsx`.
+- Compuerta perinatal `D31` en `ClinicalProfileSection.tsx` y fallback de edad `effectiveBirthDate` en cabecera, `ClinicalOverviewPanel.tsx` y `ClinicalProfileSection.tsx`.
+- Rediseño de **Atenciones**, **Notas** e **Historial clínico** (`history-timeline-helpers.ts`, `ClinicalHistoryPanel.tsx`, `ClinicalVisitsSection.tsx`, `EncounterClinicalDetails.tsx`).
+- Baseline verificado: `pnpm build` (exit `0`), `pnpm test:ui` (`274/274` pass, todos los `.tsx` clínicos `< 1000` líneas), `cargo test --workspace --locked` (`630 passed` + `5` + `1`), `git -c core.whitespace=cr-at-eol diff --check` limpio.
 
 ### Evidencia de remediación post-auditoría — Ronda 2 (2026-12-28)
 - **Rust / SQL / Contratos (`C1`, `A1`–`A3`, `A10`, `M1`–`M2`, `L1`–`L4` + `icd10.rs`):**
@@ -293,19 +300,19 @@
 
 ## T10: Crear migración SQLite `0039_waiting_room_handoff.sql` + comandos Rust IPC/sync y actualización SSE de `arrival_status`
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Copiar contratos de `API C02` a `docs/contracts/api-v1/`, crear `src-tauri/migrations/0039_waiting_room_handoff.sql` para `arrival_status` y timestamps operativos en `appointments`, e implementar los comandos Rust IPC (`check_in_appointment`, `start_appointment_consultation`, `check_out_appointment`) con persistencia offline en `sync_outbox` y actualización en vivo mediante SSE.
 
 **Acceptance criteria:**
-- [ ] La migración `0039` aplica limpiamente con `not_arrived` por defecto en citas previas.
-- [ ] Las acciones de sala de espera funcionan offline en `sync_outbox` y reflejan cambios remotos en vivo vía SSE.
-- [ ] `cargo test --workspace --locked` pasa al 100%.
+- [x] `docs/contracts/api-v1/manifest.json` verificado (5 hashes SHA-256 intactos, `CheckInAppointment`/`StartAppointmentConsultation`/`CheckOutAppointment` offline-capable con `EmptyAppointmentPayload`, sin mutar `../nightingale-api`).
+- [x] La migración `0039_waiting_room_handoff.sql` aplica limpiamente sobre `0038_general_medicine_core.sql` con `not_arrived` por defecto en citas previas, índice `appointment_arrival_window`, `CHECK` ampliado en `appointment_local` y preservación de datos previos.
+- [x] Las acciones de sala de espera funcionan offline en `sync_outbox` (`payload: {}`), sobreviven reapertura, reflejan cambios remotos en vivo vía SSE (`nightingale:sync-updated` emitido tras `CycleOutcome::Complete`) y validan la matriz cruzada `(status, arrival_status)` en paridad 1:1 con API.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked appointments'` *(o `BuildTools` en `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat`)*
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: verificar sincronización de `arrival_status` tras reiniciar la app.
+- [x] `src-tauri/src/tests/components/appointments/arrival_tests.rs` (migración `0039`, cadena recepción→médico→complete→checkout, flujo médico solo, matriz de rechazos, permisos `PERMISSION_DENIED`, proyección remota + rechazo de `arrivalStatus: null` explícito + timestamps en misma versión, filtro `arrivalStatus`, stream SSE real con callback `on_changes`).
+- [x] `nightingale_lib`: `635 passed; 0 failed; 9 ignored`; `core_persistence`: `5 passed; 0 failed`; doc-test: `1 passed; 0 failed`.
+- [x] `build.rs`, `src-tauri/src/lib.rs`, `capabilities/default.json` e `ipc_registration_tests.rs` registrados para los 3 nuevos comandos IPC (15 total).
 
 **Dependencies:** API C02, C01
 
@@ -314,7 +321,9 @@
 - `src-tauri/migrations/0039_waiting_room_handoff.sql`
 - `src-tauri/src/components/appointments/`
 - `src-tauri/src/components/sync/`
+- `src-tauri/src/components/identity/desktop.rs`
 - `src/shared/api/appointments.ts`
+- `src/shared/api/sync-events.ts`
 
 **Estimated scope:** M
 
@@ -322,27 +331,36 @@
 
 ## T11: Construir vista **Cola del día / Sala de espera** en `AgendaPage.tsx` con relevo local-first a cobro (`billing_read`) y gancho pasivo `D46`
 
-**Status:** Todo
+**Status:** Done *(aprobado en `C02` el `2026-12-29`)*
 
 **Description:** Añadir la banda/vista compacta **Cola del día** en `AgendaPage.tsx` para el flujo Recepción ↔ Médico: 1 clic *"Registrar llegada"* (asistente/recepción) con contador de minutos en espera en `tabular-nums`; 1 clic *"Atender"* (médico) que marca *En consulta* y abre `ClinicalConsultationWorkspace` con la cita vinculada; botón *"Finalizar y avisar a recepción"* al cerrar atención; badge local-first *"Listo para cobro / Facturado"* calculado en UI **exclusivamente si el actor posee `billing_read = granted`** (`D25`); y columna/chip pasivo preparado para reflejar confirmaciones futuras de `P-20261218-02` (`D46`).
 
 **Acceptance criteria:**
-- [ ] Recepción y médico operan el ciclo completo llegada → atención → salida en 1 clic por paso sin recados verbales.
-- [ ] Un usuario sin `billing_read` no ve badges ni enlaces financieros; un médico que trabaja solo puede atender y completar sin pasar por recepción.
-- [ ] Ningún dato clínico aparece en la Cola del Día de Agenda.
+- [x] Recepción y médico operan el ciclo completo llegada → atención → salida en 1 clic por paso (y *"Finalizar y avisar a recepción"* también desde `ClinicalConsultationWorkspace.tsx` y `ClinicalGeneralConsultationModal.tsx` usando `getAppointment(appointmentId)` directo).
+- [x] Un usuario sin `billing_read` no ve badges ni enlaces financieros ni dispara consultas a IPCs de `billing`; un médico solo puede atender y completar sin pasar por recepción.
+- [x] Ningún dato clínico aparece en `DailyQueuePanel.tsx`, `daily-queue-helpers.ts` ni en la Cola del Día de `AgendaPage.tsx`; chip pasivo `D46` (`data-d46-confirmation`, `data-d46-channel`) sin bloqueos ni dependencias circulares.
+- [x] Estilos en `src/styles/agenda.css` (solo tokens de `tokens.css`, `tabular-nums`, targets táctiles `44px` en móvil/coarse incluidos `.daily-queue__patient-btn`).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` (tests de Cola del día y permisos `billing_read`)
-- [ ] Build or broader check: `pnpm build` y `pnpm test:ui`
-- [ ] Manual check: simular flujo completo con sesión de asistente (sin acceso clínico) y sesión de médico.
+- [x] `tests/ui/daily-queue.test.mjs` (`5/5 pass`) dentro de `pnpm test:ui` (`279/279 pass`, 0 failed).
+- [x] `pnpm build` (`tsc && vite build`, exit `0`).
+- [x] Auditoría independiente de solo lectura (`Wave 2 Independent Auditor`): veredicto **`PASS`** tras remediar 1 CRÍTICO, 2 ALTOS, 2 MEDIOS y 2 BAJOS (ver evidencia abajo).
+- [x] Manual check en `C02`: simular flujo completo con sesión de asistente (sin acceso clínico) y sesión de médico (aprobado el `2026-12-29`).
 
 **Dependencies:** T10
 
 **Files likely touched:**
 - `src/features/appointments/AgendaPage.tsx`
 - `src/features/appointments/DailyQueuePanel.tsx`
+- `src/features/appointments/daily-queue-helpers.ts`
+- `src/features/appointments/AppointmentDetail.tsx`
+- `src/features/appointments/LifecycleActions.tsx`
+- `src/features/appointments/appointment-helpers.ts`
+- `src/features/appointments/presentation.ts`
+- `src/features/clinical/useGeneralConsultation.ts`
 - `src/features/clinical/ClinicalConsultationWorkspace.tsx`
-- `src/styles/appointments.css`
+- `src/features/clinical/ClinicalGeneralConsultationModal.tsx`
+- `src/styles/agenda.css`
 - `tests/ui/daily-queue.test.mjs`
 
 **Estimated scope:** M
@@ -350,9 +368,28 @@
 ---
 
 ## C02: Checkpoint Fin Ola 2 Desktop
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan en verde
-- [ ] Relevo Recepción ↔ Consultorio ↔ Cobro validado sin fugas clínicas ni dependencias circulares
-- [ ] Revisión del usuario completada
+- [x] `pnpm build` (exit `0`), `pnpm test:ui` (`279/279`), `cargo test --workspace --locked` (`638 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test) y `cargo clippy --workspace --all-targets --locked` (0 warnings en archivos de Ola 2) pasan en verde tras remediación de Ronda 1 y Ronda 2
+- [x] Revisión línea por línea + doble eje (Standards y Spec, Ronda 2): todos los hallazgos corregidos y verificados (sin fugas clínicas, compuerta `billing_read` estricta, validación cruzada `patientId` en citas vinculadas, EOL `HEAD` preservado, cero dependencias circulares)
+- [x] Relevo Recepción ↔ Consultorio ↔ Cobro validado manualmente y aprobado por el usuario (aprobado el `2026-12-29`)
+
+### Evidencia de implementación y remediación Ola 2 (2026-12-29)
+- **T10 (SQLite + Rust + SSE):** `0039_waiting_room_handoff.sql` (`arrival_status` default `'not_arrived'`, timestamps operativos, índice `appointment_arrival_window`, `CHECK` ampliado en `appointment_local`), `ArrivalStatus` + `validate_arrival_invariants` + `validate_arrival_transition` + `format_utc_z` compartido en `appointments/domain.rs`, `AppointmentState::reset_arrival()` en `application.rs`, enum tipado `AppointmentArrivalStatus` en `remote_models.rs` (rechaza `null` y cadenas desconocidas), acciones `CheckInAppointment`/`StartAppointmentConsultation`/`CheckOutAppointment` (`payload: {}`) con clamping monotónico y helper `persist_arrival_action`, alias `ArrivalAppointmentRequest = ConfirmAppointmentRequest`, filtro `arrivalStatus` en `list_appointments`, `SYNC_UPDATED_EVENT` en `identity/desktop.rs` emitido tras `CycleOutcome::Complete`, y `subscribeSyncUpdates` seguro fuera de Tauri.
+- **T11 (Cola del día + relevo cobro + D46):** `daily-queue-helpers.ts` puro sin imports clínicos (clasificación `isSoloCompleted`/`queueBucket` para médico solo, `chargeId` sin uso eliminado, `D46` con `status` explícito opcional), `DailyQueuePanel.tsx` aislado (concurrencia por fila `busyIdsRef`, guarda `reviewRequired` con badge `"Cambio pendiente"`, timer neutro `.daily-queue__elapsed` en consulta, botones `btn` sin `btn--primary` por fila, copy local-first honesto `"Salida registrada para ..."`, enlaces `"Ir a cobro"`/`"Ver cobro"` sin `ChargeFormModal` inline), `DailyTimeline.tsx` con badge `arrivalStatus` vía `arrivalBadgeTone` compartido, `AppointmentDetail.tsx` con `loadGenRef` y `resolveAttendRoute`, estilos planos con divisores en `src/styles/agenda.css` (solo tokens, cero hex, `44px` móvil/coarse), y hook compartido `useLinkedAppointmentCheckout.ts` (SSE en vivo, validación cruzada `patientId`, copy honesto `"Salida registrada en este equipo."`, desacoplado de `isEncounterClosed`).
+- **Remediación Ronda 1 (`CHANGES_REQUIRED` → resuelto):**
+  - `useGeneralConsultation.ts` reemplazó rango `2000–2100` (`MAX_LIST_RANGE_DAYS = 366`) por `appointmentListWindow()` (`±180d`) y consulta directa `getAppointment(appointmentId)`.
+  - `finishAndNotifyReception()` re-adquiere `savingRef`/`setSaving` en `try/finally`, relee `getAppointment` fresco (idempotente si `checked_out`), y `ClinicalGeneralConsultationModal.tsx` centraliza validación en `validateBeforeFinish()`.
+  - Restaurado LF en los 7 archivos con regresión `LF → CRLF`.
+  - Aserciones de versión de esquema actualizadas `38` → `39` en `sqlite/mod.rs`, `appointments/repository_tests.rs`, `billing.rs`, `native_login_tests.rs`, `scheduling/repository_tests.rs` y `tests/core_persistence.rs`.
+- **Remediación Ronda 2 (revisión línea por línea + Standards + Spec + Clippy):**
+  - **Alto — `projector.rs`:** `project_history()` ahora compara `appointment_view` solo cuando `cur.version == v.version` (evita abortar sync ante historiales atrasados), se añadió verificación simétrica en `RemoteState::Appointment` contra `appointment_history_view` (`version = v.version`), y se extrajeron `ProjectedArrival`, `CurrentAppointmentRow::from_row` y `check_arrival_consistency` (0 `clippy::type_complexity`).
+  - **Alto — encuentro duplicado al reabrir cita `in_consultation`:** `useGeneralConsultation.ts` y `ClinicalEditorPage.tsx` buscan y reanudan un encuentro `valid` existente vinculado a `?cita=`.
+  - **Alto — médico solo `(completed, not_arrived)`:** `daily-queue-helpers.ts` lo ubica en `checked_out` (`"Finalizadas"`) y `DailyQueuePanel.tsx` muestra `"Atendida"`.
+  - **Alto — `ClinicalEditorPage.tsx` y `ClinicalRecordPage.tsx`:** reemplazadas ventanas `2000–2100` por `appointmentListWindow()`, añadido fallback `getAppointment(citaParam)` con `if (cancelled) return;` y checkout en `ClinicalEditorPage.tsx`.
+  - **Medio — privacidad cruzada `patientId`:** `useLinkedAppointmentCheckout.ts`, `ClinicalEditorPage.tsx` y `useGeneralConsultation.ts` descartan cualquier cita cuyo `patientId` no coincida con el paciente abierto.
+  - **Tests añadidos/actualizados:** `arrival_tests.rs` (`8/8 ok`: `ArrivalSeed`, `Reschedule` desde `waiting`, `resolve_conflict_reschedule` con guardas `in_consultation`/`checked_out`, retiro provisional exigiendo cita+historia en `v2`, historial atrasado + inconsistencia simétrica); `tests/ui/daily-queue.test.mjs` dentro de `pnpm test:ui` (`279/279 pass`, todos los `.tsx` clínicos `< 1000` líneas).
+- **Limpieza Ronda 3 (`Spec: PASS`, `Standards` → remediado):** `rustfmt --edition 2024` aplicado a `intents.rs`, `projector.rs` y `arrival_tests.rs` (`canonical_interval` movido a cabecera); eliminados `refreshLinkedAppointment` y `linkedAppointmentRow` sin uso y limpiado estado previo al cambiar `appointmentId` en `useLinkedAppointmentCheckout.ts`; extraído `ClinicalEditorActions.tsx` restaurando formato multilínea original en `ClinicalEditorPage.tsx` (y guarda `?cita=` contra `loadedAppts`); extraído `startAndAttend` en `DailyQueuePanel.tsx`.
+- **Verificación final:** `pnpm build` (exit `0`), `pnpm test:ui` (`279/279`), `cargo test --workspace --locked` (`638 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test), `cargo clippy --workspace --all-targets --locked` (exit `0`, 0 warnings en archivos de Ola 2; 10 warnings preexistentes en archivos no tocados), `rustfmt --edition 2024 --check` limpio en todos los Rust de Ola 2, `git -c core.whitespace=cr-at-eol diff --check` limpio y `git diff --shortstat` idéntico a `--ignore-cr-at-eol` (sin deriva de EOL).
+- **Nota de entorno (`../nightingale-api`):** no se editó ningún archivo desde esta ejecución (cambios externos preexistentes no revertidos).
 
 ---
 

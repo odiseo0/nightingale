@@ -19,7 +19,8 @@ import {
 } from "../../shared/api/patients";
 import { formatPatientDisplayName } from "../../shared/ui/format";
 import { showToast } from "../../shared/ui/toast";
-import { civilToday } from "../appointments/presentation";
+import { appointmentListWindow, civilToday } from "../appointments/presentation";
+import { useLinkedAppointmentCheckout } from "./useLinkedAppointmentCheckout";
 import { relationshipKindLabel } from "../patients/presentation";
 import { parseEncounterIndications, serializeEncounterIndications, type MedicationInstructionEntry } from "./care-helpers";
 import { buildClinicalHeaderStripData } from "./ClinicalSafetyStrip";
@@ -221,7 +222,7 @@ export function useGeneralConsultation({
         listPatientContacts({ patientId, status: "active" }).catch(() => []),
         api.getClinicalAccess(),
         getBookingContext().catch(() => null),
-        listAppointments({ from: "2000-01-01T00:00:00Z", until: "2100-01-01T00:00:00Z", patientId, page: 1, shows: 50 }).catch(() => ({ items: [] })),
+        listAppointments({ ...appointmentListWindow(), patientId, page: 1, shows: 200 }).catch(() => ({ items: [] })),
       ]);
       if (stale()) return;
 
@@ -243,7 +244,19 @@ export function useGeneralConsultation({
       setBookingContext(bookingRes);
       setAppointments(apptsRes.items);
 
-      const targetEncounterId = opts?.encounterIdOverride !== undefined ? opts.encounterIdOverride : initialEncounterId ?? null;
+      let targetEncounterId = opts?.encounterIdOverride !== undefined ? opts.encounterIdOverride : initialEncounterId ?? null;
+      let resumedExistingFromCita = false;
+      if (!targetEncounterId && initialCitaParamRef.current && canReadChartSection(perms, "encounters")) {
+        const existingEncounters = (await api.listEncounters(patientId).catch(() => [])) as api.EntityView<api.EncounterState>[];
+        const existingForCita = existingEncounters
+          .map((row) => api.visibleClinical(row))
+          .find((enc) => enc !== null && enc.recordStatus === "valid" && enc.appointmentId === initialCitaParamRef.current);
+        if (stale()) return;
+        if (existingForCita) {
+          targetEncounterId = existingForCita.encounterId;
+          resumedExistingFromCita = true;
+        }
+      }
       const todayIso = civilToday(activeZone);
 
       const [profRes, allergyRows, condRows, allergyRev, condRev, measRes, measViewRows, encRow, dxRows, examRows, docRows, tplRows, tplVersionRows, specRecords] = await Promise.all([
@@ -423,6 +436,9 @@ export function useGeneralConsultation({
         setInitialTemplateSnapshot(JSON.stringify(restoredTemplates));
         setDirty(false);
         savedExitRef.current = false;
+        if (resumedExistingFromCita && targetEncounterId) {
+          onAfterCreateRef.current?.(targetEncounterId, { promoteUrl: true });
+        }
       }
     } catch (err: unknown) {
       if (!stale()) setFatalError(clinicalErrorMessage(err));
@@ -724,6 +740,53 @@ export function useGeneralConsultation({
     }
   }
 
+  const linkedTargetAppointmentId = (encStateView?.appointmentId ?? appointmentId).trim();
+  const canCheckoutLinkedAppointment = Boolean(
+    permissions && canWriteChartSection(permissions, "encounters") && !isEncounterInvalidated,
+  );
+  const {
+    linkedAppointmentState,
+    canNotifyReceptionCheckout,
+    executeCheckout,
+  } = useLinkedAppointmentCheckout({
+    active,
+    patientId,
+    appointmentId: linkedTargetAppointmentId,
+    canCheckout: canCheckoutLinkedAppointment,
+  });
+
+  /** Guarda la consulta (si aplica y sigue abierta) y registra la salida local de la cita vinculada. */
+  async function finishAndNotifyReception(): Promise<boolean> {
+    if (savingRef.current) return false;
+    if (docsDirtyRef.current) {
+      setSaveError("Tienes un borrador de documento sin guardar. Guárdalo o cancélalo antes de finalizar.");
+      return false;
+    }
+    if (!isEncounterClosed && canWriteEncounters && (dirtyRef.current || !activeEncounterIdRef.current)) {
+      const savedId = await saveConsultationCore({ silentToast: true });
+      if (!savedId) return false;
+    }
+    const targetAppointmentId = (encStateView?.appointmentId ?? appointmentId).trim();
+    if (!targetAppointmentId || savingRef.current) {
+      return false;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const result = await executeCheckout(targetAppointmentId);
+      if (!result.ok) {
+        if (result.error) setSaveError(result.error);
+        return false;
+      }
+      await loadWorkspace({ preserveForm: true, encounterIdOverride: activeEncounterIdRef.current ?? undefined }).catch(() => {});
+      return true;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   /** Guarda primero la consulta (si hay cambios o aún no existe) y luego abre el agendamiento del seguimiento. */
   async function handleFollowUp(days: number | null) {
     if (savingRef.current) return;
@@ -789,9 +852,13 @@ export function useGeneralConsultation({
     if (!appointmentId || eligibleAppointments.some((a) => a.appointmentId === appointmentId)) {
       return eligibleAppointments;
     }
-    const matched = appointments
-      .map((row) => row.provisional?.state ?? row.accepted?.state ?? null)
-      .find((a) => a?.appointmentId === appointmentId);
+    const matched =
+      appointments
+        .map((row) => row.provisional?.state ?? row.accepted?.state ?? null)
+        .find((a) => a?.appointmentId === appointmentId) ??
+      (linkedAppointmentState?.appointmentId === appointmentId && linkedAppointmentState.patientId === patientId
+        ? linkedAppointmentState
+        : null);
     return matched ? [matched, ...eligibleAppointments] : eligibleAppointments;
   })();
   const todayIso = civilToday(zone);
@@ -870,5 +937,7 @@ export function useGeneralConsultation({
     validateStepZero,
     saveConsultationCore,
     handleFollowUp,
+    canNotifyReceptionCheckout,
+    finishAndNotifyReception,
   };
 }

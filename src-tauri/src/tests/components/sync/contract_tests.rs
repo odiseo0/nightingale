@@ -64,6 +64,9 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
         "CancelAppointment",
         "CompleteAppointment",
         "MarkAppointmentNoShow",
+        "CheckInAppointment",
+        "StartAppointmentConsultation",
+        "CheckOutAppointment",
     ];
 
     assert_eq!(manifest["files"].as_object().unwrap().len(), 5);

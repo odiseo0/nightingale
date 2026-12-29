@@ -206,6 +206,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0038_general_medicine_core",
         sql: include_str!("../../../migrations/0038_general_medicine_core.sql"),
     },
+    Migration {
+        version: 39,
+        name: "0039_waiting_room_handoff",
+        sql: include_str!("../../../migrations/0039_waiting_room_handoff.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -1435,7 +1440,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            38
+            39
         );
         let (name, home_address, mrn): (String, Option<String>, Option<String>) = connection
             .query_row(
@@ -1565,7 +1570,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            38
+            39
         );
         for (sql, expected) in [
             ("SELECT count(*) FROM clinical_document_accepted WHERE document_id='doc1'", 1),
@@ -1641,7 +1646,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            38
+            39
         );
         let perms: Option<String> = connection
             .query_row(
@@ -1696,7 +1701,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            38
+            39
         );
         let (public_name, mpps): (String, Option<String>) = connection
             .query_row(

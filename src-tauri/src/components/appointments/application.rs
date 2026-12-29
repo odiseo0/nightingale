@@ -56,7 +56,8 @@ pub trait ScheduleOccupancyQuery {
 }
 
 use super::domain::{
-    ActorKind, AppointmentId, AppointmentInterval, AppointmentStatus, ChangeReason, Snapshots,
+    ActorKind, AppointmentId, AppointmentInterval, AppointmentStatus, ArrivalStatus, ChangeReason,
+    Snapshots,
 };
 use crate::components::identity::domain::AccountAccess;
 use crate::shared_kernel::{Clock, IdGenerator};
@@ -81,6 +82,10 @@ impl EditBase {
     }
 }
 
+fn default_arrival_status() -> String {
+    ArrivalStatus::NotArrived.as_str().into()
+}
+
 /// Business state of one appointment as shown by merged reads. Snapshots are
 /// captured at creation and never recalculated locally.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +100,14 @@ pub struct AppointmentState {
     pub ends_at: String,
     pub status: String,
     pub confirmed_at: Option<String>,
+    #[serde(default = "default_arrival_status")]
+    pub arrival_status: String,
+    #[serde(default)]
+    pub arrived_at: Option<String>,
+    #[serde(default)]
+    pub consultation_started_at: Option<String>,
+    #[serde(default)]
+    pub checked_out_at: Option<String>,
     pub service_name: String,
     pub offered_duration_minutes: i64,
     pub professional_name: String,
@@ -127,6 +140,19 @@ impl AppointmentState {
         &self,
     ) -> std::result::Result<AppointmentStatus, super::domain::AppointmentsError> {
         AppointmentStatus::try_from(self.status.as_str())
+    }
+
+    pub fn arrival_status(
+        &self,
+    ) -> std::result::Result<ArrivalStatus, super::domain::AppointmentsError> {
+        ArrivalStatus::try_from(self.arrival_status.as_str())
+    }
+
+    pub fn reset_arrival(&mut self) {
+        self.arrival_status = ArrivalStatus::NotArrived.as_str().into();
+        self.arrived_at = None;
+        self.consultation_started_at = None;
+        self.checked_out_at = None;
     }
 }
 
@@ -221,6 +247,18 @@ pub enum AppointmentMutation {
         base: EditBase,
         reason: Option<ChangeReason>,
     },
+    CheckIn {
+        appointment: AppointmentId,
+        base: EditBase,
+    },
+    StartConsultation {
+        appointment: AppointmentId,
+        base: EditBase,
+    },
+    CheckOut {
+        appointment: AppointmentId,
+        base: EditBase,
+    },
 }
 
 impl AppointmentMutation {
@@ -232,6 +270,9 @@ impl AppointmentMutation {
             Self::Cancel { .. } => "CancelAppointment",
             Self::Complete { .. } => "CompleteAppointment",
             Self::NoShow { .. } => "MarkAppointmentNoShow",
+            Self::CheckIn { .. } => "CheckInAppointment",
+            Self::StartConsultation { .. } => "StartAppointmentConsultation",
+            Self::CheckOut { .. } => "CheckOutAppointment",
         }
     }
 
@@ -242,7 +283,10 @@ impl AppointmentMutation {
             | Self::Reschedule { appointment, .. }
             | Self::Cancel { appointment, .. }
             | Self::Complete { appointment, .. }
-            | Self::NoShow { appointment, .. } => Some(appointment),
+            | Self::NoShow { appointment, .. }
+            | Self::CheckIn { appointment, .. }
+            | Self::StartConsultation { appointment, .. }
+            | Self::CheckOut { appointment, .. } => Some(appointment),
         }
     }
 }

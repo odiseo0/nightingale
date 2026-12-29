@@ -469,6 +469,19 @@ pub enum AppointmentResponseStatus {
     NoShow,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AppointmentArrivalStatus {
+    #[default]
+    #[serde(rename = "not_arrived")]
+    NotArrived,
+    #[serde(rename = "waiting")]
+    Waiting,
+    #[serde(rename = "in_consultation")]
+    InConsultation,
+    #[serde(rename = "checked_out")]
+    CheckedOut,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppointmentResponse {
@@ -496,7 +509,7 @@ pub struct AppointmentResponse {
     pub status: AppointmentResponseStatus,
     pub time_zone_snapshot: String,
     #[serde(default)]
-    pub arrival_status: Option<String>,
+    pub arrival_status: AppointmentArrivalStatus,
     #[serde(default)]
     pub arrived_at: Option<String>,
     #[serde(default)]
@@ -571,7 +584,7 @@ pub struct AppointmentHistoryResponse {
     pub status: AppointmentResponseStatus,
     pub time_zone_snapshot: String,
     #[serde(default)]
-    pub arrival_status: Option<String>,
+    pub arrival_status: AppointmentArrivalStatus,
     #[serde(default)]
     pub arrived_at: Option<String>,
     #[serde(default)]

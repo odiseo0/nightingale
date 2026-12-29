@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CalendarBlank, FileText, Info, MapPin, Phone, Plus, Receipt } from "@phosphor-icons/react";
 import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
 import { getBillingAccess, type BillingAccessView } from "../../shared/api/billing";
+import { subscribeSyncUpdates } from "../../shared/api/sync-events";
 import ChargeFormModal from "../billing/ChargeFormModal";
 import {
   getAppointment,
@@ -43,7 +44,10 @@ import {
   type EncounterPreparation,
 } from "./appointment-helpers";
 import { patientIdentityLine } from "./booking-helpers";
+import { resolveAttendRoute } from "./daily-queue-helpers";
 import {
+  arrivalBadgeTone,
+  arrivalStatusLabel,
   errorMessage,
   formatAddressLine,
   formatDateFull,
@@ -104,6 +108,7 @@ export default function AppointmentDetail({
   const [conflictOpen, setConflictOpen] = useState(false);
   const [billingAccess, setBillingAccess] = useState<BillingAccessView | null>(null);
   const [chargeModalOpen, setChargeModalOpen] = useState(false);
+  const loadGenRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,21 +125,24 @@ export default function AppointmentDetail({
   }, []);
 
   const loadAppointment = useCallback(async () => {
+    const gen = ++loadGenRef.current;
     try {
       const [detail, hist] = await Promise.all([
         getAppointment(appointmentId),
         getHistory(appointmentId),
       ]);
+      if (gen !== loadGenRef.current) return;
       setRow(detail);
       setHistory(hist);
       setError(null);
     } catch (loadError: unknown) {
+      if (gen !== loadGenRef.current) return;
       setError(errorMessage(loadError));
     }
   }, [appointmentId]);
 
   useEffect(() => {
-    let cancelled = false;
+    const gen = ++loadGenRef.current;
     setRow(null);
     setHistory(null);
     setDocumentNumber(null);
@@ -149,18 +157,20 @@ export default function AppointmentDetail({
 
     void Promise.all([getAppointment(appointmentId), getHistory(appointmentId)])
       .then(([detail, hist]) => {
-        if (cancelled) return;
+        if (gen !== loadGenRef.current) return;
         setRow(detail);
         setHistory(hist);
       })
       .catch((loadError: unknown) => {
-        if (!cancelled) setError(errorMessage(loadError));
+        if (gen === loadGenRef.current) setError(errorMessage(loadError));
       });
 
     return () => {
-      cancelled = true;
+      loadGenRef.current += 1;
     };
   }, [appointmentId]);
+
+  useEffect(() => subscribeSyncUpdates(() => void loadAppointment()), [loadAppointment]);
 
   const state = row ? visibleOf(row) : null;
   const zone = context?.timeZone ?? state?.timeZone ?? "UTC";
@@ -332,7 +342,13 @@ export default function AppointmentDetail({
     if (!state) return;
     onNavigateAway?.();
     if (mode === "record") {
-      navigate(`/paciente/${state.patientId}/clinica/encounters/nuevo?cita=${state.appointmentId}`);
+      navigate(
+        resolveAttendRoute({
+          patientId: state.patientId,
+          appointmentId: state.appointmentId,
+          enabledSpecialtyModules,
+        }),
+      );
     } else {
       const targetQuery = resolveAppointmentClinicalSection({
         enabledSpecialtyModules,
@@ -372,9 +388,19 @@ export default function AppointmentDetail({
             </p>
           )}
         </div>
-        <span className="badge" data-tone={tone}>
-          {statusLabel[state.status] ?? state.status}
-        </span>
+        <div className="appointment-detail-badges">
+          <span className="badge" data-tone={tone}>
+            {statusLabel[state.status] ?? state.status}
+          </span>
+          {state.arrivalStatus !== "not_arrived" && (
+            <span
+              className="badge"
+              data-tone={arrivalBadgeTone(state.arrivalStatus)}
+            >
+              {arrivalStatusLabel[state.arrivalStatus] ?? state.arrivalStatus}
+            </span>
+          )}
+        </div>
       </div>
 
       <dl className="appointment-detail-time">

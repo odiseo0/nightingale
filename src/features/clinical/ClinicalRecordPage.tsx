@@ -10,7 +10,7 @@ import { listAppointments, type AppointmentState, type EntityRow as AppointmentR
 import * as api from "../../shared/api/clinical";
 import { listClinicalDocuments, type ClinicalDocumentView, type DocumentType } from "../../shared/api/clinical-documents";
 import { getPatient, listPatientContacts, listPatientIdentifiers, visibleOf as visiblePatientOf, type IdentifierState, type ProfileState } from "../../shared/api/patients";
-import { civilToday } from "../appointments/presentation";
+import { appointmentListWindow, civilToday } from "../appointments/presentation";
 import { relationshipKindLabel } from "../patients/presentation";
 import { parseInitialCreateDocumentType } from "./document-helpers";
 import ClinicalGeneralConsultationModal from "./ClinicalGeneralConsultationModal";
@@ -198,11 +198,10 @@ export default function ClinicalRecordPage() {
         listPatientContacts({ patientId, status: "active" }).catch(() => []),
         api.getClinicalAccess(),
         listAppointments({
-          from: "2000-01-01T00:00:00Z",
-          until: "2100-01-01T00:00:00Z",
+          ...appointmentListWindow(),
           patientId,
           page: 1,
-          shows: 50,
+          shows: 200,
         }).catch(() => ({ items: [] })),
       ]);
       if (stale()) return;

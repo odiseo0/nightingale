@@ -1,4 +1,5 @@
 mod application_tests;
+mod arrival_tests;
 mod cancel_tests;
 mod complete_tests;
 mod confirm_tests;

@@ -1,8 +1,8 @@
 # P-20261227-01-general-medicine-core-desktop: Medicina General Fluida y Base Clínica Transversal (Desktop)
 
-**Status:** In Progress (Ola 1 `T01`–`T09` completada; detenida en `C01` esperando validación del usuario)
+**Status:** In Progress (Ola 1 `T01`–`T09` + `C01` y Ola 2 `T10`–`T11` + `C02` aprobados; lista para Ola 3 `T12`–`T14`)
 **Created:** 2026-12-27
-**Updated:** 2026-12-28
+**Updated:** 2026-12-29
 **Task list:** [todo.md](todo.md)
 **Related plans:**
 - Espejo de API (propietario de contratos y migraciones): [P-20261227-01-general-medicine-core-api](../../../nightingale-api/tasks/P-20261227-01-general-medicine-core-api/plan.md)
@@ -98,16 +98,16 @@ Fase 3 · Ola 3 (requiere API C03 y C02)
 - [x] T09: Añadir pruebas UI/design-system de Ola 1 y ejecutar validación manual *"Prueba de una tarde"* (automatización y revisión profunda listas; validación manual en `C01`)
 
 ### C01: Checkpoint Fin Ola 1 Desktop
-- [x] `pnpm build`, `pnpm test:ui` (`271/271`) y `cargo test --workspace --locked` (`630 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test) pasan tras remediación exhaustiva Rondas 1 y 2 (ver evidencia en `todo.md`)
-- [ ] *"Prueba de una tarde"* validada con flujo completo offline/online y revisión del usuario
+- [x] `pnpm build`, `pnpm test:ui` (`274/274`) y `cargo test --workspace --locked` (`630 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test) pasan tras remediación exhaustiva Rondas 1 y 2 y pulido UX/UI post-`C01` (ver evidencia en `todo.md`)
+- [x] *"Prueba de una tarde"* validada con flujo completo offline/online y revisión del usuario (aprobado el `2026-12-29`)
 
 ### Phase 2: Ola 2 — Operación Diaria Recepción ↔ Consultorio
-- [ ] T10: Crear migración SQLite `0039_waiting_room_handoff.sql` + comandos Rust IPC/sync y actualización SSE de `arrival_status`
-- [ ] T11: Construir vista **Cola del día / Sala de espera** en `AgendaPage.tsx` con relevo local-first a cobro (`billing_read`) y gancho pasivo `D46`
+- [x] T10: Crear migración SQLite `0039_waiting_room_handoff.sql` + comandos Rust IPC/sync y actualización SSE de `arrival_status`
+- [x] T11: Construir vista **Cola del día / Sala de espera** en `AgendaPage.tsx` con relevo local-first a cobro (`billing_read`) y gancho pasivo `D46`
 
 ### C02: Checkpoint Fin Ola 2 Desktop
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan
-- [ ] Flujo real Recepción ↔ Médico validado (con aislamiento clínico/financiero) y aprobado por el usuario
+- [x] `pnpm build` (exit `0`), `pnpm test:ui` (`279/279`), `cargo test --workspace --locked` (`638 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test) y `cargo clippy --workspace --all-targets --locked` (0 warnings en archivos de Ola 2) pasan en verde tras revisión y remediación completa Ronda 2 (ver evidencia en `todo.md`)
+- [x] Relevo Recepción ↔ Consultorio ↔ Cobro validado sin fugas clínicas ni dependencias circulares (aprobado el `2026-12-29`)
 
 ### Phase 3: Ola 3 — Confianza Médico-Legal, Portabilidad y Auditoría
 - [ ] T12: Crear migración SQLite `0040_encounter_closure_addenda.sql` + UX de cierre con fricción segura y adendas

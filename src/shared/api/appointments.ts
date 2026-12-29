@@ -6,6 +6,11 @@ export type AppointmentStatus =
   | "cancelled"
   | "completed"
   | "no_show";
+export type ArrivalStatus =
+  | "not_arrived"
+  | "waiting"
+  | "in_consultation"
+  | "checked_out";
 export type AppointmentSyncStatus =
   | "pending"
   | "in_flight"
@@ -44,6 +49,10 @@ export interface AppointmentState {
   endsAt: string;
   status: AppointmentStatus;
   confirmedAt: string | null;
+  arrivalStatus: ArrivalStatus;
+  arrivedAt: string | null;
+  consultationStartedAt: string | null;
+  checkedOutAt: string | null;
   serviceName: string;
   offeredDurationMinutes: number;
   professionalName: string;
@@ -134,6 +143,21 @@ export interface ResolveConflictRescheduleRequest {
 export const markNoShow = (request: LifecycleAppointmentRequest) =>
   invoke<LocalMutationResult>("appointments_mark_no_show", { request });
 
+export const checkInAppointment = (appointmentId: string, base: EditBase) =>
+  invoke<LocalMutationResult>("appointments_check_in_appointment", {
+    request: { appointmentId, base },
+  });
+
+export const startAppointmentConsultation = (appointmentId: string, base: EditBase) =>
+  invoke<LocalMutationResult>("appointments_start_appointment_consultation", {
+    request: { appointmentId, base },
+  });
+
+export const checkOutAppointment = (appointmentId: string, base: EditBase) =>
+  invoke<LocalMutationResult>("appointments_check_out_appointment", {
+    request: { appointmentId, base },
+  });
+
 export const discardAppointmentConflict = (appointmentId: string) =>
   invoke<DiscardConflictResult>("appointments_discard_conflict", {
     request: { appointmentId },
@@ -155,6 +179,7 @@ export interface ListAppointmentsRequest {
   serviceId?: string;
   patientId?: string;
   status?: AppointmentStatus;
+  arrivalStatus?: ArrivalStatus;
   page?: number;
   shows?: number;
 }
@@ -185,6 +210,10 @@ export interface HistoryEntry {
   endsAt: string;
   status: AppointmentStatus;
   confirmedAt: string | null;
+  arrivalStatus: ArrivalStatus;
+  arrivedAt: string | null;
+  consultationStartedAt: string | null;
+  checkedOutAt: string | null;
   serviceNameSnapshot: string;
   offeredDurationMinutesSnapshot: number;
   professionalNameSnapshot: string;

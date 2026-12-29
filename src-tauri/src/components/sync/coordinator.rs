@@ -129,19 +129,20 @@ pub struct SyncCoordinator {
 }
 
 impl SyncCoordinator {
-    pub(super) async fn listen_once(
+    pub(super) async fn listen_once_with(
         &self,
         engine: &SyncEngine<'_>,
         credential: &DeviceCredential,
         scope: &OperationContext,
         projector: &impl RemoteProjector,
+        on_changes: impl Fn(),
     ) -> Result<super::events::StreamOutcome> {
         let flight = self.flight(scope)?;
         let Ok(_guard) = flight.events.try_lock() else {
             return Ok(super::events::StreamOutcome::Busy);
         };
 
-        super::events::listen(engine, credential, scope, projector).await
+        super::events::listen_with(engine, credential, scope, projector, on_changes).await
     }
 
     pub(crate) fn flight(&self, scope: &OperationContext) -> Result<Arc<Flight>> {

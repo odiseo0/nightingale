@@ -1818,3 +1818,225 @@ dialog::backdrop {
     min-block-size: 44px;
   }
 }
+
+/* ---- Cola del día / Sala de espera (Ola 2 · T11) ---- */
+
+.daily-queue {
+  display: grid;
+  gap: 12px;
+  margin-block-end: 20px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-elevated);
+}
+
+.daily-queue__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.daily-queue__title-group {
+  display: grid;
+  gap: 2px;
+}
+
+.daily-queue__title {
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+}
+
+.daily-queue__metrics {
+  line-height: 1.67;
+  color: var(--color-text-tertiary);
+}
+
+.daily-queue__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.daily-queue__filter {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.daily-queue__filter:hover {
+  background: var(--color-surface-interaction);
+}
+
+.daily-queue__filter[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+}
+
+.daily-queue__error {
+  color: var(--color-status-red);
+  font-weight: 500;
+}
+
+.daily-queue__empty {
+  padding: 8px 0;
+}
+
+.daily-queue__list {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.daily-queue__row {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1.3fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 4px;
+  border: 0;
+  border-block-start: 1px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.daily-queue__row:first-child {
+  border-block-start: 0;
+}
+
+.daily-queue__row:hover {
+  background: var(--color-surface-secondary);
+}
+
+.daily-queue__time {
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-queue__patient {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.daily-queue__patient-btn {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--type-base);
+  font-weight: 600;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.daily-queue__patient-btn:hover {
+  color: var(--color-on-accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.daily-queue__meta {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.daily-queue__statuses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.daily-queue__wait {
+  font-weight: 600;
+  color: var(--color-status-amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-queue__elapsed {
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-queue__d46 {
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-queue__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.daily-queue__action {
+  min-block-size: 36px;
+  padding: 6px 12px;
+  font-size: var(--type-small);
+  white-space: nowrap;
+}
+
+.appointment-detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  grid-column: 2;
+  justify-self: start;
+}
+
+@media (min-width: 30rem) {
+  .appointment-detail-badges {
+    grid-column: 3;
+    justify-self: end;
+  }
+}
+
+@media (max-width: 56rem) {
+  .daily-queue__row {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+  }
+
+  .daily-queue__statuses,
+  .daily-queue__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .daily-queue__filter,
+  .daily-queue__action,
+  .daily-queue__patient-btn {
+    min-block-size: 44px;
+  }
+
+  .daily-queue__patient-btn {
+    display: inline-flex;
+    align-items: center;
+  }
+}

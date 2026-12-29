@@ -5,7 +5,7 @@ use super::super::application::{AppResult, AppointmentState, EntityRow, Operatio
 use super::inbound_commands::run;
 use super::outbound::{appointment_rows, read_history, read_local_changes};
 use crate::components::appointments::domain::{
-    AppointmentId, AppointmentStatus, AppointmentsError,
+    AppointmentId, AppointmentStatus, AppointmentsError, ArrivalStatus,
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -28,6 +28,8 @@ pub struct ListAppointmentsRequest {
     pub patient_id: Option<String>,
     #[serde(default)]
     pub status: Option<String>,
+    #[serde(default)]
+    pub arrival_status: Option<String>,
     #[serde(default)]
     pub page: Option<i64>,
     #[serde(default)]
@@ -125,6 +127,10 @@ pub(crate) fn list_appointments(
         AppointmentStatus::try_from(status.as_str())?;
     }
 
+    if let Some(arrival_status) = &request.arrival_status {
+        ArrivalStatus::try_from(arrival_status.as_str())?;
+    }
+
     let page = request.page.unwrap_or(1);
     let shows = request.shows.unwrap_or(100);
 
@@ -180,6 +186,12 @@ pub(crate) fn list_appointments(
 
                     if let Some(status) = &request.status
                         && &state.status != status
+                    {
+                        return false;
+                    }
+
+                    if let Some(arrival_status) = &request.arrival_status
+                        && &state.arrival_status != arrival_status
                     {
                         return false;
                     }

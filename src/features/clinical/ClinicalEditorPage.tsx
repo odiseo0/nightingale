@@ -1,11 +1,12 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useBlocker, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleNotch, Lock } from "@phosphor-icons/react";
-import { avatarToneFor, initialsFor } from "../../app/navigation";
 import { getAccountView } from "../../shared/api/account";
 import {
+  getAppointment,
   getBookingContext,
   listAppointments,
+  visibleOf as visibleAppointmentOf,
   type AppointmentState,
   type BookingContext,
   type EntityRow as AppointmentRow,
@@ -24,6 +25,7 @@ import {
   serializeEncounterIndications,
   type MedicationInstructionEntry,
 } from "./care-helpers";
+import { ClinicalEditorActions, ClinicalEditorPatientBar } from "./ClinicalEditorActions";
 import { ClinicalEditorContextSidebar } from "./ClinicalEditorContextSidebar";
 import {
   ClinicalEditorEncounterFields,
@@ -35,7 +37,7 @@ import {
   updateLegacyClinicalRecord,
 } from "./ClinicalEditorLegacyFields";
 import { ClinicalEditorModals } from "./ClinicalEditorModals";
-import { civilToday } from "../appointments/presentation";
+import { appointmentListWindow, civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage, sectionLabels, type ClinicalSectionKey } from "./presentation";
 import {
   activeAllergiesOf,
@@ -136,19 +138,14 @@ export default function ClinicalEditorPage() {
     savedMeasurementCountRef.current = 0;
     setLoading(true);
 
+    const citaParam = searchParams.get("cita");
     Promise.all([
       getAccountView().catch(() => null),
       getPatient(patientId).catch(() => null),
       listPatientIdentifiers(patientId).catch(() => []),
       api.getClinicalAccess().catch(() => null),
       getBookingContext().catch(() => null),
-      listAppointments({
-        from: "2000-01-01T00:00:00Z",
-        until: "2100-01-01T00:00:00Z",
-        patientId,
-        page: 1,
-        shows: 50,
-      }).catch(() => ({ items: [] })),
+      listAppointments({ ...appointmentListWindow(), patientId, page: 1, shows: 200 }).catch(() => ({ items: [] })),
     ]).then(async ([accountRes, patientRes, idsRes, accessRes, bookingRes, apptsRes]) => {
       if (cancelled) return;
       const activeZone = accountRes?.account?.timeZone ?? "UTC";
@@ -169,14 +166,28 @@ export default function ClinicalEditorPage() {
       const perms = accessRes?.clinicalPermissions ?? null;
       setPermissions(perms);
       setBookingContext(bookingRes);
-      setAppointments(apptsRes.items);
+      let loadedAppts = apptsRes.items;
+      if (citaParam && !loadedAppts.some((r) => visibleAppointmentOf(r)?.appointmentId === citaParam)) {
+        const directAppt = await getAppointment(citaParam).catch(() => null);
+        if (cancelled) return;
+        if (directAppt && visibleAppointmentOf(directAppt)?.patientId === patientId) {
+          loadedAppts = [directAppt, ...loadedAppts];
+        }
+      }
+      setAppointments(loadedAppts);
 
       if (perms) {
         const tasks: Promise<void>[] = [];
         if (canReadChartSection(perms, "encounters")) {
           tasks.push(
             api.listEncounters(patientId).then((r) => {
-              if (!cancelled) setEncounters(r as api.EntityView<api.EncounterState>[]);
+              if (cancelled) return;
+              const typed = r as api.EntityView<api.EncounterState>[];
+              setEncounters(typed);
+              if (key === "encounters" && !entityId && citaParam) {
+                const matched = typed.map((row) => api.visibleClinical(row)).find((enc) => enc !== null && enc.recordStatus === "valid" && enc.appointmentId === citaParam);
+                if (matched) navigate(`/paciente/${patientId}/clinica/encounters/${matched.encounterId}/editar`, { replace: true });
+              }
             }).catch(() => undefined),
           );
         }
@@ -216,7 +227,11 @@ export default function ClinicalEditorPage() {
 
       if (!cancelled) {
         const citaId = searchParams.get("cita");
-        if (citaId && !entityId) {
+        if (
+          citaId &&
+          !entityId &&
+          loadedAppts.some((row) => visibleAppointmentOf(row)?.appointmentId === citaId)
+        ) {
           setValues((prev) => ({ ...prev, appointmentId: prev.appointmentId ?? citaId }));
         }
       }
@@ -720,30 +735,25 @@ export default function ClinicalEditorPage() {
 
   const canWriteMeasurements = canWriteChartSection(permissions, "measurements");
 
+  const linkedApptId =
+    key === "encounters"
+      ? String(current?.appointmentId ?? values.appointmentId ?? searchParams.get("cita") ?? "").trim()
+      : "";
+  const canCheckoutAppt = Boolean(
+    key === "encounters" &&
+      permissions &&
+      canWriteChartSection(permissions, "encounters") &&
+      current?.recordStatus !== "entered-in-error",
+  );
+
   return (
     <article className="patient-profile" aria-labelledby="clinical-editor-title">
-      <div className="clinical-patient-bar">
-        <header className="profile-header">
-          <div className="profile-identity">
-            <span
-              className={`avatar avatar--tone-${avatarToneFor(patientId)}`}
-              aria-hidden="true"
-            >
-              {initialsFor(patientName)}
-            </span>
-            <div>
-              <h1 id="page-title" tabIndex={-1}>
-                {patientName}
-              </h1>
-              {identityLine && <p className="clinical-identity-meta">{identityLine}</p>}
-            </div>
-          </div>
-
-          <Link className="btn" to={`/paciente/${patientId}/clinica?seccion=${key}`}>
-            Cancelar
-          </Link>
-        </header>
-      </div>
+      <ClinicalEditorPatientBar
+        patientId={patientId}
+        patientName={patientName}
+        identityLine={identityLine}
+        sectionKey={key}
+      />
 
       {loading ? (
         <div className="state-block" role="status">
@@ -910,27 +920,18 @@ export default function ClinicalEditorPage() {
               )}
               {status === "saving" && <p role="status">Guardando localmente…</p>}
 
-              <div className="form-actions clinical-editor-actions">
-                <Link
-                  className="btn"
-                  to={`/paciente/${patientId}/clinica?seccion=${key}`}
-                >
-                  Volver
-                </Link>
-                <button
-                  type="submit"
-                  className="btn btn--primary"
-                  disabled={status === "saving"}
-                >
-                  {isEditing && (key === "encounters" || key === "notes")
-                    ? "Revisar cambios"
-                    : key === "notes"
-                      ? "Guardar nota"
-                      : key === "encounters"
-                        ? "Guardar atención"
-                        : "Guardar"}
-                </button>
-              </div>
+              <ClinicalEditorActions
+                patientId={patientId}
+                sectionKey={key}
+                isEditing={isEditing}
+                dirty={dirty}
+                status={status}
+                busyRef={busyRef}
+                linkedAppointmentId={linkedApptId}
+                canCheckoutAppointment={canCheckoutAppt}
+                onStatusChange={setStatus}
+                onErrorChange={setError}
+              />
             </form>
           </section>
 

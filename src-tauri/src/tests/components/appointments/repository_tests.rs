@@ -259,7 +259,7 @@ fn upgrade_from_eight_keeps_scheduling_data() {
         connection
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        38
+        39
     );
     assert!(
         connection
@@ -313,6 +313,10 @@ fn appointment_record(id: &str, status: &str) -> AppointmentRecord {
         ends_at: "2026-05-04T13:30:00Z".into(),
         status: status.into(),
         confirmed_at: None,
+        arrival_status: "not_arrived".into(),
+        arrived_at: None,
+        consultation_started_at: None,
+        checked_out_at: None,
         snapshots: snapshots(),
         booking_reason: None,
         created_at: Some("2026-05-01T10:00:00Z".into()),
@@ -335,6 +339,10 @@ fn history_record(appointment_id: &str, version: i64, action: &str) -> Appointme
         ends_at: "2026-05-04T13:30:00Z".into(),
         status: "scheduled".into(),
         confirmed_at: None,
+        arrival_status: "not_arrived".into(),
+        arrived_at: None,
+        consultation_started_at: None,
+        checked_out_at: None,
         snapshots: snapshots(),
     }
 }
@@ -512,7 +520,7 @@ fn migration_nine_to_ten_keeps_scheduling_and_reopens() {
         connection
             .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
             .unwrap(),
-        38
+        39
     );
     for table in [
         "appointment_view",

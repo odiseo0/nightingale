@@ -1,5 +1,5 @@
 import type { SpecialtyModule } from "../../shared/api/account";
-import type { AppointmentStatus } from "../../shared/api/appointments";
+import type { AppointmentStatus, ArrivalStatus } from "../../shared/api/appointments";
 import type { ClinicalPermissions, EntityView } from "../../shared/api/clinical";
 
 export interface ActiveAllergySummary {
@@ -107,9 +107,10 @@ export function extractEncounterPreparation(
   return { hasLinkedEncounter, linkedEncounterId, previousEncounter };
 }
 
-/** Calcula acciones administrativas y clínicas permitidas según estado, hora, margen y permisos. */
+/** Calcula acciones administrativas y clínicas permitidas según estado, llegada, hora, margen y permisos. */
 export function computeAppointmentActions(input: {
   status: AppointmentStatus;
+  arrivalStatus?: ArrivalStatus;
   startsAt: string;
   noShowGraceMinutes: number;
   nowMs: number;
@@ -117,13 +118,20 @@ export function computeAppointmentActions(input: {
   canWriteEncounters: boolean;
   hasLinkedEncounter: boolean;
 }): AppointmentActionSet {
+  const arrival = input.arrivalStatus ?? "not_arrived";
   const active = input.status === "scheduled" || input.status === "confirmed";
   const startMs = Date.parse(input.startsAt);
   const hasStarted = Number.isFinite(startMs) && input.nowMs >= startMs;
-  const canConfirm = input.status === "scheduled";
-  const canAttend = active && hasStarted;
+  const canConfirm = input.status === "scheduled" && arrival === "not_arrived";
+  const canAttend =
+    active && hasStarted && arrival !== "waiting";
   const canMarkNoShow =
-    active && Number.isFinite(startMs) && input.nowMs >= startMs + input.noShowGraceMinutes * 60_000;
+    active &&
+    arrival === "not_arrived" &&
+    Number.isFinite(startMs) &&
+    input.nowMs >= startMs + input.noShowGraceMinutes * 60_000;
+  const canReschedule = active && (arrival === "not_arrived" || arrival === "waiting");
+  const canCancel = active && (arrival === "not_arrived" || arrival === "waiting");
   const clinicalVisitAllowed = input.status !== "cancelled" && input.status !== "no_show";
 
   const primaryAdmin: "confirm" | "attend" | null = canConfirm
@@ -140,20 +148,18 @@ export function computeAppointmentActions(input: {
         : null;
 
   const secondaryActions: SecondaryAppointmentAction[] = [];
-  if (active) {
-    secondaryActions.push("reschedule");
-    if (canConfirm && canAttend) secondaryActions.push("attend");
-    if (canMarkNoShow) secondaryActions.push("no_show");
-    secondaryActions.push("cancel");
-  }
+  if (canReschedule) secondaryActions.push("reschedule");
+  if (canConfirm && canAttend) secondaryActions.push("attend");
+  if (canMarkNoShow) secondaryActions.push("no_show");
+  if (canCancel) secondaryActions.push("cancel");
 
   return {
     active,
     canConfirm,
     canAttend,
     canMarkNoShow,
-    canReschedule: active,
-    canCancel: active,
+    canReschedule,
+    canCancel,
     primaryAdmin,
     clinicalAction,
     secondaryActions,

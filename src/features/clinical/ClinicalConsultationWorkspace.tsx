@@ -254,6 +254,16 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
               )}
             </div>
             <div className="group">
+              {c.canNotifyReceptionCheckout && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={c.saving}
+                  onClick={() => void c.finishAndNotifyReception()}
+                >
+                  Finalizar y avisar a recepción
+                </button>
+              )}
               <button type="button" className="btn btn--primary" disabled={!c.canWriteEncounters || c.saving} onClick={() => void c.saveConsultationCore()}>
                 <FloppyDisk size={16} aria-hidden="true" />
                 {c.saving ? "Guardando…" : "Guardar consulta"}

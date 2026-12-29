@@ -234,6 +234,10 @@ pub struct AppointmentRecord {
     pub ends_at: String,
     pub status: String,
     pub confirmed_at: Option<String>,
+    pub arrival_status: String,
+    pub arrived_at: Option<String>,
+    pub consultation_started_at: Option<String>,
+    pub checked_out_at: Option<String>,
     pub snapshots: Snapshots,
     pub booking_reason: Option<String>,
     pub created_at: Option<String>,
@@ -257,6 +261,10 @@ pub struct AppointmentHistoryRecord {
     pub ends_at: String,
     pub status: String,
     pub confirmed_at: Option<String>,
+    pub arrival_status: String,
+    pub arrived_at: Option<String>,
+    pub consultation_started_at: Option<String>,
+    pub checked_out_at: Option<String>,
     pub snapshots: Snapshots,
 }
 
@@ -296,7 +304,7 @@ pub fn save_appointment(
     record: &AppointmentRecord,
 ) -> rusqlite::Result<()> {
     tx.execute(
-        &format!("INSERT INTO appointment_view (account_id,user_id,device_id,appointment_id,patient_id,professional_id,service_id,responsible_contact_id,starts_at,ends_at,status,confirmed_at,{SNAPSHOT_COLUMNS},created_at,updated_at,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24) ON CONFLICT(account_id,user_id,device_id,appointment_id) DO UPDATE SET patient_id=?5,professional_id=?6,service_id=?7,responsible_contact_id=?8,starts_at=?9,ends_at=?10,status=?11,confirmed_at=?12,service_name_snapshot=?13,offered_duration_minutes_snapshot=?14,professional_name_snapshot=?15,location_name_snapshot=?16,location_address_snapshot=?17,location_country_snapshot=?18,location_state_snapshot=?19,location_city_snapshot=?20,time_zone_snapshot=?21,created_at=?22,updated_at=?23,version=?24"),
+        &format!("INSERT INTO appointment_view (account_id,user_id,device_id,appointment_id,patient_id,professional_id,service_id,responsible_contact_id,starts_at,ends_at,status,confirmed_at,arrival_status,arrived_at,consultation_started_at,checked_out_at,{SNAPSHOT_COLUMNS},created_at,updated_at,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28) ON CONFLICT(account_id,user_id,device_id,appointment_id) DO UPDATE SET patient_id=?5,professional_id=?6,service_id=?7,responsible_contact_id=?8,starts_at=?9,ends_at=?10,status=?11,confirmed_at=?12,arrival_status=?13,arrived_at=?14,consultation_started_at=?15,checked_out_at=?16,service_name_snapshot=?17,offered_duration_minutes_snapshot=?18,professional_name_snapshot=?19,location_name_snapshot=?20,location_address_snapshot=?21,location_country_snapshot=?22,location_state_snapshot=?23,location_city_snapshot=?24,time_zone_snapshot=?25,created_at=?26,updated_at=?27,version=?28"),
         rusqlite::params![
             scope.account_id.as_str(),
             scope.user_id.as_str(),
@@ -310,6 +318,10 @@ pub fn save_appointment(
             record.ends_at,
             record.status,
             record.confirmed_at,
+            record.arrival_status,
+            record.arrived_at,
+            record.consultation_started_at,
+            record.checked_out_at,
             record.snapshots.service_name,
             record.snapshots.offered_duration_minutes,
             record.snapshots.professional_name,
@@ -333,7 +345,7 @@ pub fn read_appointments(
     scope: &OperationContext,
 ) -> rusqlite::Result<Vec<AppointmentRecord>> {
     let mut query = connection.prepare(
-        "SELECT a.appointment_id,a.patient_id,a.professional_id,a.service_id,a.responsible_contact_id,a.starts_at,a.ends_at,a.status,a.confirmed_at,a.service_name_snapshot,a.offered_duration_minutes_snapshot,a.professional_name_snapshot,a.location_name_snapshot,a.location_address_snapshot,a.location_country_snapshot,a.location_state_snapshot,a.location_city_snapshot,a.time_zone_snapshot,r.booking_reason,a.created_at,a.updated_at,a.version \
+        "SELECT a.appointment_id,a.patient_id,a.professional_id,a.service_id,a.responsible_contact_id,a.starts_at,a.ends_at,a.status,a.confirmed_at,a.arrival_status,a.arrived_at,a.consultation_started_at,a.checked_out_at,a.service_name_snapshot,a.offered_duration_minutes_snapshot,a.professional_name_snapshot,a.location_name_snapshot,a.location_address_snapshot,a.location_country_snapshot,a.location_state_snapshot,a.location_city_snapshot,a.time_zone_snapshot,r.booking_reason,a.created_at,a.updated_at,a.version \
          FROM appointment_view a \
          LEFT JOIN appointment_booking_reason_view r \
            ON r.account_id=a.account_id AND r.user_id=a.user_id AND r.device_id=a.device_id AND r.appointment_id=a.appointment_id \
@@ -357,11 +369,15 @@ pub fn read_appointments(
                     ends_at: row.get(6)?,
                     status: row.get(7)?,
                     confirmed_at: row.get(8)?,
-                    snapshots: snapshots_from(row, 9)?,
-                    booking_reason: row.get(18)?,
-                    created_at: row.get(19)?,
-                    updated_at: row.get(20)?,
-                    version: row.get(21)?,
+                    arrival_status: row.get(9)?,
+                    arrived_at: row.get(10)?,
+                    consultation_started_at: row.get(11)?,
+                    checked_out_at: row.get(12)?,
+                    snapshots: snapshots_from(row, 13)?,
+                    booking_reason: row.get(22)?,
+                    created_at: row.get(23)?,
+                    updated_at: row.get(24)?,
+                    version: row.get(25)?,
                 })
             },
         )?
@@ -374,7 +390,7 @@ pub fn save_history_entry(
     record: &AppointmentHistoryRecord,
 ) -> rusqlite::Result<()> {
     tx.execute(
-        &format!("INSERT INTO appointment_history_view (account_id,user_id,device_id,appointment_id,version,action,actor_kind,actor_user_id,actor_contact_person_id,change_reason,changed_at,starts_at,ends_at,status,confirmed_at,{SNAPSHOT_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24) ON CONFLICT(account_id,user_id,device_id,appointment_id,version) DO UPDATE SET action=?6,actor_kind=?7,actor_user_id=?8,actor_contact_person_id=?9,change_reason=?10,changed_at=?11,starts_at=?12,ends_at=?13,status=?14,confirmed_at=?15,service_name_snapshot=?16,offered_duration_minutes_snapshot=?17,professional_name_snapshot=?18,location_name_snapshot=?19,location_address_snapshot=?20,location_country_snapshot=?21,location_state_snapshot=?22,location_city_snapshot=?23,time_zone_snapshot=?24"),
+        &format!("INSERT INTO appointment_history_view (account_id,user_id,device_id,appointment_id,version,action,actor_kind,actor_user_id,actor_contact_person_id,change_reason,changed_at,starts_at,ends_at,status,confirmed_at,arrival_status,arrived_at,consultation_started_at,checked_out_at,{SNAPSHOT_COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28) ON CONFLICT(account_id,user_id,device_id,appointment_id,version) DO UPDATE SET action=?6,actor_kind=?7,actor_user_id=?8,actor_contact_person_id=?9,change_reason=?10,changed_at=?11,starts_at=?12,ends_at=?13,status=?14,confirmed_at=?15,arrival_status=?16,arrived_at=?17,consultation_started_at=?18,checked_out_at=?19,service_name_snapshot=?20,offered_duration_minutes_snapshot=?21,professional_name_snapshot=?22,location_name_snapshot=?23,location_address_snapshot=?24,location_country_snapshot=?25,location_state_snapshot=?26,location_city_snapshot=?27,time_zone_snapshot=?28"),
         rusqlite::params![
             scope.account_id.as_str(),
             scope.user_id.as_str(),
@@ -391,6 +407,10 @@ pub fn save_history_entry(
             record.ends_at,
             record.status,
             record.confirmed_at,
+            record.arrival_status,
+            record.arrived_at,
+            record.consultation_started_at,
+            record.checked_out_at,
             record.snapshots.service_name,
             record.snapshots.offered_duration_minutes,
             record.snapshots.professional_name,
@@ -411,7 +431,7 @@ pub fn read_history(
     scope: &OperationContext,
 ) -> rusqlite::Result<Vec<AppointmentHistoryRecord>> {
     let mut query = connection.prepare(&format!(
-        "SELECT appointment_id,version,action,actor_kind,actor_user_id,actor_contact_person_id,change_reason,changed_at,starts_at,ends_at,status,confirmed_at,{SNAPSHOT_COLUMNS} FROM appointment_history_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY appointment_id,version"
+        "SELECT appointment_id,version,action,actor_kind,actor_user_id,actor_contact_person_id,change_reason,changed_at,starts_at,ends_at,status,confirmed_at,arrival_status,arrived_at,consultation_started_at,checked_out_at,{SNAPSHOT_COLUMNS} FROM appointment_history_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY appointment_id,version"
     ))?;
     query
         .query_map(
@@ -434,7 +454,11 @@ pub fn read_history(
                     ends_at: row.get(9)?,
                     status: row.get(10)?,
                     confirmed_at: row.get(11)?,
-                    snapshots: snapshots_from(row, 12)?,
+                    arrival_status: row.get(12)?,
+                    arrived_at: row.get(13)?,
+                    consultation_started_at: row.get(14)?,
+                    checked_out_at: row.get(15)?,
+                    snapshots: snapshots_from(row, 16)?,
                 })
             },
         )?
@@ -528,6 +552,10 @@ fn state_of(record: &AppointmentRecord) -> AppointmentState {
         ends_at: record.ends_at.clone(),
         status: record.status.clone(),
         confirmed_at: record.confirmed_at.clone(),
+        arrival_status: record.arrival_status.clone(),
+        arrived_at: record.arrived_at.clone(),
+        consultation_started_at: record.consultation_started_at.clone(),
+        checked_out_at: record.checked_out_at.clone(),
         service_name: record.snapshots.service_name.clone(),
         offered_duration_minutes: record.snapshots.offered_duration_minutes,
         professional_name: record.snapshots.professional_name.clone(),
@@ -730,7 +758,7 @@ impl AppointmentRepository for SqliteAppointmentRepository<'_> {
         let scope = access.context.clone();
 
         // Validation reads happen before the IMMEDIATE transaction opens.
-        let prepared = intents::prepare(self.connection, &scope, mutation, ids)?;
+        let prepared = intents::prepare(self.connection, &scope, mutation, ids, clock)?;
 
         let tx = self
             .connection
@@ -1024,11 +1052,17 @@ impl SqliteAppointmentRepository<'_> {
         let current = row.visible().ok_or_else(|| {
             super::super::domain::AppointmentsError::new("NOT_FOUND", "cita no disponible")
         })?;
+        let current_status = current.status()?;
         let next = super::super::domain::apply_transition(
             super::super::domain::AppointmentTransition::Reschedule,
-            Some(current.status()?),
+            Some(current_status),
         )?;
         let _ = next; // the prepared draft recomputes the same transition
+        super::super::domain::validate_arrival_transition(
+            super::super::domain::AppointmentTransition::Reschedule,
+            current_status,
+            current.arrival_status()?,
+        )?;
 
         let current_starts = jiff::Timestamp::from_str(&current.starts_at).map_err(|_| {
             super::super::domain::AppointmentsError::internal("inicio actual inválido")
@@ -1234,6 +1268,13 @@ impl SqliteAppointmentRepository<'_> {
         }
 
         let accepted_status = AppointmentStatus::try_from(accepted.status.as_str())?;
+        let accepted_arrival =
+            super::super::domain::ArrivalStatus::try_from(accepted.arrival_status.as_str())?;
+        super::super::domain::validate_arrival_transition(
+            AppointmentTransition::Reschedule,
+            accepted_status,
+            accepted_arrival,
+        )?;
         super::super::domain::apply_transition(
             AppointmentTransition::Reschedule,
             Some(accepted_status),
@@ -1346,6 +1387,7 @@ impl SqliteAppointmentRepository<'_> {
         next_state.ends_at = end_str.clone();
         next_state.status = "scheduled".into();
         next_state.confirmed_at = None;
+        next_state.reset_arrival();
         let draft_val = serde_json::to_value(&next_state)
             .map_err(|_| AppointmentsError::internal("borrador de cita inválido"))?;
         let draft = serde_json::to_string(&draft_val)
@@ -1650,6 +1692,78 @@ impl SqliteAppointmentRepository<'_> {
                 base,
                 reason,
             },
+            ids,
+            clock,
+        )
+    }
+
+    fn persist_arrival_action(
+        &mut self,
+        access: &AccountAccess,
+        action_name: &'static str,
+        mutation: AppointmentMutation,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> super::super::application::AppResult<LocalMutationResult> {
+        super::super::application::require_active(access)?;
+        if !access.allows_offline(action_name) {
+            return Err(super::super::domain::AppointmentsError::new(
+                "PERMISSION_DENIED",
+                format!("la acción {action_name} no está permitida para este acceso"),
+            ));
+        }
+        self.persist(access, mutation, ids, clock)
+    }
+
+    /// Checks a waiting-room patient in (`not_arrived` -> `waiting`).
+    pub fn check_in_appointment(
+        &mut self,
+        access: &AccountAccess,
+        appointment: super::super::domain::AppointmentId,
+        base: super::super::application::EditBase,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> super::super::application::AppResult<LocalMutationResult> {
+        self.persist_arrival_action(
+            access,
+            "CheckInAppointment",
+            AppointmentMutation::CheckIn { appointment, base },
+            ids,
+            clock,
+        )
+    }
+
+    /// Marks the consultation started (`not_arrived | waiting` -> `in_consultation`).
+    pub fn start_appointment_consultation(
+        &mut self,
+        access: &AccountAccess,
+        appointment: super::super::domain::AppointmentId,
+        base: super::super::application::EditBase,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> super::super::application::AppResult<LocalMutationResult> {
+        self.persist_arrival_action(
+            access,
+            "StartAppointmentConsultation",
+            AppointmentMutation::StartConsultation { appointment, base },
+            ids,
+            clock,
+        )
+    }
+
+    /// Marks checkout complete (`in_consultation` -> `checked_out`).
+    pub fn check_out_appointment(
+        &mut self,
+        access: &AccountAccess,
+        appointment: super::super::domain::AppointmentId,
+        base: super::super::application::EditBase,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> super::super::application::AppResult<LocalMutationResult> {
+        self.persist_arrival_action(
+            access,
+            "CheckOutAppointment",
+            AppointmentMutation::CheckOut { appointment, base },
             ids,
             clock,
         )

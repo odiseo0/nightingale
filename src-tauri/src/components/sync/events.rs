@@ -139,17 +139,31 @@ impl SyncEngine<'_> {
         scope: &OperationContext,
         projector: &impl super::remote::RemoteProjector,
     ) -> Result<StreamOutcome> {
+        self.listen_once_with(credential, scope, projector, || {})
+            .await
+    }
+
+    /// Variant that notifies the caller after a `changes_available` notice
+    /// finishes projecting a complete sync cycle.
+    pub async fn listen_once_with(
+        &self,
+        credential: &DeviceCredential,
+        scope: &OperationContext,
+        projector: &impl super::remote::RemoteProjector,
+        on_changes: impl Fn(),
+    ) -> Result<StreamOutcome> {
         self.coordinator
-            .listen_once(self, credential, scope, projector)
+            .listen_once_with(self, credential, scope, projector, on_changes)
             .await
     }
 }
 
-pub(super) async fn listen(
+pub(super) async fn listen_with(
     engine: &SyncEngine<'_>,
     credential: &DeviceCredential,
     scope: &OperationContext,
     projector: &impl super::remote::RemoteProjector,
+    on_changes: impl Fn(),
 ) -> Result<StreamOutcome> {
     let dispatcher = OutboxDispatcher {
         http: engine.http,
@@ -229,6 +243,10 @@ pub(super) async fn listen(
 
                     if result.outcome == CycleOutcome::RecoveryRequired {
                         return Ok(StreamOutcome::RecoveryRequired);
+                    }
+
+                    if result.outcome == CycleOutcome::Complete {
+                        on_changes();
                     }
                 }
             }

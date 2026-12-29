@@ -16,9 +16,9 @@ import {
   parseClockMinute,
   patientIdentityLine,
   suggestedStartClocks,
+  type AvailabilityState,
 } from "./booking-helpers";
 import { getDisplayHourFormat } from "./presentation";
-import type { AvailabilityState } from "./AvailabilityPicker";
 import Select from "../../components/primitives/Select";
 
 export interface ResponsibleState {

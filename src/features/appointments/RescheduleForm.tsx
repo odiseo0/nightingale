@@ -31,8 +31,8 @@ import {
   parseClockMinute,
   resolveSlotForClock,
   suggestedStartClocks,
+  type AvailabilityState,
 } from "./booking-helpers";
-import type { AvailabilityState } from "./AvailabilityPicker";
 
 interface Props {
   row: EntityRow<AppointmentState>;

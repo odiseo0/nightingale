@@ -43,7 +43,7 @@ import {
 export default function InventoryRestockPage() {
   const [access, setAccess] = useState<InventoryAccessView | null>(null);
   const [practiceName, setPracticeName] = useState("Consultorio");
-  const [timeZone, setTimeZone] = useState("UTC");
+  const [timeZone, setTimeZone] = useState<string | undefined>(undefined);
   const [suggestions, setSuggestions] = useState<RestockSuggestionView[]>([]);
   const [suppliers, setSuppliers] = useState<InventorySupplierView[]>([]);
   const [orders, setOrders] = useState<RestockOrderView[]>([]);
@@ -468,6 +468,7 @@ export default function InventoryRestockPage() {
         open={receiveTarget !== null}
         order={receiveTarget}
         items={items}
+        timeZone={timeZone}
         onClose={() => setReceiveTarget(null)}
         onReceived={(msg) => {
           setNotice(msg);

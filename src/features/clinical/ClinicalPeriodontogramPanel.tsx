@@ -8,11 +8,11 @@ import {
   recordDentalPeriodontalChart,
   updateDentalPeriodontalChart,
   visibleClinical,
+  type DentalFindingState,
   type DentalPeriodontalChartState,
   type DentalPeriodontalComparison,
   type EntityView,
   type PeriodontalSiteCode,
-  type PeriodontalToothInput,
 } from "../../shared/api/clinical";
 import { ClinicalPeriodontogramHistoryView } from "./ClinicalPeriodontogramHistoryView";
 import { clinicalErrorMessage } from "./presentation";
@@ -20,10 +20,16 @@ import { baseOfClinical } from "./record-helpers";
 import {
   PERIODONTAL_QUADRANT_GROUPS,
   PERIODONTAL_SITE_ORDER,
+  buildPeriodontalPayloadTeeth,
+  cloneFromPeriodontalChart,
   computeNicMm,
+  createUnprobedPeriodontalSites,
+  createUnprobedPeriodontalTeeth,
+  extractOdontogramPerioSuggestions,
   nextPeriodontalSiteTarget,
   shouldAutoAdvanceProbing,
-  summarizePeriodontalTeethLocal,
+  summarizePeriodontalDraftLocal,
+  type PeriodontalToothDraft,
 } from "./specialty-helpers";
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from "./visit-helpers";
 
@@ -39,73 +45,8 @@ interface Props {
   zone: string;
   writable: boolean;
   moduleInactive?: boolean;
+  dentalFindings?: EntityView<DentalFindingState>[];
   onChanged: () => Promise<void>;
-}
-
-const ALL_PERMANENT_FDIS: readonly number[] = PERIODONTAL_QUADRANT_GROUPS.flatMap(
-  (g) => g.teeth,
-);
-
-function createEmptySites() {
-  return PERIODONTAL_SITE_ORDER.map((siteCode) => ({
-    siteCode,
-    probingDepthMm: 2,
-    gingivalMarginMm: 0,
-    bleedingOnProbing: false,
-    suppuration: false,
-    plaque: false,
-  }));
-}
-
-function createDefaultTeeth(): PeriodontalToothInput[] {
-  return ALL_PERMANENT_FDIS.map((toothFdi) => ({
-    toothFdi,
-    isMissing: false,
-    isImplant: false,
-    mobilityGrade: null,
-    furcationGrade: null,
-    note: null,
-    sites: createEmptySites(),
-  }));
-}
-
-function cloneFromChart(chart: DentalPeriodontalChartState): PeriodontalToothInput[] {
-  const byFdi = new Map(chart.teeth.map((t) => [t.toothFdi, t]));
-  return ALL_PERMANENT_FDIS.map((toothFdi) => {
-    const found = byFdi.get(toothFdi);
-    if (!found) {
-      return {
-        toothFdi,
-        isMissing: false,
-        isImplant: false,
-        mobilityGrade: null,
-        furcationGrade: null,
-        note: null,
-        sites: createEmptySites(),
-      };
-    }
-    return {
-      toothFdi: found.toothFdi,
-      isMissing: found.isMissing,
-      isImplant: found.isImplant,
-      mobilityGrade: found.mobilityGrade,
-      furcationGrade: found.furcationGrade,
-      note: found.note,
-      sites: found.isMissing
-        ? []
-        : PERIODONTAL_SITE_ORDER.map((code) => {
-            const s = found.sites.find((x) => x.siteCode === code);
-            return {
-              siteCode: code,
-              probingDepthMm: s?.probingDepthMm ?? 2,
-              gingivalMarginMm: s?.gingivalMarginMm ?? 0,
-              bleedingOnProbing: s?.bleedingOnProbing ?? false,
-              suppuration: s?.suppuration ?? false,
-              plaque: s?.plaque ?? false,
-            };
-          }),
-    };
-  });
 }
 
 export default function ClinicalPeriodontogramPanel({
@@ -114,6 +55,7 @@ export default function ClinicalPeriodontogramPanel({
   zone,
   writable,
   moduleInactive = false,
+  dentalFindings = [],
   onChanged,
 }: Props) {
   const panelId = useId();
@@ -131,7 +73,7 @@ export default function ClinicalPeriodontogramPanel({
   const [quadrantFilter, setQuadrantFilter] = useState<"Q1" | "Q2" | "Q4" | "Q3" | "ALL">("Q1");
   const [chartedAt, setChartedAt] = useState("");
   const [notes, setNotes] = useState("");
-  const [draftTeeth, setDraftTeeth] = useState<PeriodontalToothInput[]>(createDefaultTeeth);
+  const [draftTeeth, setDraftTeeth] = useState<PeriodontalToothDraft[]>(createUnprobedPeriodontalTeeth);
   const [marginDrafts, setMarginDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -159,7 +101,7 @@ export default function ClinicalPeriodontogramPanel({
     setSelectedChartId(null);
     setEditingChartRow(null);
     setEditorOpen(false);
-    setDraftTeeth(createDefaultTeeth());
+    setDraftTeeth(createUnprobedPeriodontalTeeth());
     setMarginDrafts({});
     setBaselineId("");
     setCurrentCompareId("");
@@ -169,6 +111,7 @@ export default function ClinicalPeriodontogramPanel({
     setError(null);
     setInvalidatingId(null);
     setInvalidateReason("");
+    setInvalidateModalError(null);
   }, [patientId]);
 
   const loadCharts = useCallback(async () => {
@@ -238,8 +181,26 @@ export default function ClinicalPeriodontogramPanel({
     validCharts.find((c) => c.state.chartId === selectedChartId) ?? validCharts[0] ?? null;
 
   const liveSummary = useMemo(
-    () => summarizePeriodontalTeethLocal(draftTeeth),
+    () => summarizePeriodontalDraftLocal(draftTeeth),
     [draftTeeth],
+  );
+  const odontogramSuggestions = useMemo(
+    () => extractOdontogramPerioSuggestions(dentalFindings),
+    [dentalFindings],
+  );
+  const pendingMissingSuggestions = useMemo(
+    () =>
+      odontogramSuggestions.missingFdis.filter((fdi) =>
+        draftTeeth.some((t) => t.toothFdi === fdi && !t.isMissing),
+      ),
+    [odontogramSuggestions.missingFdis, draftTeeth],
+  );
+  const pendingImplantSuggestions = useMemo(
+    () =>
+      odontogramSuggestions.implantFdis.filter((fdi) =>
+        draftTeeth.some((t) => t.toothFdi === fdi && !t.isImplant && !t.isMissing),
+      ),
+    [odontogramSuggestions.implantFdis, draftTeeth],
   );
 
   const visibleEditorTeeth = useMemo(() => {
@@ -253,7 +214,7 @@ export default function ClinicalPeriodontogramPanel({
     setEditingChartRow(null);
     setChartedAt(toLocalDateTimeInput(new Date().toISOString(), zone));
     setNotes("");
-    setDraftTeeth(createDefaultTeeth());
+    setDraftTeeth(createUnprobedPeriodontalTeeth());
     setMarginDrafts({});
     setSaveMessage(null);
     setError(null);
@@ -267,25 +228,57 @@ export default function ClinicalPeriodontogramPanel({
     setEditingChartRow(entry.row);
     setChartedAt(toLocalDateTimeInput(entry.state.chartedAt, zone));
     setNotes(entry.state.notes ?? "");
-    setDraftTeeth(cloneFromChart(entry.state));
+    setDraftTeeth(cloneFromPeriodontalChart(entry.state));
     setMarginDrafts({});
     setSaveMessage(null);
     setError(null);
     setEditorOpen(true);
   }
 
-  function updateTooth(toothFdi: number, updater: (t: PeriodontalToothInput) => PeriodontalToothInput) {
+  function updateTooth(toothFdi: number, updater: (t: PeriodontalToothDraft) => PeriodontalToothDraft) {
     setDraftTeeth((prev) => prev.map((t) => (t.toothFdi === toothFdi ? updater(t) : t)));
   }
 
+  function dropToothMarginDrafts(fdis: Iterable<number>) {
+    const prefixes = [...fdis].map((fdi) => `${fdi}-`);
+    if (!prefixes.length) return;
+    setMarginDrafts((prev) =>
+      Object.fromEntries(Object.entries(prev).filter(([k]) => !prefixes.some((p) => k.startsWith(p)))),
+    );
+  }
+
+  function applyMissingOdontogramSuggestions() {
+    const missingSet = new Set(pendingMissingSuggestions);
+    if (missingSet.size === 0) return;
+    dropToothMarginDrafts(missingSet);
+    setDraftTeeth((prev) =>
+      prev.map((t) =>
+        missingSet.has(t.toothFdi)
+          ? { ...t, isMissing: true, isImplant: false, mobilityGrade: null, furcationGrade: null, sites: [] }
+          : t,
+      ),
+    );
+  }
+
+  function applyImplantOdontogramSuggestions() {
+    const implantSet = new Set(pendingImplantSuggestions);
+    if (implantSet.size === 0) return;
+    setDraftTeeth((prev) =>
+      prev.map((t) =>
+        implantSet.has(t.toothFdi) && !t.isMissing ? { ...t, isImplant: true } : t,
+      ),
+    );
+  }
+
   function toggleMissing(toothFdi: number, isMissing: boolean) {
+    if (isMissing) dropToothMarginDrafts([toothFdi]);
     updateTooth(toothFdi, (t) => ({
       ...t,
       isMissing,
       isImplant: isMissing ? false : t.isImplant,
       mobilityGrade: isMissing ? null : t.mobilityGrade,
       furcationGrade: isMissing ? null : t.furcationGrade,
-      sites: isMissing ? [] : t.sites.length === 6 ? t.sites : createEmptySites(),
+      sites: isMissing ? [] : t.sites.length === 6 ? t.sites : createUnprobedPeriodontalSites(),
     }));
   }
 
@@ -293,7 +286,7 @@ export default function ClinicalPeriodontogramPanel({
     toothFdi: number,
     siteCode: PeriodontalSiteCode,
     patch: Partial<{
-      probingDepthMm: number;
+      probingDepthMm: number | null;
       gingivalMarginMm: number;
       bleedingOnProbing: boolean;
       suppuration: boolean;
@@ -322,8 +315,16 @@ export default function ClinicalPeriodontogramPanel({
     siteCode: PeriodontalSiteCode,
     raw: string,
   ) {
+    if (raw.trim() === "") {
+      updateSiteField(toothFdi, siteCode, { probingDepthMm: null });
+      return;
+    }
     const parsed = Number.parseInt(raw, 10);
-    const clamped = Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(15, parsed));
+    if (Number.isNaN(parsed)) {
+      updateSiteField(toothFdi, siteCode, { probingDepthMm: null });
+      return;
+    }
+    const clamped = Math.max(0, Math.min(15, parsed));
     updateSiteField(toothFdi, siteCode, { probingDepthMm: clamped });
 
     if (shouldAutoAdvanceProbing(raw)) {
@@ -344,11 +345,6 @@ export default function ClinicalPeriodontogramPanel({
       setError("Indique una fecha y hora válida para el periodontograma.");
       return;
     }
-    const targetPatient = patientId;
-    savingRef.current = true;
-    setSaving(true);
-    setError(null);
-    setSaveMessage(null);
     const flushedTeeth = draftTeeth.map((tooth) => ({
       ...tooth,
       sites: tooth.sites.map((site) => {
@@ -357,16 +353,26 @@ export default function ClinicalPeriodontogramPanel({
         if (rawDraft === undefined) return site;
         const trimmedDraft = rawDraft.trim();
         if (trimmedDraft === "" || trimmedDraft === "-") {
-          return site;
+          return { ...site, gingivalMarginMm: 0 };
         }
         const parsed = Number.parseInt(trimmedDraft, 10);
         if (Number.isNaN(parsed)) return site;
         return {
           ...site,
-          gingivalMarginMm: Math.max(-10, Math.min(10, parsed)),
+          gingivalMarginMm: Math.max(-10, Math.min(15, parsed)),
         };
       }),
     }));
+    const payloadCheck = buildPeriodontalPayloadTeeth(flushedTeeth);
+    if (!payloadCheck.ok) {
+      setError(payloadCheck.error);
+      return;
+    }
+    const targetPatient = patientId;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
+    setSaveMessage(null);
     setDraftTeeth(flushedTeeth);
     setMarginDrafts({});
     try {
@@ -382,7 +388,7 @@ export default function ClinicalPeriodontogramPanel({
         await updateDentalPeriodontalChart(current.chartId, base, {
           chartedAt: isoChartedAt,
           notes: trimmedNotes,
-          teeth: flushedTeeth,
+          teeth: payloadCheck.teeth,
         });
       } else {
         await recordDentalPeriodontalChart({
@@ -391,7 +397,7 @@ export default function ClinicalPeriodontogramPanel({
           chartedAt: isoChartedAt,
           notes: trimmedNotes,
           capturedAtLocal: new Date().toISOString(),
-          teeth: flushedTeeth,
+          teeth: payloadCheck.teeth,
         });
       }
       if (activePatientIdRef.current !== targetPatient) return;
@@ -590,9 +596,41 @@ export default function ClinicalPeriodontogramPanel({
               </button>
             </div>
             <p className="perio-legend muted">
-              PS: Sondaje (mm) · MG: Margen gingival (mm) · NIC = PS + MG · Bolsa ≥ 4 mm
+              Solo se guardan piezas sondeadas (6 sitios) o marcadas como ausentes · NIC = PS + MG · Bolsa ≥ 4 mm
             </p>
           </div>
+
+          {(pendingMissingSuggestions.length > 0 || pendingImplantSuggestions.length > 0) && (
+            <div className="notice" role="status">
+              <div className="group">
+                {pendingMissingSuggestions.length > 0 && (
+                  <span>
+                    Ausentes en odontograma ({pendingMissingSuggestions.join(", ")}).{" "}
+                    <button
+                      type="button"
+                      className="btn small-button"
+                      onClick={applyMissingOdontogramSuggestions}
+                    >
+                      Aplicar ausentes
+                    </button>
+                  </span>
+                )}
+                {pendingImplantSuggestions.length > 0 && (
+                  <span>
+                    Implantes en odontograma (requieren 6 sitios sondeados al guardar):{" "}
+                    {pendingImplantSuggestions.join(", ")}.{" "}
+                    <button
+                      type="button"
+                      className="btn small-button"
+                      onClick={applyImplantOdontogramSuggestions}
+                    >
+                      Marcar implantes
+                    </button>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
 
           <div
             ref={tableWrapperRef}
@@ -696,8 +734,11 @@ export default function ClinicalPeriodontogramPanel({
                     ) : (
                       PERIODONTAL_SITE_ORDER.map((siteCode) => {
                         const site = tooth.sites.find((s) => s.siteCode === siteCode)!;
-                        const nic = computeNicMm(site.probingDepthMm, site.gingivalMarginMm);
-                        const isPocket = site.probingDepthMm >= 4;
+                        const probed = site.probingDepthMm !== null;
+                        const nic = probed
+                          ? computeNicMm(site.probingDepthMm!, site.gingivalMarginMm)
+                          : null;
+                        const isPocket = probed && site.probingDepthMm! >= 4;
                         return (
                           <td
                             key={siteCode}
@@ -717,9 +758,10 @@ export default function ClinicalPeriodontogramPanel({
                                     type="number"
                                     min={0}
                                     max={15}
+                                    placeholder="—"
                                     data-perio-pd={`${tooth.toothFdi}-${siteCode}`}
                                     className="tabular-nums"
-                                    value={site.probingDepthMm}
+                                    value={site.probingDepthMm ?? ""}
                                     onChange={(e) =>
                                       handleProbingChange(tooth.toothFdi, siteCode, e.target.value)
                                     }
@@ -782,7 +824,7 @@ export default function ClinicalPeriodontogramPanel({
                                 </label>
                               </div>
                               <div className="perio-cell-meta tabular-nums">
-                                <span>NIC {nic} mm</span>
+                                <span>{nic !== null ? `NIC ${nic} mm` : "NIC —"}</span>
                                 {isPocket && (
                                   <span className="badge" data-tone="amber">
                                     Bolsa

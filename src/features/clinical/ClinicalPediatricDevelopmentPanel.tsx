@@ -26,7 +26,8 @@ import {
 } from "../../shared/api/clinical";
 import { civilToday } from "../appointments/presentation";
 import ClinicalPediatricScreeningFields, {
-  DevelopmentStructuredDetails,
+  parseOptionalAsq3Score,
+  PediatricDevelopmentHistoryRows,
   ScreeningStructuredDetails,
 } from "./ClinicalPediatricScreeningFields";
 import ClinicalPediatricVpcdPanel from "./ClinicalPediatricVpcdPanel";
@@ -38,8 +39,10 @@ import {
 import {
   ageDaysOn,
   SCREENING_INSTRUMENTS,
+  screeningInstrumentLabel,
   SCREENING_RISK_BAND_LABELS,
   SPHERE_STATUS_LABELS,
+  suggestScreeningRiskBand,
   validatePediatricDevelopmentDraft,
   validatePediatricScreeningDraft,
   wellChildAgeStage,
@@ -53,21 +56,10 @@ interface Props {
   canReadEncounters: boolean;
   canWriteEncounters: boolean;
   moduleInactive: boolean;
+  role?: "owner" | "assistant" | string;
+  adolescentModuleActive?: boolean;
+  onOpenAdolescentTab?: () => void;
   encounters?: EntityView<EncounterState>[];
-}
-
-function SphereStatusBadge({ status }: { status: SphereStatus }) {
-  const tone = status === "concern" || status === "monitor" ? "amber" : "neutral";
-  return (
-    <span className="badge" data-tone={tone}>
-      {status === "expected" ? (
-        <CheckCircle size={14} aria-hidden="true" />
-      ) : (
-        <Warning size={14} aria-hidden="true" />
-      )}
-      {SPHERE_STATUS_LABELS[status]}
-    </span>
-  );
 }
 
 const SPHERE_KEYS = Object.keys(SPHERE_STATUS_LABELS) as SphereStatus[];
@@ -81,6 +73,9 @@ export default function ClinicalPediatricDevelopmentPanel({
   canReadEncounters,
   canWriteEncounters,
   moduleInactive,
+  role = "assistant",
+  adolescentModuleActive = false,
+  onOpenAdolescentTab,
   encounters = [],
 }: Props) {
   const activeEncounters = encounters.filter((row) => {
@@ -124,7 +119,7 @@ export default function ClinicalPediatricDevelopmentPanel({
 
   const [instrumentCode, setInstrumentCode] = useState<ScreeningInstrumentCode>("mchat_rf");
   const [rawScoreText, setRawScoreText] = useState("");
-  const [riskBand, setRiskBand] = useState<ScreeningRiskBand>("low");
+  const [riskBand, setRiskBand] = useState<ScreeningRiskBand | "">("");
   const [selfHarmIdeationPositive, setSelfHarmIdeationPositive] = useState<boolean | null>(null);
   const [asq3Scores, setAsq3Scores] = useState({
     communication: "",
@@ -136,6 +131,7 @@ export default function ClinicalPediatricDevelopmentPanel({
   const [domainSummary, setDomainSummary] = useState("");
   const [followUpNote, setFollowUpNote] = useState("");
   const [scrError, setScrError] = useState<string | null>(null);
+  const [scrErrorField, setScrErrorField] = useState<string | null>(null);
   const [savingScr, setSavingScr] = useState(false);
   const scrBusyRef = useRef(false);
   const [invalidatingId, setInvalidatingId] = useState<string | null>(null);
@@ -170,6 +166,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     setError(null);
     setDevError(null);
     setScrError(null);
+    setScrErrorField(null);
     setInvalidatingId(null);
     setGrossMotor("not_evaluated");
     setFineMotor("not_evaluated");
@@ -183,7 +180,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     setExecutiveFunctionNotes(null);
     setInstrumentCode("mchat_rf");
     setRawScoreText("");
-    setRiskBand("low");
+    setRiskBand("");
     setSelfHarmIdeationPositive(null);
     setAsq3Scores({ communication: "", grossMotor: "", fineMotor: "", problemSolving: "", personalSocial: "" });
     setDomainSummary("");
@@ -301,32 +298,29 @@ export default function ClinicalPediatricDevelopmentPanel({
     const check = validatePediatricScreeningDraft({ instrumentCode, rawScoreText });
     if (!check.ok) {
       setScrError(check.error);
+      setScrErrorField("score");
       return;
     }
-    const parseOptAsq = (raw: string, label: string): { ok: true; value: number | null } | { ok: false; error: string } => {
-      const t = raw.trim();
-      if (!t) return { ok: true, value: null };
-      if (!/^\d+$/.test(t)) return { ok: false, error: `Puntaje ASQ-3 inválido en ${label} (entero 0–60).` };
-      const n = Number(t);
-      if (!Number.isInteger(n) || n < 0 || n > 60) {
-        return { ok: false, error: `Puntaje ASQ-3 fuera de rango en ${label} (0–60).` };
-      }
-      return { ok: true, value: n };
-    };
+    if (!riskBand) {
+      setScrError("Selecciona el resultado o banda de riesgo del tamizaje.");
+      setScrErrorField("riskBand");
+      return;
+    }
     const asqResults =
       instrumentCode === "asq3"
         ? {
-            communication: parseOptAsq(asq3Scores.communication, "Comunicación"),
-            grossMotor: parseOptAsq(asq3Scores.grossMotor, "Motor grueso"),
-            fineMotor: parseOptAsq(asq3Scores.fineMotor, "Motor fino"),
-            problemSolving: parseOptAsq(asq3Scores.problemSolving, "Resolución de problemas"),
-            personalSocial: parseOptAsq(asq3Scores.personalSocial, "Personal-social"),
+            communication: parseOptionalAsq3Score(asq3Scores.communication, "Comunicación"),
+            grossMotor: parseOptionalAsq3Score(asq3Scores.grossMotor, "Motor grueso"),
+            fineMotor: parseOptionalAsq3Score(asq3Scores.fineMotor, "Motor fino"),
+            problemSolving: parseOptionalAsq3Score(asq3Scores.problemSolving, "Resolución de problemas"),
+            personalSocial: parseOptionalAsq3Score(asq3Scores.personalSocial, "Personal-social"),
           }
         : null;
     if (asqResults) {
-      const invalid = Object.values(asqResults).find((r) => !r.ok);
-      if (invalid && !invalid.ok) {
-        setScrError(invalid.error);
+      const invalid = (Object.entries(asqResults) as [string, { ok: boolean; error?: string }][]).find(([, r]) => !r.ok);
+      if (invalid && !invalid[1].ok) {
+        setScrError(invalid[1].error ?? "Puntaje ASQ-3 inválido.");
+        setScrErrorField(`asq3-${invalid[0]}`);
         return;
       }
     }
@@ -335,6 +329,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     scrBusyRef.current = true;
     setSavingScr(true);
     setScrError(null);
+    setScrErrorField(null);
     try {
       await recordPediatricScreening({
         patientId,
@@ -354,7 +349,7 @@ export default function ClinicalPediatricDevelopmentPanel({
         followUpNote: followUpNote.trim() || null,
       });
       setRawScoreText("");
-      setRiskBand("low");
+      setRiskBand("");
       setSelfHarmIdeationPositive(null);
       setAsq3Scores({ communication: "", grossMotor: "", fineMotor: "", problemSolving: "", personalSocial: "" });
       setDomainSummary("");
@@ -364,6 +359,7 @@ export default function ClinicalPediatricDevelopmentPanel({
     } catch (err: unknown) {
       if (activePatientIdRef.current === patientId) {
         setScrError(clinicalErrorMessage(err));
+        setScrErrorField("general");
       }
     } finally {
       scrBusyRef.current = false;
@@ -444,8 +440,10 @@ export default function ClinicalPediatricDevelopmentPanel({
     );
   }
 
+  const clearScrError = () => { if (scrError) { setScrError(null); setScrErrorField(null); } };
   const selectedInstrument =
     SCREENING_INSTRUMENTS.find((item) => item.code === instrumentCode) ?? SCREENING_INSTRUMENTS[0];
+  const suggestedBand = suggestScreeningRiskBand(instrumentCode, rawScoreText);
 
   if (!canReadEncounters) return null;
 
@@ -482,6 +480,7 @@ export default function ClinicalPediatricDevelopmentPanel({
               className="btn small-button"
               onClick={() => {
                 setScrError(null);
+                setScrErrorField(null);
                 setScrModalOpen(true);
               }}
             >
@@ -556,72 +555,15 @@ export default function ClinicalPediatricDevelopmentPanel({
                 </tr>
               </thead>
               <tbody>
-                {assessments.length === 0 ? (
-                  <tr>
-                    <td colSpan={writable ? 5 : 4} className="muted">
-                      Sin evaluaciones de neurodesarrollo registradas.
-                    </td>
-                  </tr>
-                ) : (
-                  assessments.map((row) => {
-                    const item = visibleClinical(row);
-                    if (!item) return null;
-                    return (
-                      <tr key={item.assessmentId}>
-                        <th scope="row" className="tabular-nums">
-                          {formatClinicalKnownDate(item.assessedAt, zone)}
-                        </th>
-                        <td className="tabular-nums" data-label="Edad">
-                          {item.ageMonthsAtAssessment} m
-                        </td>
-                        <td data-label="Esferas">
-                          <div className="pediatric-sphere-grid">
-                            <span>MG: <SphereStatusBadge status={item.grossMotorStatus} /></span>
-                            <span>MF: <SphereStatusBadge status={item.fineMotorStatus} /></span>
-                            <span>LA: <SphereStatusBadge status={item.languageHearingStatus} /></span>
-                            <span>SA: <SphereStatusBadge status={item.socialAdaptiveStatus} /></span>
-                          </div>
-                        </td>
-                        <td data-label="Señales y notas">
-                          {item.redFlagSignal || item.regressionNotes || item.summaryNotes ? (
-                            <div className="pediatric-cell-stack">
-                              {item.redFlagSignal && (
-                                <p className="notice" role="status">
-                                  <Warning size={14} aria-hidden="true" />
-                                  <span>{item.redFlagSignal}</span>
-                                </p>
-                              )}
-                              {item.regressionNotes && <p className="small">{item.regressionNotes}</p>}
-                              {item.summaryNotes && <p className="small muted">{item.summaryNotes}</p>}
-                              <DevelopmentStructuredDetails item={item} />
-                            </div>
-                          ) : (
-                            <span className="muted">—</span>
-                          )}
-                        </td>
-                        {writable && (
-                          <td data-label="Acciones">
-                            <button
-                              type="button"
-                              className="btn small-button"
-                              disabled={invalidatingId !== null}
-                              onClick={() =>
-                                openInvalidateModal({
-                                  kind: "assessment",
-                                  row,
-                                  id: item.assessmentId,
-                                  title: `evaluación de neurodesarrollo (${item.ageMonthsAtAssessment} m)`,
-                                })
-                              }
-                            >
-                              {invalidatingId === item.assessmentId ? "Anulando..." : "Anular"}
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })
-                )}
+                <PediatricDevelopmentHistoryRows
+                  assessments={assessments}
+                  zone={zone}
+                  writable={writable}
+                  invalidatingId={invalidatingId}
+                  onInvalidate={(row, id, title) =>
+                    openInvalidateModal({ kind: "assessment", row, id, title })
+                  }
+                />
               </tbody>
             </table>
           </div>
@@ -657,7 +599,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                   screenings.map((row) => {
                     const item = visibleClinical(row);
                     if (!item) return null;
-                    const inst = SCREENING_INSTRUMENTS.find((i) => i.code === item.instrumentCode);
+                    const instLabel = screeningInstrumentLabel(item.instrumentCode);
                     const tone =
                       item.riskBand === "high" ||
                       item.riskBand === "medium" ||
@@ -669,7 +611,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                         <th scope="row" className="tabular-nums">
                           {formatClinicalKnownDate(item.screenedAt, zone)}
                         </th>
-                        <td data-label="Instrumento">{inst?.label ?? item.instrumentCode}</td>
+                        <td data-label="Instrumento">{instLabel}</td>
                         <td className="tabular-nums" data-label="Puntaje">{item.rawScore ?? "—"}</td>
                         <td data-label="Banda / resultado">
                           <span className="badge" data-tone={tone}>
@@ -699,7 +641,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                                   kind: "screening",
                                   row,
                                   id: item.screeningId,
-                                  title: `tamizaje ${inst?.label ?? item.instrumentCode}`,
+                                  title: `tamizaje ${instLabel}`,
                                 })
                               }
                             >
@@ -840,7 +782,7 @@ export default function ClinicalPediatricDevelopmentPanel({
                   value={instrumentCode}
                   onChange={(e) => {
                     setInstrumentCode(e.target.value as ScreeningInstrumentCode);
-                    if (scrError) setScrError(null);
+                    clearScrError();
                   }}
                 >
                   {SCREENING_INSTRUMENTS.map((inst) => (
@@ -862,31 +804,84 @@ export default function ClinicalPediatricDevelopmentPanel({
                   inputMode="decimal"
                   className="tabular-nums"
                   value={rawScoreText}
-                  aria-invalid={scrError ? true : undefined}
-                  aria-describedby={scrError ? "ped-scr-error" : undefined}
+                  aria-invalid={Boolean(scrError && scrErrorField === "score") || undefined}
+                  aria-describedby={scrError && scrErrorField === "score" ? "ped-scr-error" : undefined}
                   onChange={(e) => {
                     setRawScoreText(e.target.value);
-                    if (scrError) setScrError(null);
+                    clearScrError();
                   }}
                 />
               </div>
               <div className="field">
                 <label htmlFor="ped-scr-risk">Resultado / banda</label>
-                <Select id="ped-scr-risk" value={riskBand} onChange={(e) => setRiskBand(e.target.value as ScreeningRiskBand)}>
+                <Select
+                  id="ped-scr-risk"
+                  value={riskBand}
+                  aria-invalid={Boolean(scrError && scrErrorField === "riskBand") || undefined}
+                  aria-describedby={
+                    [
+                      suggestedBand ? "ped-scr-risk-hint" : null,
+                      scrError && scrErrorField === "riskBand" ? "ped-scr-error" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
+                  onChange={(e) => {
+                    setRiskBand(e.target.value as ScreeningRiskBand | "");
+                    clearScrError();
+                  }}
+                >
+                  <option value="">Selecciona resultado / banda</option>
                   {RISK_BAND_KEYS.map((k) => (
                     <option key={k} value={k}>{SCREENING_RISK_BAND_LABELS[k]}</option>
                   ))}
                 </Select>
+                {suggestedBand && (
+                  <small id="ped-scr-risk-hint" className="muted">
+                    Orientación según puntaje: {SCREENING_RISK_BAND_LABELS[suggestedBand.band]} ({suggestedBand.rationale}). Elige la banda explícitamente según criterio clínico.
+                  </small>
+                )}
               </div>
+            </div>
+            <div className="notice" role="status">
+              <Info size={14} aria-hidden="true" />
+              <span>
+                {adolescentModuleActive && role === "owner" && onOpenAdolescentTab ? (
+                  <>
+                    La entrevista psicosocial HEADSSS se registra con resguardo de confidencialidad LOPNNA en la pestaña Adolescencia.{" "}
+                    <button
+                      type="button"
+                      className="btn small-button"
+                      onClick={() => {
+                        setScrModalOpen(false);
+                        onOpenAdolescentTab();
+                      }}
+                    >
+                      Ir a Adolescencia (HEADSSS)
+                    </button>
+                  </>
+                ) : adolescentModuleActive ? (
+                  "La entrevista psicosocial HEADSSS con resguardo confidencial LOPNNA solo puede registrarla el profesional titular en la pestaña Adolescencia."
+                ) : (
+                  "La entrevista psicosocial HEADSSS requiere el módulo de Medicina del Adolescente con resguardo LOPNNA."
+                )}
+              </span>
             </div>
             <ClinicalPediatricScreeningFields
               instrumentCode={instrumentCode}
               selfHarmIdeationPositive={selfHarmIdeationPositive}
               asq3Scores={asq3Scores}
-              onChangeSelfHarm={setSelfHarmIdeationPositive}
-              onChangeAsq3={(field, next) =>
-                setAsq3Scores((prev) => ({ ...prev, [field]: next }))
+              invalidAsq3Field={
+                scrError && scrErrorField?.startsWith("asq3-")
+                  ? (scrErrorField.slice(5) as keyof typeof asq3Scores)
+                  : null
               }
+              errorId="ped-scr-error"
+              onChangeSelfHarm={(next) => { setSelfHarmIdeationPositive(next); clearScrError(); }}
+              onChangeAsq3={(field, next) => {
+                setAsq3Scores((prev) => ({ ...prev, [field]: next }));
+                clearScrError();
+              }}
             />
             <div className="pediatric-form-grid">
               <div className="field">

@@ -40,6 +40,7 @@ import Select from "../../components/primitives/Select";
 
 interface KeyedTemplateFieldDraft extends TemplateFieldDraft {
   _uid: string;
+  _keyLocked: boolean;
 }
 
 let nextTemplateFieldUid = 0;
@@ -52,6 +53,7 @@ function nextFieldUid(): string {
 function emptyField(): KeyedTemplateFieldDraft {
   return {
     _uid: nextFieldUid(),
+    _keyLocked: false,
     fieldKey: "",
     label: "",
     fieldKind: "text",
@@ -197,6 +199,7 @@ export default function ClinicalTemplateSettingsPage() {
     setDraftFields(
       sortTemplateFields(state.fields).map((f) => ({
         _uid: nextFieldUid(),
+        _keyLocked: true,
         fieldKey: f.fieldKey,
         label: f.label,
         fieldKind: f.fieldKind,
@@ -589,7 +592,7 @@ export default function ClinicalTemplateSettingsPage() {
                               ? {
                                   ...item,
                                   label,
-                                  fieldKey: item.fieldKey || normalizeFieldKey(label),
+                                  fieldKey: item._keyLocked ? item.fieldKey : normalizeFieldKey(label),
                                 }
                               : item,
                           ),

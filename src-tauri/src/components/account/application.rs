@@ -309,7 +309,10 @@ pub struct MemberBillingPermissionsView {
 pub struct AccountInvitationView {
     pub id: String,
     pub account_id: String,
-    pub invitee_user_id: String,
+    #[serde(default)]
+    pub invitee_user_id: Option<String>,
+    #[serde(default)]
+    pub has_redeem_code: bool,
     pub created_by_user_id: String,
     pub status: String,
     pub created_at: Option<String>,

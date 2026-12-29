@@ -1,21 +1,17 @@
 import type { ProfileState, ServiceOfferView } from "../../shared/api/appointments";
+import type { AvailabilityEvaluation } from "../../shared/api/scheduling";
 import { formatClock24, resolveWallClockCandidatesUtcMs } from "./presentation.ts";
 import { formatClockMinute } from "./schedule-view.ts";
 
-export const BOOKING_DRAFT_KEY = "cita:borrador";
 export const AGENDA_STATE_KEY = "agenda:estado";
 export const AGENDA_MESSAGE_KEY = "agenda:mensaje";
 export const EDITOR_MESSAGE_KEY = "cita:mensaje";
 
-export interface BookingDraft {
-  offerKey?: string | null;
-  civil?: string | null;
-  startClock?: string | null;
-  slot?: { startsAt: string; endsAt: string } | null;
-  responsibleId?: string | null;
-  bookingReason?: string;
-  fromAgenda?: boolean;
-}
+export type AvailabilityState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; evaluation: AvailabilityEvaluation };
 
 export interface AvailabilityInterval {
   startsAt: string;
@@ -41,6 +37,30 @@ export function computeEndClock(startClock: string, durationMinutes: number): st
   const end = start + durationMinutes;
   if (end > 1440) return "";
   return formatClockMinute(end);
+}
+
+/** Calcula el fin inicial desde un hueco libre: usa `inicio + duración` acotado al fin del hueco. */
+export function computeInitialSlotEndClock(
+  startClock: string | null | undefined,
+  slotEndClock: string | null | undefined,
+  durationMinutes: number,
+): string {
+  const normalizedSlotEnd = slotEndClock === "24:00" ? "23:59" : (slotEndClock ?? "");
+  const startMin = parseClockMinute(startClock ?? "");
+  if (startMin === null || durationMinutes <= 0) return normalizedSlotEnd;
+
+  const serviceEndMin = startMin + durationMinutes;
+  const slotEndMin =
+    slotEndClock === "24:00"
+      ? 1440
+      : slotEndClock
+        ? parseClockMinute(slotEndClock)
+        : null;
+  const targetEndMin =
+    slotEndMin !== null && slotEndMin > startMin
+      ? Math.min(serviceEndMin, slotEndMin)
+      : serviceEndMin;
+  return targetEndMin >= 1440 ? "23:59" : formatClockMinute(targetEndMin);
 }
 
 /** Genera hasta 6 horas sugeridas cada 15 min dentro de los intervalos disponibles. */
@@ -132,7 +152,7 @@ export function pickInitialOffer(
   if (offers.length === 0) return null;
   if (slotStartClock && slotEndClock) {
     const start = parseClockMinute(slotStartClock);
-    const end = parseClockMinute(slotEndClock);
+    const end = slotEndClock === "24:00" ? 1440 : parseClockMinute(slotEndClock);
     if (start !== null && end !== null && end > start) {
       const span = end - start;
       const fitting = offers.find((o) => o.effectiveDurationMinutes <= span);

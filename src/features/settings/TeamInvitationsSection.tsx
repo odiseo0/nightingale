@@ -140,49 +140,63 @@ export default function TeamInvitationsSection({
               </tr>
             </thead>
             <tbody>
-              {invitations.map((inv) => (
-                <tr key={inv.id}>
-                  <th scope="row">{inv.inviteeUserId}</th>
-                  <td data-label="Estado">
-                    <span
-                      className="badge"
-                      data-tone={
-                        inv.status === "accepted"
-                          ? "green"
-                          : inv.status === "pending"
-                            ? "amber"
-                            : "neutral"
-                      }
-                    >
-                      {invitationStatusLabels[inv.status]}
-                    </span>
-                  </td>
-                  <td className="num" data-label="Expira">{inv.expiresAt.slice(0, 10)}</td>
-                  <td className="num" data-label="Versión">{inv.version}</td>
-                  <td data-label="Acciones">
-                    {inv.status === "pending" ? (
-                      <button
-                        type="button"
-                        className="btn small-button"
-                        onClick={() => setConfirmRevoke(inv)}
+              {invitations.map((inv) => {
+                const inviteeLabel =
+                  inv.inviteeUserId ??
+                  (inv.hasRedeemCode ? "Invitación por código" : "Sin destinatario");
+                const targetPhrase =
+                  inv.inviteeUserId != null
+                    ? `para ${inv.inviteeUserId}`
+                    : inv.hasRedeemCode
+                      ? "con código canjeable"
+                      : "sin destinatario";
+                const directedInvitee = inv.inviteeUserId;
+                return (
+                  <tr key={inv.id}>
+                    <th scope="row">{inviteeLabel}</th>
+                    <td data-label="Estado">
+                      <span
+                        className="badge"
+                        data-tone={
+                          inv.status === "accepted"
+                            ? "green"
+                            : inv.status === "pending"
+                              ? "amber"
+                              : "neutral"
+                        }
                       >
-                        Revocar
-                      </button>
-                    ) : inv.status === "revoked" || inv.status === "expired" ? (
-                      <button
-                        type="button"
-                        className="btn small-button"
-                        disabled={sending}
-                        onClick={() => void submitInvitation(inv.inviteeUserId)}
-                      >
-                        Volver a invitar
-                      </button>
-                    ) : (
-                      <span className="small muted">—</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                        {invitationStatusLabels[inv.status]}
+                      </span>
+                    </td>
+                    <td className="num" data-label="Expira">{inv.expiresAt.slice(0, 10)}</td>
+                    <td className="num" data-label="Versión">{inv.version}</td>
+                    <td data-label="Acciones">
+                      {inv.status === "pending" ? (
+                        <button
+                          type="button"
+                          className="btn small-button"
+                          aria-label={`Revocar invitación ${targetPhrase}`}
+                          onClick={() => setConfirmRevoke(inv)}
+                        >
+                          Revocar
+                        </button>
+                      ) : (inv.status === "revoked" || inv.status === "expired") && directedInvitee != null ? (
+                        <button
+                          type="button"
+                          className="btn small-button"
+                          disabled={sending}
+                          aria-label={`Volver a invitar a ${directedInvitee}`}
+                          onClick={() => void submitInvitation(directedInvitee)}
+                        >
+                          Volver a invitar
+                        </button>
+                      ) : (
+                        <span className="small muted" aria-hidden="true">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -197,7 +211,15 @@ export default function TeamInvitationsSection({
         maxWidth={460}
       >
         <p className="muted">
-          La invitación pendiente para {confirmRevoke?.inviteeUserId} dejará de ser válida.
+          {confirmRevoke
+            ? `La invitación pendiente ${
+                confirmRevoke.inviteeUserId != null
+                  ? `para ${confirmRevoke.inviteeUserId}`
+                  : confirmRevoke.hasRedeemCode
+                    ? "con código canjeable"
+                    : "sin destinatario"
+              } dejará de ser válida.`
+            : "La invitación pendiente dejará de ser válida."}
         </p>
         <div className="dialog-actions">
           <button

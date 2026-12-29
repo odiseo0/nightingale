@@ -27,18 +27,17 @@ import {
 import {
   AGENDA_MESSAGE_KEY,
   AGENDA_STATE_KEY,
-  BOOKING_DRAFT_KEY,
   EDITOR_MESSAGE_KEY,
   computeEndClock,
+  computeInitialSlotEndClock,
   parseClockMinute,
   pickInitialOffer,
   resolveSlotForClock,
   suggestedStartClocks,
-  type BookingDraft,
+  type AvailabilityState,
 } from "./booking-helpers";
 import BookingFields, { type ResponsibleState } from "./BookingFields";
 import InlinePatientRegisterForm from "./InlinePatientRegisterForm";
-import type { AvailabilityState } from "./AvailabilityPicker";
 
 type Phase = "loading" | "no-session" | "empty" | "ready";
 
@@ -88,9 +87,7 @@ export default function BookingForm({
   const [offer, setOffer] = useState<ServiceOfferView | null>(null);
   const [civil, setCivil] = useState<string>(initialDate ?? "");
   const [startClock, setStartClock] = useState<string>(initialStartClock ?? "");
-  const [endClock, setEndClock] = useState<string>(
-    initialEndClock === "24:00" ? "23:59" : (initialEndClock ?? ""),
-  );
+  const [endClock, setEndClock] = useState<string>("");
   const [bookingReason, setBookingReason] = useState<string>(initialBookingReason ?? "");
   const [responsibleId, setResponsibleId] = useState<string | null>(null);
   const [contacts, setContacts] = useState<ContactRow<RelationshipView>[]>([]);
@@ -107,7 +104,8 @@ export default function BookingForm({
   const generation = useRef(0);
   const contactsGeneration = useRef(0);
   const savingRef = useRef(false);
-  const draftRestored = useRef(false);
+  const initialOfferAppliedRef = useRef(false);
+  const userTouchedEndRef = useRef(false);
   const dirtyRef = useRef(false);
   const startClockRef = useRef(startClock);
   startClockRef.current = startClock;
@@ -232,37 +230,29 @@ export default function BookingForm({
     };
   }, [phase, presetPatientId, contextPatients]);
 
-  /* Verificar ofertas disponibles y restaurar borrador si vuelve de registrar paciente. */
+  /* Verificar ofertas disponibles y proponer oferta/fin inicial desde hueco libre. */
   useEffect(() => {
     if (phase !== "ready") return;
     if (professionals.length === 0 || offers.length === 0) {
       setPhase("empty");
       return;
     }
-    if (!draftRestored.current) {
-      draftRestored.current = true;
-      try {
-        const raw = sessionStorage.getItem(BOOKING_DRAFT_KEY);
-        if (raw) {
-          sessionStorage.removeItem(BOOKING_DRAFT_KEY);
-          const saved = JSON.parse(raw) as BookingDraft;
-          if (saved.offerKey) {
-            const restored = offers.find(
-              (o) => `${o.professionalId}:${o.serviceId}` === saved.offerKey,
-            );
-            if (restored) setOffer(restored);
-          }
-          if (saved.civil) setCivil(saved.civil);
-          if (saved.startClock) setStartClock(saved.startClock);
-          if (saved.responsibleId) setResponsibleId(saved.responsibleId);
-          if (typeof saved.bookingReason === "string") setBookingReason(saved.bookingReason);
-          return;
+    if (!initialOfferAppliedRef.current) {
+      initialOfferAppliedRef.current = true;
+      const initialOffer = pickInitialOffer(offers, initialStartClock, initialEndClock);
+      if (initialOffer) {
+        setOffer((current) => current ?? initialOffer);
+        if (initialStartClock && !userTouchedEndRef.current) {
+          setEndClock(
+            computeInitialSlotEndClock(
+              initialStartClock,
+              initialEndClock,
+              initialOffer.effectiveDurationMinutes,
+            ),
+          );
         }
-      } catch {
-        /* borrador ilegible: se ignora */
       }
     }
-    setOffer((current) => current ?? pickInitialOffer(offers, initialStartClock, initialEndClock));
   }, [phase, professionals.length, offers, initialStartClock, initialEndClock]);
 
   const professionalName = useCallback(
@@ -619,6 +609,7 @@ export default function BookingForm({
           markDirty();
           setFormError(null);
           setErrorField(null);
+          userTouchedEndRef.current = false;
           setOffer(next);
           if (next && startClock) {
             setEndClock(defaultEndFor(startClock, next.effectiveDurationMinutes));
@@ -636,6 +627,7 @@ export default function BookingForm({
           markDirty();
           setFormError(null);
           setErrorField(null);
+          userTouchedEndRef.current = false;
           setStartClock(next);
           if (offer) {
             setEndClock(defaultEndFor(next, offer.effectiveDurationMinutes));
@@ -646,6 +638,7 @@ export default function BookingForm({
           markDirty();
           setFormError(null);
           setErrorField(null);
+          userTouchedEndRef.current = true;
           setEndClock(next);
         }}
         slotFitsAvailability={resolvedSlot !== null}

@@ -295,13 +295,17 @@ export function formatDateFull(zone: string, iso: string): string {
   });
 }
 
-export function formatDateTime(zone: string, iso: string): string {
-  const datePart = safeFormatDateTime(iso, "es", {
+export function formatDateShort(zone: string, iso: string): string {
+  return safeFormatDateTime(iso, "es", {
     timeZone: safeTimeZone(zone),
     day: "numeric",
     month: "short",
     year: "numeric",
   });
+}
+
+export function formatDateTime(zone: string, iso: string): string {
+  const datePart = formatDateShort(zone, iso);
   if (datePart === "—") return "—";
   const timePart = formatTime(zone, iso);
   return `${datePart} · ${timePart}`;

@@ -13,7 +13,7 @@ import {
   type EntityRow,
 } from "../../shared/api/appointments";
 import ConflictReviewModal from "../appointments/ConflictReviewModal";
-import { formatDateTime, formatTime, formatTimeEnd, patientNameOf } from "../appointments/presentation";
+import { formatDateShort, formatDateTime, formatTime, formatTimeEnd, patientNameOf } from "../appointments/presentation";
 import {
   actionLabel,
   entityLabel,
@@ -180,14 +180,14 @@ export default function SyncReviewPage() {
                     <div>
                       <dt>Estado compartido (aceptado)</dt>
                       <dd className="num">
-                        {formatDateTime(zone, accepted.startsAt)} ·{" "}
+                        {formatDateShort(zone, accepted.startsAt)} ·{" "}
                         {formatTime(zone, accepted.startsAt)}–{formatTimeEnd(zone, accepted.endsAt)}
                       </dd>
                     </div>
                     <div>
                       <dt>Tu propuesta (local)</dt>
                       <dd className="num">
-                        {formatDateTime(zone, proposed!.startsAt)} ·{" "}
+                        {formatDateShort(zone, proposed!.startsAt)} ·{" "}
                         {formatTime(zone, proposed!.startsAt)}–{formatTimeEnd(zone, proposed!.endsAt)}
                       </dd>
                     </div>

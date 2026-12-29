@@ -1,10 +1,15 @@
-import { Warning } from "@phosphor-icons/react";
+import { CheckCircle, Warning } from "@phosphor-icons/react";
 import Select from "../../components/primitives/Select";
-import type {
-  PediatricDevelopmentState,
-  PediatricScreeningState,
-  ScreeningInstrumentCode,
+import {
+  visibleClinical,
+  type EntityView,
+  type PediatricDevelopmentState,
+  type PediatricScreeningState,
+  type ScreeningInstrumentCode,
+  type SphereStatus,
 } from "../../shared/api/clinical";
+import { SPHERE_STATUS_LABELS } from "./pediatric-helpers";
+import { formatClinicalKnownDate } from "./record-helpers";
 
 interface Props {
   instrumentCode: ScreeningInstrumentCode;
@@ -21,6 +26,8 @@ interface Props {
     field: "communication" | "grossMotor" | "fineMotor" | "problemSolving" | "personalSocial",
     next: string,
   ) => void;
+  invalidAsq3Field?: keyof Props["asq3Scores"] | null;
+  errorId?: string;
 }
 
 /** Campos estructurados O4 / D57 para PHQ-9A/EPDS (ideación autolesiva) y ASQ-3 (5 dominios 0–60). */
@@ -30,6 +37,8 @@ export default function ClinicalPediatricScreeningFields({
   asq3Scores,
   onChangeSelfHarm,
   onChangeAsq3,
+  invalidAsq3Field = null,
+  errorId,
 }: Props) {
   if (instrumentCode === "phq9a" || instrumentCode === "epds") {
     return (
@@ -80,6 +89,8 @@ export default function ClinicalPediatricScreeningFields({
               step={1}
               className="tabular-nums"
               value={asq3Scores[key]}
+              aria-invalid={invalidAsq3Field === key || undefined}
+              aria-describedby={invalidAsq3Field === key ? errorId : undefined}
               onChange={(e) => onChangeAsq3(key, e.target.value)}
             />
           </div>
@@ -122,5 +133,118 @@ export function ScreeningStructuredDetails({ item }: { item: PediatricScreeningS
       )}
       {asqParts.length > 0 && <span className="small muted tabular-nums">ASQ-3: {asqParts.join(" · ")}</span>}
     </div>
+  );
+}
+
+export function SphereStatusBadge({ status }: { status: SphereStatus }) {
+  const tone = status === "concern" || status === "monitor" ? "amber" : "neutral";
+  return (
+    <span className="badge" data-tone={tone}>
+      {status === "expected" ? (
+        <CheckCircle size={14} aria-hidden="true" />
+      ) : (
+        <Warning size={14} aria-hidden="true" />
+      )}
+      {SPHERE_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+export function parseOptionalAsq3Score(
+  raw: string,
+  label: string,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  const t = raw.trim();
+  if (!t) return { ok: true, value: null };
+  if (!/^\d+$/.test(t)) return { ok: false, error: `Puntaje ASQ-3 inválido en ${label} (entero 0–60).` };
+  const n = Number(t);
+  if (!Number.isInteger(n) || n < 0 || n > 60) {
+    return { ok: false, error: `Puntaje ASQ-3 fuera de rango en ${label} (0–60).` };
+  }
+  return { ok: true, value: n };
+}
+
+export function PediatricDevelopmentHistoryRows({
+  assessments,
+  zone,
+  writable,
+  invalidatingId,
+  onInvalidate,
+}: {
+  assessments: EntityView<PediatricDevelopmentState>[];
+  zone: string;
+  writable: boolean;
+  invalidatingId: string | null;
+  onInvalidate: (row: EntityView<PediatricDevelopmentState>, id: string, title: string) => void;
+}) {
+  if (assessments.length === 0) {
+    return (
+      <tr>
+        <td colSpan={writable ? 5 : 4} className="muted">
+          Sin evaluaciones de neurodesarrollo registradas.
+        </td>
+      </tr>
+    );
+  }
+  return (
+    <>
+      {assessments.map((row) => {
+        const item = visibleClinical(row);
+        if (!item) return null;
+        return (
+          <tr key={item.assessmentId}>
+            <th scope="row" className="tabular-nums">
+              {formatClinicalKnownDate(item.assessedAt, zone)}
+            </th>
+            <td className="tabular-nums" data-label="Edad">
+              {item.ageMonthsAtAssessment} m
+            </td>
+            <td data-label="Esferas">
+              <div className="pediatric-sphere-grid">
+                <span>MG: <SphereStatusBadge status={item.grossMotorStatus} /></span>
+                <span>MF: <SphereStatusBadge status={item.fineMotorStatus} /></span>
+                <span>LA: <SphereStatusBadge status={item.languageHearingStatus} /></span>
+                <span>SA: <SphereStatusBadge status={item.socialAdaptiveStatus} /></span>
+              </div>
+            </td>
+            <td data-label="Señales y notas">
+              {item.redFlagSignal || item.regressionNotes || item.summaryNotes ? (
+                <div className="pediatric-cell-stack">
+                  {item.redFlagSignal && (
+                    <p className="notice" role="status">
+                      <Warning size={14} aria-hidden="true" />
+                      <span>{item.redFlagSignal}</span>
+                    </p>
+                  )}
+                  {item.regressionNotes && <p className="small">{item.regressionNotes}</p>}
+                  {item.summaryNotes && <p className="small muted">{item.summaryNotes}</p>}
+                  <DevelopmentStructuredDetails item={item} />
+                </div>
+              ) : (
+                <span className="muted">—</span>
+              )}
+            </td>
+            {writable && (
+              <td data-label="Acciones">
+                <button
+                  type="button"
+                  className="btn small-button"
+                  disabled={invalidatingId !== null}
+                  onClick={() =>
+                    onInvalidate(
+                      row,
+                      item.assessmentId,
+                      `evaluación de neurodesarrollo (${item.ageMonthsAtAssessment} m)`,
+                    )
+                  }
+                >
+                  {invalidatingId === item.assessmentId ? "Anulando..." : "Anular"}
+                </button>
+              </td>
+            )}
+          </tr>
+        );
+      })}
+    </>
   );
 }

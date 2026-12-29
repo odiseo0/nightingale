@@ -101,7 +101,7 @@ export function formatAccountLocalIsoDate(
 ): string {
   try {
     return new Intl.DateTimeFormat("en-CA", {
-      timeZone: timeZone || "UTC",
+      ...(timeZone ? { timeZone } : {}),
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

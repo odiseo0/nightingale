@@ -219,6 +219,19 @@ export default function ScheduleSettingsPage() {
     );
   }
 
+  const visibleRules = (rules ?? []).filter((row) => {
+    const s = row.provisional?.state ?? row.accepted?.state ?? null;
+    return Boolean(s && (!professionalId || s.professionalId === professionalId));
+  });
+  const visibleExceptions = (exceptions ?? []).filter((row) => {
+    const s = row.provisional?.state ?? row.accepted?.state ?? null;
+    return Boolean(s && (!professionalId || s.professionalId === professionalId));
+  });
+  const visibleBlocks = (blocks ?? []).filter((row) => {
+    const s = row.provisional?.state ?? row.accepted?.state ?? null;
+    return Boolean(s && (!professionalId || s.professionalId === professionalId));
+  });
+
   return (
     <>
       <div className="page-header">
@@ -274,14 +287,14 @@ export default function ScheduleSettingsPage() {
               Nueva regla
             </button>
           </div>
-          {!rules || rules.length === 0 ? <p className="muted">Sin reglas semanales.</p> : (
+          {visibleRules.length === 0 ? <p className="muted">Sin reglas semanales.</p> : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Reglas semanales">
               <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Día</th><th scope="col">Horario</th><th scope="col">Vigencia</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
                 </thead>
                 <tbody>
-                  {rules.map((row) => {
+                  {visibleRules.map((row) => {
                     const rule = row.provisional?.state ?? row.accepted?.state ?? null;
                     if (!rule) return null;
                     const busy = row.provisional !== null;
@@ -334,14 +347,14 @@ export default function ScheduleSettingsPage() {
               Nueva excepción
             </button>
           </div>
-          {!exceptions || exceptions.length === 0 ? <p className="muted">Sin excepciones registradas.</p> : (
+          {visibleExceptions.length === 0 ? <p className="muted">Sin excepciones registradas.</p> : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Excepciones por fecha">
               <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Fecha</th><th scope="col">Tipo</th><th scope="col">Horario</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
                 </thead>
                 <tbody>
-                  {exceptions.map((row) => {
+                  {visibleExceptions.map((row) => {
                     const exception = row.provisional?.state ?? row.accepted?.state ?? null;
                     if (!exception) return null;
                     const busy = row.provisional !== null;
@@ -396,14 +409,14 @@ export default function ScheduleSettingsPage() {
               Nuevo bloqueo
             </button>
           </div>
-          {!blocks || blocks.length === 0 ? <p className="muted">Sin bloqueos registrados.</p> : (
+          {visibleBlocks.length === 0 ? <p className="muted">Sin bloqueos registrados.</p> : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Bloqueos de agenda">
               <table className="data-table data-table--cards">
                 <thead>
                   <tr><th scope="col">Intervalo</th><th scope="col">Ámbito</th><th scope="col">Motivo</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
                 </thead>
                 <tbody>
-                  {blocks.map((row) => {
+                  {visibleBlocks.map((row) => {
                     const block = row.provisional?.state ?? row.accepted?.state ?? null;
                     if (!block) return null;
                     const busy = row.provisional !== null;

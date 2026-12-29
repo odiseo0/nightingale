@@ -224,7 +224,6 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const corePanel = readFileSync("src/CorePanel.tsx", "utf8");
   const identityApi = readFileSync("src/shared/api/identity.ts", "utf8");
   const diagnosticsPage = readFileSync("src/features/diagnostics/DiagnosticsPage.tsx", "utf8");
-  const appointmentList = readFileSync("src/features/appointments/AppointmentListPage.tsx", "utf8");
   const clinicalVisitModals = readFileSync("src/features/clinical/ClinicalVisitModals.tsx", "utf8");
   const inventoryItemModal = readFileSync("src/features/inventory/InventoryItemModal.tsx", "utf8");
   const inventoryQuickRestockModal = readFileSync("src/features/inventory/InventoryQuickRestockModal.tsx", "utf8");
@@ -318,13 +317,6 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(teamSettings, /data-table--cards/);
   assert.match(itemDetail, /data-table--cards/);
   assert.match(itemRestock, /data-table--cards/);
-  assert.match(appointmentList, /data-table--cards/);
-  assert.match(appointmentList, /role="region"/);
-  assert.match(appointmentList, /data-label="Fecha"/);
-  assert.match(appointmentList, /data-label="Intervalo"/);
-  assert.match(appointmentList, /data-label="Paciente"/);
-  assert.match(appointmentList, /data-label="Servicio"/);
-  assert.match(appointmentList, /data-label="Estado"/);
 
   assert.match(palette, /palette-item/);
   assert.doesNotMatch(palette, /style=\{\{/);
@@ -335,7 +327,7 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
     assert.doesNotMatch(modalSource, /\bautoFocus\b/);
   }
 
-  for (const source of [layout, diagnosticsPage, accessPage, syncReview, appointmentList]) {
+  for (const source of [layout, diagnosticsPage, accessPage, syncReview]) {
     assert.doesNotMatch(source, /style=\{\{/);
   }
 

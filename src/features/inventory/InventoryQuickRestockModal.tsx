@@ -14,6 +14,7 @@ interface Props {
   open: boolean;
   item: InventoryItemView | null;
   defaultQty?: string;
+  timeZone?: string;
   onClose: () => void;
   onSaved: (message: string) => void;
 }
@@ -22,6 +23,7 @@ export default function InventoryQuickRestockModal({
   open,
   item,
   defaultQty = "1",
+  timeZone,
   onClose,
   onSaved,
 }: Props) {
@@ -150,7 +152,7 @@ export default function InventoryQuickRestockModal({
               <label htmlFor="inv-restock-exp">Fecha de vencimiento</label>
               <DatePicker
                 id="inv-restock-exp"
-                timeZone="America/Caracas"
+                timeZone={timeZone}
                 value={expiresAt}
                 aria-invalid={Boolean(errors.expiresAt)}
                 aria-describedby={errors.expiresAt ? "inv-restock-exp-err" : undefined}

@@ -151,13 +151,26 @@ test("revisión post-auditoría: AccessPage, cd-order-table y CarePlanCoreModals
   assert.match(carePlanCore, /setProvisionalDueDate\(""\);\s*\}\s*\}, \[open, current\]\);/);
 });
 
-test("ClinicalTemplateSettingsPage usa claves estables y no índice de array al listar campos", () => {
+test("ClinicalTemplateSettingsPage usa claves estables, deriva fieldKey completo y ScheduleSettingsPage filtra por profesional", () => {
   const src = readFileSync(
     path.join(ROOT, "src/features/settings/ClinicalTemplateSettingsPage.tsx"),
     "utf8",
   );
   assert.match(src, /_uid:\s*string/);
   assert.match(src, /key=\{field\._uid\}/);
+  assert.match(src, /_keyLocked:\s*boolean/);
+  assert.match(src, /function emptyField\(\)[\s\S]*?_keyLocked:\s*false/);
+  assert.match(src, /openUpdateTemplate[\s\S]*?_keyLocked:\s*true/);
+  assert.match(src, /item\._keyLocked \? item\.fieldKey : normalizeFieldKey\(label\)/);
+
+  const sched = readFileSync(
+    path.join(ROOT, "src/features/scheduling/ScheduleSettingsPage.tsx"),
+    "utf8",
+  );
+  assert.match(sched, /const visibleRules = \(rules \?\? \[\]\)\.filter/);
+  assert.match(sched, /const visibleExceptions = \(exceptions \?\? \[\]\)\.filter/);
+  assert.match(sched, /const visibleBlocks = \(blocks \?\? \[\]\)\.filter/);
+  assert.match(sched, /s\.professionalId === professionalId/);
 });
 
 test("todos los componentes clínicos TSX son menores a 1000 líneas", () => {

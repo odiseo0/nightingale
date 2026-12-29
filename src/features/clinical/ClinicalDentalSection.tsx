@@ -23,10 +23,8 @@ import {
 import ClinicalDentalSystemicBanner from "./ClinicalDentalSystemicBanner";
 import ClinicalPediatricDentistryPanel from "./ClinicalPediatricDentistryPanel";
 import ClinicalPeriodontogramPanel from "./ClinicalPeriodontogramPanel";
-import {
-  ClinicalDentalLabPanel,
-  ClinicalDentalSessionsPanel,
-} from "./ClinicalDentalSessionsAndLabPanel";
+import { ClinicalDentalLabPanel } from "./ClinicalDentalLabPanel";
+import { ClinicalDentalSessionsPanel } from "./ClinicalDentalSessionsPanel";
 import { ClinicalOdontogramArchGrid } from "./ClinicalOdontogramArchGrid";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 import {
@@ -488,6 +486,7 @@ export default function ClinicalDentalSection({
             zone={zone}
             writable={writable}
             moduleInactive={moduleInactive}
+            dentalFindings={rows}
             onChanged={onChanged}
           />
         </div>
@@ -499,6 +498,7 @@ export default function ClinicalDentalSection({
             zone={zone}
             writable={writable}
             moduleInactive={moduleInactive}
+            activeOdontogramTeeth={affectedTeeth}
             onChanged={onChanged}
           />
         </div>
@@ -511,6 +511,7 @@ export default function ClinicalDentalSection({
             writable={writable}
             moduleInactive={moduleInactive}
             appointments={appointments}
+            activeOdontogramTeeth={affectedTeeth}
             onChanged={onChanged}
           />
         </div>
@@ -519,6 +520,7 @@ export default function ClinicalDentalSection({
           <ClinicalPediatricDentistryPanel
             patientId={patientId}
             patientName={patientName}
+            birthDate={patientBirthDate}
             zone={zone}
             writable={writable && pediatricDentistryActive}
             moduleInactive={moduleInactive || !pediatricDentistryActive}

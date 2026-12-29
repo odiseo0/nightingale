@@ -22,7 +22,9 @@ import {
   DENTAL_BRANCH_LABELS,
   EXTRACTION_COMPLEXITY_LABELS,
   ISOLATION_KIND_LABELS,
+  isFdiInListInput,
   parseFdiListInput,
+  toggleFdiInListInput,
 } from "./specialty-helpers";
 import Select from "../../components/primitives/Select";
 
@@ -72,7 +74,35 @@ export interface DentalSessionsLabPanelProps {
   writable: boolean;
   moduleInactive?: boolean;
   appointments?: AppointmentRow<AppointmentState>[];
+  activeOdontogramTeeth?: number[];
   onChanged: () => Promise<void>;
+}
+
+export function DentalOdontogramQuickChips({
+  teethInput,
+  activeOdontogramTeeth,
+  onToggle,
+}: {
+  teethInput: string;
+  activeOdontogramTeeth: number[];
+  onToggle: (fdi: number) => void;
+}) {
+  if (activeOdontogramTeeth.length === 0) return null;
+  return (
+    <div className="dental-quick-chips" role="group" aria-label="Piezas activas del odontograma">
+      {activeOdontogramTeeth.map((fdi) => (
+        <button
+          key={fdi}
+          type="button"
+          className="btn small-button dental-quick-chip tabular-nums"
+          aria-pressed={isFdiInListInput(teethInput, fdi)}
+          onClick={() => onToggle(fdi)}
+        >
+          {fdi}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function ClinicalDentalSessionsPanel({
@@ -81,6 +111,7 @@ export function ClinicalDentalSessionsPanel({
   zone,
   writable,
   moduleInactive = false,
+  activeOdontogramTeeth = [],
   onChanged,
 }: DentalSessionsLabPanelProps) {
   const formId = useId();
@@ -91,10 +122,10 @@ export function ClinicalDentalSessionsPanel({
   const [editorOpen, setEditorOpen] = useState(false);
 
   const [branch, setBranch] = useState<DentalBranch>("operative");
-  const [teethInput, setTeethInput] = useState("16");
+  const [teethInput, setTeethInput] = useState("");
   const [anestheticDrug, setAnestheticDrug] = useState("");
   const [carpules, setCarpules] = useState("");
-  const [isolationKind, setIsolationKind] = useState<IsolationKind | "">("absolute_rubber_dam");
+  const [isolationKind, setIsolationKind] = useState<IsolationKind | "">("");
   const [adhesiveSystem, setAdhesiveSystem] = useState("");
   const [resinShade, setResinShade] = useState("");
   const [canalCount, setCanalCount] = useState("");
@@ -124,10 +155,10 @@ export function ClinicalDentalSessionsPanel({
 
   const resetSessionForm = useCallback(() => {
     setBranch("operative");
-    setTeethInput("16");
+    setTeethInput("");
     setAnestheticDrug("");
     setCarpules("");
-    setIsolationKind("absolute_rubber_dam");
+    setIsolationKind("");
     setAdhesiveSystem("");
     setResinShade("");
     setCanalCount("");
@@ -147,6 +178,9 @@ export function ClinicalDentalSessionsPanel({
     setRows([]);
     setEditorOpen(false);
     setError(null);
+    setInvalidatingRow(null);
+    setInvalidateReason("");
+    setInvalidateError(null);
     resetSessionForm();
   }, [patientId, resetSessionForm]);
 
@@ -347,9 +381,20 @@ export function ClinicalDentalSessionsPanel({
                   type="text"
                   className="tabular-nums"
                   value={teethInput}
-                  onChange={(e) => setTeethInput(e.target.value)}
+                  onChange={(e) => {
+                    setTeethInput(e.target.value);
+                    if (error) setError(null);
+                  }}
                   placeholder="Ej. 16, 26"
                   required
+                />
+                <DentalOdontogramQuickChips
+                  teethInput={teethInput}
+                  activeOdontogramTeeth={activeOdontogramTeeth}
+                  onToggle={(fdi) => {
+                    setTeethInput((prev) => toggleFdiInListInput(prev, fdi));
+                    if (error) setError(null);
+                  }}
                 />
               </div>
               <div className="field">

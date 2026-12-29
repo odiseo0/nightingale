@@ -20,6 +20,7 @@ import {
   buildPediatricEncounterPayload,
   buildVpcdSummaryNote,
   dedupeGrowthAxisTicks,
+  derivePediatricDentistryDefaults,
   findPediatricEncounters,
   getPediatricReasonPresets,
   formatCorrectedAgeBadge,
@@ -34,11 +35,14 @@ import {
   recommendedGuidancePresetId,
   resolveEncounterKind,
   safeDay0MeasuredAtIso,
+  SCREENING_INSTRUMENTS,
+  screeningInstrumentLabel,
   selectPlotPointsForReference,
   serializePediatricEncounterFields,
   shouldAcceptRemoteGrowth,
   shouldAcceptRemoteImmunizationSchedule,
   shouldAcceptRemotePediatricVitals,
+  suggestScreeningRiskBand,
   validatePediatricAdolescentDraft,
   validatePediatricBatchMeasurements,
   validatePediatricDevelopmentDraft,
@@ -1764,4 +1768,179 @@ test("provisional-aware pediatric merge preserves unsynced local vitals, growth,
   assert.equal(shouldAcceptRemoteImmunizationSchedule(localImm, remoteImm, true), false);
   assert.equal(shouldAcceptRemoteImmunizationSchedule(null, remoteImm, true), true);
   assert.equal(shouldAcceptRemoteImmunizationSchedule(localImm, remoteImm, false), true);
+});
+
+test("T01 D52 & R17: headsss removed from screenings, explicit riskBand, and pediatric dentistry defaults", () => {
+  // 1. D52: headsss must not appear in SCREENING_INSTRUMENTS; historical label stays readable
+  assert.equal(
+    SCREENING_INSTRUMENTS.some((item) => item.code === "headsss"),
+    false,
+  );
+  assert.equal(
+    screeningInstrumentLabel("headsss"),
+    "Evaluación psicosocial HEADSSS (histórico)",
+  );
+
+  // 2. R17: suggestive band guidance never forces selection and handles invalid/out-of-range input
+  assert.deepEqual(suggestScreeningRiskBand("mchat_rf", "1"), {
+    band: "low",
+    rationale: "0–2: riesgo bajo",
+  });
+  assert.deepEqual(suggestScreeningRiskBand("mchat_rf", "5"), {
+    band: "medium",
+    rationale: "3–7: seguimiento / entrevista",
+  });
+  assert.deepEqual(suggestScreeningRiskBand("mchat_rf", "10"), {
+    band: "high",
+    rationale: "≥8: riesgo alto",
+  });
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "21"), null);
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "-1"), null);
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "2.5"), null);
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "2,5"), null);
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "2")?.band, "low");
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "3")?.band, "medium");
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "7")?.band, "medium");
+  assert.equal(suggestScreeningRiskBand("mchat_rf", "8")?.band, "high");
+  assert.deepEqual(suggestScreeningRiskBand("phq9a", "0"), {
+    band: "low",
+    rationale: "0–4: síntomas mínimos",
+  });
+  assert.equal(suggestScreeningRiskBand("phq9a", "4")?.band, "low");
+  assert.equal(suggestScreeningRiskBand("phq9a", "5")?.band, "medium");
+  assert.equal(suggestScreeningRiskBand("phq9a", "9")?.band, "medium");
+  assert.equal(suggestScreeningRiskBand("phq9a", "10")?.band, "high");
+  assert.equal(suggestScreeningRiskBand("phq9a", "28"), null);
+  assert.equal(suggestScreeningRiskBand("phq9a", "4.5"), null);
+  assert.deepEqual(suggestScreeningRiskBand("phq9a", "7"), {
+    band: "medium",
+    rationale: "5–9: leve / seguimiento",
+  });
+  assert.deepEqual(suggestScreeningRiskBand("phq9a", "15"), {
+    band: "high",
+    rationale: "≥10: moderado a severo",
+  });
+  assert.deepEqual(suggestScreeningRiskBand("epds", "9"), {
+    band: "low",
+    rationale: "0–9: riesgo bajo",
+  });
+  assert.equal(suggestScreeningRiskBand("epds", "10")?.band, "medium");
+  assert.equal(suggestScreeningRiskBand("epds", "12")?.band, "medium");
+  assert.equal(suggestScreeningRiskBand("epds", "13")?.band, "high");
+  assert.equal(suggestScreeningRiskBand("epds", "31"), null);
+  assert.deepEqual(suggestScreeningRiskBand("epds", "11"), {
+    band: "medium",
+    rationale: "10–12: seguimiento / repetir",
+  });
+  assert.deepEqual(suggestScreeningRiskBand("epds", "14"), {
+    band: "high",
+    rationale: "≥13: riesgo alto / derivación",
+  });
+  assert.equal(suggestScreeningRiskBand("asq3", "10"), null);
+  assert.equal(suggestScreeningRiskBand("mchat_rf", ""), null);
+
+  // 2b. D52 defense-in-depth validator rejects headsss programmatically
+  const headsssCheck = validatePediatricScreeningDraft({
+    instrumentCode: "headsss",
+    rawScoreText: "",
+  });
+  assert.equal(headsssCheck.ok, false);
+  if (!headsssCheck.ok) {
+    assert.match(headsssCheck.error, /LOPNNA/i);
+  }
+
+  // 3. Panel source guards: riskBand starts empty, owner-only HEADSSS CTA, accurate ARIA bindings
+  const devPanel = readFileSync("src/features/clinical/ClinicalPediatricDevelopmentPanel.tsx", "utf8");
+  assert.match(devPanel, /useState<ScreeningRiskBand \| "">\(""\)/);
+  assert.match(devPanel, /if \(!riskBand\)/);
+  assert.match(devPanel, /Selecciona resultado \/ banda/);
+  assert.match(devPanel, /adolescentModuleActive && role === "owner" && onOpenAdolescentTab/);
+  assert.match(devPanel, /Ir a Adolescencia \(HEADSSS\)/);
+  assert.match(devPanel, /scrErrorField === "score"/);
+  assert.match(devPanel, /scrErrorField === "riskBand"/);
+  assert.match(devPanel, /invalidAsq3Field=/);
+  const scrFields = readFileSync("src/features/clinical/ClinicalPediatricScreeningFields.tsx", "utf8");
+  assert.match(scrFields, /aria-invalid=\{invalidAsq3Field === key \|\| undefined\}/);
+  assert.match(scrFields, /aria-describedby=\{invalidAsq3Field === key \? errorId : undefined\}/);
+  assert.match(scrFields, /parseOptionalAsq3Score/);
+  assert.doesNotMatch(devPanel, /setRiskBand\("low"\)/);
+  const pedSection = readFileSync("src/features/clinical/ClinicalPediatricSection.tsx", "utf8");
+  assert.match(pedSection, /<ClinicalPediatricDevelopmentPanel[\s\S]*?role=\{role\}/);
+
+  // 4. R17: derivePediatricDentistryDefaults maps all age bands and boundary days accurately
+  const today = "2026-12-29";
+  assert.deepEqual(derivePediatricDentistryDefaults(null, today), {
+    ageGuidanceBand: "",
+    eruptionStage: "",
+  });
+  assert.deepEqual(derivePediatricDentistryDefaults("2027-01-05", today), {
+    ageGuidanceBand: "",
+    eruptionStage: "",
+  });
+  assert.deepEqual(derivePediatricDentistryDefaults("2026-12-29", today), {
+    ageGuidanceBand: "0_12m",
+    eruptionStage: "pre_eruption",
+  });
+  assert.deepEqual(derivePediatricDentistryDefaults("2026-06-30", today), {
+    ageGuidanceBand: "0_12m",
+    eruptionStage: "pre_eruption",
+  }); // 182 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2026-06-29", today), {
+    ageGuidanceBand: "0_12m",
+    eruptionStage: "primary",
+  }); // 183 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2025-12-29", today), {
+    ageGuidanceBand: "0_12m",
+    eruptionStage: "primary",
+  }); // 365 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2025-12-28", today), {
+    ageGuidanceBand: "1_3y",
+    eruptionStage: "primary",
+  }); // 366 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2023-12-30", today), {
+    ageGuidanceBand: "1_3y",
+    eruptionStage: "primary",
+  }); // 1095 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2023-12-29", today), {
+    ageGuidanceBand: "3_6y",
+    eruptionStage: "primary",
+  }); // 1096 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2020-12-30", today), {
+    ageGuidanceBand: "3_6y",
+    eruptionStage: "primary",
+  }); // 2190 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2020-12-29", today), {
+    ageGuidanceBand: "6_12y",
+    eruptionStage: "mixed",
+  }); // 2191 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2014-12-30", today), {
+    ageGuidanceBand: "6_12y",
+    eruptionStage: "mixed",
+  }); // 4382 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2014-12-29", today), {
+    ageGuidanceBand: "12_18y",
+    eruptionStage: "permanent",
+  }); // 4383 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2008-12-29", today), {
+    ageGuidanceBand: "12_18y",
+    eruptionStage: "permanent",
+  }); // 6574 days
+  assert.deepEqual(derivePediatricDentistryDefaults("2008-12-28", today), {
+    ageGuidanceBand: "",
+    eruptionStage: "permanent",
+  }); // 6575 days
+
+  // 5. Dentistry panel starts counseling false, cariesRiskLevel blank, and receives birthDate
+  const pedDental = readFileSync("src/features/clinical/ClinicalPediatricDentistryPanel.tsx", "utf8");
+  assert.match(pedDental, /const \[hygieneGuidance, setHygieneGuidance\] = useState\(false\);/);
+  assert.match(pedDental, /const \[dietCounseling, setDietCounseling\] = useState\(false\);/);
+  assert.match(pedDental, /useState<CariesRiskLevel \| "">\(""\)/);
+  assert.doesNotMatch(pedDental, /setCariesRiskLevel\("moderate"\)/);
+  assert.doesNotMatch(pedDental, /setHygieneGuidance\(true\)/);
+  assert.doesNotMatch(pedDental, /setDietCounseling\(true\)/);
+  assert.match(pedDental, /derivePediatricDentistryDefaults/);
+  assert.match(pedDental, /Selecciona etapa de erupción/);
+  assert.match(pedDental, /Selecciona riesgo de caries/);
+  const dentalSection = readFileSync("src/features/clinical/ClinicalDentalSection.tsx", "utf8");
+  assert.match(dentalSection, /<ClinicalPediatricDentistryPanel[\s\S]*?birthDate=\{patientBirthDate\}/);
 });

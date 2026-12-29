@@ -23,7 +23,8 @@ export interface OwnInvitation {
   id: string;
   accountId: string;
   accountDisplayName: string | null;
-  inviteeUserId: string;
+  inviteeUserId: string | null;
+  hasRedeemCode?: boolean;
   createdByUserId: string;
   status: "pending" | "accepted" | "revoked" | "expired";
   createdAt: string | null;

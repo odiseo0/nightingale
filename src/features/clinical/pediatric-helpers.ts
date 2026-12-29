@@ -1,7 +1,9 @@
 import type {
+  AgeGuidanceBand,
   EncounterKind,
   EncounterState,
   EntityView,
+  EruptionStage,
   GrowthIndicator,
   GrowthPoint,
   GrowthReferenceBandPoint,
@@ -1219,14 +1221,65 @@ export const SCREENING_INSTRUMENTS: ScreeningInstrumentMeta[] = [
     recommendedAge: "Recién nacido prematuro (<34 sem / <1500 g)",
     note: "Evaluación oftalmológica neonatal según criterio y edad postmenstrual.",
   },
-  {
-    code: "headsss",
-    label: "Evaluación psicosocial HEADSSS",
-    maxScore: null,
-    recommendedAge: "10–18 años",
-    note: "Tamizaje confidencial por dominios (Hogar, Educación, Alimentación, Actividades, Drogas, Sexualidad, Suicidio/Seguridad).",
-  },
 ];
+
+/** Etiquetas históricas para registros previos que no deben crearse desde Tamizajes (D52). */
+export const LEGACY_SCREENING_INSTRUMENT_LABELS: Record<string, string> = {
+  headsss: "Evaluación psicosocial HEADSSS (histórico)",
+};
+
+export function screeningInstrumentLabel(code: string): string {
+  return (
+    SCREENING_INSTRUMENTS.find((item) => item.code === code)?.label ??
+    LEGACY_SCREENING_INSTRUMENT_LABELS[code] ??
+    code
+  );
+}
+
+/** Banda orientativa según puntaje bruto para instrumentos estandarizados; nunca auto-selecciona (R17). */
+export function suggestScreeningRiskBand(
+  instrumentCode: ScreeningInstrumentCode,
+  rawScoreText: string,
+): { band: ScreeningRiskBand; rationale: string } | null {
+  const clean = rawScoreText.trim().replace(",", ".");
+  if (!clean || !/^\d+(?:\.\d+)?$/.test(clean)) return null;
+  const num = Number(clean);
+  if (!Number.isInteger(num) || num < 0) return null;
+  if (instrumentCode === "mchat_rf" && num <= 20) {
+    if (num <= 2) return { band: "low", rationale: "0–2: riesgo bajo" };
+    if (num <= 7) return { band: "medium", rationale: "3–7: seguimiento / entrevista" };
+    return { band: "high", rationale: "≥8: riesgo alto" };
+  }
+  if (instrumentCode === "phq9a" && num <= 27) {
+    if (num <= 4) return { band: "low", rationale: "0–4: síntomas mínimos" };
+    if (num <= 9) return { band: "medium", rationale: "5–9: leve / seguimiento" };
+    return { band: "high", rationale: "≥10: moderado a severo" };
+  }
+  if (instrumentCode === "epds" && num <= 30) {
+    if (num <= 9) return { band: "low", rationale: "0–9: riesgo bajo" };
+    if (num <= 12) return { band: "medium", rationale: "10–12: seguimiento / repetir" };
+    return { band: "high", rationale: "≥13: riesgo alto / derivación" };
+  }
+  return null;
+}
+
+/** Deriva banda preventiva y etapa de erupción orientativas desde birthDate (sin pre-marcar consejerías, R17). */
+export function derivePediatricDentistryDefaults(
+  birthDate: string | null | undefined,
+  todayIso: string,
+): { ageGuidanceBand: AgeGuidanceBand | ""; eruptionStage: EruptionStage | "" } {
+  const ageDays = ageDaysOn(birthDate ?? null, todayIso);
+  if (ageDays === null || !Number.isFinite(ageDays) || ageDays < 0) {
+    return { ageGuidanceBand: "", eruptionStage: "" };
+  }
+  if (ageDays <= 182) return { ageGuidanceBand: "0_12m", eruptionStage: "pre_eruption" };
+  if (ageDays <= 365) return { ageGuidanceBand: "0_12m", eruptionStage: "primary" };
+  if (ageDays < 1096) return { ageGuidanceBand: "1_3y", eruptionStage: "primary" };
+  if (ageDays < 2191) return { ageGuidanceBand: "3_6y", eruptionStage: "primary" };
+  if (ageDays < 4383) return { ageGuidanceBand: "6_12y", eruptionStage: "mixed" };
+  if (ageDays < 6575) return { ageGuidanceBand: "12_18y", eruptionStage: "permanent" };
+  return { ageGuidanceBand: "", eruptionStage: "permanent" };
+}
 
 export const SCREENING_RISK_BAND_LABELS: Record<ScreeningRiskBand, string> = {
   low: "Riesgo bajo",
@@ -1323,6 +1376,13 @@ export function validatePediatricScreeningDraft(input: {
   instrumentCode: ScreeningInstrumentCode;
   rawScoreText: string;
 }): { ok: true; rawScore: string | null } | { ok: false; error: string } {
+  if (input.instrumentCode === "headsss") {
+    return {
+      ok: false,
+      error:
+        "HEADSSS debe registrarse en Medicina del Adolescente bajo resguardo LOPNNA (D52).",
+    };
+  }
   const clean = input.rawScoreText.trim();
   if (!clean) {
     return { ok: true, rawScore: null };

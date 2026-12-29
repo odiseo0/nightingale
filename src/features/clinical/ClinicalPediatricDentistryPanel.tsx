@@ -1,7 +1,8 @@
-import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CheckCircle, Plus, ShieldCheck } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import DatePicker from "../../components/primitives/DatePicker";
+import { civilToday } from "../appointments/presentation";
 import {
   evaluateLocalDentalAnestheticCeiling,
   invalidatePediatricDentalPreventive,
@@ -17,6 +18,7 @@ import {
   type PediatricDentalPreventiveState,
 } from "../../shared/api/clinical";
 import { ClinicalPediatricAapdCeilingCard } from "./ClinicalPediatricAapdCeilingCard";
+import { derivePediatricDentistryDefaults } from "./pediatric-helpers";
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate, isValidClinicalDate } from "./record-helpers";
 import {
@@ -31,6 +33,7 @@ import Select from "../../components/primitives/Select";
 interface Props {
   patientId: string;
   patientName: string;
+  birthDate?: string | null;
   zone: string;
   writable: boolean;
   moduleInactive?: boolean;
@@ -38,6 +41,8 @@ interface Props {
 }
 
 type PreventiveFieldErrorKey =
+  | "cariesRiskLevel"
+  | "eruptionStage"
   | "fluorideProduct"
   | "fluorideNextDueDate"
   | "sealants"
@@ -51,12 +56,19 @@ type PreventiveFieldErrorKey =
 export default function ClinicalPediatricDentistryPanel({
   patientId,
   patientName,
+  birthDate = null,
   zone,
   writable,
   moduleInactive = false,
   onChanged,
 }: Props) {
   const formId = useId();
+  const derivedDefaults = useMemo(
+    () => derivePediatricDentistryDefaults(birthDate, civilToday(zone)),
+    [birthDate, zone],
+  );
+  const derivedDefaultsRef = useRef(derivedDefaults);
+  derivedDefaultsRef.current = derivedDefaults;
   const [weightOverride, setWeightOverride] = useState("");
   const [cartridgeVolume, setCartridgeVolume] = useState("1.8");
   const [ceiling, setCeiling] = useState<DentalAnestheticCeilingResult | null>(null);
@@ -72,17 +84,21 @@ export default function ClinicalPediatricDentistryPanel({
   const [editingRow, setEditingRow] = useState<EntityView<PediatricDentalPreventiveState> | null>(
     null,
   );
-  const [cariesRiskLevel, setCariesRiskLevel] = useState<CariesRiskLevel>("moderate");
-  const [eruptionStage, setEruptionStage] = useState<EruptionStage>("mixed");
+  const [cariesRiskLevel, setCariesRiskLevel] = useState<CariesRiskLevel | "">("");
+  const [eruptionStage, setEruptionStage] = useState<EruptionStage | "">(
+    derivedDefaults.eruptionStage,
+  );
   const [fluorideApplied, setFluorideApplied] = useState(false);
   const [fluorideProduct, setFluorideProduct] = useState("");
   const [fluorideNextDueDate, setFluorideNextDueDate] = useState("");
   const [sealantsInput, setSealantsInput] = useState("");
   const [eruptingInput, setEruptingInput] = useState("");
   const [exfoliatingInput, setExfoliatingInput] = useState("");
-  const [hygieneGuidance, setHygieneGuidance] = useState(true);
-  const [dietCounseling, setDietCounseling] = useState(true);
-  const [ageGuidanceBand, setAgeGuidanceBand] = useState<AgeGuidanceBand | "">("6_12y");
+  const [hygieneGuidance, setHygieneGuidance] = useState(false);
+  const [dietCounseling, setDietCounseling] = useState(false);
+  const [ageGuidanceBand, setAgeGuidanceBand] = useState<AgeGuidanceBand | "">(
+    derivedDefaults.ageGuidanceBand,
+  );
   const [notes, setNotes] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<PreventiveFieldErrorKey, string>>>(
     {},
@@ -101,6 +117,8 @@ export default function ClinicalPediatricDentistryPanel({
   const preventiveGenRef = useRef(0);
   const activePatientIdRef = useRef(patientId);
   activePatientIdRef.current = patientId;
+  const cariesRiskRef = useRef<HTMLSelectElement>(null);
+  const stageRef = useRef<HTMLSelectElement>(null);
   const fluorideProductRef = useRef<HTMLInputElement>(null);
   const fluorideDueRef = useRef<HTMLButtonElement>(null);
   const sealantsRef = useRef<HTMLInputElement>(null);
@@ -125,6 +143,11 @@ export default function ClinicalPediatricDentistryPanel({
     setInvalidatingRow(null);
     setInvalidateReason("");
     setInvalidateError(null);
+    setCariesRiskLevel("");
+    setEruptionStage(derivedDefaultsRef.current.eruptionStage);
+    setAgeGuidanceBand(derivedDefaultsRef.current.ageGuidanceBand);
+    setHygieneGuidance(false);
+    setDietCounseling(false);
   }, [patientId]);
 
   const loadCeiling = useCallback(async () => {
@@ -185,17 +208,17 @@ export default function ClinicalPediatricDentistryPanel({
 
   function openNewForm() {
     setEditingRow(null);
-    setCariesRiskLevel("moderate");
-    setEruptionStage("mixed");
+    setCariesRiskLevel("");
+    setEruptionStage(derivedDefaults.eruptionStage);
     setFluorideApplied(false);
     setFluorideProduct("");
     setFluorideNextDueDate("");
     setSealantsInput("");
     setEruptingInput("");
     setExfoliatingInput("");
-    setHygieneGuidance(true);
-    setDietCounseling(true);
-    setAgeGuidanceBand("6_12y");
+    setHygieneGuidance(false);
+    setDietCounseling(false);
+    setAgeGuidanceBand(derivedDefaults.ageGuidanceBand);
     setNotes("");
     setFieldErrors({});
     setFormError(null);
@@ -231,6 +254,16 @@ export default function ClinicalPediatricDentistryPanel({
 
     const nextFieldErrors: Partial<Record<PreventiveFieldErrorKey, string>> = {};
     let firstInvalidRef: HTMLElement | null = null;
+
+    if (!cariesRiskLevel) {
+      nextFieldErrors.cariesRiskLevel = "Selecciona el riesgo de caries.";
+      firstInvalidRef ??= cariesRiskRef.current;
+    }
+
+    if (!eruptionStage) {
+      nextFieldErrors.eruptionStage = "Selecciona la etapa de erupción.";
+      firstInvalidRef ??= stageRef.current;
+    }
 
     if (!fluorideApplied && fluorideProduct.trim()) {
       nextFieldErrors.fluorideProduct =
@@ -268,6 +301,8 @@ export default function ClinicalPediatricDentistryPanel({
 
     if (
       Object.keys(nextFieldErrors).length > 0 ||
+      !cariesRiskLevel ||
+      !eruptionStage ||
       !sealants.ok ||
       !erupting.ok ||
       !exfoliating.ok
@@ -448,32 +483,60 @@ export default function ClinicalPediatricDentistryPanel({
                 <div className="field">
                   <label htmlFor={`${formId}-risk`}>Riesgo de caries</label>
                   <Select
+                    ref={cariesRiskRef}
                     id={`${formId}-risk`}
                     name="cariesRiskLevel"
                     value={cariesRiskLevel}
-                    onChange={(e) => setCariesRiskLevel(e.target.value as CariesRiskLevel)}
+                    aria-invalid={Boolean(fieldErrors.cariesRiskLevel)}
+                    aria-describedby={
+                      fieldErrors.cariesRiskLevel ? `${formId}-risk-err` : undefined
+                    }
+                    onChange={(e) => {
+                      setCariesRiskLevel(e.target.value as CariesRiskLevel | "");
+                      clearFieldError("cariesRiskLevel");
+                    }}
                   >
+                    <option value="">Selecciona riesgo de caries</option>
                     {(Object.keys(CARIES_RISK_LABELS) as CariesRiskLevel[]).map((key) => (
                       <option key={key} value={key}>
                         {CARIES_RISK_LABELS[key]}
                       </option>
                     ))}
                   </Select>
+                  {fieldErrors.cariesRiskLevel ? (
+                    <span id={`${formId}-risk-err`} className="field-error" role="alert">
+                      {fieldErrors.cariesRiskLevel}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-stage`}>Etapa de erupción</label>
                   <Select
+                    ref={stageRef}
                     id={`${formId}-stage`}
                     name="eruptionStage"
                     value={eruptionStage}
-                    onChange={(e) => setEruptionStage(e.target.value as EruptionStage)}
+                    aria-invalid={Boolean(fieldErrors.eruptionStage)}
+                    aria-describedby={
+                      fieldErrors.eruptionStage ? `${formId}-stage-err` : undefined
+                    }
+                    onChange={(e) => {
+                      setEruptionStage(e.target.value as EruptionStage | "");
+                      clearFieldError("eruptionStage");
+                    }}
                   >
+                    <option value="">Selecciona etapa de erupción</option>
                     {(Object.keys(ERUPTION_STAGE_LABELS) as EruptionStage[]).map((key) => (
                       <option key={key} value={key}>
                         {ERUPTION_STAGE_LABELS[key]}
                       </option>
                     ))}
                   </Select>
+                  {fieldErrors.eruptionStage ? (
+                    <span id={`${formId}-stage-err`} className="field-error" role="alert">
+                      {fieldErrors.eruptionStage}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="field">
                   <label htmlFor={`${formId}-band`}>Banda preventiva por edad</label>

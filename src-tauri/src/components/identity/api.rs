@@ -103,7 +103,10 @@ pub struct InvitationSummary {
     pub account_id: AccountId,
     #[serde(default)]
     pub account_display_name: Option<String>,
-    pub invitee_user_id: UserId,
+    #[serde(default)]
+    pub invitee_user_id: Option<UserId>,
+    #[serde(default)]
+    pub has_redeem_code: bool,
     pub created_by_user_id: UserId,
     pub status: InvitationStatus,
     #[serde(default)]

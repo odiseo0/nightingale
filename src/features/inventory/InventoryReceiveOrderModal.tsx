@@ -19,6 +19,7 @@ interface Props {
   open: boolean;
   order: RestockOrderView | null;
   items: InventoryItemView[];
+  timeZone?: string;
   onClose: () => void;
   onReceived: (message: string) => void;
 }
@@ -27,6 +28,7 @@ export default function InventoryReceiveOrderModal({
   open,
   order,
   items,
+  timeZone,
   onClose,
   onReceived,
 }: Props) {
@@ -181,7 +183,7 @@ export default function InventoryReceiveOrderModal({
                       <label htmlFor={`rec-exp-${line.itemId}`}>Fecha de vencimiento</label>
                       <DatePicker
                         id={`rec-exp-${line.itemId}`}
-                        timeZone="America/Caracas"
+                        timeZone={timeZone}
                         value={line.expiresAt}
                         aria-invalid={Boolean(expErr)}
                         onChange={(val) => updateDraft(line.itemId, { expiresAt: val })}

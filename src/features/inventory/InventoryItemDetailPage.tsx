@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
+import { getAccountView } from "../../shared/api/account";
 import { syncNow } from "../../shared/api/identity";
 import {
   getInventoryAccess,
@@ -66,6 +67,7 @@ export default function InventoryItemDetailPage() {
   const [movements, setMovements] = useState<InventoryMovementView[]>([]);
   const [locations, setLocations] = useState<InventoryLocationView[]>([]);
   const [suppliers, setSuppliers] = useState<InventorySupplierView[]>([]);
+  const [timeZone, setTimeZone] = useState<string | undefined>(undefined);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -93,14 +95,18 @@ export default function InventoryItemDetailPage() {
     if (!itemId) return;
     const req = ++generation.current;
     try {
-      const [acc, loadedItem, kardex, locs, sups] = await Promise.all([
+      const [acc, loadedItem, kardex, locs, sups, accountScreen] = await Promise.all([
         getInventoryAccess(),
         getInventoryItem(itemId),
         listInventoryItemMovements(itemId),
         listInventoryLocations(),
         listInventorySuppliers(),
+        getAccountView().catch(() => null),
       ]);
       if (req !== generation.current) return;
+      if (accountScreen?.account?.timeZone) {
+        setTimeZone(accountScreen.account.timeZone);
+      }
       if (!isCanonicalUuidV7(loadedItem.id) && !syncAttemptedRef.current) {
         syncAttemptedRef.current = true;
         try {
@@ -544,7 +550,7 @@ export default function InventoryItemDetailPage() {
                 <label htmlFor="detail-inst-date">Próximo mantenimiento</label>
                 <DatePicker
                   id="detail-inst-date"
-                  timeZone="America/Caracas"
+                  timeZone={timeZone}
                   value={instMaintDate}
                   disabled={!access.canManage || busy || !isCanonicalUuidV7(item.id)}
                   onChange={setInstMaintDate}
@@ -643,6 +649,7 @@ export default function InventoryItemDetailPage() {
         item={item}
         locations={locations}
         suppliers={suppliers}
+        timeZone={timeZone}
         onClose={() => setEditOpen(false)}
         onSaved={handleSaved}
       />
@@ -651,6 +658,7 @@ export default function InventoryItemDetailPage() {
         open={restockOpen}
         item={item}
         defaultQty="1"
+        timeZone={timeZone}
         onClose={() => setRestockOpen(false)}
         onSaved={handleSaved}
       />

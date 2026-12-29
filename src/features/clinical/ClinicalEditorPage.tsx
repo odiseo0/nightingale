@@ -1,6 +1,5 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { useBlocker, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { CircleNotch, Lock } from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
 import {
@@ -32,15 +31,11 @@ import {
   ClinicalEditorEncounterFields,
   type DraftMeasurementItem,
 } from "./ClinicalEditorEncounterFields";
-import {
-  createLegacyClinicalRecord,
-  LegacyFields,
-  updateLegacyClinicalRecord,
-} from "./ClinicalEditorLegacyFields";
 import { ClinicalEditorModals } from "./ClinicalEditorModals";
-import { appointmentListWindow, civilToday } from "../appointments/presentation";
-import { clinicalErrorMessage, sectionLabels, type ClinicalSectionKey } from "./presentation";
+import { appointmentListWindow } from "../appointments/presentation";
+import { clinicalErrorMessage, type ClinicalSectionKey } from "./presentation";
 import {
+  CHART_SECTION_LABELS,
   activeAllergiesOf,
   activeConditionsOf,
   baseOfClinical,
@@ -69,6 +64,7 @@ type DraftMeasurement = DraftMeasurementItem;
 export default function ClinicalEditorPage() {
   const { patientId = "", section = "encounters", entityId } = useParams();
   const key = section as ClinicalSectionKey;
+  const isSupportedSection = key === "encounters" || key === "notes";
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -132,7 +128,7 @@ export default function ClinicalEditorPage() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!patientId) return;
+    if (!patientId || !isSupportedSection) return;
     createdEncounterOpIdRef.current = null;
     createdEncounterLinkRef.current = null;
     savedMeasurementCountRef.current = 0;
@@ -251,7 +247,7 @@ export default function ClinicalEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [patientId, key, entityId, initialRow, searchParams]);
+  }, [patientId, key, entityId, initialRow, isSupportedSection, searchParams]);
 
   const activeRow = loadedRow;
   const current = activeRow ? api.visibleClinical(activeRow) : null;
@@ -603,34 +599,6 @@ export default function ClinicalEditorPage() {
       }
       return;
     }
-
-    busyRef.current = true;
-    setStatus("saving");
-    try {
-      if (key === "clinicalProfile") {
-        await api.setSexAtBirth(
-          {
-            patientId,
-            sex: (value("sexAtBirth") || null) as api.SexAtBirth | null,
-            source: (value("sourceType") || null) as api.SourceType | null,
-            asOf: civilToday(zone),
-          },
-          base,
-        );
-      } else if (!current) {
-        await createLegacyClinicalRecord(key, patientId, value);
-      } else if (entityId && base) {
-        await updateLegacyClinicalRecord(key, entityId, base, value);
-      }
-      setStatus("saved");
-      setDirty(false);
-      navigate(`/paciente/${patientId}/clinica`);
-    } catch (reason: unknown) {
-      setStatus("error");
-      setError(clinicalErrorMessage(reason));
-    } finally {
-      busyRef.current = false;
-    }
   }
 
   async function commitCorrection() {
@@ -683,6 +651,13 @@ export default function ClinicalEditorPage() {
       current?.recordStatus !== "entered-in-error",
   );
 
+  if (!isSupportedSection) {
+    const target = Object.prototype.hasOwnProperty.call(CHART_SECTION_LABELS, key)
+      ? `/paciente/${patientId}/clinica?seccion=${encodeURIComponent(key)}`
+      : `/paciente/${patientId}/clinica`;
+    return <Navigate to={target} replace />;
+  }
+
   return (
     <article className="patient-profile" aria-labelledby="clinical-editor-title">
       <ClinicalEditorPatientBar
@@ -713,14 +688,10 @@ export default function ClinicalEditorPage() {
                     : isEditing
                       ? key === "notes"
                         ? "Corregir nota clínica"
-                        : key === "encounters"
-                          ? "Corregir atención clínica"
-                          : `Editar · ${sectionLabels[key]}`
+                        : "Corregir atención clínica"
                       : key === "notes"
                         ? "Nueva nota clínica"
-                        : key === "encounters"
-                          ? "Registrar atención clínica"
-                          : `Añadir · ${sectionLabels[key]}`}
+                        : "Registrar atención clínica"}
                 </h2>
                 {!isLockedReadOnly && (
                   <p className="small muted">
@@ -816,7 +787,7 @@ export default function ClinicalEditorPage() {
                     </div>
                   )}
                 </>
-              ) : key === "notes" ? (
+              ) : (
                 <>
                   {!isEditing && encounters.length > 0 && (
                     <label className="field">
@@ -858,8 +829,6 @@ export default function ClinicalEditorPage() {
                     </div>
                   )}
                 </>
-              ) : (
-                <LegacyFields section={key} value={value} set={set} zone={zone} />
               )}
 
               {isEditing && (key === "encounters" || key === "notes") && (

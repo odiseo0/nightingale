@@ -14,13 +14,17 @@ import {
   type LabClinicalStage,
   type LabOrderStatus,
 } from "../../shared/api/clinical";
-import type { DentalSessionsLabPanelProps } from "./ClinicalDentalSessionsPanel";
+import {
+  DentalOdontogramQuickChips,
+  type DentalSessionsLabPanelProps,
+} from "./ClinicalDentalSessionsPanel";
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
 import {
   LAB_CLINICAL_STAGE_LABELS,
   LAB_ORDER_STATUS_LABELS,
   parseFdiListInput,
+  toggleFdiInListInput,
 } from "./specialty-helpers";
 
 export function ClinicalDentalLabPanel({
@@ -30,6 +34,7 @@ export function ClinicalDentalLabPanel({
   writable,
   moduleInactive = false,
   appointments = [],
+  activeOdontogramTeeth = [],
   onChanged,
 }: DentalSessionsLabPanelProps) {
   const formId = useId();
@@ -42,7 +47,7 @@ export function ClinicalDentalLabPanel({
   const [appointmentId, setAppointmentId] = useState("");
   const [laboratoryName, setLaboratoryName] = useState("");
   const [workType, setWorkType] = useState("");
-  const [teethInput, setTeethInput] = useState("16");
+  const [teethInput, setTeethInput] = useState("");
   const [material, setMaterial] = useState("");
   const [shadeSpec, setShadeSpec] = useState("");
   const [promisedDate, setPromisedDate] = useState("");
@@ -80,7 +85,7 @@ export function ClinicalDentalLabPanel({
     setAppointmentId("");
     setLaboratoryName("");
     setWorkType("");
-    setTeethInput("16");
+    setTeethInput("");
     setMaterial("");
     setShadeSpec("");
     setPromisedDate("");
@@ -145,6 +150,7 @@ export function ClinicalDentalLabPanel({
       setAppointmentId("");
       setLaboratoryName("");
       setWorkType("");
+      setTeethInput("");
       setMaterial("");
       setShadeSpec("");
       setPromisedDate("");
@@ -405,12 +411,21 @@ export function ClinicalDentalLabPanel({
                 type="text"
                 className="tabular-nums"
                 value={teethInput}
+                placeholder="Ej. 16, 26"
                 aria-invalid={Boolean(formError && !teethInput.trim()) || undefined}
                 onChange={(e) => {
                   setTeethInput(e.target.value);
                   if (formError) setFormError(null);
                 }}
                 required
+              />
+              <DentalOdontogramQuickChips
+                teethInput={teethInput}
+                activeOdontogramTeeth={activeOdontogramTeeth}
+                onToggle={(fdi) => {
+                  setTeethInput((prev) => toggleFdiInListInput(prev, fdi));
+                  if (formError) setFormError(null);
+                }}
               />
             </div>
           </div>

@@ -141,7 +141,10 @@ pub struct InvitationResponse {
     pub created_by_user_id: ProjectionId,
     pub expires_at: String,
     pub id: ProjectionId,
-    pub invitee_user_id: ProjectionId,
+    #[serde(default)]
+    pub invitee_user_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub has_redeem_code: bool,
     pub status: InvitationResponseStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub updated_at: Option<String>,

@@ -16,7 +16,7 @@ import type {
   SystemExamStatus,
 } from "../../shared/api/clinical";
 import {
-  SCREENING_INSTRUMENTS,
+  screeningInstrumentLabel,
   SCREENING_RISK_BAND_LABELS,
   SPHERE_STATUS_LABELS,
 } from "./pediatric-helpers";
@@ -114,10 +114,6 @@ function examSystemRows(exam: PediatricPhysicalExamState) {
     { label: "Osteomuscular", status: exam.musculoskeletalStatus, note: exam.musculoskeletalNote },
     { label: "Neurológico", status: exam.neurologicalStatus, note: exam.neurologicalNote },
   ];
-}
-
-function screeningInstrumentLabel(code: string): string {
-  return SCREENING_INSTRUMENTS.find((item) => item.code === code)?.label ?? code;
 }
 
 interface PediatricAnnexProps {

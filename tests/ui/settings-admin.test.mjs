@@ -33,6 +33,8 @@ test("T41 · Equipo y permisos clínicos carga miembros, permisos reales, membre
   assert.match(invites, /createInvitation/);
   assert.match(invites, /revokeInvitation/);
   assert.match(invites, /Volver a invitar/);
+  assert.match(invites, /Invitación por código/);
+  assert.match(invites, /directedInvitee != null/);
 });
 
 test("T42 · Dispositivos lista equipos de la cuenta, revoca/restaura y comprueba recibos sin repetir", () => {

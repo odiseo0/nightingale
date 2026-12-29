@@ -20,13 +20,19 @@ import {
   ERUPTION_STAGE_LABELS,
   FOLLOW_UP_URGENCY_META,
   PERIODONTAL_SITE_ORDER,
+  buildPeriodontalPayloadTeeth,
+  cloneFromPeriodontalChart,
   computeNicMm,
+  createUnprobedPeriodontalSites,
+  createUnprobedPeriodontalTeeth,
   dentitionForTooth,
   effectiveOdontogramLayer,
+  extractOdontogramPerioSuggestions,
   findCatalogUpdates,
   formatSpecialtyRecordValue,
   hasDuplicateActiveDentalFinding,
   indexTemplateVersions,
+  isFdiInListInput,
   isPreexistingFinding,
   isValidPrimaryToothFdi,
   isValidToothFdi,
@@ -37,7 +43,9 @@ import {
   pickSpatialNeighbor,
   quadrantTeeth,
   shouldAutoAdvanceProbing,
+  summarizePeriodontalDraftLocal,
   summarizePeriodontalTeethLocal,
+  toggleFdiInListInput,
   validateSpecialtyRecordValues,
   validateTemplateDraft,
 } from "../../src/features/clinical/specialty-helpers.ts";
@@ -607,4 +615,419 @@ test("Fase 4C synergy encodes only neutral draft parameters and resolves Agenda 
   );
   assert.equal(dentalSessionsSrc.includes("dental-quick-chip"), true);
   assert.equal(dentalSessionsSrc.includes("dental-notes-textarea"), true);
+});
+
+test("T02 R17: periodontogram unprobed payload filtering, odontogram suggestions, FDI chips, and sectionErrors.dental", () => {
+  const unprobedSites = () =>
+    PERIODONTAL_SITE_ORDER.map((siteCode) => ({
+      siteCode,
+      probingDepthMm: null,
+      gingivalMarginMm: 0,
+      bleedingOnProbing: false,
+      suppuration: false,
+      plaque: false,
+    }));
+
+  // 1. All unprobed -> summary is empty & payload fails explicitly (never persists PS=2)
+  const emptyDraft = [
+    {
+      toothFdi: 16,
+      isMissing: false,
+      isImplant: false,
+      mobilityGrade: null,
+      furcationGrade: null,
+      note: null,
+      sites: unprobedSites(),
+    },
+    {
+      toothFdi: 17,
+      isMissing: false,
+      isImplant: false,
+      mobilityGrade: null,
+      furcationGrade: null,
+      note: null,
+      sites: unprobedSites(),
+    },
+  ];
+  const emptySummary = summarizePeriodontalDraftLocal(emptyDraft);
+  assert.equal(emptySummary.chartedTeethCount, 0);
+  assert.equal(emptySummary.totalSites, 0);
+  assert.equal(emptySummary.maxProbingDepthMm, null);
+  assert.equal(buildPeriodontalPayloadTeeth(emptyDraft).ok, false);
+
+  // 2. Partial tooth (only 2 sites probed) -> rejected naming incomplete FDI
+  const partialDraft = [
+    {
+      ...emptyDraft[0],
+      sites: emptyDraft[0].sites.map((s, idx) => (idx < 2 ? { ...s, probingDepthMm: 3 } : s)),
+    },
+    emptyDraft[1],
+  ];
+  const partialRes = buildPeriodontalPayloadTeeth(partialDraft);
+  assert.equal(partialRes.ok, false);
+  if (!partialRes.ok) {
+    assert.deepEqual(partialRes.incompleteTeeth, [16]);
+  }
+
+  // 3. One fully probed tooth + one missing + one unprobed -> omits unprobed tooth cleanly
+  const validDraft = [
+    {
+      ...emptyDraft[0],
+      sites: emptyDraft[0].sites.map((s, idx) => ({
+        ...s,
+        probingDepthMm: idx === 0 ? 5 : 2,
+        bleedingOnProbing: idx === 0,
+      })),
+    },
+    emptyDraft[1],
+    {
+      toothFdi: 18,
+      isMissing: true,
+      isImplant: false,
+      mobilityGrade: null,
+      furcationGrade: null,
+      note: null,
+      sites: [],
+    },
+  ];
+  const validSummary = summarizePeriodontalDraftLocal(validDraft);
+  assert.equal(validSummary.chartedTeethCount, 2);
+  assert.equal(validSummary.missingTeethCount, 1);
+  assert.equal(validSummary.totalSites, 6);
+  assert.equal(validSummary.pocketsGe4MmCount, 1);
+  assert.equal(validSummary.bopPercent, "16.67");
+  const validPayload = buildPeriodontalPayloadTeeth(validDraft);
+  assert.equal(validPayload.ok, true);
+  if (validPayload.ok) {
+    assert.deepEqual(
+      validPayload.teeth.map((t) => t.toothFdi),
+      [16, 18],
+    );
+    assert.deepEqual(
+      summarizePeriodontalTeethLocal(validPayload.teeth),
+      summarizePeriodontalDraftLocal(validPayload.teeth),
+    );
+  }
+
+  // 3b. Unprobed annotated teeth must be rejected cleanly; isMissing strips stale fields
+  const annotationCases = [
+    ["isImplant", { isImplant: true }],
+    ["mobilityGrade", { mobilityGrade: 1 }],
+    ["furcationGrade", { furcationGrade: 1 }],
+    ["note", { note: "Revisar" }],
+    ["bleedingOnProbing", { sites: unprobedSites().map((s, i) => (i === 0 ? { ...s, bleedingOnProbing: true } : s)) }],
+    ["suppuration", { sites: unprobedSites().map((s, i) => (i === 0 ? { ...s, suppuration: true } : s)) }],
+    ["plaque", { sites: unprobedSites().map((s, i) => (i === 0 ? { ...s, plaque: true } : s)) }],
+    ["gingivalMarginMm", { sites: unprobedSites().map((s, i) => (i === 0 ? { ...s, gingivalMarginMm: 1 } : s)) }],
+  ];
+  for (const [label, patch] of annotationCases) {
+    const res = buildPeriodontalPayloadTeeth([
+      ...validDraft,
+      {
+        toothFdi: 36,
+        isMissing: false,
+        isImplant: false,
+        mobilityGrade: null,
+        furcationGrade: null,
+        note: null,
+        sites: unprobedSites(),
+        ...patch,
+      },
+    ]);
+    assert.equal(res.ok, false, `Expected unprobed ${label} to fail`);
+    if (!res.ok) {
+      assert.deepEqual(res.incompleteTeeth, [36], label);
+      assert.match(res.error, /quita sus marcas/);
+    }
+  }
+  const strippedMissing = buildPeriodontalPayloadTeeth([
+    {
+      toothFdi: 18,
+      isMissing: true,
+      isImplant: true,
+      mobilityGrade: 2,
+      furcationGrade: 1,
+      note: "Ausente",
+      sites: unprobedSites(),
+    },
+  ]);
+  assert.equal(strippedMissing.ok, true);
+  if (strippedMissing.ok) {
+    assert.deepEqual(strippedMissing.teeth[0], {
+      toothFdi: 18,
+      isMissing: true,
+      isImplant: false,
+      mobilityGrade: null,
+      furcationGrade: null,
+      note: "Ausente",
+      sites: [],
+    });
+  }
+
+  // 3c. Shared unprobed factories & cloneFromPeriodontalChart preserve null for missing sites
+  assert.equal(createUnprobedPeriodontalSites().length, 6);
+  assert.equal(createUnprobedPeriodontalSites().every((s) => s.probingDepthMm === null), true);
+  assert.equal(createUnprobedPeriodontalTeeth().length, 32);
+  const cloned = cloneFromPeriodontalChart({
+    chartId: "c1",
+    patientId: "p1",
+    encounterId: null,
+    chartedAt: "2026-12-29T10:00:00Z",
+    notes: null,
+    capturedAtLocal: null,
+    teeth: [
+      {
+        toothFdi: 16,
+        isMissing: false,
+        isImplant: false,
+        mobilityGrade: null,
+        furcationGrade: null,
+        note: null,
+        sites: [],
+      },
+    ],
+    summary: summarizePeriodontalDraftLocal([]),
+    recordStatus: "valid",
+    correctionReason: null,
+    version: 1,
+  });
+  const tooth16 = cloned.find((t) => t.toothFdi === 16);
+  const tooth17 = cloned.find((t) => t.toothFdi === 17);
+  assert.equal(tooth16?.sites.every((s) => s.probingDepthMm === null), true);
+  assert.equal(tooth17?.sites.every((s) => s.probingDepthMm === null), true);
+
+  // 4. Odontogram suggestions (precedence, resolved/entered-in-error exclusion, primary ignored) & FDI chip toggle
+  const suggestions = extractOdontogramPerioSuggestions([
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f1",
+          patientId: "p1",
+          toothFdi: 18,
+          findingKind: "missing",
+          surface: null,
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 1,
+        },
+      },
+      provisional: null,
+      operations: [],
+    },
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f1b",
+          patientId: "p1",
+          toothFdi: 18,
+          findingKind: "implant",
+          surface: null,
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 1,
+        },
+      },
+      provisional: null,
+      operations: [],
+    },
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f2",
+          patientId: "p1",
+          toothFdi: 26,
+          findingKind: "implant",
+          surface: null,
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 1,
+        },
+      },
+      provisional: null,
+      operations: [],
+    },
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f2p",
+          patientId: "p1",
+          toothFdi: 36,
+          findingKind: "missing",
+          surface: null,
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 1,
+        },
+      },
+      provisional: {
+        operationId: "op-1",
+        expectedVersion: 1,
+        status: "pending",
+        state: {
+          findingId: "f2p",
+          patientId: "p1",
+          toothFdi: 36,
+          findingKind: "implant",
+          surface: null,
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 2,
+        },
+      },
+      operations: [],
+    },
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f2b",
+          patientId: "p1",
+          toothFdi: 27,
+          findingKind: "missing",
+          surface: null,
+          findingStatus: "resolved",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 1,
+        },
+      },
+      provisional: null,
+      operations: [],
+    },
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f2c",
+          patientId: "p1",
+          toothFdi: 28,
+          findingKind: "missing",
+          surface: null,
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "entered-in-error",
+          correctionReason: "error",
+          version: 1,
+        },
+      },
+      provisional: null,
+      operations: [],
+    },
+    {
+      accepted: {
+        version: 1,
+        state: {
+          findingId: "f3",
+          patientId: "p1",
+          toothFdi: 55,
+          findingKind: "missing",
+          surface: null,
+          findingStatus: "active",
+          encounterId: null,
+          recordedDate: null,
+          capturedAtLocal: null,
+          note: null,
+          recordStatus: "valid",
+          correctionReason: null,
+          version: 1,
+        },
+      },
+      provisional: null,
+      operations: [],
+    },
+  ]);
+  assert.deepEqual(suggestions, { missingFdis: [18], implantFdis: [26, 36] });
+  assert.equal(toggleFdiInListInput("", 16), "16");
+  assert.equal(toggleFdiInListInput("26", 16), "16, 26");
+  assert.equal(toggleFdiInListInput("16, 26", 16), "26");
+  assert.equal(toggleFdiInListInput("16, 16, 99", 26), "16, 26, 99");
+  assert.equal(isFdiInListInput("16, 99", 16), true);
+  assert.equal(isFdiInListInput("16, 99", 99), false);
+  assert.equal(isFdiInListInput("16, 26", 11), false);
+
+  // 5. Source guards: no probingDepthMm: 2, no hardcoded "16", sectionErrors.dental wired properly
+  const perioSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalPeriodontogramPanel.tsx"),
+    "utf8",
+  );
+  assert.equal(perioSrc.includes("probingDepthMm: 2"), false);
+  assert.equal(perioSrc.includes("s?.probingDepthMm ?? 2"), false);
+  assert.equal(perioSrc.includes("Math.max(-10, Math.min(15, parsed))"), true);
+  assert.equal(perioSrc.includes("buildPeriodontalPayloadTeeth"), true);
+  assert.equal(perioSrc.includes("applyMissingOdontogramSuggestions"), true);
+  assert.equal(perioSrc.includes("applyImplantOdontogramSuggestions"), true);
+  assert.equal(perioSrc.includes("Aplicar ausentes"), true);
+  assert.equal(perioSrc.includes("Marcar implantes"), true);
+
+  const sessionsSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalDentalSessionsPanel.tsx"),
+    "utf8",
+  );
+  const labSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalDentalLabPanel.tsx"),
+    "utf8",
+  );
+  assert.equal(sessionsSrc.includes('useState("16")'), false);
+  assert.equal(sessionsSrc.includes('setTeethInput("16")'), false);
+  assert.equal(sessionsSrc.includes("DentalOdontogramQuickChips"), true);
+  assert.equal(sessionsSrc.includes('useState<IsolationKind | "">("")'), true);
+  assert.equal(sessionsSrc.includes("absolute_rubber_dam"), false);
+  assert.equal(labSrc.includes('useState("16")'), false);
+  assert.equal(labSrc.includes('setTeethInput("16")'), false);
+  assert.equal(labSrc.includes("DentalOdontogramQuickChips"), true);
+
+  const sectionViewSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalRecordSectionView.tsx"),
+    "utf8",
+  );
+  assert.match(
+    sectionViewSrc,
+    /<ClinicalSpecialtySection[\s\S]*?error=\{sectionErrors\.specialtyTemplates \?\? null\}[\s\S]*?\/>/,
+  );
+  assert.match(
+    sectionViewSrc,
+    /<ClinicalDentalSection[\s\S]*?error=\{sectionErrors\.dental \?\? null\}[\s\S]*?\/>/,
+  );
+
+  const recordPageSrc = fs.readFileSync(
+    path.resolve("src/features/clinical/ClinicalRecordPage.tsx"),
+    "utf8",
+  );
+  assert.equal(recordPageSrc.includes("nextErrors.dental = clinicalErrorMessage(err)"), true);
 });

@@ -16,6 +16,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
+import { getAccountView } from "../../shared/api/account";
 import { syncNow } from "../../shared/api/identity";
 import {
   getInventoryAccess,
@@ -74,6 +75,7 @@ export default function InventoryPage() {
   const [items, setItems] = useState<InventoryItemView[]>([]);
   const [locations, setLocations] = useState<InventoryLocationView[]>([]);
   const [suppliers, setSuppliers] = useState<InventorySupplierView[]>([]);
+  const [timeZone, setTimeZone] = useState<string | undefined>(undefined);
   const [phase, setPhase] = useState<"loading" | "ready" | "denied" | "error">("loading");
   const [filters, setFilters] = useState<InventoryFilters>(DEFAULT_FILTERS);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
@@ -99,13 +101,17 @@ export default function InventoryPage() {
         setPhase("denied");
         return;
       }
-      const [sum, allItems, locs, sups] = await Promise.all([
+      const [sum, allItems, locs, sups, accountScreen] = await Promise.all([
         getInventorySummary(),
         listInventoryItems(),
         listInventoryLocations(),
         listInventorySuppliers(),
+        getAccountView().catch(() => null),
       ]);
       if (req !== generation.current) return;
+      if (accountScreen?.account?.timeZone) {
+        setTimeZone(accountScreen.account.timeZone);
+      }
       if (allItems.some((item) => !isCanonicalUuidV7(item.id)) && !templateSyncAttemptedRef.current) {
         templateSyncAttemptedRef.current = true;
         setSyncingProvisional(true);
@@ -590,6 +596,7 @@ export default function InventoryPage() {
         item={null}
         locations={locations}
         suppliers={suppliers}
+        timeZone={timeZone}
         onClose={() => setItemModalOpen(false)}
         onSaved={handleMutationDone}
       />
@@ -615,6 +622,7 @@ export default function InventoryPage() {
         open={restockTarget !== null}
         item={restockTarget}
         defaultQty="1"
+        timeZone={timeZone}
         onClose={() => setRestockTarget(null)}
         onSaved={handleMutationDone}
       />

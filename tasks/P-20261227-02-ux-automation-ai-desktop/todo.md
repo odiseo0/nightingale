@@ -1,23 +1,23 @@
 # Task List: P-20261227-02-ux-automation-ai-desktop
 
 **Plan:** [plan.md](plan.md)  
-**Updated:** 2026-12-27
+**Updated:** 2026-12-29
 
 ## T01: Retirar `headsss` de Tamizajes (`D52`) y corregir defaults `R17` en Odontopediatría y Tamizajes
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Eliminar `headsss` del catálogo de tamizajes no confidenciales en `pediatric-helpers.ts` / `ClinicalPediatricDevelopmentPanel.tsx` para preservar la confidencialidad adolescente (`D52`), dejar `riskBand` sin preselección obligatoria y corregir `hygieneGuidance`/`dietCounseling` y banda etaria automática en `ClinicalPediatricDentistryPanel.tsx` (`R17`).
 
 **Acceptance criteria:**
-- [ ] `headsss` no aparece como instrumento sin protección LOPNNA en `ClinicalPediatricDevelopmentPanel.tsx` y redirige a `ClinicalPediatricAdolescentPanel.tsx` si el módulo está activo.
-- [ ] El modal de tamizaje inicia con `riskBand` vacío (`""`) exigiendo selección explícita, y sugiere banda orientativa sin imponerla en `mchat_rf`/`phq9a`/`epds`.
-- [ ] `ClinicalPediatricDentistryPanel.tsx` inicia `hygieneGuidance` y `dietCounseling` en `false` y deriva `ageGuidanceBand`/`eruptionStage` desde `birthDate`.
+- [x] `headsss` no aparece como instrumento sin protección LOPNNA en `ClinicalPediatricDevelopmentPanel.tsx` y redirige a `ClinicalPediatricAdolescentPanel.tsx` si el módulo está activo.
+- [x] El modal de tamizaje inicia con `riskBand` vacío (`""`) exigiendo selección explícita, y sugiere banda orientativa sin imponerla en `mchat_rf`/`phq9a`/`epds`.
+- [x] `ClinicalPediatricDentistryPanel.tsx` inicia `hygieneGuidance` y `dietCounseling` en `false` y deriva `ageGuidanceBand`/`eruptionStage` desde `birthDate`.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Abrir Tamizajes y Odontopediatría en un paciente adolescente y un lactante y confirmar ausencia de `headsss` sin candado LOPNNA y cero valores pre-llenados en `true`/`low`.
+- [x] Focused tests: `pnpm test:ui` → `289/289` pass (`0` fail), incluido nuevo test `T01 D52 & R17` en `tests/ui/clinical-pediatrics.test.mjs`.
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit 0 (`built in 2.44s`).
+- [ ] Manual check: Pendiente revisión manual interactiva del usuario en `C01`. *(Nota: se extrajeron `PediatricDevelopmentHistoryRows`, `SphereStatusBadge` y `parseOptionalAsq3Score` a `ClinicalPediatricScreeningFields.tsx` para cumplir el límite `<1000` líneas de `ui-hardening.test.mjs`.)*
 
 **Dependencies:** None
 
@@ -32,19 +32,19 @@
 
 ## T02: Corregir `R17` en Periodontograma, retirar `"16"` hardcodeado en Sesiones/Lab y corregir prop de error dental
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Evitar el pre-llenado de `probingDepthMm = 2` como examinado en sitios vacíos de `ClinicalPeriodontogramPanel.tsx` (`R17`), retirar el valor inicial `"16"` en `ClinicalDentalSessionsPanel.tsx` y `ClinicalDentalLabPanel.tsx`, y corregir `sectionErrors.specialtyTemplates` en `ClinicalRecordSectionView.tsx`.
+**Description:** Evitar el pre-llenado de `probingDepthMm = 2` como examinado en sitios vacíos de `ClinicalPeriodontogramPanel.tsx` (`R17`) **sin romper el contrato vigente de API** (`periodontogram.py` exige 6 sitios completos `MB, B, DB, ML, L, DL` por pieza presente incluida y no admite `null` en `probing_depth_mm`): en la UI cada pieza inicia en estado local "no sondeada" y al guardar solo se incluyen en `teeth` las piezas efectivamente sondeadas (6 sitios completos) o marcadas `isMissing = true`. Retirar el valor inicial `"16"` en `ClinicalDentalSessionsPanel.tsx` y `ClinicalDentalLabPanel.tsx`, y corregir `sectionErrors.specialtyTemplates` en `ClinicalRecordSectionView.tsx:480`.
 
 **Acceptance criteria:**
-- [ ] Los sitios no sondeados de un periodontograma nuevo no se persisten como `PS=2` normal sin acción del clínico (`R17`), y se sugiere marcar `missing`/`implant` desde el odontograma.
-- [ ] `teethInput` inicia vacío en Sesiones técnicas y Laboratorio dental, ofreciendo chips de piezas activas del odontograma.
-- [ ] `ClinicalDentalSection` recibe `sectionErrors.dental ?? null` en `ClinicalRecordSectionView.tsx`.
+- [x] Los sitios no sondeados de un periodontograma nuevo no se persisten como `PS=2` normal sin acción del clínico (`R17`); el payload enviado a Rust/API solo incluye piezas sondeadas (6 sitios completos) o `isMissing = true`, sugiriendo marcar `missing`/`implant` desde el odontograma con acciones separadas de 1 clic (`applyMissingOdontogramSuggestions` / `applyImplantOdontogramSuggestions`) para no bloquear guardados parciales.
+- [x] `teethInput` inicia vacío en Sesiones técnicas y Laboratorio dental (y `isolationKind` inicia en `""` en Sesiones técnicas), ofreciendo chips compartidos de piezas activas del odontograma (`DentalOdontogramQuickChips` + `toggleFdiInListInput`).
+- [x] `ClinicalDentalSection` recibe `sectionErrors.dental ?? null` en `ClinicalRecordSectionView.tsx` y `ClinicalRecordPage.tsx` separa su `try/catch` para poblar `nextErrors.dental`.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Crear un periodontograma sondeando solo 1 cuadrante y abrir Sesiones/Lab verificando que ningún campo se pre-llene con `"16"` o `2 mm` no medido.
+- [x] Focused tests: `pnpm test:ui` → `290/290` pass (`0` fail), incluido nuevo test `T02 R17` en `tests/ui/clinical-specialty.test.mjs`.
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit 0 (`built in 1.82s`).
+- [ ] Manual check: Pendiente revisión manual interactiva del usuario en `C01`. *(Nota: también se alineó el clamp de guardado de `gingivalMarginMm` en `ClinicalPeriodontogramPanel.tsx` a `-10..15` igual que `periodontogram.rs` y `onChange`/`onBlur`.)*
 
 **Dependencies:** None
 
@@ -60,25 +60,26 @@
 
 ## T03: Corregir duración de hueco libre en `BookingForm`, `reviewRoute()`/hora en `SyncReviewPage`, filtro profesional en Horarios y `fieldKey` en Plantillas
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Corregir cuatro bugs operativos verificados en Agenda, Sync y Configuración: calcular `endClock` por duración del servicio al agendar desde un hueco libre, completar `reviewRoute()` y eliminar la hora duplicada en `SyncReviewPage`, filtrar las 3 tablas de `ScheduleSettingsPage` por `professionalId`, y evitar que `fieldKey` quede truncado al primer carácter en `ClinicalTemplateSettingsPage`.
+**Description:** Corregir cuatro bugs operativos verificados en Agenda, Sync y Configuración: calcular `endClock` por duración del servicio al agendar desde un hueco libre, completar `reviewRoute()` en `src/features/sync/presentation.ts` (cubriendo todas las entidades actuales, incluidas `clinical_encounter`, `clinical_encounter_addendum`, `encounter_diagnosis` y `general_physical_exam` de `P-20261227-01`) y eliminar la hora duplicada en `SyncReviewPage`, filtrar las 3 tablas de `ScheduleSettingsPage` por `professionalId`, y evitar que `fieldKey` quede truncado al primer carácter en `ClinicalTemplateSettingsPage`.
 
 **Acceptance criteria:**
-- [ ] Al clicar un hueco libre de varias horas en Agenda, `BookingForm` propone `inicio + effectiveDurationMinutes` en lugar de todo el hueco.
-- [ ] `SyncReviewPage` mapea las 18 entidades en `reviewRoute()` a su ruta real y muestra fecha + rango horario sin duplicar la hora de inicio.
-- [ ] `ScheduleSettingsPage` filtra reglas/excepciones/bloqueos por el profesional activo y `ClinicalTemplateSettingsPage` deriva `fieldKey` completo de la etiqueta hasta publicar.
+- [x] Al clicar un hueco libre de varias horas en Agenda, `BookingForm` propone `inicio + effectiveDurationMinutes` acotado al fin del hueco (`computeInitialSlotEndClock`).
+- [x] `SyncReviewPage` mapea las entidades vigentes en `reviewRoute()` (cuenta, dispositivos, horarios, servicios, plantillas, inventario, facturación, `patient_clinical_profile`, `patient_clinical_section_review` con soporte de clave string y `{ patientId, section }`, y entidades clínicas con `patientId` hacia `ChartSectionId` válidos; devuelve `null` cuando `sync_outbox` solo trae UUID de registro sin `patientId`, usando el fallback honesto `"Ir a pacientes"`) y muestra fecha + rango horario con `formatDateShort` sin duplicar la hora de inicio.
+- [x] `ScheduleSettingsPage` filtra reglas/excepciones/bloqueos por el profesional activo y `ClinicalTemplateSettingsPage` deriva `fieldKey` completo de la etiqueta hasta que el campo esté bloqueado por publicación (`_keyLocked`).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Agendar desde un hueco de 4 h en Agenda, revisar una plantilla nueva y comprobar que `fieldKey` refleja la etiqueta completa.
+- [x] Focused tests: `pnpm test:ui` → `291/291` pass (`0` fail), con pruebas en `tests/ui/booking-and-detail.test.mjs`, `tests/ui/reviews.test.mjs` y `tests/ui/ui-hardening.test.mjs`.
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit 0 (`built in 1.75s`).
+- [ ] Manual check: Pendiente revisión manual interactiva del usuario en `C01`.
 
 **Dependencies:** None
 
 **Files likely touched:**
 - `src/features/appointments/BookingForm.tsx`
 - `src/features/sync/SyncReviewPage.tsx`
+- `src/features/sync/presentation.ts`
 - `src/features/scheduling/ScheduleSettingsPage.tsx`
 - `src/features/settings/ClinicalTemplateSettingsPage.tsx`
 
@@ -88,18 +89,18 @@
 
 ## T04: Reemplazar `timeZone="America/Caracas"` hardcodeado por `account.timeZone` en Inventario
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Reemplazar la zona horaria fija `"America/Caracas"` por `account.timeZone` (desde `getAccountView()` / contexto de cuenta) en las 4 vistas de Inventario afectadas.
 
 **Acceptance criteria:**
-- [ ] `InventoryItemDetailPage`, `InventoryItemModal`, `InventoryQuickRestockModal` e `InventoryReceiveOrderModal` pasan `account.timeZone` (fallback `"UTC"`) a `<DatePicker>`.
-- [ ] Ninguna vista de `src/features/inventory/` conserva `"America/Caracas"` hardcodeado.
+- [x] `InventoryItemDetailPage`, `InventoryItemModal`, `InventoryQuickRestockModal` e `InventoryReceiveOrderModal` propagan `account.timeZone` cuando está cargado (con `useState<string | undefined>(undefined)` para respetar el fallback de zona local del SO en `<DatePicker>` y `formatAccountLocalIsoDate`; cableado también desde `InventoryPage` e `InventoryRestockPage`).
+- [x] Ninguna vista de `src/features/inventory/` conserva `"America/Caracas"` hardcodeado (verificado por regresión en `tests/ui/inventory.test.mjs`).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Abrir creación de artículo e ingreso rápido de lote en Inventario y comprobar fechas consistentes con la zona de la cuenta.
+- [x] Focused tests: `pnpm test:ui` → `291/291` pass (`0` fail).
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit 0 (`built in 1.76s`).
+- [ ] Manual check: Pendiente revisión manual interactiva del usuario en `C01`.
 
 **Dependencies:** None
 
@@ -115,19 +116,19 @@
 
 ## T05: Podar código muerto clínico y operativo (`ClinicalEditorLegacyFields`, `AppointmentListPage`, `BookingSummary`, etc.)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Eliminar archivos y bloques 100% muertos o inaccesibles en producción (`ClinicalEditorLegacyFields.tsx`, `ClinicalDentalSessionsAndLabPanel.tsx`, `AppointmentListPage.tsx`, `BookingSummary.tsx`, JSX muerto de `AvailabilityPicker.tsx`, `BOOKING_DRAFT_KEY` y el modo standalone sin uso de `MetricsTab.tsx`), actualizando las referencias de pruebas afectadas.
 
 **Acceptance criteria:**
-- [ ] Los 4 archivos sin consumidores (`ClinicalEditorLegacyFields.tsx`, `ClinicalDentalSessionsAndLabPanel.tsx`, `AppointmentListPage.tsx`, `BookingSummary.tsx`) quedan eliminados y su rama en `ClinicalEditorPage.tsx` retirada.
-- [ ] `AvailabilityState` se mueve a `booking-helpers.ts` y `AvailabilityPicker.tsx` queda eliminado; `MetricsTab.tsx` conserva solo el flujo consumido por `AnalyticsPage.tsx`.
-- [ ] `pnpm build` y `pnpm test:ui` pasan sin imports rotos ni regresiones.
+- [x] Los 4 archivos sin consumidores (`ClinicalEditorLegacyFields.tsx`, `ClinicalDentalSessionsAndLabPanel.tsx`, `AppointmentListPage.tsx`, `BookingSummary.tsx`) quedan eliminados y su rama en `ClinicalEditorPage.tsx` retirada (redirigiendo secciones no soportadas sin ejecutar cargas innecesarias: preserva `?seccion=${encodeURIComponent(key)}` para claves propias de `CHART_SECTION_LABELS` y cae a `/paciente/${patientId}/clinica` en caso contrario).
+- [x] `AvailabilityState` se mueve a `booking-helpers.ts`, `AvailabilityPicker.tsx` queda eliminado (junto a `BOOKING_DRAFT_KEY`/`BookingDraft`) y `MetricsTab.tsx` conserva solo el contrato `externalState` consumido por `AnalyticsPage.tsx`.
+- [x] `pnpm build` y `pnpm test:ui` pasan sin imports rotos ni regresiones (0 referencias restantes en `src/` y `tests/`).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Navegar por Agenda, Nueva cita, Editor clínico, Odontología y Analítica confirmando carga normal sin errores en consola.
+- [x] Focused tests: `pnpm test:ui` → `291/291` pass (`0` fail). Pruebas acopladas actualizadas en `tests/ui/navigation.test.mjs`, `tests/ui/clinical-product.test.mjs` y `tests/ui/billing.test.mjs` preservando invariantes sobre los archivos activos.
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit 0 (`built in 1.76s`).
+- [ ] Manual check: Pendiente revisión manual interactiva del usuario en `C01`.
 
 **Dependencies:** T02, T03
 
@@ -144,50 +145,53 @@
 
 ## C01: Checkpoint Fase 1 — Seguridad, Bugs y Poda Inicial
 
-- [ ] Focused and full tests pass (`pnpm test:ui`, `cargo test --workspace --locked`)
-- [ ] The application builds (`pnpm build`)
-- [ ] Regresiones `R17`/`D52` y bugs críticos verificados manualmente
-- [ ] User review is complete
+- [x] Focused and full tests pass (`pnpm test:ui`: `291/291` pass, `0` fail; `cargo test --workspace --locked` vía BuildTools MSVC: `nightingale_lib` `652` passed / `0` failed / `9` ignored, `core_persistence` `5` passed / `0` failed, doc-tests `1` passed / `0` failed; `cargo clippy --workspace --all-targets --locked` exit `0`, `0` warnings en `pediatric_development.rs` y `9` warnings preexistentes en archivos no tocados)
+- [x] The application builds (`pnpm build`: `tsc && vite build`, exit `0`, `built in 2.27s`)
+- [x] Regresiones `R17`/`D52` y bugs críticos verificados manualmente *(4 rondas de auditoría independiente y remediación completadas con `0` defectos accionables restantes en Fase 1; aprobado por el usuario el 2026-12-29)*
+- [x] User review is complete
 
 ---
 
-## T06: Agregar wakeup reactivo de `start_watch` ante escrituras en `sync_outbox` y emitir eventos push Tauri (`nightingale://*`)
+## T06: Agregar wakeup reactivo de `sync_outbox` y emitir eventos push Tauri (`nightingale:*`)
 
 **Status:** Todo
 
-**Description:** Incorporar un canal `tokio::sync::Notify` con debounce (300–800 ms) en `DesktopSession` para despertar `start_watch` cada vez que `record_operation` persista en `sync_outbox`, y emitir eventos Tauri (`nightingale://sync-completed`, `nightingale://outbox-changed`, `nightingale://account-changed`) desde Rust.
+**Description:** Incorporar la dependencia directa `tokio` (`sync`/`time`) en `src-tauri/Cargo.toml` y un canal `tokio::sync::Notify` en una **tarea dedicada de wakeup del outbox** (o `tokio::select!`) con debounce (300–800 ms) en `DesktopSession` que llame a `run_cycle(&app, CycleTrigger::Outbox)` serializado vía `flight.gate` de `SyncCoordinator` cada vez que `record_operation` persista en `sync_outbox`, **sin cerrar ni reiniciar el stream SSE vivo** (`listen_once_with` sobre `flight.events`, ya que `start_watch` permanece bloqueado allí mientras está conectado). Reutilizar y ampliar el namespace existente `nightingale:*` (`SYNC_UPDATED_EVENT = "nightingale:sync-updated"` en `src/shared/api/sync-events.ts`) emitiendo `nightingale:sync-updated`, `nightingale:outbox-changed` y `nightingale:account-changed` desde Rust.
 
 **Acceptance criteria:**
-- [ ] Toda escritura local en `sync_outbox` despierta el ciclo de sincronización en <1 s cuando hay conexión sin esperar un evento SSE externo.
-- [ ] Rust emite `nightingale://sync-completed`, `nightingale://outbox-changed` y `nightingale://account-changed` con payload mínimo sin secretos ni PHI.
+- [ ] Toda escritura local en `sync_outbox` dispara una tarea dedicada de wakeup (`flight.gate`) en <1 s cuando hay conexión sin esperar un evento SSE externo y **sin interrumpir el stream SSE vivo (`listen_once_with`)**.
+- [ ] Rust reutiliza `nightingale:sync-updated` y añade `nightingale:outbox-changed` y `nightingale:account-changed` con payload mínimo sin secretos ni PHI (sin introducir un segundo prefijo paralelo).
 - [ ] Sin conexión, el debounce falla de forma silenciosa y conserva la operación en `sync_outbox` sin errores bloqueantes.
 
 **Verification:**
 - [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked sync'`
 - [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: Crear una cita/nota local con red activa y comprobar sincronización automática en <2 s sin pulsar sincronizar manualmente.
+- [ ] Manual check: Crear una cita/nota local con red activa y comprobar sincronización automática en <2 s sin pulsar sincronizar manualmente ni cortar el SSE.
 
 **Dependencies:** C01
 
 **Files likely touched:**
+- `src-tauri/Cargo.toml`
 - `src-tauri/src/components/identity/desktop.rs`
 - `src-tauri/src/components/sync/application.rs`
+- `src-tauri/src/components/sync/coordinator.rs`
 - `src-tauri/src/components/sync/events.rs`
 - `src-tauri/src/lib.rs`
+- `src/shared/api/sync-events.ts`
 
 **Estimated scope:** M
 
 ---
 
-## T07: Crear `SessionAccessContext` en `AppLayout` suscrito a eventos Tauri, corregir `logout()` y retirar `setInterval` de polling
+## T07: Crear `SessionAccessContext` en `AppLayout` suscrito a eventos `nightingale:*`, corregir `logout()` y retirar `setInterval` de polling
 
 **Status:** Todo
 
-**Description:** Elevar `coreStatus`, `accountScreen`, `clinicalAccess`, `billingAccess` e `inventoryAccess` a un `SessionAccessContext` compartido que escuche eventos `nightingale://*`, arreglar `logout()` en `DevicesSettingsPage.tsx` para invocar `refreshCore()` de inmediato, y retirar los `setInterval` de polling en producción.
+**Description:** Elevar `coreStatus`, `accountScreen`, `clinicalAccess`, `billingAccess` e `inventoryAccess` a un `SessionAccessContext` compartido que escuche eventos `nightingale:*`, arreglar `logout()` en `DevicesSettingsPage.tsx` para invocar `refreshCore()` de inmediato, y retirar los 15 `setInterval` de polling/observación en producción (**preservando** el cronómetro visual de espera de 30 s sin IPC en `DailyQueuePanel.tsx`).
 
 **Acceptance criteria:**
 - [ ] Cambiar de ruta en `AppLayout` no dispara re-consultas redundantes de `getAccountView`, `getCoreStatus` ni `get*Access`.
-- [ ] Se retiran los `setInterval` de `AppLayout`, `AccessPage`, `AccountSettingsPage`, `ScheduleSettingsPage`, `ServicesPage`, `AgendaPage` y `SyncReviewPage`, reemplazados por suscripción a `nightingale://*`.
+- [ ] Se retiran los `setInterval` de polling de `AppLayout`, `AccessPage`, `AccountSettingsPage`, `ScheduleSettingsPage`, `ServicesPage`, `AgendaPage` y `SyncReviewPage`, reemplazados por suscripción a `nightingale:*`, manteniendo intacto el reloj visual de 30 s de `DailyQueuePanel.tsx`.
 - [ ] Pulsar «Cerrar sesión en este equipo» en `DevicesSettingsPage.tsx` transiciona inmediatamente a `/acceso`.
 
 **Verification:**
@@ -199,7 +203,7 @@
 
 **Files likely touched:**
 - `src/app/AppLayout.tsx`
-- `src/app/SessionAccessContext.tsx`
+- `src/app/SessionAccessContext.tsx` (nuevo)
 - `src/features/settings/DevicesSettingsPage.tsx`
 - `src/features/appointments/AgendaPage.tsx`
 - `src/features/settings/AccountSettingsPage.tsx`
@@ -230,6 +234,7 @@
 - `src-tauri/src/components/patients/adapters/inbound_profiles.rs`
 - `src-tauri/src/components/patients/adapters/outbound.rs`
 - `src-tauri/src/components/appointments/adapters/outbound.rs`
+- `src-tauri/capabilities/default.json`
 - `src/shared/api/patients.ts`
 - `src/features/patients/PatientsPage.tsx`
 
@@ -246,7 +251,7 @@
 **Acceptance criteria:**
 - [ ] Un usuario con ≥2 cuentas activadas en el equipo puede cambiar entre ellas offline/online desde el menú del footer `app-identity` sin cerrar sesión.
 - [ ] `Acceso` desaparece de la navegación principal cuando `signedIn && accountId && access === "active"`.
-- [ ] Las 7 subrutas de `/configuracion/*` muestran breadcrumb de 2 niveles y `AppLayout` incluye botón `+ Crear` en desktop.
+- [ ] Las 9 subrutas actuales de `/configuracion/*` (incluyendo `exportacion` y `auditoria`) muestran breadcrumb de 2 niveles y `AppLayout` incluye botón `+ Crear` en desktop.
 
 **Verification:**
 - [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked identity'`
@@ -257,7 +262,9 @@
 
 **Files likely touched:**
 - `src-tauri/src/components/identity/desktop.rs`
-- `src-tauri/src/components/identity/inbound.rs`
+- `src-tauri/src/components/identity/application.rs`
+- `src-tauri/src/components/identity/repository.rs`
+- `src-tauri/capabilities/default.json`
 - `src/app/AppLayout.tsx`
 - `src/app/navigation.ts`
 - `src/features/identity/AccessPage.tsx`
@@ -287,7 +294,7 @@
 **Files likely touched:**
 - `src/components/primitives/DatePicker.tsx`
 - `src/components/primitives/TimePicker.tsx`
-- `src/components/primitives/Combobox.tsx`
+- `src/components/primitives/Combobox.tsx` (nuevo)
 - `src/components/primitives/Modal.tsx`
 - `src/components/primitives/ToastHost.tsx`
 
@@ -314,7 +321,7 @@
 **Dependencies:** T08, T10
 
 **Files likely touched:**
-- `src/shared/ui/useKeyboardShortcuts.ts`
+- `src/shared/ui/useKeyboardShortcuts.ts` (nuevo)
 - `src/features/search/CommandPalette.tsx`
 - `src/features/appointments/AgendaPage.tsx`
 - `src/features/patients/PatientsPage.tsx`
@@ -327,7 +334,7 @@
 
 - [ ] Focused and full tests pass (`pnpm test:ui`, `cargo test --workspace --locked`)
 - [ ] The application builds (`pnpm build`)
-- [ ] Sync reactivo en <2 s, 0 `setInterval` de polling, switch multi-cuenta local y primitivos híbridos verificados
+- [ ] Sync reactivo en <2 s, 0 `setInterval` de polling (solo reloj visual 30 s en `DailyQueuePanel`), switch multi-cuenta local y primitivos híbridos verificados
 - [ ] User review is complete
 
 ---
@@ -336,12 +343,12 @@
 
 **Status:** Todo
 
-**Description:** Unificar `PatientRegistrationWizardModal.tsx`, el modo creación de `PatientEditorPage.tsx` e `InlinePatientRegisterForm.tsx` en un único componente `PatientForm` (`mode="quick" | "edit"`) con inferencia automática LOPNNA `<18` desde `birthDate`, defaults silenciosos (`VE`, `+58`, `validFrom=hoy`), CTA dual (`Guardar` / `Guardar y agendar cita`), retirando `InlinePatientRegisterForm.tsx` y la ruta muerta `/pacientes/nueva`.
+**Description:** Unificar `PatientRegistrationWizardModal.tsx`, el modo creación de `PatientEditorPage.tsx` y `src/features/appointments/InlinePatientRegisterForm.tsx` en un único componente `PatientForm` (`mode="quick" | "edit"`) con inferencia automática LOPNNA `<18` desde `birthDate`, defaults silenciosos (`VE`, `+58`, `validFrom=hoy`), CTA dual (`Guardar` / `Guardar y agendar cita`), retirando `src/features/appointments/InlinePatientRegisterForm.tsx` y la ruta muerta `/pacientes/nueva`.
 
 **Acceptance criteria:**
 - [ ] Existe una única implementación de alta/edición administrativa con la regla LOPNNA `<18` aplicada de forma idéntica desde Agenda y Pacientes.
 - [ ] El alta estándar de adulto se completa en 1 vista con 4 campos visibles y detalles opcionales colapsados.
-- [ ] `InlinePatientRegisterForm.tsx` y la ruta `/pacientes/nueva` quedan eliminados (redirigiendo `/pacientes/nueva` a `/pacientes?registrar=1` si se necesita compatibilidad).
+- [ ] `src/features/appointments/InlinePatientRegisterForm.tsx` y la ruta `/pacientes/nueva` quedan eliminados (redirigiendo `/pacientes/nueva` a `/pacientes?registrar=1` si se necesita compatibilidad).
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui`
@@ -351,9 +358,10 @@
 **Dependencies:** T08, T10
 
 **Files likely touched:**
-- `src/features/patients/PatientForm.tsx`
+- `src/features/patients/PatientForm.tsx` (nuevo)
 - `src/features/patients/PatientRegistrationWizardModal.tsx`
 - `src/features/patients/PatientEditorPage.tsx`
+- `src/features/appointments/InlinePatientRegisterForm.tsx`
 - `src/features/appointments/BookingForm.tsx`
 - `src/App.tsx`
 
@@ -365,12 +373,12 @@
 
 **Status:** Todo
 
-**Description:** Permitir abrir `BookingForm`, `AppointmentDetail` y `RescheduleForm` en modal sin perder contexto desde `PatientsPage` y `PatientRecordPage` (eliminando parpadeo de redirección usando `SessionAccessContext` y quitando la barra `record-tabs` cuando `!canReadClinical`), promover `Reprogramar` y `Atendida` fuera de `Más acciones`, añadir acciones rápidas en `DailyTimeline`, filtro de estado en vista Día y popover directo de fecha en `AgendaPage`.
+**Description:** Permitir abrir `BookingForm`, `AppointmentDetail` y `RescheduleForm` en modal sin perder contexto desde `PatientsPage` y `PatientRecordPage` (eliminando parpadeo de redirección usando `SessionAccessContext` y quitando la barra `record-tabs` cuando `!canReadClinical`), promover `Reprogramar` y la acción de avance válida según la matriz cruzada `D62` (`arrival_status`) fuera de `Más acciones`, añadir acciones rápidas en `DailyTimeline`, filtro de estado en vista Día y popover directo de fecha en `AgendaPage`.
 
 **Acceptance criteria:**
 - [ ] Clicar una cita o «Nueva cita» en `PatientRecordPage` y `PatientsPage` abre el modal correspondiente sin expulsar al usuario a `/agenda` ni `/cita/nueva`.
 - [ ] En vista Día de `AgendaPage`, el filtro de estado está disponible y el salto a fecha usa popover directo; `DailyTimeline` ofrece acción rápida 1-clic.
-- [ ] `AppointmentDetail` muestra `Reprogramar` visible, promueve `Atendida` cuando `now >= startsAt` y permite «Agendar seguimiento» en citas completadas.
+- [ ] `AppointmentDetail` muestra `Reprogramar` visible, respeta estrictamente la matriz cruzada `D62` (nunca ofrece `Atendida` / `CompleteAppointment` cuando `arrival_status === "waiting"`, ofreciendo `Iniciar consulta` en su lugar, y promueve `Atendida` solo cuando la transición es válida según `D62`), y permite «Agendar seguimiento» en citas completadas.
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui`
@@ -411,8 +419,9 @@
 **Files likely touched:**
 - `src-tauri/src/components/clinical_records/adapters/inbound.rs`
 - `src-tauri/src/components/clinical_records/adapters/inbound_reports.rs`
+- `src-tauri/capabilities/default.json`
 - `src/features/clinical/ClinicalRecordPage.tsx`
-- `src/features/clinical/ClinicalInvalidateModal.tsx`
+- `src/features/clinical/ClinicalInvalidateModal.tsx` (nuevo)
 - `src/shared/api/clinical.ts`
 
 **Estimated scope:** M
@@ -423,22 +432,23 @@
 
 **Status:** Todo
 
-**Description:** Incorporar fila/lote de signos vitales vacíos por defecto (`R17`), unificar `ClinicalEncounterModal` con las capacidades de `ClinicalEditorPage` manteniendo compatibilidad por *slots* con `P-20261227-01`, añadir botón explícito «Crear borrador de récipe/orden con estas indicaciones» (`A02`), mostrar Récipes emitidos dentro de `ClinicalMedicationsSection`, y retirar el campo manual `UUIDv7` de `CarePlanCoreModals` con acciones inline en Planes/Medicación.
+**Description:** Incorporar fila/lote de signos vitales vacíos por defecto (`R17`), unificar `ClinicalEncounterModal` con las capacidades de `ClinicalEditorPage` conviviendo de forma compatible con `ClinicalConsultationWorkspace.tsx` (ya implementado en `P-20261227-01`) y respetando `clinicalLockStatus === "closed"` (`D62`: sin edición directa de consultas cerradas, solo adendas), añadir botón explícito «Crear borrador de récipe/orden con estas indicaciones» (`A02`), mostrar Récipes emitidos dentro de `ClinicalMedicationsSection`, y retirar el campo manual `UUIDv7` de `CarePlanCoreModals` con acciones inline en Planes/Medicación.
 
 **Acceptance criteria:**
-- [ ] El editor de atención permite capturar múltiples signos vitales en lote (vacíos por defecto, `R17`), oculta selector de profesional único y colapsa `ICE/SOCRATES` y metadatos secundarios.
-- [ ] Al guardar indicaciones en una atención, existe acción explícita de 1 clic para pre-llenar un borrador de récipe u orden diagnóstica (`A02`).
+- [ ] El editor de atención permite capturar múltiples signos vitales en lote (vacíos por defecto, `R17`), oculta selector de profesional único, colapsa `ICE/SOCRATES` y metadatos secundarios, y bloquea edición directa cuando `clinicalLockStatus === "closed"` (`D62`).
+- [ ] Al guardar indicaciones en una atención (incluyendo `ClinicalConsultationWorkspace`), existe acción explícita de 1 clic para pre-llenar un borrador de récipe u orden diagnóstica (`A02`).
 - [ ] `CarePlanCoreModals` gestiona alternativas Plan A/B/C sin exponer inputs de `UUIDv7` y permite completar acciones / revisar medicación inline.
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui`
 - [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Registrar atención + 5 vitales en lote + pasar indicaciones a borrador de récipe y crear alternativa Plan B sin copiar UUIDs.
+- [ ] Manual check: Registrar atención + 5 vitales en lote + pasar indicaciones a borrador de récipe, comprobar solo lectura en consulta `closed` y crear alternativa Plan B sin copiar UUIDs.
 
 **Dependencies:** T14
 
 **Files likely touched:**
 - `src/features/clinical/ClinicalVisitModals.tsx`
+- `src/features/clinical/ClinicalConsultationWorkspace.tsx`
 - `src/features/clinical/ClinicalEditorPage.tsx`
 - `src/features/clinical/ClinicalMeasurementsSection.tsx`
 - `src/features/clinical/ClinicalMedicationsSection.tsx`
@@ -452,21 +462,24 @@
 
 **Status:** Todo
 
-**Description:** Integrar `ClinicalVademecumMedicationField` dentro de `ClinicalPrescriptionEditorModal`, añadir `clinical_documents_sync_and_emit` / consumo de `CreateAndEmitClinicalDocument` en `EmitDocumentModal`, simplificar cabecera y sustitución de `ClinicalDocumentsSection`, y agregar **Paquete de Egreso** (1 PDF combinado imprimible con copia farmacia+paciente, orden diagnóstica y guía) con auto-refresco push de artefactos `pending`.
+**Description:** Integrar `ClinicalVademecumMedicationField` dentro de `ClinicalPrescriptionEditorModal`, sincronizar `docs/contracts/api-v1/` desde `API C02`, añadir `clinical_documents_sync_and_emit` / consumo de `CreateAndEmitClinicalDocument` en `EmitDocumentModal` cubriendo `REC`/`ORD`/`REP`/`CST`/`REF` (`D60`, además de los tipos restantes del contrato discriminado) respetando exclusiones de Hub (`D56`/`D60`) y guardas `D58`/`D62`, simplificar cabecera y sustitución de `ClinicalDocumentsSection`, y agregar **Paquete de Egreso** concatenando localmente en memoria en Rust mediante **`lopdf`** (`src-tauri/Cargo.toml`) los PDFs oficiales ya descargados de API (`pharmacy`, `patient`, `diagnostic_order`, `medical_leave`, `medical_certificate`, `specialist_referral`, `parent_guidance`), preservando QR, firmas y formato Carta oficial sin degradar a HTML `window.print()`. Incluir auto-refresco push de artefactos `pending` y registro de permisos `allow-*` en `src-tauri/capabilities/default.json`.
 
 **Acceptance criteria:**
 - [ ] Al redactar un récipe, el médico puede buscar en Vademécum (online) y aplicar nombre/concentración/forma editable al ítem.
-- [ ] `EmitDocumentModal` permite emitir borradores recién creados en 1 clic cuando hay red (`sync_and_emit` / `CreateAndEmitClinicalDocument`) sin bloquear con `needsSyncFirst`.
-- [ ] Desde una consulta o récipe emitido se puede imprimir en 1 clic el documento completo o paquete de egreso sin pulsar manualmente «Actualizar estado» en PDFs `pending`.
+- [ ] `EmitDocumentModal` permite emitir borradores recién creados en 1 clic cuando hay red (`sync_and_emit` / `CreateAndEmitClinicalDocument`) para `REC`/`ORD`/`REP`/`CST`/`REF` (respetando `D56`/`D58`/`D60`/`D62`) sin bloquear con `needsSyncFirst`.
+- [ ] El Paquete de Egreso fusiona localmente con `lopdf` en Rust los PDFs oficiales ya descargados de API (preservando QR, firmas y formato Carta oficial) y permite imprimir en 1 clic sin pulsar manualmente «Actualizar estado» en PDFs `pending`.
 
 **Verification:**
 - [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked clinical_documents'`
 - [ ] Build or broader check: `pnpm build && pnpm test:ui`
-- [ ] Manual check: Crear un récipe usando Vademécum, emitirlo en 1 clic e imprimir el paquete completo en una sola operación.
+- [ ] Manual check: Crear un récipe usando Vademécum y un reposo (`REP`), emitirlos en 1 clic e imprimir el paquete completo en 1 PDF oficial concatenado.
 
 **Dependencies:** T06, T15, API C02
 
 **Files likely touched:**
+- `src-tauri/Cargo.toml`
+- `src-tauri/capabilities/default.json`
+- `docs/contracts/api-v1/`
 - `src-tauri/src/components/clinical_documents/adapters/desktop.rs`
 - `src/features/clinical/ClinicalPrescriptionEditorModal.tsx`
 - `src/features/clinical/ClinicalDocumentLifecycleModals.tsx`
@@ -477,25 +490,29 @@
 
 ---
 
-## T17: Almacén local de blobs (`storage`), adjuntos multipart (>47 KB), informes multi-fila e historial legible
+## T17: Almacén local de blobs (`storage` + `0041`), adjuntos multipart (>47 KB), informes multi-fila e historial legible
 
 **Status:** Todo
 
-**Description:** Implementar almacén local de blobs en disco (`app_data_dir/blobs/`) en Rust y subir adjuntos diagnósticos por el endpoint binario multipart (>47 KB, sin `contentBase64` en `sync_outbox`), habilitar tabla multi-fila desde la creación de informes diagnósticos, y mostrar extractos clínicos + filtrado automático en `ClinicalHistoryPanel.tsx`.
+**Description:** Habilitar la feature `multipart` en `reqwest` (`src-tauri/Cargo.toml`), crear la migración SQLite `src-tauri/migrations/0041_local_blob_queue.sql` (`pending_blob_uploads`) e implementar el almacén local de blobs en disco (`app_data_dir/blobs/`) en Rust para subir adjuntos diagnósticos por el endpoint binario multipart (>47 KB, sin `contentBase64` en `sync_outbox`). El drenado de `pending_blob_uploads` debe ejecutarse **después** de que `sync_outbox` confirme `CreateDiagnosticReport` (evitando `404`), usar `attachmentId` (`UUIDv7`) idempotente, y borrar los archivos PHI locales en `app_data_dir/blobs/` al hacer `identity_logout`, invalidar o perder acceso. Habilitar también tabla multi-fila desde la creación de informes diagnósticos y extractos clínicos + filtrado automático en `ClinicalHistoryPanel.tsx`.
 
 **Acceptance criteria:**
-- [ ] Un PDF o imagen clínica >1 MB se adjunta offline/online sin error de límite de 47 KB y se sube automáticamente cuando hay conexión.
+- [ ] Un PDF o imagen clínica >1 MB se adjunta offline/online sin error de límite de 47 KB y se sube automáticamente tras confirmarse `CreateDiagnosticReport` en `sync_outbox` (sin `404`).
+- [ ] El reintento de subida multipart reutiliza el mismo `attachmentId` (`UUIDv7`) de forma idempotente, y `identity_logout` / invalidación eliminan los bytes PHI locales en `app_data_dir/blobs/`.
 - [ ] `ClinicalDiagnosticReportModals` permite capturar múltiples analitos en tabla desde la creación del estudio.
 - [ ] `ClinicalHistoryPanel` muestra extractos legibles por fila y filtra automáticamente sin botón manual «Aplicar filtros».
 
 **Verification:**
 - [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked clinical_records'`
 - [ ] Build or broader check: `pnpm build && pnpm test:ui`
-- [ ] Manual check: Adjuntar un PDF de >500 KB a un informe con 5 resultados en tabla y verificar lectura en historial.
+- [ ] Manual check: Crear informe y adjuntar un PDF de >500 KB estando offline, reconectar verificando orden `CreateDiagnosticReport` → multipart, y comprobar borrado local al cerrar sesión.
 
 **Dependencies:** T06, T14, API C02
 
 **Files likely touched:**
+- `src-tauri/Cargo.toml`
+- `src-tauri/capabilities/default.json`
+- `src-tauri/migrations/0041_local_blob_queue.sql` (nuevo)
 - `src-tauri/src/components/storage/mod.rs`
 - `src-tauri/src/components/clinical_records/reports.rs`
 - `src/features/clinical/ClinicalReportAttachmentsPanel.tsx`
@@ -548,11 +565,11 @@
 
 **Status:** Todo
 
-**Description:** Consumir `GET .../permissions` y `SetMemberPermissions` (`account_update_member_permissions_bundle`) en `TeamClinicalSettingsPage` (drawer por miembro, switches binarios, presets explícitos de 1 clic, sin inputs de UUID/Versión), soportar invitaciones por código canjeable, y recortar `RegistrationWizard` de 5 a 3 pasos (`StepSummary` eliminado, contraseñas intactas en error) y `WelcomeWizardModal` de 4 a 2 pasos.
+**Description:** Sincronizar `docs/contracts/api-v1/` desde `API C01`, consumir `GET .../permissions` y `SetMemberPermissions` (`account_update_member_permissions_bundle` en `account`) en `TeamClinicalSettingsPage` (drawer por miembro, switches binarios, presets explícitos de 1 clic, sin inputs de UUID/Versión), cablear `POST /v1/me/invitations/redeem` dentro del componente **`identity`** (`src-tauri/src/components/identity/desktop.rs` y `api.rs`, junto a `identity_list_own_invitations`/`identity_accept_invitation`), registrar los permisos `allow-*` en `src-tauri/capabilities/default.json`, y recortar `RegistrationWizard` de 5 a 3 pasos (`StepSummary` eliminado, contraseñas intactas en error) y `WelcomeWizardModal` de 4 a 2 pasos.
 
 **Acceptance criteria:**
 - [ ] `TeamClinicalSettingsPage` carga y guarda los permisos de clínica, documentos, inventario y facturación en 1 operación sin `VERSION_CONFLICT` ni campos UUID/Versión visibles.
-- [ ] Las invitaciones soportan código/enlace canjeable además de autocomprobación en `AssistantInvitationsStep`.
+- [ ] Las invitaciones soportan código/enlace canjeable vía `identity` (`POST /v1/me/invitations/redeem`) además de autocomprobación en `AssistantInvitationsStep`.
 - [ ] `RegistrationWizard` completa el alta en 3 pasos directos hacia `/agenda` sin borrar contraseñas ante errores de validación.
 
 **Verification:**
@@ -563,7 +580,11 @@
 **Dependencies:** T07, API C01
 
 **Files likely touched:**
+- `docs/contracts/api-v1/`
+- `src-tauri/capabilities/default.json`
 - `src-tauri/src/components/account/adapters/inbound.rs`
+- `src-tauri/src/components/identity/desktop.rs`
+- `src-tauri/src/components/identity/api.rs`
 - `src/features/settings/TeamClinicalSettingsPage.tsx`
 - `src/features/settings/TeamInvitationsSection.tsx`
 - `src/features/identity/RegistrationWizard.tsx`
@@ -651,10 +672,11 @@
 
 **Files likely touched:**
 - `src-tauri/src/components/billing/adapters/inbound.rs`
+- `src-tauri/capabilities/default.json`
 - `src/features/billing/ChargesTab.tsx`
 - `src/features/billing/DirectPaymentModal.tsx`
 - `src/features/billing/ReviewDetailModal.tsx`
-- `src/features/billing/BcvRatePreviewBanner.tsx`
+- `src/features/billing/BcvRatePreviewBanner.tsx` (nuevo)
 
 **Estimated scope:** M
 
@@ -680,6 +702,7 @@
 
 **Files likely touched:**
 - `src-tauri/src/components/inventory/adapters/inbound.rs`
+- `src-tauri/capabilities/default.json`
 - `src/features/inventory/InventoryPage.tsx`
 - `src/features/inventory/InventoryItemModal.tsx`
 - `src/features/inventory/InventoryCycleCountPage.tsx`
@@ -689,32 +712,39 @@
 
 ---
 
-## T24: Optimizar Analítica y Vademécum, y consumir endpoints API listos (`subscriptions`, `/v1/me/devices`, `periodontal-charts/compare`)
+## T24: Optimizar Analítica y Vademécum, y construir capa Rust/IPC + UI para `subscriptions`, `/v1/me/devices` y comparativa periodontal
 
 **Status:** Todo
 
-**Description:** Optimizar `AnalyticsPage` (separar fuentes independientes de fecha, presets mensuales, filtro por profesional y KPIs enlazados), mejorar `VademecumPage`/`VademecumMonographPage` (búsqueda paralela, recientes locales, primer esquema de posología abierto) y consumir en Desktop los endpoints ya existentes en API (`subscriptions`, `/v1/me/devices` y comparativa periodontal).
+**Description:** Optimizar `AnalyticsPage` (separar fuentes independientes de fecha, presets mensuales, filtro por profesional y KPIs enlazados) y `VademecumPage`/`VademecumMonographPage` (búsqueda paralela, recientes locales, primer esquema de posología abierto). Añadir la **capa Rust/IPC obligatoria** (dado el CSP `connect-src 'self' ipc: http://ipc.localhost` que impide llamadas HTTP desde React): *(sub-bloque A)* nuevo componente/adaptador `src-tauri/src/components/subscriptions/` (estado comercial, cotización BCV, reportes de pago y subida multipart de captura con `reqwest` `multipart`) + `src/shared/api/subscriptions.ts` + `SubscriptionSettingsPage.tsx`; *(sub-bloque B)* adaptador `/v1/me/devices` en `src-tauri/src/components/identity/` (`desktop.rs` + `api.rs`) para listar/gestionar dispositivos propios del actor (distinto de `account_list_devices` solo-`owner`); reutilizar el comando ya existente `clinical_compare_dental_periodontal_charts` (`allow-clinical-compare-dental-periodontal-charts`) en `ClinicalPeriodontogramPanel.tsx`; y registrar todos los nuevos comandos `allow-*` en `src-tauri/capabilities/default.json` y `src-tauri/src/lib.rs`.
 
 **Acceptance criteria:**
 - [ ] Cambiar rango de fechas en `AnalyticsPage` no vuelve a descargar pacientes ni inventario, y los KPIs enlazan a sus módulos filtrados.
 - [ ] `VademecumPage` busca en monografías y productos en paralelo y enlaza directo desde producto a su monografía.
-- [ ] La cuenta muestra estado de suscripción/cotización/reportes (`subscriptions`), dispositivos propios (`/v1/me/devices`) y comparativa longitudinal de periodontogramas.
+- [ ] Desktop expone y consume vía comandos Rust/IPC (registrados en `lib.rs` y `capabilities/default.json`) el estado de suscripción/cotización/reportes con evidencia multipart (`subscriptions`), los dispositivos propios (`/v1/me/devices`) y reutiliza `clinical_compare_dental_periodontal_charts` en `ClinicalPeriodontogramPanel.tsx`.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Consultar estado de suscripción en Configuración, buscar una marca comercial en Vademécum y comparar dos periodontogramas.
+- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
+- [ ] Build or broader check: `pnpm build && pnpm test:ui`
+- [ ] Manual check: Consultar estado de suscripción/cotización y subir captura >1 MB en Configuración, listar dispositivos propios en `/v1/me/devices`, buscar una marca en Vademécum y comparar dos periodontogramas.
 
-**Dependencies:** T07, T09
+**Dependencies:** T07, T09, T17
 
 **Files likely touched:**
+- `src-tauri/src/components/subscriptions/mod.rs` (nuevo)
+- `src-tauri/src/components/identity/desktop.rs`
+- `src-tauri/src/components/identity/api.rs`
+- `src-tauri/src/lib.rs`
+- `src-tauri/capabilities/default.json`
+- `src/shared/api/subscriptions.ts` (nuevo)
+- `src/features/settings/SubscriptionSettingsPage.tsx` (nuevo)
 - `src/features/analytics/AnalyticsPage.tsx`
 - `src/features/vademecum/VademecumPage.tsx`
 - `src/features/vademecum/VademecumMonographPage.tsx`
 - `src/features/settings/DevicesSettingsPage.tsx`
 - `src/features/clinical/ClinicalPeriodontogramPanel.tsx`
 
-**Estimated scope:** M
+**Estimated scope:** L
 
 ---
 
@@ -727,15 +757,15 @@
 
 ---
 
-## T25: Implementar `SpeechToTextPort` y `WhisperSidecarAdapter` en Rust (`whisper.cpp` offline)
+## T25: Implementar `SpeechToTextPort`, captura nativa `cpal` y `WhisperSidecarAdapter` en Rust (`whisper.cpp` offline)
 
 **Status:** Todo
 
-**Description:** Crear el componente `src-tauri/src/components/voice/` con el puerto hexagonal `SpeechToTextPort` y su adaptador `WhisperSidecarAdapter` (`externalBin`), descarga *opt-in* verificada por SHA-256 de modelos cuantizados (`small-q5` / `large-v3-turbo-q5`), transcripción en español y borrado inmediato del archivo temporal de audio.
+**Description:** Crear el componente `src-tauri/src/components/voice/` con el puerto hexagonal `SpeechToTextPort`, captura nativa de audio en Rust (`cpal`, PCM/WAV 16 kHz mono, evitando buffers crudos por IPC del WebView) y su adaptador `WhisperSidecarAdapter` vía `tauri-plugin-shell` + `bundle.externalBin` en `tauri.conf.json` y `capabilities/default.json` (el binario ligero `whisper-cli` va empaquetado mientras los pesos cuantizados `small-q5` / `large-v3-turbo-q5` se descargan *opt-in* verificados por SHA-256), transcripción en español y borrado inmediato del archivo temporal de audio.
 
 **Acceptance criteria:**
-- [ ] `WhisperSidecarAdapter` transcribe audio en español 100% offline sin persistir audio crudo en SQLite ni en `sync_outbox`.
-- [ ] Los modelos se descargan únicamente bajo acción explícita del usuario con verificación SHA-256 obligatoria.
+- [ ] `cpal` captura audio 16 kHz mono en Rust y `WhisperSidecarAdapter` transcribe en español 100% offline sin persistir audio crudo en SQLite ni en `sync_outbox`.
+- [ ] Los modelos cuantizados se descargan únicamente bajo acción explícita del usuario con verificación SHA-256 obligatoria.
 - [ ] El audio temporal se elimina inmediatamente al finalizar o cancelar la transcripción.
 
 **Verification:**
@@ -746,10 +776,12 @@
 **Dependencies:** C02
 
 **Files likely touched:**
-- `src-tauri/src/components/voice/mod.rs`
-- `src-tauri/src/components/voice/whisper_sidecar.rs`
-- `src-tauri/src/lib.rs`
+- `src-tauri/Cargo.toml`
 - `src-tauri/tauri.conf.json`
+- `src-tauri/capabilities/default.json`
+- `src-tauri/src/components/voice/mod.rs` (nuevo)
+- `src-tauri/src/components/voice/whisper_sidecar.rs` (nuevo)
+- `src-tauri/src/lib.rs`
 
 **Estimated scope:** M
 
@@ -759,26 +791,27 @@
 
 **Status:** Todo
 
-**Description:** Añadir el control de dictado por micrófono (*push-to-talk* y atajo configurable) en campos narrativos clínicos y `CommandPalette`, más la modalidad de captura de consulta con indicador visual persistente de grabación y aviso de consentimiento del paciente.
+**Description:** Añadir el control de dictado por micrófono (*push-to-talk* y atajo configurable) en campos narrativos clínicos (incluyendo `ClinicalConsultationWorkspace.tsx`) y `CommandPalette`, más la modalidad de captura de consulta con indicador visual persistente de grabación y aviso de consentimiento del paciente.
 
 **Acceptance criteria:**
-- [ ] Cualquier campo narrativo de atención/nota/motivo permite dictar con micrófono e insertar el texto transcrito localmente en el cursor.
+- [ ] Cualquier campo narrativo de atención/nota/motivo (incluido `ClinicalConsultationWorkspace`) permite dictar con micrófono e insertar el texto transcrito localmente en el cursor.
 - [ ] La captura continua de consulta muestra indicador persistente de grabación y recordatorio de consentimiento del paciente (`AI-O04`).
 - [ ] Funciona completamente offline sin requerir ningún proveedor LLM configurado.
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui`
 - [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Dictar en español dentro de una nota clínica y en `Ctrl+K` con la red desconectada.
+- [ ] Manual check: Dictar en español dentro de `ClinicalConsultationWorkspace`, una nota clínica y `Ctrl+K` con la red desconectada.
 
 **Dependencies:** T11, T25
 
 **Files likely touched:**
-- `src/features/voice/VoiceDictationButton.tsx`
-- `src/features/voice/ConsultationCaptureBar.tsx`
+- `src/features/voice/VoiceDictationButton.tsx` (nuevo)
+- `src/features/voice/ConsultationCaptureBar.tsx` (nuevo)
+- `src/features/clinical/ClinicalConsultationWorkspace.tsx`
 - `src/features/clinical/ClinicalVisitModals.tsx`
 - `src/features/search/CommandPalette.tsx`
-- `src/shared/api/voice.ts`
+- `src/shared/api/voice.ts` (nuevo)
 
 **Estimated scope:** M
 
@@ -797,53 +830,55 @@
 
 **Status:** Todo
 
-**Description:** Crear el componente `src-tauri/src/components/ai_assistant/` con el puerto `AiProviderPort` y un servidor MCP interno (`stdio`) que exponga herramientas de lectura y propuesta de borradores estrictamente sobre los casos de uso autorizados de Rust, aplicando seudonimización de PII directa y exclusión por defecto de registros `is_adolescent_confidential` (`D52`).
+**Description:** Crear el componente `src-tauri/src/components/ai_assistant/` con el puerto `AiProviderPort` y un servidor MCP interno (`stdio`) que exponga herramientas de lectura y propuesta de borradores estrictamente sobre los casos de uso autorizados de Rust, aplicando exclusión por defecto de registros `is_adolescent_confidential` (`D52`), seudonimización estructurada **y** scrubbing *best-effort* de narrativa libre (reemplazo de nombre, apellidos, cédulas, teléfonos y correos conocidos del paciente y sus contactos + patrones básicos de CI/teléfono/email).
 
 **Acceptance criteria:**
 - [ ] Ninguna herramienta MCP accede a SQLite directamente; todas respetan los 12 `ClinicalPermissions` vigentes del actor.
-- [ ] Registros `is_adolescent_confidential = true` quedan excluidos por defecto y los identificadores directos (nombre, cédula, teléfono, dirección) se seudonimizan antes de salir del proceso.
+- [ ] Registros `is_adolescent_confidential = true` quedan excluidos por defecto; los identificadores directos se eliminan de campos estructurados y se ejecuta scrubbing *best-effort* en narrativa libre antes de salir del proceso.
 - [ ] Toda herramienta de escritura devuelve únicamente propuestas de borrador sin mutar SQLite ni `sync_outbox`.
 
 **Verification:**
 - [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked ai_assistant'`
 - [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: Inspeccionar payload de contexto de un paciente con atención confidencial verificando ausencia de PII directa y exclusión LOPNNA.
+- [ ] Manual check: Inspeccionar payload de contexto de un paciente con atención confidencial y nombre/CI dictados en nota libre verificando exclusión LOPNNA y scrubbing.
 
 **Dependencies:** C02, T25
 
 **Files likely touched:**
-- `src-tauri/src/components/ai_assistant/mod.rs`
-- `src-tauri/src/components/ai_assistant/mcp_server.rs`
-- `src-tauri/src/components/ai_assistant/pseudonymizer.rs`
+- `src-tauri/capabilities/default.json`
+- `src-tauri/src/components/ai_assistant/mod.rs` (nuevo)
+- `src-tauri/src/components/ai_assistant/mcp_server.rs` (nuevo)
+- `src-tauri/src/components/ai_assistant/pseudonymizer.rs` (nuevo)
 - `src-tauri/src/lib.rs`
 
 **Estimated scope:** M
 
 ---
 
-## T28: Implementar adaptadores Opción 1 (ACP sandboxed, BYOK `keyring`, Ollama) y UI `Configuración → IA`
+## T28: Implementar adaptadores Opción 1 (ACP sandboxed solo-MCP, BYOK `keyring`, Ollama) y UI `Configuración → IA`
 
 **Status:** Todo
 
-**Description:** Implementar `AcpProviderAdapter` (crate `agent-client-protocol`, soportando `agy acp`, Gemini CLI, Claude Code ACP y Codex ACP en `cwd` aislado denegando filesystem/shell e inyectando el MCP interno vía `session/new`), `ByokAdapter` en `keyring` y `LocalLlmAdapter` (Ollama/LM Studio), junto a la vista guiada sin terminal en `Configuración → Inteligencia Artificial`.
+**Description:** Implementar `AcpProviderAdapter` (crate `agent-client-protocol`, soportando `agy acp`, Gemini CLI, Claude Code ACP y Codex ACP en `cwd` aislado denegando `fs/*`/`terminal/*` en el cliente ACP, **desactivando herramientas nativas de archivo/shell vía flags/configuración solo-MCP por adaptador** e inyectando únicamente el MCP interno vía `session/new`), `ByokAdapter` en `keyring` y `LocalLlmAdapter` (Ollama/LM Studio), junto a la vista guiada sin terminal en `Configuración → Inteligencia Artificial` documentando el alcance real del aislamiento de proceso bajo el usuario del SO (`AI-O06`).
 
 **Acceptance criteria:**
-- [ ] El Cliente ACP deniega cualquier petición del agente para leer/escribir archivos locales o ejecutar comandos de terminal, permitiendo únicamente las herramientas del MCP interno.
+- [ ] El Cliente ACP deniega peticiones `fs/*`/`terminal/*`, cada adaptador desactiva herramientas nativas locales mediante flags solo-MCP en `cwd` aislado, y únicamente se exponen las herramientas del MCP interno.
 - [ ] El médico puede conectar un proveedor ACP, guardar una API key en `keyring` o configurar Ollama desde UI gráfica sin abrir terminal.
-- [ ] La pantalla advierte claramente sobre retención de datos al vincular cuentas personales de consumo frente a Workspace/Enterprise/ZDR (`AI-O06`).
+- [ ] La pantalla advierte claramente sobre retención de datos al vincular cuentas personales de consumo frente a Workspace/Enterprise/ZDR (`AI-O06`) y sobre los límites de aislamiento del subproceso en el SO.
 
 **Verification:**
 - [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked ai_assistant'`
 - [ ] Build or broader check: `pnpm build && pnpm test:ui`
-- [ ] Manual check: Conectar un agente ACP (o Ollama local) desde Configuración y verificar denegación de acceso a archivos del sistema.
+- [ ] Manual check: Conectar un agente ACP (o Ollama local) desde Configuración y verificar flags solo-MCP y denegación de acceso a archivos del sistema.
 
 **Dependencies:** T27
 
 **Files likely touched:**
 - `src-tauri/Cargo.toml`
-- `src-tauri/src/components/ai_assistant/acp_client.rs`
-- `src-tauri/src/components/ai_assistant/byok_local.rs`
-- `src/features/settings/AiSettingsPage.tsx`
+- `src-tauri/capabilities/default.json`
+- `src-tauri/src/components/ai_assistant/acp_client.rs` (nuevo)
+- `src-tauri/src/components/ai_assistant/byok_local.rs` (nuevo)
+- `src/features/settings/AiSettingsPage.tsx` (nuevo)
 - `src/features/settings/SettingsLayout.tsx`
 
 **Estimated scope:** M
@@ -854,51 +889,54 @@
 
 **Status:** Todo
 
-**Description:** Implementar `OpenRouterCreditsAdapter` conectado al componente `ai_credits` de `nightingale-api` (ZDR obligatorio), junto al panel en Desktop para ver saldo en USD y consultas estimadas, elegir perfil (*Rápido* / *Profundo* + selector avanzado ZDR) y reportar recargas en USD o VES a tasa BCV.
+**Description:** *(Requiere cerrar `AI-O02` y `AI-O07` antes de ejecutar.)* Implementar `OpenRouterCreditsAdapter` conectado al componente `ai_credits` de `nightingale-api` (ZDR estricto: `"data_collection": "deny"`, `"zdr": true`, `"allow_fallbacks": false`), junto al panel en Desktop (`AiCreditsPanel.tsx`) para ver saldo en USD y consultas estimadas, elegir perfil (*Rápido* / *Profundo* + selector avanzado con slugs ZDR verificados), gestionar política de consumo por rol (`AI-O07`) y reportar recargas en USD o VES a tasa BCV.
 
 **Acceptance criteria:**
-- [ ] El médico puede usar IA con saldo prepago de Nightingale sin configurar API keys ni ACP, eligiendo perfil *Rápido* o *Profundo*.
-- [ ] El saldo muestra USD disponibles, equivalente estimado en consultas e historial básico de recargas aprobadas/pendientes.
+- [ ] El médico puede usar IA con saldo prepago de Nightingale sin configurar API keys ni ACP, eligiendo perfil *Rápido* o *Profundo* sobre slugs ZDR verificados (`AI-O02`).
+- [ ] El saldo muestra USD disponibles, equivalente estimado en consultas, control de consumo por rol (`AI-O07`) e historial básico de recargas aprobadas/pendientes.
 - [ ] El flujo de recarga reutiliza tasa BCV vigente y reporte de pago con captura igual que suscripciones.
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui`
 - [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Consultar saldo, ejecutar una estructuración con perfil *Rápido* y verificar actualización del saldo restante.
+- [ ] Manual check: Consultar saldo, ejecutar una estructuración con perfil *Rápido* y verificar actualización del saldo restante y bloqueo según rol (`AI-O07`).
 
-**Dependencies:** T27, API C03
+**Dependencies:** T27, API C03 (y cierre de `AI-O02`, `AI-O07`)
 
 **Files likely touched:**
-- `src-tauri/src/components/ai_assistant/openrouter_credits.rs`
-- `src/shared/api/ai.ts`
-- `src/features/settings/AiCreditsPanel.tsx`
-- `src/features/settings/AiSettingsPage.tsx`
+- `docs/contracts/api-v1/`
+- `src-tauri/capabilities/default.json`
+- `src-tauri/src/components/ai_assistant/openrouter_credits.rs` (nuevo)
+- `src/shared/api/ai.ts` (nuevo)
+- `src/features/settings/AiCreditsPanel.tsx` (nuevo)
+- `src/features/settings/AiSettingsPage.tsx` (nuevo)
 
 **Estimated scope:** M
 
 ---
 
-## T30: Implementar Tarjeta de Borrador Revisable Human-in-the-Loop (`A02`/`R17`/`D43`)
+## T30: Implementar Tarjeta de Borrador Revisable Human-in-the-Loop (`A02`/`R17`/`D43`/`D62`)
 
 **Status:** Todo
 
-**Description:** Construir la UI unificada de Tarjeta de Borrador Revisable para notas de consulta estilo Granola (atención + mediciones detectadas + borrador de récipe/orden + borrador de cita de control), briefing pre-consulta de 10 segundos y comandos en lenguaje natural desde `CommandPalette`, ejecutando las escrituras solo tras confirmación explícita del usuario.
+**Description:** Construir la UI unificada de Tarjeta de Borrador Revisable para notas de consulta estilo Granola (atención + mediciones detectadas + diagnósticos CIE-10 mencionados opcionalmente por el médico, nunca autónomos + borrador de récipe/orden + borrador de cita de control), briefing pre-consulta de 10 segundos y comandos en lenguaje natural desde `CommandPalette`. Integrarla en `ClinicalConsultationWorkspace.tsx`, `ClinicalVisitModals.tsx` y `CommandPalette.tsx`, proponiendo únicamente un borrador de **adenda** cuando la atención esté cerrada (`clinicalLockStatus === "closed"`, `D62`), y ejecutando las escrituras solo tras confirmación explícita del usuario.
 
 **Acceptance criteria:**
-- [ ] Ninguna acción del agente modifica SQLite ni crea citas/récipes sin confirmación explícita de casillas en la Tarjeta de Borrador Revisable (`A02`).
-- [ ] Los borradores generados jamás pre-llenan hallazgos `normal` ni inventan mediciones ausentes en el dictado (`R17`).
+- [ ] Ninguna acción del agente modifica SQLite ni crea citas/récipes/diagnósticos sin confirmación explícita de casillas en la Tarjeta de Borrador Revisable (`A02`).
+- [ ] Los borradores generados jamás pre-llenan hallazgos `normal`, no inventan mediciones ni diagnósticos ausentes en el dictado (`R17`/`A02`), y si la atención está `closed` (`D62`) solo proponen borrador de **adenda**.
 - [ ] Si falla la red o el proveedor IA, la transcripción local de `whisper.cpp` permanece intacta y editable en pantalla.
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui`
 - [ ] Build or broader check: `pnpm build && cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: Dictar un resumen de consulta post-atención, revisar/editar la tarjeta generada y aplicar únicamente los bloques seleccionados.
+- [ ] Manual check: Dictar un resumen en `ClinicalConsultationWorkspace`, revisar/editar la tarjeta generada (incl. CIE-10 dictado) y aplicar únicamente los bloques seleccionados; repetir en una atención `closed` verificando propuesta de adenda.
 
 **Dependencies:** T26, T28, T29
 
 **Files likely touched:**
-- `src/features/ai/AiDraftReviewCard.tsx`
-- `src/features/ai/AiPreVisitBriefing.tsx`
+- `src/features/ai/AiDraftReviewCard.tsx` (nuevo)
+- `src/features/ai/AiPreVisitBriefing.tsx` (nuevo)
+- `src/features/clinical/ClinicalConsultationWorkspace.tsx`
 - `src/features/clinical/ClinicalVisitModals.tsx`
 - `src/features/search/CommandPalette.tsx`
 

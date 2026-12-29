@@ -57,6 +57,7 @@ export default function AppointmentEditorPage() {
           </p>
         ) : null}
         <BookingForm
+          key={`${presetPatientId ?? ""}|${initialDate ?? ""}|${initialStartClock ?? ""}|${initialEndClock ?? ""}|${initialBookingReason ?? ""}`}
           mode="page"
           presetPatientId={presetPatientId}
           initialDate={initialDate}

@@ -709,6 +709,12 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         self.require_pediatrics_enabled()?;
+        if input.instrument_code == ScreeningInstrumentCode::Headsss {
+            return Err(ClinicalError::new(
+                "VALIDATION_ERROR",
+                "HEADSSS debe registrarse en Medicina del Adolescente bajo resguardo LOPNNA (D52)",
+            ));
+        }
         if input.instrument_code == ScreeningInstrumentCode::RopScreening {
             self.require_neonatology_enabled()?;
         }
@@ -773,6 +779,7 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         self.require_pediatrics_enabled()?;
         let mut current = self.visible_screening(screening_id)?;
+        let prev_instrument = current.instrument_code;
         if current.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
         }
@@ -802,6 +809,14 @@ impl ClinicalRecords<'_> {
             return Ok(MutationOutcome::NoChanges);
         }
         current = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
+        if current.instrument_code == ScreeningInstrumentCode::Headsss
+            && prev_instrument != ScreeningInstrumentCode::Headsss
+        {
+            return Err(ClinicalError::new(
+                "VALIDATION_ERROR",
+                "HEADSSS debe registrarse en Medicina del Adolescente bajo resguardo LOPNNA (D52)",
+            ));
+        }
         if current.instrument_code == ScreeningInstrumentCode::RopScreening {
             self.require_neonatology_enabled()?;
         }
@@ -1268,6 +1283,79 @@ mod tests {
                         domain_summary: None,
                         follow_up_note: None,
                     },
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .is_err()
+        );
+        assert!(
+            rw_records
+                .record_pediatric_screening(
+                    NewPediatricScreening {
+                        patient_id: patient.into(),
+                        encounter_id: None,
+                        instrument_code: ScreeningInstrumentCode::Headsss,
+                        screened_at: Some("2026-12-13T10:10:00Z".into()),
+                        raw_score: None,
+                        risk_band: ScreeningRiskBand::Low,
+                        self_harm_ideation_positive: None,
+                        asq3_communication_score: None,
+                        asq3_gross_motor_score: None,
+                        asq3_fine_motor_score: None,
+                        asq3_problem_solving_score: None,
+                        asq3_personal_social_score: None,
+                        domain_summary: None,
+                        follow_up_note: None,
+                    },
+                    &UuidV7Generator,
+                    &SystemClock,
+                )
+                .is_err()
+        );
+        let valid_scr_op = match rw_records
+            .record_pediatric_screening(
+                NewPediatricScreening {
+                    patient_id: patient.into(),
+                    encounter_id: None,
+                    instrument_code: ScreeningInstrumentCode::MchatRf,
+                    screened_at: Some("2026-12-13T10:10:00Z".into()),
+                    raw_score: Some("2".into()),
+                    risk_band: ScreeningRiskBand::Low,
+                    self_harm_ideation_positive: None,
+                    asq3_communication_score: None,
+                    asq3_gross_motor_score: None,
+                    asq3_fine_motor_score: None,
+                    asq3_problem_solving_score: None,
+                    asq3_personal_social_score: None,
+                    domain_summary: None,
+                    follow_up_note: None,
+                },
+                &UuidV7Generator,
+                &SystemClock,
+            )
+            .expect("valid mchat_rf screening should succeed")
+        {
+            MutationOutcome::Saved { operation_id } => operation_id,
+            MutationOutcome::NoChanges => panic!("expected saved screening"),
+        };
+        let scr_id = rw_records
+            .list_pediatric_screenings(patient, false)
+            .unwrap()
+            .into_iter()
+            .filter_map(|v| v.provisional)
+            .find(|p| p.operation_id == valid_scr_op)
+            .and_then(|p| p.state["screeningId"].as_str().map(str::to_owned))
+            .expect("recorded mchat_rf screening should be listed");
+        assert!(
+            rw_records
+                .update_pediatric_screening(
+                    &scr_id,
+                    EditBase::LocalOperation(OperationId::try_from(valid_scr_op).unwrap()),
+                    json!({
+                        "instrumentCode": "headsss",
+                        "screenedAt": "2026-12-13T10:10:00Z",
+                        "riskBand": "low"
+                    }),
                     &UuidV7Generator,
                     &SystemClock,
                 )

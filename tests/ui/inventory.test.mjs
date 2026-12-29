@@ -487,7 +487,29 @@ test("reglas de regresión: tray, in_sterilization, teléfonos, 2 decimales, TZ 
     formatAccountLocalIsoDate("America/Caracas", new Date("2026-12-17T02:00:00Z")),
     "2026-12-16",
   );
+  assert.match(formatAccountLocalIsoDate(undefined, new Date("2026-12-17T12:00:00Z")), /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(formatAccountLocalIsoDate("Invalid/Zone", new Date("2026-12-17T12:00:00Z")), /^\d{4}-\d{2}-\d{2}$/);
 
   const permSection = readFileSync("src/features/settings/TeamInventoryPermissionsSection.tsx", "utf8");
   assert.match(permSection, /getMemberInventoryPermissions/);
+
+  const invDir = path.resolve("src/features/inventory");
+  const hardcodedTzFiles = readdirSync(invDir)
+    .filter((name) => name.endsWith(".ts") || name.endsWith(".tsx"))
+    .filter((name) => /['"]America\/Caracas['"]/.test(readFileSync(path.join(invDir, name), "utf8")));
+  assert.deepEqual(hardcodedTzFiles, [], `Hardcoded America/Caracas in inventory: ${hardcodedTzFiles.join(", ")}`);
+
+  for (const pageFile of ["InventoryPage.tsx", "InventoryItemDetailPage.tsx", "InventoryRestockPage.tsx"]) {
+    const src = readFileSync(path.join(invDir, pageFile), "utf8");
+    assert.doesNotMatch(src, /useState\(["']UTC["']\)/, `${pageFile} should fallback to OS local zone, not UTC`);
+    assert.match(src, /timeZone=\{timeZone\}/, `${pageFile} must propagate timeZone={timeZone}`);
+  }
+  const invPage = readFileSync(path.join(invDir, "InventoryPage.tsx"), "utf8");
+  assert.match(invPage, /<InventoryItemModal[\s\S]*?timeZone=\{timeZone\}[\s\S]*?\/>/);
+  assert.match(invPage, /<InventoryQuickRestockModal[\s\S]*?timeZone=\{timeZone\}[\s\S]*?\/>/);
+  const detailPage = readFileSync(path.join(invDir, "InventoryItemDetailPage.tsx"), "utf8");
+  assert.match(detailPage, /<InventoryItemModal[\s\S]*?timeZone=\{timeZone\}[\s\S]*?\/>/);
+  assert.match(detailPage, /<InventoryQuickRestockModal[\s\S]*?timeZone=\{timeZone\}[\s\S]*?\/>/);
+  const restockPage = readFileSync(path.join(invDir, "InventoryRestockPage.tsx"), "utf8");
+  assert.match(restockPage, /<InventoryReceiveOrderModal[\s\S]*?timeZone=\{timeZone\}[\s\S]*?\/>/);
 });

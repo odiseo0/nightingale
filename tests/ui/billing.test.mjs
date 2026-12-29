@@ -105,14 +105,15 @@ test("annulment UI contains no refund wording (D27) and metrics separate USD/VES
   assert.match(annul, /No ejecuta transferencias/);
 
   const metrics = read("src/features/billing/MetricsTab.tsx");
+  const analytics = read("src/features/analytics/AnalyticsPage.tsx");
   assert.match(metrics, /USD/);
   assert.match(metrics, /VES/);
   assert.match(metrics, /nunca se suman entre sí/i);
   assert.match(metrics, /fecha de emisión/i);
   assert.match(metrics, /fecha de aprobación/i);
-  assert.match(metrics, /getAccountView/);
-  assert.match(metrics, /civilMidnightUtc/);
-  assert.match(metrics, /shiftCivil\(activeZone, untilDate, 1\)/);
+  assert.match(analytics, /getAccountView/);
+  assert.match(analytics, /civilMidnightUtc/);
+  assert.match(analytics, /shiftCivil\(activeZone, untilDate, 1\)/);
 });
 
 test("billing modals enforce idempotent operationId, clean blob state, and separate date effects", () => {

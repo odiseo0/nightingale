@@ -5,6 +5,7 @@ import { readAppCss } from "./_css.mjs";
 import test from "node:test";
 import {
   computeEndClock,
+  computeInitialSlotEndClock,
   patientIdentityLine,
   pickInitialOffer,
   resolveSlotForClock,
@@ -84,10 +85,25 @@ test("booking-helpers: pickInitialOffer, computeEndClock, patientIdentityLine", 
     },
   ];
   assert.equal(pickInitialOffer(offers, "09:00", "09:30")?.serviceId, "s2");
+  assert.equal(pickInitialOffer(offers, "23:30", "24:00")?.serviceId, "s2");
   assert.equal(pickInitialOffer(offers)?.serviceId, "s1");
 
   assert.equal(computeEndClock("09:15", 45), "10:00");
   assert.equal(computeEndClock("23:45", 30), "");
+
+  assert.equal(computeInitialSlotEndClock("09:00", "13:00", 30), "09:30");
+  assert.equal(computeInitialSlotEndClock("09:00", "09:20", 30), "09:20");
+  assert.equal(computeInitialSlotEndClock("23:30", "24:00", 60), "23:59");
+  assert.equal(computeInitialSlotEndClock("23:45", null, 30), "23:59");
+  assert.equal(computeInitialSlotEndClock("09:00", "08:30", 30), "09:30");
+  assert.equal(computeInitialSlotEndClock("09:00", "09:45", 0), "09:45");
+  assert.equal(computeInitialSlotEndClock("09:00", null, 45), "09:45");
+  assert.equal(computeInitialSlotEndClock(null, "24:00", 30), "23:59");
+
+  const bookingFormSrc = readFileSync("src/features/appointments/BookingForm.tsx", "utf8");
+  assert.match(bookingFormSrc, /computeInitialSlotEndClock\(/);
+  const editorPageSrc = readFileSync("src/features/appointments/AppointmentEditorPage.tsx", "utf8");
+  assert.match(editorPageSrc, /key=\{`\$\{presetPatientId \?\? ""\}\|\$\{initialDate \?\? ""\}\|\$\{initialStartClock \?\? ""\}\|\$\{initialEndClock \?\? ""\}\|\$\{initialBookingReason \?\? ""\}`\}/);
 
   assert.equal(patientIdentityLine({ birthDate: "1992-05-04" }, "V-12345678"), "Documento · …5678");
   assert.equal(patientIdentityLine({ birthDate: "2020-05-04" }, null), "Nacimiento · 04/05/2020");

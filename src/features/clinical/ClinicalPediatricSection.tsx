@@ -386,6 +386,11 @@ export default function ClinicalPediatricSection({
                 canReadEncounters={canReadEncounters}
                 canWriteEncounters={canWriteEncounters}
                 moduleInactive={moduleInactive}
+                role={role}
+                adolescentModuleActive={adolescentModuleActive}
+                onOpenAdolescentTab={
+                  adolescentModuleActive ? () => setActiveTab("adolescent") : undefined
+                }
                 encounters={encounters}
               />
             </>

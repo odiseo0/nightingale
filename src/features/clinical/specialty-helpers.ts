@@ -7,6 +7,7 @@ import type {
   DentalFindingKind,
   DentalFindingState,
   DentalFindingStatus,
+  DentalPeriodontalChartState,
   DentalSurface,
   DentalTreatmentKind,
   DentalTreatmentState,
@@ -678,21 +679,116 @@ function roundHalfUp2(numerator: number, denominator: number): string {
   return `${numerator < 0 && scaled > 0 ? "-" : ""}${intPart}.${fracPart}`;
 }
 
+export interface PeriodontalSiteDraft {
+  siteCode: PeriodontalSiteCode;
+  probingDepthMm: number | null;
+  gingivalMarginMm: number;
+  bleedingOnProbing: boolean;
+  suppuration: boolean;
+  plaque: boolean;
+}
+
+export interface PeriodontalToothDraft {
+  toothFdi: number;
+  isMissing: boolean;
+  isImplant: boolean;
+  mobilityGrade: number | null;
+  furcationGrade: number | null;
+  note: string | null;
+  sites: PeriodontalSiteDraft[];
+}
+
+export function createUnprobedPeriodontalSites(): PeriodontalSiteDraft[] {
+  return PERIODONTAL_SITE_ORDER.map((siteCode) => ({
+    siteCode,
+    probingDepthMm: null,
+    gingivalMarginMm: 0,
+    bleedingOnProbing: false,
+    suppuration: false,
+    plaque: false,
+  }));
+}
+
+export function createUnprobedPeriodontalTeeth(): PeriodontalToothDraft[] {
+  return PERIODONTAL_QUADRANT_GROUPS.flatMap((g) => g.teeth).map((toothFdi) => ({
+    toothFdi,
+    isMissing: false,
+    isImplant: false,
+    mobilityGrade: null,
+    furcationGrade: null,
+    note: null,
+    sites: createUnprobedPeriodontalSites(),
+  }));
+}
+
+export function cloneFromPeriodontalChart(
+  chart: DentalPeriodontalChartState,
+): PeriodontalToothDraft[] {
+  const byFdi = new Map(chart.teeth.map((t) => [t.toothFdi, t]));
+  return PERIODONTAL_QUADRANT_GROUPS.flatMap((g) => g.teeth).map((toothFdi) => {
+    const found = byFdi.get(toothFdi);
+    if (!found) {
+      return {
+        toothFdi,
+        isMissing: false,
+        isImplant: false,
+        mobilityGrade: null,
+        furcationGrade: null,
+        note: null,
+        sites: createUnprobedPeriodontalSites(),
+      };
+    }
+    return {
+      toothFdi: found.toothFdi,
+      isMissing: found.isMissing,
+      isImplant: found.isImplant,
+      mobilityGrade: found.mobilityGrade,
+      furcationGrade: found.furcationGrade,
+      note: found.note,
+      sites: found.isMissing
+        ? []
+        : PERIODONTAL_SITE_ORDER.map((code) => {
+            const s = found.sites.find((x) => x.siteCode === code);
+            return {
+              siteCode: code,
+              probingDepthMm: s?.probingDepthMm ?? null,
+              gingivalMarginMm: s?.gingivalMarginMm ?? 0,
+              bleedingOnProbing: s?.bleedingOnProbing ?? false,
+              suppuration: s?.suppuration ?? false,
+              plaque: s?.plaque ?? false,
+            };
+          }),
+    };
+  });
+}
+
 export function summarizePeriodontalTeethLocal(
   teeth: readonly PeriodontalToothInput[],
 ): PeriodontalChartSummary {
-  const presentTeeth = teeth.filter((t) => !t.isMissing);
-  const allSites = presentTeeth.flatMap((t) => t.sites);
-  const totalSites = allSites.length;
+  return summarizePeriodontalDraftLocal(teeth);
+}
+
+/** Calcula el resumen periodontal en vivo solo sobre piezas ausentes o sitios sondeados (R17). */
+export function summarizePeriodontalDraftLocal(
+  teeth: readonly PeriodontalToothDraft[],
+): PeriodontalChartSummary {
   const missingTeethCount = teeth.filter((t) => t.isMissing).length;
-  const bopSitesCount = allSites.filter((s) => s.bleedingOnProbing).length;
-  const suppurationSitesCount = allSites.filter((s) => s.suppuration).length;
-  const plaqueSitesCount = allSites.filter((s) => s.plaque).length;
-  const pocketsGe4MmCount = allSites.filter((s) => s.probingDepthMm >= 4).length;
+  const probedSites = teeth
+    .filter((t) => !t.isMissing)
+    .flatMap((t) => t.sites)
+    .filter((s): s is PeriodontalSiteDraft & { probingDepthMm: number } => s.probingDepthMm !== null);
+  const chartedTeethCount = teeth.filter(
+    (t) => t.isMissing || t.sites.some((s) => s.probingDepthMm !== null),
+  ).length;
+  const totalSites = probedSites.length;
+  const bopSitesCount = probedSites.filter((s) => s.bleedingOnProbing).length;
+  const suppurationSitesCount = probedSites.filter((s) => s.suppuration).length;
+  const plaqueSitesCount = probedSites.filter((s) => s.plaque).length;
+  const pocketsGe4MmCount = probedSites.filter((s) => s.probingDepthMm >= 4).length;
 
   if (totalSites === 0) {
     return {
-      chartedTeethCount: teeth.length,
+      chartedTeethCount,
       missingTeethCount,
       totalSites: 0,
       bopSitesCount: 0,
@@ -711,7 +807,7 @@ export function summarizePeriodontalTeethLocal(
   let sumProbing = 0;
   let maxNic = -Infinity;
   let sumNic = 0;
-  for (const s of allSites) {
+  for (const s of probedSites) {
     const nic = computeNicMm(s.probingDepthMm, s.gingivalMarginMm);
     if (s.probingDepthMm > maxProbing) maxProbing = s.probingDepthMm;
     if (nic > maxNic) maxNic = nic;
@@ -720,7 +816,7 @@ export function summarizePeriodontalTeethLocal(
   }
 
   return {
-    chartedTeethCount: teeth.length,
+    chartedTeethCount,
     missingTeethCount,
     totalSites,
     bopSitesCount,
@@ -733,6 +829,138 @@ export function summarizePeriodontalTeethLocal(
     maxNicMm: maxNic,
     meanNicMm: roundHalfUp2(sumNic, totalSites),
   };
+}
+
+/** Filtra el borrador periodontal antes de enviar: omite piezas no sondeadas (R17) y exige 6 sitios completos por pieza presente incluida. */
+export function buildPeriodontalPayloadTeeth(
+  teeth: readonly PeriodontalToothDraft[],
+):
+  | { ok: true; teeth: PeriodontalToothInput[] }
+  | { ok: false; error: string; incompleteTeeth: number[] } {
+  const out: PeriodontalToothInput[] = [];
+  const incompleteTeeth: number[] = [];
+
+  for (const tooth of teeth) {
+    if (tooth.isMissing) {
+      out.push({
+        toothFdi: tooth.toothFdi,
+        isMissing: true,
+        isImplant: false,
+        mobilityGrade: null,
+        furcationGrade: null,
+        note: tooth.note,
+        sites: [],
+      });
+      continue;
+    }
+
+    const probedCount = tooth.sites.filter((s) => s.probingDepthMm !== null).length;
+    const hasAnnotation =
+      tooth.isImplant ||
+      tooth.mobilityGrade !== null ||
+      tooth.furcationGrade !== null ||
+      Boolean(tooth.note?.trim()) ||
+      tooth.sites.some(
+        (s) => s.bleedingOnProbing || s.suppuration || s.plaque || s.gingivalMarginMm !== 0,
+      );
+
+    if (probedCount === 0 && !hasAnnotation) {
+      continue;
+    }
+    if (probedCount !== 6) {
+      incompleteTeeth.push(tooth.toothFdi);
+      continue;
+    }
+    const orderedSites = PERIODONTAL_SITE_ORDER.map((code) => {
+      const s = tooth.sites.find((item) => item.siteCode === code);
+      return {
+        siteCode: code,
+        probingDepthMm: s!.probingDepthMm!,
+        gingivalMarginMm: s!.gingivalMarginMm,
+        bleedingOnProbing: s!.bleedingOnProbing,
+        suppuration: s!.suppuration,
+        plaque: s!.plaque,
+      };
+    });
+    out.push({
+      toothFdi: tooth.toothFdi,
+      isMissing: false,
+      isImplant: tooth.isImplant,
+      mobilityGrade: tooth.mobilityGrade,
+      furcationGrade: tooth.furcationGrade,
+      note: tooth.note,
+      sites: orderedSites,
+    });
+  }
+
+  if (incompleteTeeth.length > 0) {
+    return {
+      ok: false,
+      incompleteTeeth,
+      error: `Completa los 6 sitios de sondaje (PS) en las piezas iniciadas: ${incompleteTeeth.join(", ")} (o quita sus marcas / márcalas como ausentes).`,
+    };
+  }
+  if (out.length === 0) {
+    return {
+      ok: false,
+      incompleteTeeth: [],
+      error: "Sondea los 6 sitios de al menos una pieza o marca piezas ausentes antes de guardar.",
+    };
+  }
+  return { ok: true, teeth: out };
+}
+
+/** Detecta piezas permanentes (11–48) marcadas como ausentes o implantes activos en el odontograma. */
+export function extractOdontogramPerioSuggestions(
+  rows: readonly EntityView<DentalFindingState>[],
+): { missingFdis: number[]; implantFdis: number[] } {
+  const missing = new Set<number>();
+  const implants = new Set<number>();
+  for (const row of rows) {
+    const f = visibleOf(row);
+    if (!f || f.recordStatus === "entered-in-error" || f.findingStatus !== "active") continue;
+    if (dentitionForTooth(f.toothFdi) !== "permanent") continue;
+    if (f.findingKind === "missing") missing.add(f.toothFdi);
+    else if (f.findingKind === "implant") implants.add(f.toothFdi);
+  }
+  for (const fdi of missing) implants.delete(fdi);
+  return {
+    missingFdis: [...missing].sort((a, b) => a - b),
+    implantFdis: [...implants].sort((a, b) => a - b),
+  };
+}
+
+export function isFdiInListInput(raw: string, toothFdi: number): boolean {
+  if (!isValidToothFdi(toothFdi)) return false;
+  return raw
+    .split(/[,\s;]+/)
+    .some((token) => {
+      const trimmed = token.trim();
+      if (!trimmed) return false;
+      const num = Number(trimmed);
+      return Number.isInteger(num) && num === toothFdi;
+    });
+}
+
+export function toggleFdiInListInput(raw: string, toothFdi: number): string {
+  const tokens = raw
+    .split(/[,\s;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const parsed = new Set<number>();
+  const extra: string[] = [];
+  for (const token of tokens) {
+    const num = Number(token);
+    if (Number.isInteger(num) && isValidToothFdi(num)) {
+      parsed.add(num);
+    } else {
+      extra.push(token);
+    }
+  }
+  if (parsed.has(toothFdi)) parsed.delete(toothFdi);
+  else parsed.add(toothFdi);
+  const ordered = [...parsed].sort((a, b) => a - b).map(String);
+  return [...ordered, ...extra].join(", ");
 }
 
 /**
@@ -754,7 +982,7 @@ export function shouldAutoAdvanceProbing(rawValue: string): boolean {
 }
 
 export function nextPeriodontalSiteTarget(
-  teeth: readonly PeriodontalToothInput[],
+  teeth: readonly Pick<PeriodontalToothInput, "toothFdi" | "isMissing">[],
   currentToothFdi: number,
   currentSiteCode: PeriodontalSiteCode,
 ): { toothFdi: number; siteCode: PeriodontalSiteCode } | null {

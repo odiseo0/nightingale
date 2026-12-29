@@ -760,3 +760,42 @@ fn list_audit_events_validates_filters_parses_mixed_object_keys_and_enforces_own
         server.finish();
     });
 }
+
+#[test]
+fn invitation_models_accept_nullable_invitee_for_redeem_codes() {
+    use crate::components::account::application::AccountInvitationView;
+    use crate::components::identity::api::InvitationSummary;
+    use crate::components::sync::adapters::remote_models::RemoteState;
+
+    let payload = json!({
+        "id": "019a1234-0000-7000-8000-000000000090",
+        "accountId": ACCOUNT,
+        "inviteeUserId": null,
+        "hasRedeemCode": true,
+        "createdByUserId": USER,
+        "status": "pending",
+        "createdAt": "2026-12-29T12:00:00Z",
+        "updatedAt": "2026-12-29T12:00:00Z",
+        "expiresAt": "2027-01-01T12:00:00Z",
+        "acceptedAt": null,
+        "version": 1
+    });
+
+    let view: AccountInvitationView = serde_json::from_value(payload.clone()).unwrap();
+    assert_eq!(view.invitee_user_id, None);
+    assert!(view.has_redeem_code);
+
+    let summary: InvitationSummary = serde_json::from_value(payload.clone()).unwrap();
+    assert_eq!(summary.invitee_user_id, None);
+    assert!(summary.has_redeem_code);
+
+    let remote_state: RemoteState =
+        serde_json::from_value(json!({ "entityType": "invitation", "state": payload })).unwrap();
+    match remote_state {
+        RemoteState::Invitation(inv) => {
+            assert!(inv.invitee_user_id.is_none());
+            assert!(inv.has_redeem_code);
+        }
+        _ => panic!("expected RemoteState::Invitation"),
+    }
+}

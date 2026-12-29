@@ -35,6 +35,7 @@ interface Props {
   item: InventoryItemView | null;
   locations: InventoryLocationView[];
   suppliers: InventorySupplierView[];
+  timeZone?: string;
   onClose: () => void;
   onSaved: (message: string) => void;
 }
@@ -44,6 +45,7 @@ export default function InventoryItemModal({
   item,
   locations,
   suppliers,
+  timeZone,
   onClose,
   onSaved,
 }: Props) {
@@ -372,7 +374,7 @@ export default function InventoryItemModal({
               <label htmlFor="inv-inst-maint-date">Próximo mantenimiento (opcional)</label>
               <DatePicker
                 id="inv-inst-maint-date"
-                timeZone="America/Caracas"
+                timeZone={timeZone}
                 value={values.nextMaintenanceDate}
                 aria-invalid={Boolean(errors.nextMaintenanceDate)}
                 aria-describedby={errors.nextMaintenanceDate ? "inv-inst-maint-err" : undefined}

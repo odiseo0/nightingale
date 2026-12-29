@@ -477,7 +477,7 @@ export function ClinicalRecordSectionView({
         appointments={appointments}
         encounters={encounters}
         rows={dentalFindings}
-        error={sectionErrors.specialtyTemplates ?? null}
+        error={sectionErrors.dental ?? null}
         selectedFindingId={selectedRecordId}
         onSelectFindingId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}

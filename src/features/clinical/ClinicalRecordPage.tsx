@@ -418,8 +418,7 @@ export default function ClinicalRecordPage() {
 
       if (canReadSection(perms.specialtyTemplates)) {
         try {
-          const checkExtraDental = !isDentistryModuleEnabled(accountModules);
-          const [tplRows, tplVers, recRows, dentalRows, perioRows, sessionRows, labRows, prevRows] = await Promise.all([
+          const [tplRows, tplVers, recRows] = await Promise.all([
             api.listSpecialtyTemplates() as Promise<
               api.EntityView<api.SpecialtyTemplateState>[]
             >,
@@ -427,6 +426,19 @@ export default function ClinicalRecordPage() {
             api.listSpecialtyRecords(patientId) as Promise<
               api.EntityView<api.SpecialtyRecordState>[]
             >,
+          ]);
+          if (stale()) return;
+          setSpecialtyTemplates(tplRows);
+          setSpecialtyTemplateVersions(tplVers);
+          setSpecialtyRecords(recRows);
+        } catch (err: unknown) {
+          if (stale()) return;
+          nextErrors.specialtyTemplates = clinicalErrorMessage(err);
+        }
+
+        try {
+          const checkExtraDental = !isDentistryModuleEnabled(accountModules);
+          const [dentalRows, perioRows, sessionRows, labRows, prevRows] = await Promise.all([
             api.listDentalFindings(patientId) as Promise<
               api.EntityView<api.DentalFindingState>[]
             >,
@@ -436,16 +448,13 @@ export default function ClinicalRecordPage() {
             checkExtraDental ? api.listPediatricDentalPreventive(patientId).catch(() => []) : Promise.resolve([]),
           ]);
           if (stale()) return;
-          setSpecialtyTemplates(tplRows);
-          setSpecialtyTemplateVersions(tplVers);
-          setSpecialtyRecords(recRows);
           setDentalFindings(dentalRows);
           setHasExtraDentalHistory(
             perioRows.length > 0 || sessionRows.length > 0 || labRows.length > 0 || prevRows.length > 0,
           );
         } catch (err: unknown) {
           if (stale()) return;
-          nextErrors.specialtyTemplates = clinicalErrorMessage(err);
+          nextErrors.dental = clinicalErrorMessage(err);
         }
       }
 

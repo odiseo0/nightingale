@@ -73,17 +73,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "8914587f7bdb5dbf902d8c971c5d6b85f6b2a895"
+        "782c51751843dad2f59ad2de9c80036c8be2ffb2"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "2fc03186f3909452114e564272b9b21ab2a663ddcac1584b0652cfbf1c34b183"
+        "47c6337176e4e9f4db8dc60516378cdc9c7970d5a4547fb38f3cd16d245bceb5"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        191
+        192
     );
 
     for action in administrative_actions {
@@ -1666,6 +1666,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "ClosePatientEncounter",
         "AddPatientEncounterAddendum",
     ];
+    let ux_automation_api_phase1 = ["SetMemberPermissions"];
     for action in administrative
         .into_iter()
         .chain(previous_clinical)
@@ -1678,6 +1679,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         .chain(practice_inventory)
         .chain(pediatrics_ve)
         .chain(general_medicine_core)
+        .chain(ux_automation_api_phase1)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1687,7 +1689,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 + 8 + 17 = 191 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 + 8 + 17 + 1 = 192 actions"
     );
 }
 
@@ -3000,7 +3002,8 @@ fn general_medicine_wave1_actions_and_remote_models_match_exported_bundle() {
     let root = contract();
     let catalog = capabilities["operationCatalog"].as_array().unwrap();
     let online_only = capabilities["onlineOnlyActions"].as_array().unwrap();
-    assert_eq!(online_only.len(), 20);
+    assert_eq!(online_only.len(), 21);
+    assert!(online_only.contains(&json!("SetMemberPermissions")));
 
     let patient = "019a1234-0000-7000-8000-000000000010";
     let encounter = "019a1234-0000-7000-8000-000000000020";

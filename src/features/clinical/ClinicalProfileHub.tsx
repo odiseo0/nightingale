@@ -33,6 +33,8 @@ interface Props {
   patientId: string;
   patientName: string;
   identityLine: string;
+  birthDate?: string | null;
+  pediatricsModuleActive?: boolean;
   zone: string;
   permissions: ClinicalPermissions;
   activeSection: ProfileHubSectionId;
@@ -85,6 +87,8 @@ export default function ClinicalProfileHub({
   patientId,
   patientName,
   identityLine,
+  birthDate = null,
+  pediatricsModuleActive = false,
   zone,
   permissions,
   activeSection,
@@ -232,6 +236,8 @@ export default function ClinicalProfileHub({
             patientId={patientId}
             patientName={patientName}
             identityLine={identityLine}
+            birthDate={birthDate}
+            pediatricsModuleActive={pediatricsModuleActive}
             zone={zone}
             writable={canWriteChartSection(permissions, "clinicalProfile")}
             canWriteMeasurements={canWriteChartSection(permissions, "measurements")}

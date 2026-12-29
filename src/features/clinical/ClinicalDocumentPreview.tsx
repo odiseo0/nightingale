@@ -85,7 +85,13 @@ export default function ClinicalDocumentPreview({
         ? "informed_consent"
         : doc.documentType === "vaccination_certificate"
           ? "vaccination_certificate"
-          : "diagnostic_order";
+          : doc.documentType === "medical_leave"
+            ? "medical_leave"
+            : doc.documentType === "medical_certificate"
+              ? "medical_certificate"
+              : doc.documentType === "specialist_referral"
+                ? "specialist_referral"
+                : "diagnostic_order";
   const activeArtifact =
     doc.artifacts.find((item) => item.copyKind === activeCopyKind) ?? null;
 
@@ -720,6 +726,87 @@ export default function ClinicalDocumentPreview({
               </div>
             )}
           </div>
+        ) : doc.documentType === "medical_leave" ? (
+          <div className="cd-panel-body">
+            <div className="cd-instructions-box">
+              <h4>Reposo médico</h4>
+              <p className="cd-prose tabular">
+                Ámbito:{" "}
+                {({
+                  work: "Laboral",
+                  school: "Escolar / académico",
+                  physical_activity: "Actividad física",
+                  other: "Otro",
+                } as Record<string, string>)[doc.medicalLeave?.scope ?? "work"] ?? "Laboral"}
+                {doc.medicalLeave
+                  ? ` · Del ${formatClinicalKnownDate(doc.medicalLeave.startDate, doc.issuedTimeZone ?? zone)} al ${formatClinicalKnownDate(doc.medicalLeave.endDate, doc.issuedTimeZone ?? zone)} (${doc.medicalLeave.restDays} ${doc.medicalLeave.restDays === 1 ? "día" : "días"} inclusive)`
+                  : ""}
+              </p>
+            </div>
+            {doc.medicalLeave?.includeDiagnosis && doc.medicalLeave.diagnosisText && (
+              <div className="cd-instructions-box">
+                <h4>Diagnóstico incluido</h4>
+                <p className="cd-prose">{doc.medicalLeave.diagnosisText}</p>
+              </div>
+            )}
+            {doc.medicalLeave?.recommendations && (
+              <div className="cd-instructions-box">
+                <h4>Recomendaciones</h4>
+                <p className="cd-prose">{doc.medicalLeave.recommendations}</p>
+              </div>
+            )}
+          </div>
+        ) : doc.documentType === "medical_certificate" ? (
+          <div className="cd-panel-body">
+            <div className="cd-instructions-box">
+              <h4>Propósito</h4>
+              <p className="cd-prose">{doc.medicalCertificate?.purpose || "—"}</p>
+            </div>
+            {doc.medicalCertificate?.recipient && (
+              <div className="cd-instructions-box">
+                <h4>Destinatario</h4>
+                <p className="cd-prose">{doc.medicalCertificate.recipient}</p>
+              </div>
+            )}
+            <div className="cd-instructions-box">
+              <h4>Texto de la constancia</h4>
+              <p className="cd-prose">{doc.medicalCertificate?.certificateBody || "—"}</p>
+            </div>
+          </div>
+        ) : doc.documentType === "specialist_referral" ? (
+          <div className="cd-panel-body">
+            <div className="cd-instructions-box">
+              <h4>Especialidad destino</h4>
+              <p className="cd-prose">
+                {doc.specialistReferral?.targetSpecialty || "—"}
+                {doc.specialistReferral?.targetProfessionalName
+                  ? ` · ${doc.specialistReferral.targetProfessionalName}`
+                  : ""}
+                {" · Prioridad: "}
+                {({
+                  routine: "Rutinaria",
+                  priority: "Prioritaria",
+                  urgent: "Urgente",
+                } as Record<string, string>)[doc.specialistReferral?.priority ?? "routine"] ?? "Rutinaria"}
+              </p>
+            </div>
+            <div className="cd-instructions-box">
+              <h4>Motivo de referencia</h4>
+              <p className="cd-prose">{doc.specialistReferral?.referralReason || "—"}</p>
+            </div>
+            {doc.specialistReferral?.clinicalSummary && (
+              <div className="cd-instructions-box">
+                <h4>Resumen clínico</h4>
+                <p className="cd-prose">{doc.specialistReferral.clinicalSummary}</p>
+              </div>
+            )}
+            {doc.specialistReferral?.studiesSummary && (
+              <div className="cd-instructions-box">
+                <h4>Estudios relevantes</h4>
+                <p className="cd-prose">{doc.specialistReferral.studiesSummary}</p>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="cd-panel-body">
             {doc.clinicalReason && (
@@ -765,6 +852,26 @@ export default function ClinicalDocumentPreview({
             <p className="small">Firma y sello manuscrito del profesional</p>
             {doc.professionalSnapshot?.publicName && (
               <p className="small muted">{doc.professionalSnapshot.publicName}</p>
+            )}
+            {doc.professionalSnapshot?.professionalSubtitle && (
+              <p className="small muted">{doc.professionalSnapshot.professionalSubtitle}</p>
+            )}
+            {(doc.professionalSnapshot?.specialtyTitle ||
+              doc.professionalSnapshot?.licenseMpps ||
+              doc.professionalSnapshot?.medicalBoardNumber) && (
+              <p className="small muted tabular">
+                {[
+                  doc.professionalSnapshot.specialtyTitle,
+                  doc.professionalSnapshot.licenseMpps
+                    ? `MPPS ${doc.professionalSnapshot.licenseMpps}`
+                    : null,
+                  doc.professionalSnapshot.medicalBoardNumber
+                    ? `CM ${doc.professionalSnapshot.medicalBoardNumber}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
             )}
           </div>
           <p className="small muted">

@@ -4,15 +4,19 @@ use super::{
         domain::{
             ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
             ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
-            CreateInformedConsentDraftInput, CreateParentGuidanceDraftInput,
-            CreatePrescriptionDraftInput, CreateVaccinationCertificateDraftInput,
+            CreateInformedConsentDraftInput, CreateMedicalCertificateDraftInput,
+            CreateMedicalLeaveDraftInput, CreateParentGuidanceDraftInput,
+            CreatePrescriptionDraftInput, CreateSpecialistReferralDraftInput,
+            CreateVaccinationCertificateDraftInput,
             DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
             DocumentGrantIssued, DocumentListFilter, DocumentMutationStatus, DocumentRefreshStatus,
             DownloadedDocumentArtifact, EmitClinicalDocumentInput, OnlineDocumentMutationResult,
             OpenedDocumentArtifact, Result, SupersedeClinicalDocumentInput,
             UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput,
+            UpdateMedicalCertificateDraftInput, UpdateMedicalLeaveDraftInput,
             UpdateParentGuidanceDraftInput, UpdatePrescriptionDraftInput,
-            UpdateVaccinationCertificateDraftInput, VoidClinicalDocumentInput,
+            UpdateSpecialistReferralDraftInput, UpdateVaccinationCertificateDraftInput,
+            VoidClinicalDocumentInput,
         },
     },
     online::{OnlineClinicalDocuments, remote_error},
@@ -269,6 +273,114 @@ pub fn update_vaccination_certificate_draft(
     let mut connection = lock_db(&database)?;
     let access = load_local_access(&connection)?;
     drafts::update_vaccination_certificate_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        document_id,
+        base,
+        input,
+    )
+}
+
+pub fn create_medical_leave_draft(
+    app: &AppHandle,
+    input: &CreateMedicalLeaveDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::create_medical_leave_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        input,
+    )
+}
+
+pub fn update_medical_leave_draft(
+    app: &AppHandle,
+    document_id: &str,
+    base: &drafts::DraftEditBase,
+    input: &UpdateMedicalLeaveDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::update_medical_leave_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        document_id,
+        base,
+        input,
+    )
+}
+
+pub fn create_medical_certificate_draft(
+    app: &AppHandle,
+    input: &CreateMedicalCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::create_medical_certificate_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        input,
+    )
+}
+
+pub fn update_medical_certificate_draft(
+    app: &AppHandle,
+    document_id: &str,
+    base: &drafts::DraftEditBase,
+    input: &UpdateMedicalCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::update_medical_certificate_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        document_id,
+        base,
+        input,
+    )
+}
+
+pub fn create_specialist_referral_draft(
+    app: &AppHandle,
+    input: &CreateSpecialistReferralDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::create_specialist_referral_draft(
+        &mut connection,
+        &access,
+        &UuidV7Generator,
+        &SystemClock,
+        input,
+    )
+}
+
+pub fn update_specialist_referral_draft(
+    app: &AppHandle,
+    document_id: &str,
+    base: &drafts::DraftEditBase,
+    input: &UpdateSpecialistReferralDraftInput,
+) -> Result<DocumentDraftSaved> {
+    let database = app.state::<Mutex<Connection>>();
+    let mut connection = lock_db(&database)?;
+    let access = load_local_access(&connection)?;
+    drafts::update_specialist_referral_draft(
         &mut connection,
         &access,
         &UuidV7Generator,

@@ -21,6 +21,7 @@ const PatientsPage = lazy(() => import("./features/patients/PatientsPage"));
 const PatientEditorPage = lazy(() => import("./features/patients/PatientEditorPage"));
 const PatientRecordPage = lazy(() => import("./features/patients/PatientRecordPage"));
 const ClinicalRecordPage = lazy(() => import("./features/clinical/ClinicalRecordPage"));
+const ClinicalConsultationWorkspace = lazy(() => import("./features/clinical/ClinicalConsultationWorkspace"));
 const ClinicalEditorPage = lazy(() => import("./features/clinical/ClinicalEditorPage"));
 const TeamClinicalSettingsPage = lazy(() => import("./features/settings/TeamClinicalSettingsPage"));
 const ClinicalTemplateSettingsPage = lazy(() => import("./features/settings/ClinicalTemplateSettingsPage"));
@@ -56,6 +57,8 @@ const router = createHashRouter([
           { path: "/pacientes/nueva", element: <PatientEditorPage /> },
           { path: "/paciente/:patientId/editar", element: <PatientEditorPage /> },
           { path: "/paciente/:patientId/clinica", element: <ClinicalRecordPage /> },
+          { path: "/paciente/:patientId/clinica/consulta/nueva", element: <ClinicalConsultationWorkspace /> },
+          { path: "/paciente/:patientId/clinica/consulta/:encounterId", element: <ClinicalConsultationWorkspace /> },
           { path: "/paciente/:patientId/clinica/:section/nuevo", element: <ClinicalEditorPage /> },
           { path: "/paciente/:patientId/clinica/:section/:entityId/editar", element: <ClinicalEditorPage /> },
           { path: "/paciente/:patientId", element: <PatientRecordPage /> },

@@ -25,6 +25,9 @@ pub enum DocumentType {
     ParentGuidance,
     InformedConsent,
     VaccinationCertificate,
+    MedicalLeave,
+    MedicalCertificate,
+    SpecialistReferral,
 }
 
 impl DocumentType {
@@ -35,6 +38,9 @@ impl DocumentType {
             Self::ParentGuidance => "parent_guidance",
             Self::InformedConsent => "informed_consent",
             Self::VaccinationCertificate => "vaccination_certificate",
+            Self::MedicalLeave => "medical_leave",
+            Self::MedicalCertificate => "medical_certificate",
+            Self::SpecialistReferral => "specialist_referral",
         }
     }
 }
@@ -68,6 +74,9 @@ pub enum CopyKind {
     ParentGuidance,
     InformedConsent,
     VaccinationCertificate,
+    MedicalLeave,
+    MedicalCertificate,
+    SpecialistReferral,
 }
 
 impl CopyKind {
@@ -79,6 +88,9 @@ impl CopyKind {
             Self::ParentGuidance => "parent_guidance",
             Self::InformedConsent => "informed_consent",
             Self::VaccinationCertificate => "vaccination_certificate",
+            Self::MedicalLeave => "medical_leave",
+            Self::MedicalCertificate => "medical_certificate",
+            Self::SpecialistReferral => "specialist_referral",
         }
     }
 }
@@ -135,6 +147,14 @@ pub struct ProfessionalSnapshot {
     pub professional_id: String,
     pub user_id: String,
     pub public_name: String,
+    #[serde(default)]
+    pub license_mpps: Option<String>,
+    #[serde(default)]
+    pub medical_board_number: Option<String>,
+    #[serde(default)]
+    pub specialty_title: Option<String>,
+    #[serde(default)]
+    pub professional_subtitle: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,6 +378,12 @@ pub struct ClinicalDocumentState {
     pub guardian_snapshot: Option<GuardianSnapshot>,
     #[serde(default)]
     pub vaccination_snapshot: Option<VaccinationSnapshot>,
+    #[serde(default)]
+    pub medical_leave: Option<MedicalLeaveDetail>,
+    #[serde(default)]
+    pub medical_certificate: Option<MedicalCertificateDetail>,
+    #[serde(default)]
+    pub specialist_referral: Option<SpecialistReferralDetail>,
     pub header_snapshot: Option<AccountHeaderSnapshot>,
     pub professional_snapshot: Option<ProfessionalSnapshot>,
     pub patient_snapshot: Option<PatientSnapshot>,
@@ -1420,6 +1446,452 @@ impl UpdateVaccinationCertificateDraftInput {
             encounter_id,
             schedule_profile: self.schedule_profile,
             general_instructions,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MedicalLeaveScope {
+    #[default]
+    Work,
+    School,
+    PhysicalActivity,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MedicalLeaveDetail {
+    pub scope: MedicalLeaveScope,
+    pub start_date: String,
+    pub end_date: String,
+    pub rest_days: i64,
+    #[serde(default)]
+    pub include_diagnosis: bool,
+    #[serde(default)]
+    pub diagnosis_text: Option<String>,
+    #[serde(default)]
+    pub recommendations: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateMedicalLeaveDraftInput {
+    pub patient_id: String,
+    #[serde(default)]
+    pub appointment_id: Option<String>,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    #[serde(default)]
+    pub scope: MedicalLeaveScope,
+    pub start_date: String,
+    pub end_date: String,
+    #[serde(default)]
+    pub include_diagnosis: bool,
+    #[serde(default)]
+    pub diagnosis_text: Option<String>,
+    #[serde(default)]
+    pub recommendations: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateMedicalLeaveDraftInput {
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub appointment_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub encounter_id: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<MedicalLeaveScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_diagnosis: Option<bool>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub diagnosis_text: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub recommendations: Option<Option<String>>,
+}
+
+fn parse_strict_iso_date(raw: &str, label: &str) -> Result<chrono::NaiveDate> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 10 {
+        return Err(ClinicalDocumentError::validation(&format!(
+            "{label} debe tener formato estricto YYYY-MM-DD"
+        )));
+    }
+    let parsed = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").map_err(|_| {
+        ClinicalDocumentError::validation(&format!(
+            "{label} debe tener formato estricto YYYY-MM-DD"
+        ))
+    })?;
+    if parsed.format("%Y-%m-%d").to_string() != trimmed {
+        return Err(ClinicalDocumentError::validation(&format!(
+            "{label} debe tener formato estricto YYYY-MM-DD"
+        )));
+    }
+    Ok(parsed)
+}
+
+pub fn validate_medical_leave_diagnosis(
+    include_diagnosis: bool,
+    diagnosis_text: Option<&str>,
+) -> Result<()> {
+    if include_diagnosis && diagnosis_text.is_none() {
+        return Err(ClinicalDocumentError::validation(
+            "Debe indicar el diagnóstico si se incluye en el reposo",
+        ));
+    }
+    if !include_diagnosis && diagnosis_text.is_some() {
+        return Err(ClinicalDocumentError::validation(
+            "No se puede indicar diagnóstico cuando includeDiagnosis es falso",
+        ));
+    }
+    Ok(())
+}
+
+pub fn compute_rest_days(start_date: &str, end_date: &str) -> Result<i64> {
+    let start = parse_strict_iso_date(start_date, "La fecha de inicio de reposo")?;
+    let end = parse_strict_iso_date(end_date, "La fecha de fin de reposo")?;
+    if end < start {
+        return Err(ClinicalDocumentError::validation(
+            "La fecha de fin de reposo no puede ser anterior a la de inicio",
+        ));
+    }
+    let days = (end - start).num_days() + 1;
+    if !(1..=365).contains(&days) {
+        return Err(ClinicalDocumentError::validation(
+            "El reposo debe comprender entre 1 y 365 días",
+        ));
+    }
+    Ok(days)
+}
+
+impl CreateMedicalLeaveDraftInput {
+    pub fn validate(&self) -> Result<(Self, i64)> {
+        let patient_id = validate_uuid_v7(&self.patient_id, "El paciente")?;
+        let appointment_id = validate_optional_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let start_date = self.start_date.trim().to_owned();
+        let end_date = self.end_date.trim().to_owned();
+        let rest_days = compute_rest_days(&start_date, &end_date)?;
+        let diagnosis_text =
+            nonblank_optional(&self.diagnosis_text, 300, "El diagnóstico del reposo")?;
+        validate_medical_leave_diagnosis(self.include_diagnosis, diagnosis_text.as_deref())?;
+        let recommendations = nonblank_optional(&self.recommendations, 2000, "Las recomendaciones")?;
+        Ok((
+            Self {
+                patient_id,
+                appointment_id,
+                encounter_id,
+                scope: self.scope,
+                start_date,
+                end_date,
+                include_diagnosis: self.include_diagnosis,
+                diagnosis_text,
+                recommendations,
+            },
+            rest_days,
+        ))
+    }
+}
+
+impl UpdateMedicalLeaveDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        if self.appointment_id.is_none()
+            && self.encounter_id.is_none()
+            && self.scope.is_none()
+            && self.start_date.is_none()
+            && self.end_date.is_none()
+            && self.include_diagnosis.is_none()
+            && self.diagnosis_text.is_none()
+            && self.recommendations.is_none()
+        {
+            return Err(ClinicalDocumentError::validation(
+                "La actualización del reposo requiere al menos un campo",
+            ));
+        }
+        let appointment_id = validate_double_uuid_v7(&self.appointment_id, "La cita")?;
+        let encounter_id = validate_double_uuid_v7(&self.encounter_id, "El encuentro")?;
+        let diagnosis_text = match &self.diagnosis_text {
+            None => None,
+            Some(inner) => Some(nonblank_optional(inner, 300, "El diagnóstico del reposo")?),
+        };
+        let recommendations = match &self.recommendations {
+            None => None,
+            Some(inner) => Some(nonblank_optional(inner, 2000, "Las recomendaciones")?),
+        };
+        let start_date = self
+            .start_date
+            .as_deref()
+            .map(|s| {
+                let parsed = parse_strict_iso_date(s, "La fecha de inicio de reposo")?;
+                Ok::<_, ClinicalDocumentError>(parsed.format("%Y-%m-%d").to_string())
+            })
+            .transpose()?;
+        let end_date = self
+            .end_date
+            .as_deref()
+            .map(|s| {
+                let parsed = parse_strict_iso_date(s, "La fecha de fin de reposo")?;
+                Ok::<_, ClinicalDocumentError>(parsed.format("%Y-%m-%d").to_string())
+            })
+            .transpose()?;
+        Ok(Self {
+            appointment_id,
+            encounter_id,
+            scope: self.scope,
+            start_date,
+            end_date,
+            include_diagnosis: self.include_diagnosis,
+            diagnosis_text,
+            recommendations,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MedicalCertificateDetail {
+    pub purpose: String,
+    pub certificate_body: String,
+    #[serde(default)]
+    pub recipient: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateMedicalCertificateDraftInput {
+    pub patient_id: String,
+    #[serde(default)]
+    pub appointment_id: Option<String>,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    pub purpose: String,
+    pub certificate_body: String,
+    #[serde(default)]
+    pub recipient: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateMedicalCertificateDraftInput {
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub appointment_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub encounter_id: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_body: Option<String>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub recipient: Option<Option<String>>,
+}
+
+fn require_nonblank_str(value: &str, max_len: usize, label: &str) -> Result<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > max_len {
+        return Err(ClinicalDocumentError::validation(format!(
+            "{label} es obligatorio (máximo {max_len} caracteres)"
+        )));
+    }
+    Ok(trimmed.to_owned())
+}
+
+impl CreateMedicalCertificateDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        Ok(Self {
+            patient_id: validate_uuid_v7(&self.patient_id, "El paciente")?,
+            appointment_id: validate_optional_uuid_v7(&self.appointment_id, "La cita")?,
+            encounter_id: validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?,
+            purpose: require_nonblank_str(&self.purpose, 300, "El propósito de la constancia")?,
+            certificate_body: require_nonblank_str(
+                &self.certificate_body,
+                4000,
+                "El cuerpo de la constancia",
+            )?,
+            recipient: nonblank_optional(&self.recipient, 200, "El destinatario")?,
+        })
+    }
+}
+
+impl UpdateMedicalCertificateDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        if self.appointment_id.is_none()
+            && self.encounter_id.is_none()
+            && self.purpose.is_none()
+            && self.certificate_body.is_none()
+            && self.recipient.is_none()
+        {
+            return Err(ClinicalDocumentError::validation(
+                "La actualización de la constancia requiere al menos un campo",
+            ));
+        }
+        Ok(Self {
+            appointment_id: validate_double_uuid_v7(&self.appointment_id, "La cita")?,
+            encounter_id: validate_double_uuid_v7(&self.encounter_id, "El encuentro")?,
+            purpose: self
+                .purpose
+                .as_deref()
+                .map(|s| require_nonblank_str(s, 300, "El propósito de la constancia"))
+                .transpose()?,
+            certificate_body: self
+                .certificate_body
+                .as_deref()
+                .map(|s| require_nonblank_str(s, 4000, "El cuerpo de la constancia"))
+                .transpose()?,
+            recipient: match &self.recipient {
+                None => None,
+                Some(inner) => Some(nonblank_optional(inner, 200, "El destinatario")?),
+            },
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferralPriority {
+    #[default]
+    Routine,
+    Priority,
+    Urgent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpecialistReferralDetail {
+    pub target_specialty: String,
+    #[serde(default)]
+    pub target_professional_name: Option<String>,
+    pub priority: ReferralPriority,
+    pub referral_reason: String,
+    #[serde(default)]
+    pub clinical_summary: Option<String>,
+    #[serde(default)]
+    pub studies_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateSpecialistReferralDraftInput {
+    pub patient_id: String,
+    #[serde(default)]
+    pub appointment_id: Option<String>,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    pub target_specialty: String,
+    #[serde(default)]
+    pub target_professional_name: Option<String>,
+    #[serde(default)]
+    pub priority: ReferralPriority,
+    pub referral_reason: String,
+    #[serde(default)]
+    pub clinical_summary: Option<String>,
+    #[serde(default)]
+    pub studies_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateSpecialistReferralDraftInput {
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub appointment_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub encounter_id: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_specialty: Option<String>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub target_professional_name: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<ReferralPriority>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub referral_reason: Option<String>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub clinical_summary: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    pub studies_summary: Option<Option<String>>,
+}
+
+impl CreateSpecialistReferralDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        Ok(Self {
+            patient_id: validate_uuid_v7(&self.patient_id, "El paciente")?,
+            appointment_id: validate_optional_uuid_v7(&self.appointment_id, "La cita")?,
+            encounter_id: validate_optional_uuid_v7(&self.encounter_id, "El encuentro")?,
+            target_specialty: require_nonblank_str(
+                &self.target_specialty,
+                160,
+                "La especialidad destino",
+            )?,
+            target_professional_name: nonblank_optional(
+                &self.target_professional_name,
+                200,
+                "El profesional destino",
+            )?,
+            priority: self.priority,
+            referral_reason: require_nonblank_str(
+                &self.referral_reason,
+                1000,
+                "El motivo de referencia",
+            )?,
+            clinical_summary: nonblank_optional(
+                &self.clinical_summary,
+                4000,
+                "El resumen clínico",
+            )?,
+            studies_summary: nonblank_optional(
+                &self.studies_summary,
+                2000,
+                "El resumen de estudios",
+            )?,
+        })
+    }
+}
+
+impl UpdateSpecialistReferralDraftInput {
+    pub fn validate(&self) -> Result<Self> {
+        if self.appointment_id.is_none()
+            && self.encounter_id.is_none()
+            && self.target_specialty.is_none()
+            && self.target_professional_name.is_none()
+            && self.priority.is_none()
+            && self.referral_reason.is_none()
+            && self.clinical_summary.is_none()
+            && self.studies_summary.is_none()
+        {
+            return Err(ClinicalDocumentError::validation(
+                "La actualización de la referencia requiere al menos un campo",
+            ));
+        }
+        Ok(Self {
+            appointment_id: validate_double_uuid_v7(&self.appointment_id, "La cita")?,
+            encounter_id: validate_double_uuid_v7(&self.encounter_id, "El encuentro")?,
+            target_specialty: self
+                .target_specialty
+                .as_deref()
+                .map(|s| require_nonblank_str(s, 160, "La especialidad destino"))
+                .transpose()?,
+            target_professional_name: match &self.target_professional_name {
+                None => None,
+                Some(inner) => Some(nonblank_optional(inner, 200, "El profesional destino")?),
+            },
+            priority: self.priority,
+            referral_reason: self
+                .referral_reason
+                .as_deref()
+                .map(|s| require_nonblank_str(s, 1000, "El motivo de referencia"))
+                .transpose()?,
+            clinical_summary: match &self.clinical_summary {
+                None => None,
+                Some(inner) => Some(nonblank_optional(inner, 4000, "El resumen clínico")?),
+            },
+            studies_summary: match &self.studies_summary {
+                None => None,
+                Some(inner) => Some(nonblank_optional(inner, 2000, "El resumen de estudios")?),
+            },
         })
     }
 }

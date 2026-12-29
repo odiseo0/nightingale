@@ -821,3 +821,201 @@ pub fn clinical_invalidate_pediatric_adolescent_assessment(
         )
     })
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EncounterDiagnosisListRequest {
+    pub patient_id: String,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    #[serde(default)]
+    pub include_invalidated: bool,
+}
+
+#[tauri::command]
+pub fn clinical_list_encounter_diagnoses(
+    connection: State<Mutex<Connection>>,
+    request: EncounterDiagnosisListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_encounter_diagnoses(
+            &request.patient_id,
+            request.encounter_id.as_deref(),
+            request.include_invalidated,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_encounter_diagnosis(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    with(&connection, |records| {
+        let entity_id = request
+            .entity_id
+            .as_deref()
+            .ok_or_else(ClinicalError::validation)?;
+        let view = records.encounter_diagnosis_view(entity_id)?;
+        if view.visible().and_then(|s| s["patientId"].as_str()) != Some(request.patient_id.as_str())
+        {
+            return Err(ClinicalError::new(
+                "NOT_FOUND",
+                "el diagnóstico de consulta no está disponible",
+            ));
+        }
+        Ok(view)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_add_encounter_diagnosis(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let input = parse(request.input)?;
+    with(&connection, |records| {
+        records.add_encounter_diagnosis(input, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_encounter_diagnosis(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_encounter_diagnosis(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_encounter_diagnosis(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_encounter_diagnosis(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn clinical_list_general_physical_exams(
+    connection: State<Mutex<Connection>>,
+    request: PediatricListRequest,
+) -> std::result::Result<Vec<EntityView>, ClinicalError> {
+    with(&connection, |records| {
+        records.list_general_physical_exams(&request.patient_id, request.include_invalidated)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_get_general_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: EntityRequest,
+) -> std::result::Result<EntityView, ClinicalError> {
+    with(&connection, |records| {
+        let entity_id = request
+            .entity_id
+            .as_deref()
+            .ok_or_else(ClinicalError::validation)?;
+        let view = records.general_physical_exam_view(entity_id)?;
+        if view.visible().and_then(|s| s["patientId"].as_str()) != Some(request.patient_id.as_str())
+        {
+            return Err(ClinicalError::new(
+                "NOT_FOUND",
+                "el examen físico general no está disponible",
+            ));
+        }
+        Ok(view)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_capture_general_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let input = parse(request.input)?;
+    with(&connection, |records| {
+        records.capture_general_physical_exam(input, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_update_general_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: EditRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.update_general_physical_exam(
+            &request.entity_id,
+            request.base.base()?,
+            request.patch,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Icd10SearchRequest {
+    pub query: String,
+    #[serde(default = "default_icd10_limit")]
+    pub limit: usize,
+}
+
+fn default_icd10_limit() -> usize {
+    15
+}
+
+#[tauri::command]
+pub fn clinical_search_icd10_codes(
+    connection: State<Mutex<Connection>>,
+    request: Icd10SearchRequest,
+) -> std::result::Result<super::super::icd10::Icd10SearchResult, ClinicalError> {
+    use crate::components::identity::domain::{AccessStatus, ClinicalLevel};
+    with(&connection, |records| {
+        let can_conditions = records.authorize(Section::Conditions, ClinicalLevel::Read).is_ok();
+        let can_encounters = records.authorize(Section::Encounters, ClinicalLevel::Read).is_ok();
+        if records.access.status != AccessStatus::Active || (!can_conditions && !can_encounters) {
+            return Err(ClinicalError::new(
+                "PERMISSION_DENIED",
+                "no tiene permiso para consultar el catálogo CIE-10",
+            ));
+        }
+        Ok(super::super::icd10::search_icd10(
+            &request.query,
+            request.limit,
+        ))
+    })
+}
+
+#[tauri::command]
+pub fn clinical_invalidate_general_physical_exam(
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    with(&connection, |records| {
+        records.invalidate_general_physical_exam(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}

@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import {
   ArrowRight,
   ArrowsLeftRight,
+  ArrowSquareOut,
+  Bed,
   BookOpenText,
+  Certificate,
   CheckCircle,
   ClockCounterClockwise,
   FileText,
@@ -41,6 +44,9 @@ import {
   VoidDocumentModal,
 } from "./ClinicalDocumentLifecycleModals";
 import ClinicalDocumentPreview from "./ClinicalDocumentPreview";
+import ClinicalGeneralDocumentEditorModal, {
+  type GeneralDocumentKind,
+} from "./ClinicalGeneralDocumentEditorModal";
 import ClinicalInformedConsentEditorModal from "./ClinicalInformedConsentEditorModal";
 import ClinicalParentGuidanceEditorModal from "./ClinicalParentGuidanceEditorModal";
 import ClinicalPrescriptionEditorModal from "./ClinicalPrescriptionEditorModal";
@@ -156,6 +162,12 @@ export default function ClinicalDocumentsSection({
     mode: "create" | "edit";
     prefillFrom: ClinicalDocumentState | null;
   }>({ open: false, mode: "create", prefillFrom: null });
+  const [generalEditor, setGeneralEditor] = useState<{
+    open: boolean;
+    kind: GeneralDocumentKind;
+    mode: "create" | "edit";
+    prefillFrom: ClinicalDocumentState | null;
+  }>({ open: false, kind: "medical_leave", mode: "create", prefillFrom: null });
 
   const [emitOpen, setEmitOpen] = useState(false);
   const [supersedeOpen, setSupersedeOpen] = useState(false);
@@ -181,6 +193,7 @@ export default function ClinicalDocumentsSection({
     setConsentEditor({ open: false, mode: "create", prefillFrom: null });
     setGuidanceEditor({ open: false, mode: "create", prefillFrom: null });
     setVacEditor({ open: false, mode: "create", prefillFrom: null });
+    setGeneralEditor({ open: false, kind: "medical_leave", mode: "create", prefillFrom: null });
     setEmitOpen(false);
     setSupersedeOpen(false);
     setVoidOpen(false);
@@ -200,6 +213,12 @@ export default function ClinicalDocumentsSection({
       setGuidanceEditor({ open: true, mode: "create", prefillFrom: null });
     } else if (initialCreateType === "vaccination_certificate" && pediatricsModuleActive) {
       setVacEditor({ open: true, mode: "create", prefillFrom: null });
+    } else if (
+      initialCreateType === "medical_leave" ||
+      initialCreateType === "medical_certificate" ||
+      initialCreateType === "specialist_referral"
+    ) {
+      setGeneralEditor({ open: true, kind: initialCreateType, mode: "create", prefillFrom: null });
     }
   }, [canDraft, initialCreateType, pediatricsModuleActive]);
 
@@ -212,6 +231,7 @@ export default function ClinicalDocumentsSection({
     setConsentEditor({ open: false, mode: "create", prefillFrom: null });
     setGuidanceEditor({ open: false, mode: "create", prefillFrom: null });
     setVacEditor({ open: false, mode: "create", prefillFrom: null });
+    setGeneralEditor({ open: false, kind: "medical_leave", mode: "create", prefillFrom: null });
     onClearCreateIntent?.();
     await onChanged();
     onSelectId(saved.documentId);
@@ -245,6 +265,12 @@ export default function ClinicalDocumentsSection({
       setGuidanceEditor({ open: true, mode: "create", prefillFrom: original });
     } else if (original.documentType === "vaccination_certificate") {
       setVacEditor({ open: true, mode: "create", prefillFrom: original });
+    } else if (
+      original.documentType === "medical_leave" ||
+      original.documentType === "medical_certificate" ||
+      original.documentType === "specialist_referral"
+    ) {
+      setGeneralEditor({ open: true, kind: original.documentType, mode: "create", prefillFrom: original });
     }
   }
 
@@ -259,7 +285,7 @@ export default function ClinicalDocumentsSection({
             Documentos clínicos
           </h2>
           <p className="small muted">
-            Récipes médicos y órdenes de diagnóstico imprimibles.
+            Récipes, órdenes, reposos, constancias, referencias y consentimientos imprimibles.
           </p>
         </div>
 
@@ -284,6 +310,36 @@ export default function ClinicalDocumentsSection({
             >
               <FileText size={14} aria-hidden="true" />
               Nueva orden
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() =>
+                setGeneralEditor({ open: true, kind: "medical_leave", mode: "create", prefillFrom: null })
+              }
+            >
+              <Bed size={14} aria-hidden="true" />
+              Reposo
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() =>
+                setGeneralEditor({ open: true, kind: "medical_certificate", mode: "create", prefillFrom: null })
+              }
+            >
+              <Certificate size={14} aria-hidden="true" />
+              Constancia
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() =>
+                setGeneralEditor({ open: true, kind: "specialist_referral", mode: "create", prefillFrom: null })
+              }
+            >
+              <ArrowSquareOut size={14} aria-hidden="true" />
+              Referencia
             </button>
             <button
               type="button"
@@ -365,6 +421,9 @@ export default function ClinicalDocumentsSection({
               ["all", "Todos"],
               ["prescription", "Récipes"],
               ["diagnostic_order", "Órdenes"],
+              ["medical_leave", "Reposos"],
+              ["medical_certificate", "Constancias"],
+              ["specialist_referral", "Referencias"],
               ...(pediatricsModuleActive || rows.some((r) => r.visible.documentType === "parent_guidance")
                 ? ([["parent_guidance", "Guías padres"]] as const)
                 : []),
@@ -447,6 +506,36 @@ export default function ClinicalDocumentsSection({
               >
                 <FileText size={14} aria-hidden="true" />
                 Nueva orden
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() =>
+                  setGeneralEditor({ open: true, kind: "medical_leave", mode: "create", prefillFrom: null })
+                }
+              >
+                <Bed size={14} aria-hidden="true" />
+                Reposo
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() =>
+                  setGeneralEditor({ open: true, kind: "medical_certificate", mode: "create", prefillFrom: null })
+                }
+              >
+                <Certificate size={14} aria-hidden="true" />
+                Constancia
+              </button>
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() =>
+                  setGeneralEditor({ open: true, kind: "specialist_referral", mode: "create", prefillFrom: null })
+                }
+              >
+                <ArrowSquareOut size={14} aria-hidden="true" />
+                Referencia
               </button>
               <button
                 type="button"
@@ -597,6 +686,17 @@ export default function ClinicalDocumentsSection({
                         setGuidanceEditor({ open: true, mode: "edit", prefillFrom: null });
                       } else if (selectedView.visible.documentType === "vaccination_certificate") {
                         setVacEditor({ open: true, mode: "edit", prefillFrom: null });
+                      } else if (
+                        selectedView.visible.documentType === "medical_leave" ||
+                        selectedView.visible.documentType === "medical_certificate" ||
+                        selectedView.visible.documentType === "specialist_referral"
+                      ) {
+                        setGeneralEditor({
+                          open: true,
+                          kind: selectedView.visible.documentType,
+                          mode: "edit",
+                          prefillFrom: null,
+                        });
                       } else {
                         setOrderEditor({ open: true, mode: "edit", prefillFrom: null });
                       }
@@ -762,6 +862,29 @@ export default function ClinicalDocumentsSection({
         onClose={() => {
           setVacEditor({ open: false, mode: "create", prefillFrom: null });
           if (initialCreateType === "vaccination_certificate") onClearCreateIntent?.();
+        }}
+        onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
+      />
+
+      <ClinicalGeneralDocumentEditorModal
+        open={generalEditor.open}
+        kind={generalEditor.kind}
+        patientId={patientId}
+        zone={zone}
+        mode={generalEditor.mode}
+        editingView={generalEditor.mode === "edit" ? selectedView : null}
+        prefillFrom={generalEditor.prefillFrom}
+        initialAppointmentId={initialAppointmentId}
+        encounters={encounters}
+        onClose={() => {
+          setGeneralEditor({ open: false, kind: "medical_leave", mode: "create", prefillFrom: null });
+          if (
+            initialCreateType === "medical_leave" ||
+            initialCreateType === "medical_certificate" ||
+            initialCreateType === "specialist_referral"
+          ) {
+            onClearCreateIntent?.();
+          }
         }}
         onSaved={(saved, msg) => void handleDraftSaved(saved, msg)}
       />

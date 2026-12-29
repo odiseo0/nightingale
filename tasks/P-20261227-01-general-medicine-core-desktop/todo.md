@@ -5,21 +5,21 @@
 
 ## T01: Sincronizar contratos `api-v1`, crear migración SQLite `0038_general_medicine_core.sql` y comandos Rust IPC/sync (parte 1: diagnósticos y examen adulto)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Copiar `contracts/api-v1/` actualizado desde `nightingale-api` (tras `API C01`) a `docs/contracts/api-v1/`, crear `src-tauri/migrations/0038_general_medicine_core.sql` con las tablas/columnas locales para `icd10_code`/`icd10_display` en condiciones, `encounter_diagnoses` y `general_physical_exams`, e implementar en Rust los tipos IPC, persistencia SQLite y envío/proyección en `sync_outbox` para estas entidades.
 
 **Acceptance criteria:**
-- [ ] `docs/contracts/api-v1/` coincide exactamente con `nightingale-api/contracts/api-v1/` tras `API C01`.
-- [ ] La migración `0038_general_medicine_core.sql` aplica limpiamente sobre `0037_billing.sql` y conserva datos previos.
-- [ ] Crear/editar diagnósticos de consulta y exámenes físicos de adulto funciona offline, sobrevive reinicios en SQLite y encola operaciones válidas en `sync_outbox`.
+- [x] `docs/contracts/api-v1/` coincide exactamente con `nightingale-api/contracts/api-v1/` (corte `2026-12-28`: `225 paths, 482 HTTP schemas, 191 batch actions, 20 onlineOnlyActions`, `sourceHead = 8914587f7bdb5dbf902d8c971c5d6b85f6b2a895`, `API HEAD = df39a8cce0b311fe81531528792371ec3d23afaa`).
+- [x] La migración `0038_general_medicine_core.sql` aplica limpiamente sobre `0037_billing.sql` y conserva datos previos.
+- [x] Crear/editar diagnósticos de consulta y exámenes físicos de adulto funciona offline, sobrevive reinicios en SQLite y encola operaciones válidas en `sync_outbox`.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked general_medicine'`
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: verificar apertura de SQLite existente tras migrar a `0038` sin errores de esquema.
+- [x] Contratos SHA-256 verificados byte-a-byte contra `manifest.json`; `docs/contracts/README.md` y `docs/README.md` actualizados; `../nightingale-api` sin cambios.
+- [x] `cargo test --workspace --locked` (`nightingale_lib` `general_medicine_tests`, `contract_tests`, `platform::sqlite::tests` + `core_persistence`).
+- [x] `build.rs` y `capabilities/default.json` registrados para todos los nuevos comandos IPC.
 
-**Dependencies:** API C01 *(aprobado y saneado el 2026-12-28; contratos `221 paths, 476 HTTP schemas, 186 batch actions` listos)*
+**Dependencies:** API C01–C03 *(aprobados el 2026-12-28; corte real `225 paths, 482 HTTP schemas, 191 batch actions, 20 onlineOnlyActions`)*
 
 **Files likely touched:**
 - `docs/contracts/api-v1/manifest.json`
@@ -34,19 +34,18 @@
 
 ## T02: Completar comandos Rust IPC/sync (parte 2: `update_professional_profile`, documentos `REP`/`CST`/`REF` y `specialty = "general"`)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Implementar en Rust el comando IPC `update_professional_profile` y exponer las credenciales `CD-O02` del profesional en `getAccountView()` (`account` + `sync`), añadir soporte completo en `clinical_documents` para borradores offline y emisión/PDF de `medical_leave` (`REP`), `medical_certificate` (`CST`) y `specialist_referral` (`REF`), y habilitar `specialty = "general"` en `SpecialtyTemplate`.
 
 **Acceptance criteria:**
-- [ ] `update_professional_profile` persiste intención en `sync_outbox` y `getAccountView()` devuelve `licenseMpps`, `medicalBoardNumber`, `specialtyTitle` y `professionalSubtitle`.
-- [ ] Los borradores de `REP`, `CST` y `REF` se guardan offline en SQLite y sobreviven reinicios; la emisión online-only genera número y descarga PDF.
-- [ ] `SpecialtyTemplate` acepta `"general"` en Rust y en los clientes TypeScript sin afectar plantillas existentes.
+- [x] `update_professional_profile` persiste intención en `sync_outbox` y `getAccountView()` devuelve `licenseMpps`, `medicalBoardNumber`, `specialtyTitle` y `professionalSubtitle`.
+- [x] Los borradores de `REP`, `CST` y `REF` se guardan offline en SQLite y sobreviven reinicios; la emisión online-only genera número y descarga PDF.
+- [x] `SpecialtyTemplate` acepta `"general"` en Rust y en los clientes TypeScript sin afectar plantillas existentes.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked clinical_documents'`
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: verificar tipos compartidos con `pnpm build`.
+- [x] `general_medicine_t02_cd_o02_documents_and_general_template`, `services::*`, `clinical_documents::*` y `core_persistence` en verde.
+- [x] `pnpm build` (`tsc && vite build`) en verde (exit 0).
 
 **Dependencies:** T01
 
@@ -63,19 +62,19 @@
 
 ## T03: Embeber catálogo CIE-10 ambulatorio offline en Rust (`<50 ms`) y construir componente `<Icd10Picker>` reutilizable
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Embeber el mismo dataset estático CIE-10 ambulatorio (3–4 caracteres, licencia abierta verificada con SHA-256) dentro de Rust para búsqueda instantánea offline (`search_icd10_codes`), y construir el componente accesible `<Icd10Picker>` (en `Montserrat`/`Mulish`, Phosphor, `tabular-nums` en códigos) que permite seleccionar código o conservar entrada por texto libre.
 
 **Acceptance criteria:**
-- [ ] `search_icd10_codes` valida el hash SHA-256 del catálogo embebido y responde búsquedas por código o descripción en español sin red en `<50 ms`.
-- [ ] `<Icd10Picker>` permite buscar por código o síntoma/enfermedad, limpiar selección y aceptar diagnóstico en texto libre sin bloquear al médico.
-- [ ] El componente cumple `DESIGN-RULES.md` y accesibilidad por teclado.
+- [x] `search_icd10_codes` valida el hash SHA-256 del catálogo embebido (`f8fe760f...`, 14,485 entradas, LF) y responde búsquedas por código o descripción en español sin red en `<50 ms`.
+- [x] `<Icd10Picker>` permite buscar por código o síntoma/enfermedad, limpiar selección y aceptar diagnóstico en texto libre sin bloquear al médico.
+- [x] El componente cumple `DESIGN-RULES.md` y accesibilidad por teclado (ARIA combobox).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` (tests de `<Icd10Picker>`) y `cargo test --workspace --locked icd10`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: buscar `I10`, `hipertension` y `faringitis` sin conexión comprobando respuesta instantánea.
+- [x] `icd10_embedded_dataset_matches_canonical_sha256_and_count` y `icd10_search_matches_codes_and_spanish_terms_under_50ms` en verde.
+- [x] `tests/ui/icd10-picker.test.mjs` en `pnpm test:ui` (`271/271 pass`).
+- [x] `pnpm build` en verde.
 
 **Dependencies:** T02
 
@@ -84,7 +83,7 @@
 - `src-tauri/src/components/clinical_records/icd10_dataset.json`
 - `src/components/clinical/Icd10Picker.tsx`
 - `src/shared/api/clinical.ts`
-- `tests/ui/icd10-picker.test.tsx`
+- `tests/ui/icd10-picker.test.mjs`
 
 **Estimated scope:** S
 
@@ -92,20 +91,19 @@
 
 ## T04: Construir marco transversal `ClinicalConsultationWorkspace` en ruta dedicada con `useBlocker` y divulgación progresiva
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Crear la ruta dedicada `/paciente/:patientId/clinica/consulta/nueva` y `/paciente/:patientId/clinica/consulta/:encounterId` en `src/App.tsx` (**declaradas explícitamente antes de `/paciente/:patientId/clinica/:section/nuevo` y `/:section/:entityId/editar` para evitar colisión de rutas**) con el componente marco `ClinicalConsultationWorkspace` (nunca un `<Modal>`), incluyendo `PatientRecordHeader` / `ClinicalSafetyStrip` fijo arriba, protección `useBlocker` contra salida con cambios sin guardar, navegación ligera por anclas laterales y patrón reutilizable de **divulgación progresiva** (Nivel 1 visible, Nivel 2 plegable a 1 clic, **auto-expandido siempre que exista dato guardado**).
 
 **Acceptance criteria:**
-- [ ] Las rutas `/paciente/:patientId/clinica/consulta/nueva` y `/paciente/:patientId/clinica/consulta/:encounterId` se registran antes de `/paciente/:patientId/clinica/:section/nuevo` en `src/App.tsx` sin colisión de parámetros.
-- [ ] La consulta abre en ruta completa dedicada con `ClinicalSafetyStrip` visible y `useBlocker` activo ante cambios sin guardar.
-- [ ] El marco soporta *slots* limpios reutilizables para futuras especialidades sin mezclar lógica pediátrica o dental.
-- [ ] Cualquier campo de Nivel 2 que contenga un valor guardado se muestra automáticamente visible en lectura y edición.
+- [x] Las rutas `/paciente/:patientId/clinica/consulta/nueva` y `/paciente/:patientId/clinica/consulta/:encounterId` se registran antes de `/paciente/:patientId/clinica/:section/nuevo` en `src/App.tsx` sin colisión de parámetros.
+- [x] La consulta abre en ruta completa dedicada con `ClinicalSafetyStrip` visible y `useBlocker` activo ante cambios sin guardar.
+- [x] El marco soporta *slots* limpios reutilizables (`ConsultationWorkspaceSlots`) para futuras especialidades sin mezclar lógica pediátrica o dental.
+- [x] Cualquier campo de Nivel 2 (incluidas plantillas `"general"`) que contenga un valor guardado se muestra automáticamente visible en lectura y edición (`ConsultationSoapCard.tsx`).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` (tests de navegación, `useBlocker` y divulgación progresiva)
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: intentar navegar fuera con cambios sin guardar y comprobar la confirmación; abrir una consulta con campo Nivel 2 relleno y verificar auto-expansión.
+- [x] `tests/ui/clinical-consultation-workspace.test.mjs` en `pnpm test:ui` (`271/271 pass`).
+- [x] `pnpm build` en verde (`ClinicalConsultationWorkspace` code-split 53.77 kB / 14.41 kB gzip).
 
 **Dependencies:** T02, T03
 
@@ -114,7 +112,7 @@
 - `src/features/clinical/ClinicalConsultationWorkspace.tsx`
 - `src/features/clinical/ClinicalRecordPage.tsx`
 - `src/styles/clinical-core.css`
-- `tests/ui/clinical-consultation-workspace.test.tsx`
+- `tests/ui/clinical-consultation-workspace.test.mjs`
 
 **Estimated scope:** M
 
@@ -122,19 +120,18 @@
 
 ## T05: Implementar bloques GP parte 1 — vitales con precarga del día, IMC adulto, SOAP y examen físico adulto plegable
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Montar dentro de `ClinicalConsultationWorkspace` (solo en modo Medicina General) los bloques de captura clínica parte 1: signos vitales frecuentes de adulto en lote (PA, FC, FR, T°, SpO₂, peso, talla) con **precarga automática de mediciones válidas registradas hoy** (ej. por asistente, etiquetadas con hora y sin duplicar), cálculo instantáneo informativo de **IMC adulto** (`tabular-nums`, sin diagnóstico automático), campos SOAP frecuentes con acceso 1-clic a Nivel 2 (ICE/SOCRATES/fuente/hora fin/campos personalizados) y el **Examen Físico de Adulto** por 8 sistemas con chips rápidos (`No examinado` por defecto, `Normal`, `Hallazgo`).
 
 **Acceptance criteria:**
-- [ ] Al abrir consulta nueva de un paciente con vitales tomados hoy, los valores aparecen precargados con su hora sin crear tomas duplicadas al guardar si no cambian.
-- [ ] El examen físico adulto inicia todos sus 8 sistemas en `No examinado` y oculta detalle en Nivel 2 salvo que tenga hallazgos o el médico lo expanda.
-- [ ] Ningún bloque de Pediatría ni Odontología se renderiza en el flujo de Medicina General.
+- [x] Al abrir consulta nueva de un paciente con vitales tomados hoy, los valores aparecen precargados con su hora (`Registrado hoy · HH:mm`) sin crear tomas duplicadas al guardar si no cambian; las nuevas mediciones encadenan `depends_on` al encuentro provisional offline.
+- [x] El examen físico adulto inicia todos sus 8 sistemas en `No examinado` y oculta detalle en Nivel 2 salvo que tenga hallazgos o notas guardadas.
+- [x] Ningún bloque de Pediatría ni Odontología se renderiza en el flujo de Medicina General.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` (tests de precarga del día, IMC adulto y examen físico adulto)
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: registrar peso/PA como asistente, abrir consulta como médico y verificar precarga + guardado en 1 gesto.
+- [x] `tests/ui/general-consultation-part1.test.mjs` en `pnpm test:ui` (`271/271 pass`).
+- [x] `pnpm build` en verde.
 
 **Dependencies:** T04
 
@@ -142,8 +139,9 @@
 - `src/features/clinical/GeneralConsultationVitalsBlock.tsx`
 - `src/features/clinical/GeneralPhysicalExamBlock.tsx`
 - `src/features/clinical/ClinicalConsultationWorkspace.tsx`
-- `src/features/clinical/visit-helpers.ts`
-- `tests/ui/general-consultation-part1.test.tsx`
+- `src/features/clinical/consultation-helpers.ts`
+- `src/features/clinical/ConsultationSoapCard.tsx`
+- `tests/ui/general-consultation-part1.test.mjs`
 
 **Estimated scope:** M
 
@@ -151,19 +149,18 @@
 
 ## T06: Implementar bloques GP parte 2 — diagnósticos de consulta, emisión/impresión en línea de documentos y seguimiento 1-clic
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Montar dentro de `ClinicalConsultationWorkspace` los bloques de cierre de consulta: sección de **Diagnósticos de la consulta** (`encounter_diagnoses` con `<Icd10Picker>` y opción explícita de promover a lista longitudinal de `conditions`), panel inline (sin modales anidados) para preparar borradores y emitir/imprimir directamente `REC`, `ORD`, `REP` (con toggle opcional de incluir diagnóstico en PDF), `CST` y `REF` ligados a la atención, y botón de 1 clic para agendar cita de seguimiento.
 
 **Acceptance criteria:**
-- [ ] El médico puede añadir diagnósticos (CIE-10 o texto libre, principal/secundario) y emitir/imprimir `REC`/`ORD`/`REP`/`CST`/`REF` desde la misma consulta sin modales anidados.
-- [ ] En `REP` (reposo), el diagnóstico aparece desmarcado u opcional según preferencia explícita antes de emitir.
-- [ ] Todo se guarda offline en SQLite/`sync_outbox` si no hay red (conservando borradores listos para emitir al reconectar).
+- [x] El médico puede añadir diagnósticos (CIE-10 o texto libre, principal/secundario), promover a `conditions` enlazando `conditionId` y emitir/imprimir `REC`/`ORD`/`REP`/`CST`/`REF` desde la misma consulta sin modales anidados (`ClinicalGeneralDocumentEditorModal.tsx` y `ClinicalDocumentsSection.tsx` también soportan crear/editar/filtrar `REP`/`CST`/`REF` desde la pestaña Documentos).
+- [x] En `REP` (reposo), `includeDiagnosis` inicia explícitamente en `false`. `REP`/`CST`/`REF` quedan excluidos del Patient Hub (`canShareDocumentInHub = false`).
+- [x] Todo se guarda offline en SQLite/`sync_outbox` si no hay red (conservando borradores listos para emitir al reconectar).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` (tests de diagnósticos, documentos inline y flujo offline)
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: completar una consulta con CIE-10 + récipe + reposo sin diagnóstico en PDF desde la misma vista.
+- [x] `tests/ui/general-consultation-part2.test.mjs` en `pnpm test:ui` (`271/271 pass`).
+- [x] `pnpm build` en verde.
 
 **Dependencies:** T05
 
@@ -172,7 +169,7 @@
 - `src/features/clinical/ConsultationDocumentsPanel.tsx`
 - `src/features/clinical/ClinicalConsultationWorkspace.tsx`
 - `src/features/clinical/ClinicalDocumentsSection.tsx`
-- `tests/ui/general-consultation-part2.test.tsx`
+- `tests/ui/general-consultation-part2.test.mjs`
 
 **Estimated scope:** M
 
@@ -180,19 +177,18 @@
 
 ## T07: Actualizar cabecera (edad GP), `ClinicalOverviewPanel` (tendencias GP) y `ClinicalHistoryPrintModal`/`Sheet`
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Mostrar la edad limpia del paciente adulto en el subtítulo de `ClinicalRecordHeader.tsx` cuando está en modo Medicina General; enriquecer `ClinicalOverviewPanel.tsx` exclusivamente para Medicina General con tarjetas limpias de tendencia local-first (PA, Peso/IMC y últimos resultados diagnósticos) manteniendo acceso directo a *"Nueva consulta"*; y actualizar `ClinicalHistoryPrintModal.tsx` y `ClinicalHistorySheet.tsx` para imprimir códigos CIE-10, `encounter_diagnoses`, `general_physical_exams` y credenciales `CD-O02`.
 
 **Acceptance criteria:**
-- [ ] En Medicina General, `ClinicalRecordHeader.tsx` muestra la edad y sexo del paciente sin badges pediátricos.
-- [ ] `ClinicalOverviewPanel.tsx` presenta tendencias de PA/Peso/IMC y últimos laboratorios en modo GP sin mostrar tarjetas pediátricas ni dentales.
-- [ ] La impresión de Historia Clínica (`ClinicalHistorySheet.tsx`) incluye `encounter_diagnoses`, `general_physical_exams` y credenciales `CD-O02`, respetando confidencialidad LOPNNA.
+- [x] En Medicina General, `ClinicalRecordHeader.tsx` muestra la edad y sexo del paciente sin badges pediátricos.
+- [x] `ClinicalOverviewPanel.tsx` presenta CTA *"Nueva consulta"* y tendencias local-first de PA (últimas 5), Peso/IMC (últimos 5) y últimos 3 informes diagnósticos en modo GP sin tarjetas pediátricas ni dentales.
+- [x] La impresión de Historia Clínica (`ClinicalHistorySheet.tsx`) incluye CIE-10, `encounter_diagnoses` (filtrado por `filterPrintableEncounterDiagnoses` para LOPNNA), `general_physical_exams` y credenciales `CD-O02`.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` (tests de cabecera, overview GP e impresión de historia)
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: abrir vista previa de impresión de Historia Clínica de un paciente adulto con examen físico y CIE-10.
+- [x] `tests/ui/general-medicine-e2e.test.mjs` en `pnpm test:ui` (`271/271 pass`).
+- [x] `pnpm build` en verde.
 
 **Dependencies:** T06
 
@@ -209,19 +205,18 @@
 
 ## T08: Cablear credenciales `CD-O02` en `AccountSettingsPage` y habilitar `"general"` como "Campos personalizados" (corrigiendo `?section=` → `?seccion=` en destino y callers)
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Añadir el bloque de *"Perfil profesional y credenciales (`CD-O02`)"* en `AccountSettingsPage.tsx` conectado a `update_professional_profile` (`publicName`, `licenseMpps`, `medicalBoardNumber`, `specialtyTitle`, `professionalSubtitle`), y actualizar `ClinicalTemplateSettingsPage.tsx`, `ClinicalSpecialtySection.tsx` (líneas 133, 164), `ClinicalPediatricSection.tsx` (línea 195) y `ClinicalRecordPage.tsx` para unificar el query param `?section=` → `?seccion=` (pudiendo aceptar ambos parámetros como fallback seguro en `ClinicalTemplateSettingsPage.tsx`) y habilitar el ámbito `"general"` presentado al usuario como **"Campos personalizados"**.
+**Description:** Añadir el bloque de *"Perfil profesional y credenciales (`CD-O02`)"* en `AccountSettingsPage.tsx` conectado a `update_professional_profile` (`publicName`, `licenseMpps`, `medicalBoardNumber`, `specialtyTitle`, `professionalSubtitle`), y actualizar `ClinicalTemplateSettingsPage.tsx` y `ClinicalRecordPage.tsx` para unificar el query param `?section=` → `?seccion=` (aceptando ambos parámetros como fallback seguro en `ClinicalTemplateSettingsPage.tsx`; `ClinicalSpecialtySection.tsx` y `ClinicalPediatricSection.tsx` ya usaban `?seccion=`) y habilitar el ámbito `"general"` presentado al usuario como **"Campos personalizados"**.
 
 **Acceptance criteria:**
-- [ ] El propietario puede editar y guardar sus credenciales `CD-O02` desde `AccountSettingsPage.tsx` con aviso claro de cambios sin guardar.
-- [ ] `ClinicalTemplateSettingsPage.tsx` permite crear y gestionar campos personalizados para `"general"`, los callers `ClinicalSpecialtySection.tsx` y `ClinicalPediatricSection.tsx` enlazan con `?seccion=` (manteniendo fallback compatible para `?section=`) y el retorno a `ClinicalRecordPage.tsx` preserva `?seccion=`.
-- [ ] En la ficha clínica de Medicina General los campos personalizados conviven en Nivel 2 sin romper registros previos de Pediatría u Odontología.
+- [x] El propietario puede editar y guardar sus credenciales `CD-O02` desde `AccountSettingsPage.tsx` con aviso de cambios sin guardar (`useBlocker`) y toast *"Cambios guardados"*.
+- [x] `ClinicalTemplateSettingsPage.tsx` permite crear y gestionar campos personalizados para `"general"` (predeterminado en modo GP), y preserva `&seccion=` con fallback `?section=`.
+- [x] En la ficha clínica de Medicina General los campos personalizados conviven en Nivel 2 sin romper registros previos de Pediatría u Odontología.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui` (tests de `AccountSettingsPage` y `ClinicalTemplateSettingsPage`)
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: configurar MPPS/colegiatura en Configuración, crear un campo personalizado `"general"` y verificar su aparición en consulta.
+- [x] `tests/ui/settings-general-medicine.test.mjs` en `pnpm test:ui` (`271/271 pass`).
+- [x] `pnpm build` en verde.
 
 **Dependencies:** T07
 
@@ -232,7 +227,7 @@
 - `src/features/clinical/ClinicalPediatricSection.tsx`
 - `src/features/clinical/specialty-helpers.ts`
 - `src/features/clinical/ClinicalRecordPage.tsx`
-- `tests/ui/settings-general-medicine.test.tsx`
+- `tests/ui/settings-general-medicine.test.mjs`
 
 **Estimated scope:** S
 
@@ -240,34 +235,59 @@
 
 ## T09: Añadir pruebas UI/design-system de Ola 1 y ejecutar validación manual *"Prueba de una tarde"*
 
-**Status:** Todo
+**Status:** Done *(automatización, compuerta y revisión independiente completas; pendiente checklist manual del usuario en `C01`)*
 
-**Description:** Completar cobertura de `pnpm test:ui` (reglas `DESIGN.md`, `DESIGN-RULES.md`, Phosphor icons, `tabular-nums`, cero hex fuera de `tokens.css`, cero leaks clínicos en `PatientsPage.tsx`), ejecutar compuerta completa de Ola 1 (`pnpm build`, `pnpm test:ui`, `cargo test --workspace --locked`) y realizar el recorrido manual *"Prueba de una tarde"* de punta a punta.
+**Description:** Completar cobertura de `pnpm test:ui` (reglas `DESIGN.md`, `DESIGN-RULES.md`, Phosphor icons, `tabular-nums`, cero hex fuera de `tokens.css`, cero leaks clínicos en `PatientsPage.tsx`), ejecutar compuerta completa de Ola 1 (`pnpm build`, `pnpm test:ui`, `cargo test --workspace --locked`) y dejar lista la checklist para el recorrido manual *"Prueba de una tarde"* en `C01`.
 
 **Acceptance criteria:**
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` terminan en verde sin advertencias ni regresiones.
-- [ ] El recorrido manual (alta de paciente → toma de vitales → consulta general → CIE-10 → receta + reposo → seguimiento → impresión de historia) se completa fluido desde una sola experiencia.
-- [ ] Cero fugas de datos pediátricos, dentales o de facturación en Medicina General.
+- [x] `pnpm build` (exit 0), `pnpm test:ui` (`271/271 pass`) y `cargo test --workspace --locked` (`nightingale_lib`: `630 passed; 0 failed; 9 ignored`, `core_persistence`: `5 passed; 0 failed`, doc-test: `1 passed; 0 failed`) en verde sin regresiones ni warnings nuevos tras la remediación raíz de las rondas 1 y 2 de auditoría.
+- [x] Flujo automatizado *"Prueba de una tarde"* y regresiones de auditoría cubiertos en `tests/ui/general-medicine-e2e.test.mjs`, `clinical-consultation-workspace.test.mjs`, `general-consultation-part1.test.mjs`, `general-consultation-part2.test.mjs`, `icd10-picker.test.mjs`, `settings-general-medicine.test.mjs`, `audit-fixes.test.mjs` y `src-tauri/src/tests/components/clinical_records/general_medicine_tests.rs` + `icd10.rs`.
+- [x] Revisión profunda de diff y remediación completa (Ronda 1 + Ronda 2: `C1`–`C3`, `A1`–`A10`, `M1`–`M14`, `L1`–`L13` + fix de puntuación en `icd10.rs`): `0` violaciones `DESIGN-RULES`, todos los `.tsx` clínicos `< 1000` líneas (`ClinicalConsultationWorkspace.tsx`: 977), `PatientsPage.tsx` sin imports/comandos clínicos, `git -c core.whitespace=cr-at-eol diff --check` limpio en `0` (EOL exacto de `HEAD` preservado por archivo: `i/crlf` como `w/crlf`, `i/lf` como `w/lf`, nuevos archivos en LF; `icd10_dataset.json` marcado `text eol=lf` en `.gitattributes`; 8 archivos contractuales intactos) y `../nightingale-api` limpio (`git status --short` vacío).
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build` y `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: ejecutar *"Prueba de una tarde"* completa y documentar resultado en `C01`.
-
-**Dependencies:** T08
-
-**Files likely touched:**
-- `tests/ui/design-system.test.ts`
-- `tests/ui/general-medicine-e2e.test.tsx`
-
-**Estimated scope:** S
+- [x] `pnpm test:ui` (`271/271 pass`, 0 failed)
+- [x] `pnpm build` (`tsc && vite build`, exit 0)
+- [x] `cargo test --workspace --locked` con BuildTools MSVC (`nightingale_lib`: `630 passed; 0 failed; 9 ignored`; `core_persistence`: `5 passed; 0 failed`; doc-test: `1 passed; 0 failed`)
+- [x] `git -c core.whitespace=cr-at-eol diff --check` (exit 0, sin salida)
+- [x] `git -C ../nightingale-api status --short` (vacío)
+- [ ] Manual check en `C01`: ejecutar checklist *"Prueba de una tarde"* y aprobar checkpoint.
 
 ---
 
 ## C01: Checkpoint Fin Ola 1 Desktop
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan en verde
+- [x] `pnpm build`, `pnpm test:ui` (`271/271`) y `cargo test --workspace --locked` (`630 passed; 0 failed; 9 ignored` + `5` + `1`) pasan en verde tras remediación (Rondas 1 y 2)
 - [ ] *"Prueba de una tarde"* validada sin *screen-hopping* ni *alert fatigue*
 - [ ] Revisión del usuario completada
+
+### Evidencia de remediación post-auditoría — Ronda 2 (2026-12-28)
+- **Rust / SQL / Contratos (`C1`, `A1`–`A3`, `A10`, `M1`–`M2`, `L1`–`L4` + `icd10.rs`):**
+  - `C1`: agregados `CheckedIn`, `ConsultationStarted`, `CheckedOut` en `AppointmentHistoryResponseAction` (`remote_models.rs`), `action_str` (`appointments/adapters/projector.rs`), `HistoryAction` (`appointments/domain.rs`, preservando LF) y `CHECK (action IN (...))` reconstruido en `appointment_history_view` (`0038_general_medicine_core.sql`) con índice recreado.
+  - `A1`–`A2`: `update_encounter` bloquea `closed` con `ENCOUNTER_CLOSED`; `invalidate_encounter` en `closed` exige `require_owner_role()` + `correctionReason` no vacío; `ensure_encounter_not_closed` permite invalidar diagnósticos/exámenes de encuentros `entered-in-error` y bloquea `valid && closed`.
+  - `A3`: allowlist explícita (`Prescription | DiagnosticOrder`) en `clinical_documents/application/artifacts_grants.rs`, bloqueando `REP`/`CST`/`REF` y demás documentos fuera de Hub.
+  - `A10`: `validate_linked_encounter` (`pub(crate)`) lee el encuentro una vez y valida `patient_id` → `record_status` → confidencialidad sin afectar Pediatría; `validate_linked_open_encounter` añade compuerta `INVALID_STATE_TRANSITION`/`ENCOUNTER_CLOSED` para altas de diagnósticos/examen adulto.
+  - `M1`–`M2`: `normalize_icd10_patch` rechaza `icd10Display: null` con `icd10Code` activo y preserva display personalizado al no cambiar código; `trim` previo a `state == draft(&current)` en diagnósticos y examen adulto (`NoChanges` real en whitespace-only).
+  - `L1`–`L4` + `icd10.rs`: `WHERE excluded.version >= professional_view.version` en `services/adapters/projector.rs`; `encounter_diagnosis` fechado con `occurred_at` del encuentro en `clinical_history()`; error `DUPLICATE_ENCOUNTER_EXAM`; `search_icd10` rechaza consultas sin caracteres alfanuméricos (`"."`, `"..."`, `"-"`) y filtra tokens sin alfanuméricos (`"I10 ."` → `I10`).
+  - Pruebas Rust nuevas: `general_medicine_appointment_history_arrival_actions_and_projector`, `general_medicine_encounter_locks_invalidation_parity_and_peds_regression`, `general_medicine_hub_grants_icd10_trim_and_projectors` y aserciones de puntuación en `icd10.rs`.
+- **Frontend / CSS / Print / Hygiene (`C2`–`C3`, `A4`–`A9`, `M3`–`M14`, `L5`–`L13`):**
+  - `C2`–`C3`: `provisionalEncounterOpId` siempre toma `activeEncounterRowRef.current?.provisional?.operationId ?? null` incluso en encuentros aceptados con ediciones pendientes; `promotedEncounterIdRef` + `bypassBlockerOnceRef` evitan desmontar/resetear la vista al promover URL y protegen `docsDirty`.
+  - `A4`–`A7`: comparación numérica (`sameNumeric`) en `changedVitalsToRecord`, recarga de vitales/encuentro ante guardado parcial; `Icd10Picker` distingue Enter con lista abierta/cerrada y no abre al enfocar con código seleccionado (`M9`); `ClinicalConsultationWorkspace` carga plantillas `"general"` retiradas/D31 en modo solo lectura (`ConsultationSoapCard` ya no oculta si `!gpMode`) e impide vaciar registros guardados; `EncounterDiagnosesBlock` añade `busyRef`, recarga ante condición creada antes de error y validaciones explícitas.
+  - `A8`–`A9`, `M10`–`M14`: `@media (max-width: 900px)` movido debajo de reglas base en `clinical-core.css`; `44px` en targets táctiles móviles; `scroll-margin-block-start` móvil; `.consultation-workspace__anchors`/`.consultation-footer-bar` ocultos en `@media print` (`print.css`) y `line-height: 1.67` en `.history-print-credentials`; `icd10_dataset.json text eol=lf` en `.gitattributes` y restauración CRLF en los 23 archivos `i/crlf` + `appointments/domain.rs` vuelto a LF; `GeneralPhysicalExamBlock` plegable (auto-expandido con hallazgos) y movimiento de foco seguro (`L9`); `dx.icd10Code` con `.tabular` en `ClinicalHistorySheet.tsx`; `parseStrictCivilDate` en `computeInclusiveRestDays`.
+  - `M3`–`M8`, `L5`–`L13`: reset síncrono en `EncounterClinicalDetails`; mejoras de `ConsultationDocumentsPanel` (`COPY_FOR_TYPE`, selector de identificador si `identifiers.length > 1`, `inlineDirty` transversal a las 5 pestañas, reset en cancelar/guardar, `{ ok, message }`, `maxLength` en `REC` y `ORD`); `isAdultPatientOn` + `formatGeneralPatientAge` compartidos en cabecera/overview/workspace (sin talla infantil en IMC); `encounterLinkedMeas` ordenado descendente por `measuredAt` con hora local `formatTimeHhMm` y `dateLabel` en fechas pasadas; `readOnly` en plantillas `"general"` resuelto contra `latestTplById` (cubre plantillas retiradas en v2); `handleFollowUp(days | null)` con `URLSearchParams`; `occurredAtTouched` + validación `endedIso < occurredIso` + `selectableAppointments`; `clinicalLockStatus` solo en `EncounterState` y acciones ocultas en `ClinicalVisitsSection`; `profDirty` trimmed y `NO_CHANGES` informativo en `AccountSettingsPage`; `defaultSpecialty` ampliado en `ClinicalTemplateSettingsPage`; `Object.prototype.hasOwnProperty.call` en `parseInitialCreateDocumentType`; `ProfessionalDraft` con campos `CD-O02`; `appointmentId` preservado en `ClinicalGeneralDocumentEditorModal`; limpieza `aria-live` y `scroll-margin-block-start` móvil (`L12`); nota histórica aclarada en `docs/README.md`.
+  - *(Nota de entorno Windows: en este equipo MSVC está en `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat`, equivalente al path `Community` documentado en `AGENTS.md`.)*
+
+### Evidencia de remediación post-auditoría — Ronda 1 (2026-12-28)
+- **Rust / SQL / Contratos (`C6`, `C7`, `A1`–`A5`, `M1`–`M5`, `L13`–`L15`):**
+  - LOPNNA/Auth/Purge: validaciones owner-only en `encounter_diagnosis_view`, `list_encounter_diagnoses`, `add/update/invalidate_encounter_diagnosis`; `'encounter_diagnosis'` añadido a `purge_confirmed_clinical_local`; validación de `patientId` en `clinical_get_encounter_diagnosis`/`clinical_get_general_physical_exam`; compuerta `AccessStatus::Active` + (`Conditions: Read || Encounters: Read`) en `clinical_search_icd10_codes`.
+  - CIE-10 offline: normalización de diacríticos, índice compacto `by_code_compact` (`"J029"` → `"J02.9"`) en `lookup_icd10_code`, validación canónica y backfill en `create_condition`/`update_condition`/`add_encounter_diagnosis`/`update_encounter_diagnosis`, rechazo de `icd10Display` sin `icd10Code` y limpieza acoplada al enviar `icd10Code: null`.
+  - Integridad clínica y causalidad: `clinical_lock_status`/`closed_at`/`closed_by_user_id` solo en `Encounter`; `ensure_encounter_open_and_valid` (`ENCOUNTER_CLOSED`/`INVALID_STATE_TRANSITION`); `validate_linked_condition` + `depends_on` provisional en `update_encounter_diagnosis`; rechazo de `examinedAt` futuro; `encounter_diagnosis` y `general_physical_exam` en `clinical_history()`; `#[serde(default = "default_version")]` en `ClinicalEncounterAddendumResponse.version`.
+  - `MedicalLeave` (`REP`): fecha ISO estricta `YYYY-MM-DD`, invariante `includeDiagnosis`/`diagnosisText` en creación y actualización (limpiando `diagnosisText = null` tanto en estado como en payload de `sync_outbox` al desactivar `includeDiagnosis`), y helper `new_empty_document_state`.
+  - Propiedad `account` → `services` (`CONTRIBUTING.md:21`): `account/adapters/outbound.rs` delega completamente en `services::adapters::outbound::read_own_professional_profile`; `apply_pending_professional_overlay` compartido entre lectura y `prepare()`; credenciales `Option<Option<String>>` con `double_option`, validación de longitud y `NO_CHANGES`, y reconciliación de overlay al aceptar/proyectar en el servidor.
+- **Frontend / UX / Print / Settings (`C1`–`C5`, `A6`–`A12`, `M15`, `M17`, `M22`, `M23`, `L24`):**
+  - UCUM canónico en `changedVitalsToRecord` (`mm[Hg]`, `/min`, `Cel`, `%`, `kg`, `cm`) + `validateConsultationVitals`; `ClinicalConsultationWorkspace` sin `appointmentId` en `updateEncounter`, mutex `savingRef`/`inFlightSaveRef`, `loadGenRef`, preservación de `indications` estructuradas, `D31` read-only en examen histórico, `handleFollowUp` respetando `useBlocker`, plantillas `"general"` aceptadas únicamente.
+  - `ConsultationDocumentsPanel`: compuertas `canRead`/`canDraft`/`isOwner`, validación previa a `onEnsureEncounterSaved`, `syncNow()` antes de `emitClinicalDocument`, cero jerga de sync, botones inline de emisión y PDF farmacia/paciente separados.
+  - `Icd10Picker`, `ClinicalGeneralDocumentEditorModal`, `ClinicalDocumentsSection`, `ClinicalDocumentPreview`: cancelación de búsquedas obsoletas, `onBlur`, `scrollIntoView`, `maxLength={300}`, `busyRef`, `.consultation-fieldset`, fechas con `formatClinicalKnownDate`, `diagnosisText` requerido si `includeDiagnosis`, iconos Phosphor en `Reposo`/`Constancia`/`Referencia`, y `professionalSubtitle`.
+  - Condiciones/Atenciones/Cabecera/Overview/Impresión/Configuración: `Icd10Picker` y badge CIE-10 en `ClinicalRiskModals`/`ClinicalRiskSection`; `<EncounterClinicalDetails>` en `ClinicalVisitsSection`; CTA `"Nueva consulta"` y edad exacta `< 2` años en `ClinicalRecordHeader`; reenvío de `?cita=` en `ClinicalRecordPage`; `"Tendencias recientes"`, `REPORT_KIND_LABELS` y clases `.gp-*` en `ClinicalOverviewPanel`; `countConfidentialRecords` incluyendo `encounterDiagnoses` confidenciales sin doble conteo, `CD-O02` en cabecera de `ClinicalHistorySheet`, `D31` sin filtro `mode === "general"` y separador limpio en resumen de examen; `accountDirty`/`profDirty` separados con `preserveAccountForm`/`preserveProfForm`, sin badge `"Pendiente de sincronizar"`, y `professionalErrorMessage` en `AccountSettingsPage`; `defaultSpecialty` corregido en `ClinicalTemplateSettingsPage`; ajustes CSS en `clinical-core.css` (`aria-checked="true"`, anclas móviles, `scroll-margin-block-start: 160px`, `inline-flex` en título/sello, `.icd10-picker__clear` 36×36 px).
+- **Documentación y formato:** `docs/contracts/README.md` (`60 proyecciones`), `docs/README.md` (orden cronológico `2026-12-28`), y normalización inicial CRLF→LF de 26 archivos *(superada en Ronda 2 al restaurar el EOL exacto de `HEAD` en los 23 archivos `i/crlf` y mantener `appointments/domain.rs` en LF)*.
 
 ---
 
@@ -283,7 +303,7 @@
 - [ ] `cargo test --workspace --locked` pasa al 100%.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked appointments'`
+- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked appointments'` *(o `BuildTools` en `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat`)*
 - [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
 - [ ] Manual check: verificar sincronización de `arrival_status` tras reiniciar la app.
 
@@ -323,7 +343,7 @@
 - `src/features/appointments/DailyQueuePanel.tsx`
 - `src/features/clinical/ClinicalConsultationWorkspace.tsx`
 - `src/styles/appointments.css`
-- `tests/ui/daily-queue.test.tsx`
+- `tests/ui/daily-queue.test.mjs`
 
 **Estimated scope:** M
 
@@ -349,7 +369,7 @@
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui` y `cargo test --workspace --locked encounters`
-- [ ] Build or broader check: `pnpm build` y `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
+- [ ] Build or broader check: `pnpm build` y `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'` *(o `BuildTools`)*
 - [ ] Manual check: cerrar una consulta, confirmar bloqueo de edición, añadir una adenda y verificarla en impresión.
 
 **Dependencies:** API C03, C02
@@ -388,7 +408,7 @@
 - `src/features/settings/ExportSettingsPage.tsx`
 - `src/features/settings/SettingsLayout.tsx`
 - `src/App.tsx`
-- `tests/ui/export-settings.test.tsx`
+- `tests/ui/export-settings.test.mjs`
 
 **Estimated scope:** S
 
@@ -407,7 +427,7 @@
 
 **Verification:**
 - [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build` y `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
+- [ ] Build or broader check: `pnpm build` y `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'` *(o `BuildTools`)*
 - [ ] Manual check: revisar visor de auditoría con eventos de exportación y consultas emitidas.
 
 **Dependencies:** T13
@@ -417,7 +437,7 @@
 - `src/features/settings/SettingsLayout.tsx`
 - `src/App.tsx`
 - `src/shared/api/audit.ts`
-- `tests/ui/audit-settings.test.tsx`
+- `tests/ui/audit-settings.test.mjs`
 
 **Estimated scope:** S
 

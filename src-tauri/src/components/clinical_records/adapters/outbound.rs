@@ -445,6 +445,16 @@ pub fn stage_three_view(entity_type: &str) -> Option<StageThreeView> {
             entity_type: "pediatric_physical_exam",
             parents: &[],
         },
+        "general_physical_exam" => StageThreeView {
+            table: "clinical_general_physical_exam_view",
+            entity_type: "general_physical_exam",
+            parents: &[],
+        },
+        "encounter_diagnosis" => StageThreeView {
+            table: "clinical_encounter_diagnosis_view",
+            entity_type: "encounter_diagnosis",
+            parents: &[],
+        },
         "pediatric_adolescent_assessment" => StageThreeView {
             table: "clinical_pediatric_adolescent_view",
             entity_type: "pediatric_adolescent_assessment",
@@ -843,7 +853,7 @@ pub fn purge_confirmed_clinical_local(
             .prepare(
                 "SELECT operation_id, expected_version FROM clinical_local
                  WHERE account_id=?1 AND user_id=?2 AND device_id=?3
-                   AND entity_type IN ('clinical_encounter','patient_note','pediatric_adolescent_assessment')",
+                   AND entity_type IN ('clinical_encounter','patient_note','pediatric_adolescent_assessment','encounter_diagnosis')",
             )
             .map_err(storage_error)?;
         let mapped = stmt
@@ -966,6 +976,14 @@ pub fn linked_non_confidential_child_types(
             "SELECT 1 FROM clinical_pediatric_physical_exam_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
         ),
         (
+            "general_physical_exams",
+            "SELECT 1 FROM clinical_general_physical_exam_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
+        ),
+        (
+            "encounter_diagnoses",
+            "SELECT 1 FROM clinical_encounter_diagnosis_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' AND coalesce(json_extract(state,'$.isAdolescentConfidential'),0)!=1 LIMIT 1",
+        ),
+        (
             "pediatric_development_assessments",
             "SELECT 1 FROM clinical_pediatric_development_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND json_extract(state,'$.encounterId')=?4 AND coalesce(json_extract(state,'$.recordStatus'),'valid')!='entered-in-error' LIMIT 1",
         ),
@@ -1061,6 +1079,7 @@ pub fn linked_non_confidential_child_types(
                AND json_extract(draft,'$.encounterId')=?4
                AND coalesce(json_extract(draft,'$.recordStatus'),'valid')!='entered-in-error'
                AND NOT (entity_type='patient_note' AND coalesce(json_extract(draft,'$.isAdolescentConfidential'),0)=1)
+               AND NOT (entity_type='encounter_diagnosis' AND coalesce(json_extract(draft,'$.isAdolescentConfidential'),0)=1)
                AND NOT (entity_type='pediatric_adolescent_assessment' AND coalesce(json_extract(draft,'$.isConfidential'),0)=1)",
         )
         .map_err(storage_error)?;
@@ -1082,6 +1101,8 @@ pub fn linked_non_confidential_child_types(
             "patient_note" => "patient_notes",
             "pediatric_adolescent_assessment" => "pediatric_adolescent_assessments",
             "pediatric_physical_exam" => "pediatric_physical_exams",
+            "general_physical_exam" => "general_physical_exams",
+            "encounter_diagnosis" => "encounter_diagnoses",
             "pediatric_development_assessment" => "pediatric_development_assessments",
             "pediatric_screening" => "pediatric_screenings",
             "patient_measurement" => "patient_measurements",

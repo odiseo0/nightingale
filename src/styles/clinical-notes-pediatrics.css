@@ -22,10 +22,20 @@
 
 .clinical-notes-title-group h2 {
   font-size: var(--type-mid);
+  font-weight: 600;
+  line-height: 1.25;
 }
 
 .clinical-notes-empty {
-  padding: 24px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 32px 24px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-secondary);
+  color: var(--color-text-tertiary);
+  text-align: center;
 }
 
 .clinical-notes-thread {
@@ -33,7 +43,8 @@
   gap: 0;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 12px 0 0;
+  border-block-start: 1px solid var(--color-border);
 }
 
 .clinical-note-item {

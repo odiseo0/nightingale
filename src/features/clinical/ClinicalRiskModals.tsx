@@ -1,4 +1,9 @@
 import { FormEvent, useEffect, useId, useRef, useState } from "react";
+import Icd10Picker from "../../components/clinical/Icd10Picker";
+import {
+  clearIcd10Selection,
+  type Icd10Selection,
+} from "../../components/clinical/icd10-picker-helpers";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
@@ -65,6 +70,7 @@ export function ClinicalRiskEditorModal({
   const formId = useId();
 
   const [primaryText, setPrimaryText] = useState("");
+  const [icd10Selection, setIcd10Selection] = useState<Icd10Selection>(clearIcd10Selection());
   const [allergyType, setAllergyType] = useState<AllergyType>("unknown");
   const [reactionSeverity, setReactionSeverity] = useState<AllergyReactionSeverity>("unknown");
   const [reaction, setReaction] = useState("");
@@ -92,6 +98,11 @@ export function ClinicalRiskEditorModal({
       setSecondaryDate(currentAllergy.lastOccurrenceDate ?? "");
     } else if (!isAllergy && currentCondition) {
       setPrimaryText(currentCondition.name);
+      setIcd10Selection({
+        icd10Code: currentCondition.icd10Code ?? null,
+        icd10Display: currentCondition.icd10Display ?? null,
+        label: currentCondition.name,
+      });
       setClinicalStatus(currentCondition.clinicalStatus);
       setVerificationStatus(currentCondition.verificationStatus);
       setSourceType(currentCondition.sourceType);
@@ -99,6 +110,7 @@ export function ClinicalRiskEditorModal({
       setSecondaryDate(currentCondition.abatementDate ?? "");
     } else {
       setPrimaryText("");
+      setIcd10Selection(clearIcd10Selection());
       setAllergyType("unknown");
       setReactionSeverity("unknown");
       setReaction("");
@@ -114,7 +126,7 @@ export function ClinicalRiskEditorModal({
     event.preventDefault();
     if (busyRef.current) return;
 
-    const trimmedName = primaryText.trim();
+    const trimmedName = (isAllergy ? primaryText : icd10Selection.label).trim();
     if (!trimmedName) {
       setError(isAllergy ? "Escribe la sustancia." : "Escribe el nombre de la condición.");
       return;
@@ -184,11 +196,21 @@ export function ClinicalRiskEditorModal({
           });
         }
       } else {
+        const nextCode = icd10Selection.icd10Code ?? null;
+        const nextDisplay = nextCode ? (icd10Selection.icd10Display ?? null) : null;
         if (currentCondition && editingRow) {
           const base = baseOfClinical(editingRow as EntityView<ConditionState>);
           if (!base) throw new Error("No se encontró la versión base del registro.");
           const patch: Record<string, unknown> = {};
           if (trimmedName !== currentCondition.name) patch.name = trimmedName;
+          const prevCode = currentCondition.icd10Code ?? null;
+          const prevDisplay = currentCondition.icd10Display ?? null;
+          if (nextCode !== prevCode) {
+            patch.icd10Code = nextCode;
+            patch.icd10Display = nextDisplay;
+          } else if (nextCode && nextDisplay !== prevDisplay) {
+            patch.icd10Display = nextDisplay;
+          }
           if (clinicalStatus !== currentCondition.clinicalStatus) {
             patch.clinicalStatus = clinicalStatus;
           }
@@ -209,6 +231,8 @@ export function ClinicalRiskEditorModal({
           await createCondition({
             patientId,
             name: trimmedName,
+            icd10Code: nextCode,
+            icd10Display: nextDisplay,
             clinicalStatus: clinicalStatus as ConditionClinicalStatus,
             verificationStatus: verificationStatus as ConditionVerificationStatus,
             sourceType,
@@ -257,16 +281,29 @@ export function ClinicalRiskEditorModal({
       }
     >
       <form className="fields" onSubmit={(e) => void handleSubmit(e)}>
-        <label className="field">
-          <span>{isAllergy ? "Sustancia" : "Nombre de la condición"}</span>
-          <input
-            type="text"
-            value={primaryText}
-            onChange={(e) => setPrimaryText(e.target.value)}
-            maxLength={500}
-            required
+        {isAllergy ? (
+          <label className="field">
+            <span>Sustancia</span>
+            <input
+              type="text"
+              value={primaryText}
+              onChange={(e) => setPrimaryText(e.target.value)}
+              maxLength={500}
+              required
+            />
+          </label>
+        ) : (
+          <Icd10Picker
+            id={`${formId}-condition-icd10`}
+            label="Nombre de la condición (CIE-10 o texto libre)"
+            value={icd10Selection}
+            disabled={saving}
+            onChange={(next) => {
+              setIcd10Selection(next);
+              setPrimaryText(next.label);
+            }}
           />
-        </label>
+        )}
 
         {isAllergy && (
           <>

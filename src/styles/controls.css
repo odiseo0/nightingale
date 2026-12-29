@@ -326,6 +326,11 @@ textarea[rows="6"] {
   display: none;
 }
 
+.badge.badge--plain::before,
+.badge.badge--plain[data-tone]::before {
+  display: none;
+}
+
 .badge[data-tone="green"] {
   background: var(--color-status-success-bg);
   border-color: transparent;

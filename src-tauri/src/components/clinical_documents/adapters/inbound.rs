@@ -4,15 +4,18 @@ use super::super::{
     domain::{
         ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
         ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
-        CreateInformedConsentDraftInput, CreateParentGuidanceDraftInput,
-        CreatePrescriptionDraftInput, CreateVaccinationCertificateDraftInput,
+        CreateInformedConsentDraftInput, CreateMedicalCertificateDraftInput,
+        CreateMedicalLeaveDraftInput, CreateParentGuidanceDraftInput,
+        CreatePrescriptionDraftInput, CreateSpecialistReferralDraftInput,
+        CreateVaccinationCertificateDraftInput,
         DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
         DocumentGrantIssued, DocumentListFilter, DownloadedDocumentArtifact,
         EmitClinicalDocumentInput, OnlineDocumentMutationResult, OpenedDocumentArtifact, Result,
         SupersedeClinicalDocumentInput, UpdateDiagnosticOrderDraftInput,
-        UpdateInformedConsentDraftInput, UpdateParentGuidanceDraftInput,
-        UpdatePrescriptionDraftInput, UpdateVaccinationCertificateDraftInput,
-        VoidClinicalDocumentInput,
+        UpdateInformedConsentDraftInput, UpdateMedicalCertificateDraftInput,
+        UpdateMedicalLeaveDraftInput, UpdateParentGuidanceDraftInput,
+        UpdatePrescriptionDraftInput, UpdateSpecialistReferralDraftInput,
+        UpdateVaccinationCertificateDraftInput, VoidClinicalDocumentInput,
     },
 };
 use super::desktop::{self, LifecycleAction};
@@ -89,6 +92,30 @@ pub struct UpdateVaccinationCertificateDraftRequest {
     pub document_id: String,
     pub base: DraftBaseInput,
     pub patch: UpdateVaccinationCertificateDraftInput,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateMedicalLeaveDraftRequest {
+    pub document_id: String,
+    pub base: DraftBaseInput,
+    pub patch: UpdateMedicalLeaveDraftInput,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateMedicalCertificateDraftRequest {
+    pub document_id: String,
+    pub base: DraftBaseInput,
+    pub patch: UpdateMedicalCertificateDraftInput,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateSpecialistReferralDraftRequest {
+    pub document_id: String,
+    pub base: DraftBaseInput,
+    pub patch: UpdateSpecialistReferralDraftInput,
 }
 
 #[derive(Debug, Deserialize)]
@@ -265,6 +292,57 @@ pub fn clinical_documents_update_vaccination_certificate_draft(
 ) -> Result<DocumentDraftSaved> {
     let base = request.base.to_domain()?;
     desktop::update_vaccination_certificate_draft(&app, &request.document_id, &base, &request.patch)
+}
+
+#[tauri::command]
+pub fn clinical_documents_create_medical_leave_draft(
+    app: AppHandle,
+    request: CreateMedicalLeaveDraftInput,
+) -> Result<DocumentDraftSaved> {
+    desktop::create_medical_leave_draft(&app, &request)
+}
+
+#[tauri::command]
+pub fn clinical_documents_update_medical_leave_draft(
+    app: AppHandle,
+    request: UpdateMedicalLeaveDraftRequest,
+) -> Result<DocumentDraftSaved> {
+    let base = request.base.to_domain()?;
+    desktop::update_medical_leave_draft(&app, &request.document_id, &base, &request.patch)
+}
+
+#[tauri::command]
+pub fn clinical_documents_create_medical_certificate_draft(
+    app: AppHandle,
+    request: CreateMedicalCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    desktop::create_medical_certificate_draft(&app, &request)
+}
+
+#[tauri::command]
+pub fn clinical_documents_update_medical_certificate_draft(
+    app: AppHandle,
+    request: UpdateMedicalCertificateDraftRequest,
+) -> Result<DocumentDraftSaved> {
+    let base = request.base.to_domain()?;
+    desktop::update_medical_certificate_draft(&app, &request.document_id, &base, &request.patch)
+}
+
+#[tauri::command]
+pub fn clinical_documents_create_specialist_referral_draft(
+    app: AppHandle,
+    request: CreateSpecialistReferralDraftInput,
+) -> Result<DocumentDraftSaved> {
+    desktop::create_specialist_referral_draft(&app, &request)
+}
+
+#[tauri::command]
+pub fn clinical_documents_update_specialist_referral_draft(
+    app: AppHandle,
+    request: UpdateSpecialistReferralDraftRequest,
+) -> Result<DocumentDraftSaved> {
+    let base = request.base.to_domain()?;
+    desktop::update_specialist_referral_draft(&app, &request.document_id, &base, &request.patch)
 }
 
 #[tauri::command]

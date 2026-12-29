@@ -201,6 +201,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0037_billing",
         sql: include_str!("../../../migrations/0037_billing.sql"),
     },
+    Migration {
+        version: 38,
+        name: "0038_general_medicine_core",
+        sql: include_str!("../../../migrations/0038_general_medicine_core.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -1430,7 +1435,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            37
+            38
         );
         let (name, home_address, mrn): (String, Option<String>, Option<String>) = connection
             .query_row(
@@ -1560,7 +1565,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            37
+            38
         );
         for (sql, expected) in [
             ("SELECT count(*) FROM clinical_document_accepted WHERE document_id='doc1'", 1),
@@ -1636,7 +1641,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            37
+            38
         );
         let perms: Option<String> = connection
             .query_row(
@@ -1652,11 +1657,85 @@ INVALID SQL;",
             "billing_charges_view",
             "billing_payments_view",
             "billing_charges_local",
+            "clinical_encounter_diagnosis_view",
+            "clinical_general_physical_exam_view",
         ] {
             let count: i64 = connection
                 .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
                 .unwrap();
             assert_eq!(count, 0);
         }
+    }
+
+    #[test]
+    fn general_medicine_migration_upgrades_from_37_preserving_rows() {
+        let fixture = Fixture::new();
+        let path = fixture.database();
+        let mut connection = Connection::open(&path).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..37]).unwrap();
+        connection
+            .execute(
+                "INSERT INTO professional_view
+                    (account_id,user_id,device_id,professional_id,professional_user_id,public_name,status,version)
+                 VALUES ('a','u','d','p1','u','Dr. Demo','active',1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_document_accepted
+                    (account_id,user_id,device_id,document_id,patient_id,document_type,status,state,version)
+                 VALUES ('a','u','d','doc1','pat1','prescription','draft','{}',1)",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+
+        let connection = open(&path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
+                .unwrap(),
+            38
+        );
+        let (public_name, mpps): (String, Option<String>) = connection
+            .query_row(
+                "SELECT public_name, license_mpps FROM professional_view WHERE professional_id='p1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(public_name, "Dr. Demo");
+        assert!(mpps.is_none());
+        let doc_count: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM clinical_document_accepted WHERE document_id='doc1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(doc_count, 1);
+        connection
+            .execute(
+                "INSERT INTO clinical_document_accepted
+                    (account_id,user_id,device_id,document_id,patient_id,document_type,status,state,version)
+                 VALUES ('a','u','d','doc2','pat1','medical_leave','draft','{}',1)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO clinical_document_local
+                    (account_id,user_id,device_id,operation_id,document_id,patient_id,document_type,action,expected_version,payload,draft_state,created_at)
+                 VALUES ('a','u','d','op1','doc2','pat1','medical_leave','CreateMedicalLeaveDraft',0,'{}','{}',1)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            connection
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
     }
 }

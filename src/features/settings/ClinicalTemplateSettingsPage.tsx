@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "reac
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowsClockwise, Plus, Trash } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import { getAccountView } from "../../shared/api/account";
 import {
   createSpecialtyTemplate,
   getClinicalAccess,
@@ -18,7 +19,11 @@ import {
 } from "../../shared/api/clinical";
 import { syncNow } from "../../shared/api/identity";
 import { canReadSection, canWriteSection, clinicalErrorMessage } from "../clinical/presentation";
-import { baseOfClinical } from "../clinical/record-helpers";
+import {
+  baseOfClinical,
+  isDentistryModuleEnabled,
+  isPediatricsModuleEnabled,
+} from "../clinical/record-helpers";
 import {
   findCatalogUpdates,
   normalizeFieldKey,
@@ -29,6 +34,7 @@ import {
   SPECIALTY_TEMPLATE_STATUS_LABELS,
   validateTemplateDraft,
   type TemplateFieldDraft,
+  type TemplateSpecialtyScope,
 } from "../clinical/specialty-helpers";
 import Select from "../../components/primitives/Select";
 
@@ -76,6 +82,8 @@ export default function ClinicalTemplateSettingsPage() {
   const [retireRow, setRetireRow] = useState<EntityView<SpecialtyTemplateState> | null>(null);
 
   const [draftName, setDraftName] = useState("");
+  const [draftSpecialty, setDraftSpecialty] = useState<TemplateSpecialtyScope>("general");
+  const [defaultSpecialty, setDefaultSpecialty] = useState<TemplateSpecialtyScope>("general");
   const [draftChangeNote, setDraftChangeNote] = useState("");
   const [draftFields, setDraftFields] = useState<KeyedTemplateFieldDraft[]>(() => [emptyField()]);
   const [editorError, setEditorError] = useState<string | null>(null);
@@ -89,7 +97,28 @@ export default function ClinicalTemplateSettingsPage() {
     setError(null);
     setOfflineNote(null);
     try {
-      const access = await getClinicalAccess();
+      const [access, accountView] = await Promise.all([
+        getClinicalAccess(),
+        getAccountView().catch(() => null),
+      ]);
+      const modules = accountView?.account?.enabledSpecialtyModules ?? [];
+      const hasDental =
+        isDentistryModuleEnabled(modules) ||
+        modules.includes("orthodontics") ||
+        modules.includes("endodontics");
+      const hasPed =
+        isPediatricsModuleEnabled(modules) ||
+        modules.includes("adolescent_medicine") ||
+        modules.includes("neonatology");
+      setDefaultSpecialty(
+        modules.length === 0
+          ? "general"
+          : hasDental
+            ? "dentistry"
+            : hasPed
+              ? "pediatrics"
+              : "general",
+      );
       const perm = access.clinicalPermissions.specialtyTemplates;
       setLevel(perm);
       if (!canReadSection(perm)) {
@@ -147,6 +176,7 @@ export default function ClinicalTemplateSettingsPage() {
   function openNewTemplate() {
     setEditingRow(null);
     setDraftName("");
+    setDraftSpecialty(defaultSpecialty);
     setDraftChangeNote("");
     setDraftFields([emptyField()]);
     setEditorError(null);
@@ -158,6 +188,11 @@ export default function ClinicalTemplateSettingsPage() {
     if (!state) return;
     setEditingRow(row);
     setDraftName(state.name);
+    setDraftSpecialty(
+      state.specialty === "general" || state.specialty === "pediatrics"
+        ? state.specialty
+        : "dentistry",
+    );
     setDraftChangeNote("");
     setDraftFields(
       sortTemplateFields(state.fields).map((f) => ({
@@ -179,6 +214,7 @@ export default function ClinicalTemplateSettingsPage() {
 
     const validated = validateTemplateDraft({
       name: draftName,
+      specialty: draftSpecialty,
       changeNote: draftChangeNote,
       fields: draftFields,
     });
@@ -503,8 +539,22 @@ export default function ClinicalTemplateSettingsPage() {
               required
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
-              placeholder="Ej. Registro odontológico inicial"
+              placeholder="Ej. Campos personalizados de consulta"
             />
+          </div>
+
+          <div className="field">
+            <label htmlFor={`${formId}-specialty`}>Ámbito</label>
+            <Select
+              id={`${formId}-specialty`}
+              value={draftSpecialty}
+              disabled={Boolean(editingRow)}
+              onChange={(e) => setDraftSpecialty(e.target.value as TemplateSpecialtyScope)}
+            >
+              <option value="general">{SPECIALTY_NAME_LABELS.general}</option>
+              <option value="dentistry">{SPECIALTY_NAME_LABELS.dentistry}</option>
+              <option value="pediatrics">{SPECIALTY_NAME_LABELS.pediatrics}</option>
+            </Select>
           </div>
 
           <div className="field">

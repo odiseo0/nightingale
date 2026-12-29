@@ -161,6 +161,8 @@ fn scenario_4_adult_dentistry_end_to_end_workflow() {
                     source_type: SourceType::Professional,
                     onset_date: None,
                     abatement_date: None,
+                icd10_code: None,
+                icd10_display: None,
                 },
                 &ids,
                 &clock,

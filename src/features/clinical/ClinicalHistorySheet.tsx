@@ -1,4 +1,4 @@
-import type { AccountView } from "../../shared/api/account";
+import type { AccountView, ProfessionalProfileView } from "../../shared/api/account";
 import type {
   AllergyState,
   AntecedentState,
@@ -12,8 +12,10 @@ import type {
   DentalPeriodontalChartState,
   DentalSessionNoteState,
   DiagnosticReportState,
+  EncounterDiagnosisState,
   EncounterState,
   EntityView,
+  GeneralPhysicalExamState,
   ImmunizationState,
   MeasurementState,
   NoteState,
@@ -42,10 +44,15 @@ import {
   parseEncounterIndications,
 } from "./care-helpers";
 import {
+  GENERAL_EXAM_STATUS_LABELS,
+  GENERAL_EXAM_SYSTEMS,
+} from "./consultation-helpers";
+import {
   buildPediatricGrowthRows,
   filterPrintableAdolescentAssessments,
   filterPrintableAllergies,
   filterPrintableConditions,
+  filterPrintableEncounterDiagnoses,
   filterPrintableEncounters,
   filterPrintableNotes,
   filterPrintableValid,
@@ -80,6 +87,7 @@ export interface ClinicalHistorySheetProps {
   mode: HistoryPrintSpecialtyMode;
   issuedAtIso: string;
   account: AccountView | null;
+  professional?: ProfessionalProfileView | null;
   zone: string;
   patientName: string;
   patientProfile: ProfileState | null;
@@ -103,6 +111,8 @@ export interface ClinicalHistorySheetProps {
   diagnosticReports: EntityView<DiagnosticReportState>[];
   encounters: EntityView<EncounterState>[];
   notes: EntityView<NoteState>[];
+  encounterDiagnoses?: EntityView<EncounterDiagnosisState>[];
+  generalPhysicalExams?: EntityView<GeneralPhysicalExamState>[];
   dentalFindings: EntityView<DentalFindingState>[];
   physicalExams: EntityView<PediatricPhysicalExamState>[];
   developments: EntityView<PediatricDevelopmentState>[];
@@ -198,6 +208,33 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
   const printableNotes = canReadNotes
     ? filterPrintableNotes(props.notes, { isOwner, includeConfidential })
     : [];
+  const printableEncounterDiagnoses = canReadEncounters
+    ? filterPrintableEncounterDiagnoses(props.encounterDiagnoses ?? [], {
+        isOwner,
+        includeConfidential,
+      })
+    : [];
+  const diagnosesByEncounter = new Map<string, EncounterDiagnosisState[]>();
+  for (const dx of printableEncounterDiagnoses) {
+    const bucket = diagnosesByEncounter.get(dx.encounterId) ?? [];
+    bucket.push(dx);
+    diagnosesByEncounter.set(dx.encounterId, bucket);
+  }
+  const printableGeneralExams = canReadEncounters
+    ? filterPrintableValid(props.generalPhysicalExams ?? [])
+    : [];
+  const generalExamByEncounter = new Map<string, GeneralPhysicalExamState>();
+  for (const ex of printableGeneralExams) {
+    if (ex.encounterId) generalExamByEncounter.set(ex.encounterId, ex);
+  }
+  const prof = props.professional ?? null;
+  const profCredentialsLine = [
+    prof?.specialtyTitle?.trim(),
+    prof?.licenseMpps?.trim() ? `MPPS ${prof.licenseMpps.trim()}` : null,
+    prof?.medicalBoardNumber?.trim() ? `CM ${prof.medicalBoardNumber.trim()}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const printableExams =
     showPediatric && canReadEncounters
@@ -260,6 +297,17 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
         <div>
           <p className="ch-eyebrow">{account?.displayName?.trim() || "Consultorio clínico"}</p>
           {practiceLocation && <p className="ch-submeta">{practiceLocation}</p>}
+          {(prof?.publicName?.trim() || profCredentialsLine || prof?.professionalSubtitle?.trim()) && (
+            <p className="history-print-credentials">
+              {[prof?.publicName?.trim(), prof?.professionalSubtitle?.trim()]
+                .filter(Boolean)
+                .join(" · ")}
+              {(prof?.publicName?.trim() || prof?.professionalSubtitle?.trim()) && profCredentialsLine
+                ? " · "
+                : ""}
+              {profCredentialsLine ? <span className="tabular">{profCredentialsLine}</span> : null}
+            </p>
+          )}
           <h2 className="ch-title">{docTitle}</h2>
         </div>
         <dl className="ch-header-meta">
@@ -380,7 +428,8 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
                   <ul className="ch-compact-list">
                     {printableConditions.map((item) => (
                       <li key={item.conditionId}>
-                        <strong>{item.name}</strong> ·{" "}
+                        <strong>{item.name}</strong>
+                        {item.icd10Code ? <span className="tabular"> ({item.icd10Code})</span> : null} ·{" "}
                         {CONDITION_CLINICAL_STATUS_LABELS[item.clinicalStatus]} ·{" "}
                         {CONDITION_VERIFICATION_STATUS_LABELS[item.verificationStatus]}
                         {item.onsetDate ? (
@@ -800,6 +849,51 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
                           <strong>SOCRATES:</strong> {enc.socratesSummary}
                         </p>
                       )}
+                      {(() => {
+                        const dxList = diagnosesByEncounter.get(enc.encounterId) ?? [];
+                        if (dxList.length === 0) return null;
+                        return (
+                          <p>
+                            <strong>Diagnósticos:</strong>{" "}
+                            {dxList.map((dx, idx) => {
+                              const rolePart = dx.diagnosisRole === "primary" ? " (Principal)" : "";
+                              return (
+                                <span key={dx.diagnosisId}>
+                                  {idx > 0 ? "; " : ""}
+                                  {dx.icd10Code ? (
+                                    <>
+                                      <span className="tabular">{dx.icd10Code}</span> —{" "}
+                                    </>
+                                  ) : null}
+                                  {dx.label}
+                                  {rolePart}
+                                </span>
+                              );
+                            })}
+                          </p>
+                        );
+                      })()}
+                      {(() => {
+                        const ex = generalExamByEncounter.get(enc.encounterId);
+                        if (!ex) return null;
+                        const evaluated = GENERAL_EXAM_SYSTEMS.filter(
+                          (sys) => ex[sys.statusField] !== "not_examined",
+                        );
+                        const parts = [
+                          ...evaluated.map((sys) => {
+                            const statusLabel = GENERAL_EXAM_STATUS_LABELS[ex[sys.statusField]];
+                            const note = ex[sys.noteField];
+                            return `${sys.label}: ${statusLabel}${note ? ` (${note})` : ""}`;
+                          }),
+                          ex.summaryNotes ? `Resumen: ${ex.summaryNotes}` : null,
+                        ].filter(Boolean);
+                        if (parts.length === 0) return null;
+                        return (
+                          <p>
+                            <strong>Examen físico adulto:</strong> {parts.join(" · ")}
+                          </p>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>
@@ -833,11 +927,14 @@ export function ClinicalHistorySheet(props: ClinicalHistorySheetProps) {
         <div className="ch-signature-grid">
           <div className="ch-signature-block">
             <div className="ch-signature-line" />
-            <p>Firma y sello del profesional tratante</p>
+            <p>{prof?.publicName?.trim() || "Firma y sello del profesional tratante"}</p>
+            {prof?.professionalSubtitle?.trim() && (
+              <p className="ch-submeta">{prof.professionalSubtitle.trim()}</p>
+            )}
           </div>
           <div className="ch-signature-block">
             <div className="ch-signature-line" />
-            <p>Registro profesional / Colegiatura</p>
+            <p className="tabular">{profCredentialsLine || "Registro profesional / Colegiatura"}</p>
           </div>
         </div>
         <p className="ch-legal-foot">

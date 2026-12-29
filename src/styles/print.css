@@ -36,6 +36,19 @@
   .auth-wizard__progress,
   .auth-wizard__actions,
   .auth-access-switch,
+  .consultation-workspace__anchors,
+  .consultation-footer-bar,
+  .chart-date-filter,
+  .clinical-history-head .group,
+  .clinical-history-head > .btn,
+  .clinical-notes-head > .btn,
+  .history-detail-card__head .icon-btn,
+  .history-detail-card__footer .btn,
+  .visit-detail-actions,
+  .clinical-version-history,
+  .clinical-note-history,
+  .clinical-note-footer,
+  .directory-pager,
   .no-print {
     display: none !important;
   }

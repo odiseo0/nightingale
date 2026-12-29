@@ -45,6 +45,7 @@ export const SPECIALTY_TEMPLATE_STATUS_LABELS: Record<SpecialtyTemplateStatus, s
 };
 
 export const SPECIALTY_NAME_LABELS: Record<string, string> = {
+  general: "Campos personalizados",
   dentistry: "Odontología",
   pediatrics: "Pediatría",
 };
@@ -271,8 +272,11 @@ export function normalizeFieldKey(raw: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+export type TemplateSpecialtyScope = "general" | "dentistry" | "pediatrics";
+
 export function validateTemplateDraft(input: {
   name: string;
+  specialty?: TemplateSpecialtyScope;
   changeNote: string;
   fields: TemplateFieldDraft[];
 }):
@@ -280,7 +284,7 @@ export function validateTemplateDraft(input: {
       ok: true;
       value: {
         name: string;
-        specialty: "dentistry";
+        specialty: TemplateSpecialtyScope;
         changeNote: string | null;
         fields: SpecialtyTemplateField[];
       };
@@ -338,7 +342,7 @@ export function validateTemplateDraft(input: {
     ok: true,
     value: {
       name,
-      specialty: "dentistry",
+      specialty: input.specialty ?? "dentistry",
       changeNote: input.changeNote.trim() || null,
       fields: normalized,
     },

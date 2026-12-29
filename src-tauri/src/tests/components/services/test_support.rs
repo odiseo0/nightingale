@@ -47,7 +47,7 @@ pub fn seed(c: &mut Connection, a: &AccountAccess) {
     let tx = c.transaction().unwrap();
     SqliteAccessStore.save_access(&tx, a).unwrap();
     tx.execute(
-        "INSERT INTO professional_view VALUES (?1,?2,?3,?4,?2,'Synthetic','active',1)",
+        "INSERT INTO professional_view (account_id,user_id,device_id,professional_id,professional_user_id,public_name,status,version) VALUES (?1,?2,?3,?4,?2,'Synthetic','active',1)",
         params![
             s.account_id.as_str(),
             s.user_id.as_str(),

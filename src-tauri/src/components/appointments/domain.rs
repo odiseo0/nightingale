@@ -135,6 +135,9 @@ pub enum HistoryAction {
     Cancelled,
     Completed,
     NoShow,
+    CheckedIn,
+    ConsultationStarted,
+    CheckedOut,
 }
 
 impl HistoryAction {
@@ -146,6 +149,9 @@ impl HistoryAction {
             Self::Cancelled => "cancelled",
             Self::Completed => "completed",
             Self::NoShow => "no_show",
+            Self::CheckedIn => "checked_in",
+            Self::ConsultationStarted => "consultation_started",
+            Self::CheckedOut => "checked_out",
         }
     }
 }
@@ -161,8 +167,11 @@ impl TryFrom<&str> for HistoryAction {
             "cancelled" => Ok(Self::Cancelled),
             "completed" => Ok(Self::Completed),
             "no_show" => Ok(Self::NoShow),
+            "checked_in" => Ok(Self::CheckedIn),
+            "consultation_started" => Ok(Self::ConsultationStarted),
+            "checked_out" => Ok(Self::CheckedOut),
             _ => Err(AppointmentsError::validation(
-                "acción de historia inválida; se requiere created, confirmed, rescheduled, cancelled, completed o no_show",
+                "acción de historia inválida; se requiere created, confirmed, rescheduled, cancelled, completed, no_show, checked_in, consultation_started o checked_out",
             )),
         }
     }

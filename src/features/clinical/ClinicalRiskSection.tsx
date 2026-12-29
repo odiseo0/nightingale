@@ -338,6 +338,15 @@ export default function ClinicalRiskSection({
                 </dd>
               </div>
             )}
+            {!isAllergyState(selectedState) && selectedState.icd10Code && (
+              <div>
+                <dt>Código CIE-10</dt>
+                <dd className="tabular">
+                  {selectedState.icd10Code}
+                  {selectedState.icd10Display ? ` — ${selectedState.icd10Display}` : ""}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Estado clínico</dt>
               <dd>
@@ -467,6 +476,11 @@ export default function ClinicalRiskSection({
                   <span className="chart-record-meta">
                     <span className="group">
                       <strong>{title}</strong>
+                      {!isAllergyState(state) && state.icd10Code && (
+                        <span className="badge tabular" data-tone="blue">
+                          {state.icd10Code}
+                        </span>
+                      )}
                     </span>
                     <span className="small muted">{metaParts.join(" · ")}</span>
                   </span>

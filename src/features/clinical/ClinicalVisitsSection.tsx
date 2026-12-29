@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, CircleNotch, Lock, NotePencil, PencilSimple, Plus } from "@phosphor-icons/react";
+import { ArrowRight, CalendarBlank, CircleNotch, Clock, Lock, NotePencil, PencilSimple, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
@@ -18,6 +18,7 @@ import {
   type NoteState,
 } from "../../shared/api/clinical";
 import { parseEncounterIndications } from "./care-helpers";
+import EncounterClinicalDetails from "./EncounterClinicalDetails";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -67,6 +68,31 @@ function noteExcerpt(body: string, maxLen = 96): string {
   const collapsed = body.trim().replace(/\s+/g, " ");
   if (!collapsed) return "Nota clínica";
   return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen - 1).trimEnd()}…` : collapsed;
+}
+
+function encounterPreview(enc: EncounterState): string {
+  const parsed = parseEncounterIndications(enc.indications);
+  const raw =
+    enc.assessment?.trim() ||
+    enc.historyPresentIllness?.trim() ||
+    parsed.generalIndications?.trim() ||
+    enc.findings?.trim() ||
+    "";
+  return raw ? noteExcerpt(raw, 110) : "";
+}
+
+function encounterKindLabel(kind: EncounterState["encounterKind"]): string | null {
+  if (kind === "well_child") return "Control de niño sano";
+  if (kind === "morbidity") return "Morbilidad";
+  if (kind === "general") return "Medicina general";
+  return null;
+}
+
+function visitVersionStatusLabel(status: unknown): string {
+  const value = String(status ?? "valid");
+  if (value === "entered-in-error") return "Anulada por error";
+  if (value === "valid" || !value) return "Vigente";
+  return value;
 }
 
 /** T22 · Secciones de atenciones clínicas y notas con detalle, vínculos y anulación segura. */
@@ -222,16 +248,6 @@ export default function ClinicalVisitsSection({
           .find((appt) => appt?.appointmentId === selectedState.appointmentId) ?? null
       : null;
 
-  const relatedEncounter =
-    selectedState &&
-    "noteId" in selectedState &&
-    selectedState.encounterId &&
-    canReadChartSection(permissions, "encounters")
-      ? encounters
-          .map((row) => visibleClinical(row))
-          .find((enc) => enc?.encounterId === selectedState.encounterId) ?? null
-      : null;
-
   const linkedChildren: LinkedChildRecord[] = [];
   if (selectedState && !("noteId" in selectedState)) {
     const encId = selectedState.encounterId;
@@ -357,7 +373,7 @@ export default function ClinicalVisitsSection({
 
     return (
       <section
-        className="chart-section-panel clinical-notes-section"
+        className="chart-section-panel card clinical-notes-section"
         aria-labelledby="clinical-section-title"
       >
         <div className="clinical-notes-head">
@@ -399,9 +415,10 @@ export default function ClinicalVisitsSection({
         )}
 
         {noteRows.length === 0 ? (
-          <div className="card clinical-notes-empty">
+          <div className="clinical-notes-empty">
+            <NotePencil size={24} aria-hidden="true" />
             <p className="muted">
-              No hay datos clínicos descargados o guardados en esta sección.
+              No hay notas clínicas registradas para este paciente todavía.
             </p>
           </div>
         ) : (
@@ -554,7 +571,7 @@ export default function ClinicalVisitsSection({
                             {historyState.items.map((entry, idx) => (
                               <li key={idx} className="small">
                                 Versión {String(entry.version ?? idx + 1)} ·{" "}
-                                {String(entry.recordStatus ?? "valid")}
+                                {visitVersionStatusLabel(entry.recordStatus)}
                                 {entry.correctionReason ? ` · ${String(entry.correctionReason)}` : ""}
                               </li>
                             ))}
@@ -574,13 +591,24 @@ export default function ClinicalVisitsSection({
     );
   }
 
+  const encounterRows = sortedRows as EntityView<EncounterState>[];
+  const selectedEncounterRow = selectedRow as EntityView<EncounterState> | null;
+  const selectedEncounterState =
+    selectedState && !("noteId" in selectedState) ? selectedState : null;
+  const canEditSelectedEncounter = Boolean(
+    writable &&
+      selectedEncounterState &&
+      selectedEncounterState.recordStatus !== "entered-in-error" &&
+      selectedEncounterState.clinicalLockStatus !== "closed",
+  );
+
   return (
     <section className="chart-section-panel card" aria-labelledby="clinical-section-title">
       <div className="clinical-history-head">
         <h2 id="clinical-section-title" tabIndex={-1}>
-          {isNote ? "Notas" : "Atenciones"}
+          Atenciones
         </h2>
-        {selectedRow ? (
+        {selectedEncounterRow ? (
           <button
             type="button"
             className="btn btn--subtle small-button"
@@ -597,7 +625,7 @@ export default function ClinicalVisitsSection({
               onClick={onOpenCreate}
             >
               <Plus size={14} aria-hidden="true" />
-              {isNote ? "Nueva nota" : "Registrar atención"}
+              Registrar atención
             </button>
           ) : (
             <Link
@@ -605,7 +633,7 @@ export default function ClinicalVisitsSection({
               to={`/paciente/${patientId}/clinica/${section}/nuevo`}
             >
               <Plus size={14} aria-hidden="true" />
-              {isNote ? "Nueva nota" : "Registrar atención"}
+              Registrar atención
             </Link>
           ))
         )}
@@ -617,176 +645,186 @@ export default function ClinicalVisitsSection({
         </p>
       )}
 
-      {selectedRow && selectedState ? (
+      {selectedEncounterRow && selectedEncounterState ? (
         <article
           id="clinical-detail"
-          className="clinical-detail chart-section-detail"
+          className="visit-detail"
           aria-labelledby="clinical-detail-title"
         >
-          <p className="small muted">{isNote ? "Nota clínica" : "Atención clínica"}</p>
-          <div className="clinical-history-head">
-            <div className="group">
-              <h3 id="clinical-detail-title" tabIndex={-1}>
-                {"noteId" in selectedState
-                  ? "Nota clínica"
-                  : selectedState.reason || "Atención clínica"}
-              </h3>
-              {selectedState.isAdolescentConfidential && (
-                <span className="badge" data-tone="amber">
-                  <Lock size={14} aria-hidden="true" />
-                  Confidencial (LOPNNA)
-                </span>
-              )}
-              {selectedState.recordStatus === "entered-in-error" && (
-                <span className="badge" data-tone="neutral">
-                  Anulada por error
+          <header className="visit-detail-head">
+            <div className="visit-detail-head__top">
+              <div className="visit-detail-head__title-group">
+                <p className="visit-detail-head__eyebrow">Atención clínica</p>
+                <h3 id="clinical-detail-title" tabIndex={-1}>
+                  {selectedEncounterState.reason || "Atención clínica"}
+                </h3>
+              </div>
+              <div className="visit-detail-head__badges">
+                {encounterKindLabel(selectedEncounterState.encounterKind) && (
+                  <span className="badge badge--plain" data-tone="blue">
+                    {encounterKindLabel(selectedEncounterState.encounterKind)}
+                  </span>
+                )}
+                {selectedEncounterState.isAdolescentConfidential && (
+                  <span className="badge" data-tone="amber">
+                    <Lock size={14} aria-hidden="true" />
+                    Confidencial (LOPNNA)
+                  </span>
+                )}
+                {selectedEncounterState.recordStatus === "entered-in-error" && (
+                  <span className="badge" data-tone="neutral">
+                    Anulada por error
+                  </span>
+                )}
+                {selectedEncounterState.version > 1 && (
+                  <span className="badge badge--plain tabular" data-tone="neutral">
+                    v{selectedEncounterState.version}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="visit-detail-meta">
+              <span className="visit-meta-pill tabular">
+                <Clock size={14} aria-hidden="true" />
+                <time dateTime={selectedEncounterState.occurredAt}>
+                  {formatClinicalKnownDate(selectedEncounterState.occurredAt, zone)}
+                </time>
+                {selectedEncounterState.endedAt && (
+                  <> — {formatClinicalKnownDate(selectedEncounterState.endedAt, zone)}</>
+                )}
+              </span>
+
+              <span className="visit-meta-pill">
+                Fuente · {SOURCE_TYPE_LABELS[selectedEncounterState.reasonSourceType]}
+              </span>
+
+              {linkedAppointment && (
+                <span className="visit-meta-pill tabular">
+                  <CalendarBlank size={14} aria-hidden="true" />
+                  Cita · {linkedAppointment.serviceName} ·{" "}
+                  {formatClinicalKnownDate(linkedAppointment.startsAt, zone)}
                 </span>
               )}
             </div>
-          </div>
+          </header>
 
-          <p className="small muted">
-            <time
-              dateTime={
-                "noteId" in selectedState
-                  ? selectedState.capturedAtLocal ?? undefined
-                  : selectedState.occurredAt
-              }
-            >
-              {formatClinicalKnownDate(
-                "noteId" in selectedState
-                  ? selectedState.capturedAtLocal
-                  : selectedState.occurredAt,
-                zone,
-              )}
-            </time>
-          </p>
+          {(() => {
+            const parsedIndications = parseEncounterIndications(selectedEncounterState.indications);
+            const contextFields = [
+              [
+                "Informante",
+                selectedEncounterState.informantContactId
+                  ? informantLabels?.[selectedEncounterState.informantContactId] ?? "Contacto registrado"
+                  : null,
+              ],
+              ["Historia actual", selectedEncounterState.historyPresentIllness],
+              ["ICE — Ideas", selectedEncounterState.iceIdeas ?? null],
+              ["ICE — Preocupaciones", selectedEncounterState.iceConcerns ?? null],
+              ["ICE — Expectativas", selectedEncounterState.iceExpectations ?? null],
+              ["¿Por qué acude hoy?", selectedEncounterState.whyNowNote ?? null],
+              ["Resumen SOCRATES", selectedEncounterState.socratesSummary ?? null],
+            ].filter(([, val]) => Boolean(val && val.trim())) as [string, string][];
 
-          {!("noteId" in selectedState) && selectedState.endedAt && (
-            <p className="small muted">
-              Fin · {formatClinicalKnownDate(selectedState.endedAt, zone)}
-            </p>
-          )}
+            const planFields = [
+              ["Hallazgos", selectedEncounterState.findings],
+              ["Valoración", selectedEncounterState.assessment],
+              ["Indicaciones", parsedIndications.generalIndications || null],
+              ["Motivo de corrección", selectedEncounterState.correctionReason],
+            ].filter(([, val]) => Boolean(val && val.trim())) as [string, string][];
 
-          {linkedAppointment && (
-            <p className="small clinical-linked-visit">
-              Cita vinculada · {linkedAppointment.serviceName} ·{" "}
-              {formatClinicalKnownDate(linkedAppointment.startsAt, zone)}
-            </p>
-          )}
+            const hasContext = contextFields.length > 0;
+            const hasPlan = planFields.length > 0 || parsedIndications.medicationInstructions.length > 0;
 
-          {relatedEncounter && (
-            <button
-              type="button"
-              className="btn btn--subtle small-button clinical-context-link"
-              onClick={() => onJumpToRecord("encounters", relatedEncounter.encounterId)}
-            >
-              Ver atención vinculada
-              <ArrowRight size={14} aria-hidden="true" />
-            </button>
-          )}
-
-          {"noteId" in selectedState ? (
-            <p className="clinical-prose">{selectedState.body}</p>
-          ) : (
-            (() => {
-              const parsedIndications = parseEncounterIndications(selectedState.indications);
-              const kindLabel =
-                selectedState.encounterKind === "well_child"
-                  ? "Control de niño sano"
-                  : selectedState.encounterKind === "morbidity"
-                    ? "Morbilidad"
-                    : selectedState.encounterKind === "general"
-                      ? "General"
-                      : null;
-              const fields = [
-                ["Tipo de atención", kindLabel],
-                [
-                  "Informante",
-                  selectedState.informantContactId
-                    ? informantLabels?.[selectedState.informantContactId] ?? "Contacto registrado"
-                    : null,
-                ],
-                ["Motivo", selectedState.reason],
-                ["Historia actual", selectedState.historyPresentIllness],
-                ["ICE — Ideas", selectedState.iceIdeas ?? null],
-                ["ICE — Preocupaciones", selectedState.iceConcerns ?? null],
-                ["ICE — Expectativas", selectedState.iceExpectations ?? null],
-                ["¿Por qué acude hoy?", selectedState.whyNowNote ?? null],
-                ["Resumen SOCRATES", selectedState.socratesSummary ?? null],
-                ["Hallazgos", selectedState.findings],
-                ["Valoración", selectedState.assessment],
-                ["Indicaciones", parsedIndications.generalIndications || null],
-                ["Motivo de corrección", selectedState.correctionReason],
-              ].filter(([, val]) => Boolean(val && val.trim())) as [string, string][];
-
-              return (
-                <>
-                  {fields.length > 0 ? (
-                    <dl className="clinical-entry-fields">
-                      {fields.map(([label, val]) => (
-                        <div key={label}>
-                          <dt>{label}</dt>
-                          <dd>{val}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : parsedIndications.medicationInstructions.length === 0 ? (
-                    <p className="muted">Sin texto clínico registrado.</p>
-                  ) : null}
-
-                  {parsedIndications.medicationInstructions.length > 0 && (
-                    <section className="medication-details">
-                      <h4>Indicaciones de medicación</h4>
-                      <ul className="medication-instruction-list">
-                        {parsedIndications.medicationInstructions.map((entry, idx) => (
-                          <li key={idx}>
-                            <div className="medication-instruction-content">
-                              <strong>{entry.name}</strong>
-                              <p className="clinical-prose">{entry.instructions}</p>
-                              {(entry.author || entry.recordedAt) && (
-                                <p className="small muted">
-                                  {[
-                                    entry.author,
-                                    entry.recordedAt
-                                      ? formatClinicalKnownDate(entry.recordedAt, zone)
-                                      : "",
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </p>
-                              )}
+            return (
+              <>
+                {hasContext || hasPlan ? (
+                  <div
+                    className={`visit-soap-grid${hasContext && hasPlan ? "" : " visit-soap-grid--single"}`}
+                  >
+                    {hasContext && (
+                      <section className="visit-soap-card" aria-label="Historia y contexto">
+                        <h4 className="visit-soap-card__title">Historia y contexto</h4>
+                        <dl className="visit-field-list">
+                          {contextFields.map(([label, val]) => (
+                            <div key={label} className="visit-field">
+                              <dt className="visit-field__label">{label}</dt>
+                              <dd className="visit-field__value">{val}</dd>
                             </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
-                </>
-              );
-            })()
-          )}
+                          ))}
+                        </dl>
+                      </section>
+                    )}
 
-          {!("noteId" in selectedState) && (
-            <p className="small muted">
-              Fuente del motivo · {SOURCE_TYPE_LABELS[selectedState.reasonSourceType]}
-            </p>
-          )}
+                    {hasPlan && (
+                      <section className="visit-soap-card" aria-label="Evaluación y plan">
+                        <h4 className="visit-soap-card__title">Evaluación y plan</h4>
+                        {planFields.length > 0 && (
+                          <dl className="visit-field-list">
+                            {planFields.map(([label, val]) => (
+                              <div key={label} className="visit-field">
+                                <dt className="visit-field__label">{label}</dt>
+                                <dd className="visit-field__value">{val}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
+                        {parsedIndications.medicationInstructions.length > 0 && (
+                          <div className="visit-meds-subblock">
+                            <span className="visit-field__label">Indicaciones de medicación</span>
+                            <ul className="medication-instruction-list">
+                              {parsedIndications.medicationInstructions.map((entry, idx) => (
+                                <li key={idx}>
+                                  <div className="medication-instruction-content">
+                                    <strong>{entry.name}</strong>
+                                    <p className="clinical-prose">{entry.instructions}</p>
+                                    {(entry.author || entry.recordedAt) && (
+                                      <p className="small muted tabular">
+                                        {[
+                                          entry.author,
+                                          entry.recordedAt
+                                            ? formatClinicalKnownDate(entry.recordedAt, zone)
+                                            : "",
+                                        ]
+                                          .filter(Boolean)
+                                          .join(" · ")}
+                                      </p>
+                                    )}
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </section>
+                    )}
+                  </div>
+                ) : (
+                  <p className="muted">Sin texto clínico registrado.</p>
+                )}
+              </>
+            );
+          })()}
+
+          <EncounterClinicalDetails
+            patientId={patientId}
+            encounterId={selectedEncounterState.encounterId}
+          />
 
           {linkedChildren.length > 0 && (
-            <section className="care-block">
-              <h4>Registros vinculados</h4>
-              <ul className="chart-record-list">
+            <section className="visit-subblock">
+              <h4 className="visit-subblock__title">Registros vinculados</h4>
+              <ul className="visit-linked-grid">
                 {linkedChildren.map((child) => (
                   <li key={`${child.section}-${child.id}`}>
                     <button
                       type="button"
-                      className="btn chart-record-button"
+                      className="btn visit-linked-card"
                       onClick={() => onJumpToRecord(child.section, child.id)}
                     >
                       <span className="chart-record-meta">
                         <strong>{child.title}</strong>
-                        <span className="small muted">{child.meta}</span>
+                        <span className="small muted tabular">{child.meta}</span>
                       </span>
                       <ArrowRight size={14} aria-hidden="true" />
                     </button>
@@ -796,44 +834,41 @@ export default function ClinicalVisitsSection({
             </section>
           )}
 
-          <div className="clinical-detail-actions">
-            {writable && selectedState.recordStatus !== "entered-in-error" && (
-              <>
-                {onOpenEdit ? (
-                  <button
-                    type="button"
-                    className="btn small-button"
-                    onClick={() => onOpenEdit(selectedRow)}
-                  >
-                    {isNote ? "Corregir nota" : "Corregir atención"}
-                  </button>
-                ) : (
-                  <Link
-                    className="btn small-button"
-                    to={`/paciente/${patientId}/clinica/${section}/${idOf(selectedState)}/editar`}
-                    state={{ row: selectedRow }}
-                  >
-                    {isNote ? "Corregir nota" : "Corregir atención"}
-                  </Link>
-                )}
+          {canEditSelectedEncounter && (
+            <footer className="visit-detail-actions">
+              {onOpenEdit ? (
                 <button
                   type="button"
-                  className="btn btn--danger small-button"
-                  onClick={() => {
-                    setInvalidateTargetRow(selectedRow);
-                    setInvalidateReason("");
-                    setInvalidateError(null);
-                    setInvalidateOpen(true);
-                  }}
+                  className="btn small-button"
+                  onClick={() => onOpenEdit(selectedEncounterRow)}
                 >
-                  Anular por error
+                  <PencilSimple size={14} aria-hidden="true" />
+                  Corregir atención
                 </button>
-              </>
-            )}
-            {selectedState.version > 1 && (
-              <span className="small muted">Versión {selectedState.version} vigente</span>
-            )}
-          </div>
+              ) : (
+                <Link
+                  className="btn small-button"
+                  to={`/paciente/${patientId}/clinica/${section}/${selectedEncounterState.encounterId}/editar`}
+                  state={{ row: selectedEncounterRow }}
+                >
+                  <PencilSimple size={14} aria-hidden="true" />
+                  Corregir atención
+                </Link>
+              )}
+              <button
+                type="button"
+                className="btn btn--subtle clinical-note-danger small-button"
+                onClick={() => {
+                  setInvalidateTargetRow(selectedEncounterRow);
+                  setInvalidateReason("");
+                  setInvalidateError(null);
+                  setInvalidateOpen(true);
+                }}
+              >
+                Anular por error
+              </button>
+            </footer>
+          )}
 
           <details
             className="clinical-version-history"
@@ -859,7 +894,7 @@ export default function ClinicalVisitsSection({
                   {remoteHistory.map((entry, idx) => (
                     <li key={idx} className="small">
                       Versión {String(entry.version ?? idx + 1)} ·{" "}
-                      {String(entry.recordStatus ?? "valid")}
+                      {visitVersionStatusLabel(entry.recordStatus)}
                       {entry.correctionReason ? ` · ${String(entry.correctionReason)}` : ""}
                     </li>
                   ))}
@@ -868,47 +903,37 @@ export default function ClinicalVisitsSection({
             </div>
           </details>
         </article>
-      ) : sortedRows.length === 0 ? (
+      ) : encounterRows.length === 0 ? (
         <p className="clinical-empty muted">
           No hay datos clínicos descargados o guardados en esta sección.
         </p>
       ) : (
-        <ul className="chart-record-list">
-          {sortedRows.map((row) => {
+        <ul className="visit-list">
+          {encounterRows.map((row) => {
             const state = visibleClinical(row);
             if (!state) return null;
-            const id = idOf(state);
-            const title = "noteId" in state
-              ? "Nota clínica"
-              : state.reason || "Atención clínica";
-            const dateIso = "noteId" in state ? state.capturedAtLocal : state.occurredAt;
+            const id = state.encounterId;
+            const title = state.reason || "Atención clínica";
+            const preview = encounterPreview(state);
+            const kindText = encounterKindLabel(state.encounterKind);
             return (
               <li key={id}>
-                <button
-                  type="button"
-                  className="btn chart-record-button"
-                  onClick={() => onSelectId(id)}
-                >
-                  <span className="chart-record-meta">
-                    <span className="group">
-                      <strong>{title}</strong>
-                      {state.isAdolescentConfidential && (
-                        <span className="badge" data-tone="amber">
-                          <Lock size={14} aria-hidden="true" />
-                          Confidencial (LOPNNA)
-                        </span>
-                      )}
-                      {state.recordStatus === "entered-in-error" && (
-                        <span className="badge" data-tone="neutral">
-                          Anulada por error
-                        </span>
-                      )}
+                <button type="button" className="btn visit-list-card" onClick={() => onSelectId(id)}>
+                  <span className="visit-list-card__main">
+                    <span className="visit-list-card__head">
+                      <strong className="visit-list-card__title">{title}</strong>
+                      <span className="visit-list-card__badges">
+                        {kindText && <span className="badge badge--plain" data-tone="blue">{kindText}</span>}
+                        {state.isAdolescentConfidential && <span className="badge" data-tone="amber"><Lock size={14} aria-hidden="true" />Confidencial (LOPNNA)</span>}
+                        {state.recordStatus === "entered-in-error" && <span className="badge" data-tone="neutral">Anulada por error</span>}
+                      </span>
                     </span>
-                    <span className="small muted">
-                      {formatClinicalKnownDate(dateIso, zone)}
-                    </span>
+                    {preview && <span className="visit-list-card__preview">{preview}</span>}
                   </span>
-                  <ArrowRight size={14} aria-hidden="true" />
+                  <span className="visit-list-card__side">
+                    <span className="small muted tabular">{formatClinicalKnownDate(state.occurredAt, zone)}</span>
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </span>
                 </button>
               </li>
             );

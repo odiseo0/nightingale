@@ -22,11 +22,8 @@ import {
 import Select from "../../components/primitives/Select";
 import { civilToday } from "../appointments/presentation";
 import { PatientRecordHeader } from "../patients/PatientRecordHeader";
-import {
-  formatAdministrativeExactAge,
-  PEDIATRIC_AGE_STAGE_LABELS,
-  pediatricAgeStageOf,
-} from "../patients/directory-helpers";
+import { formatAdministrativeExactAge, PEDIATRIC_AGE_STAGE_LABELS, pediatricAgeStageOf } from "../patients/directory-helpers";
+import { formatGeneralPatientAge } from "./consultation-helpers";
 import { useOptionalOnboarding } from "../onboarding/OnboardingContext";
 import {
   ClinicalSafetyStrip,
@@ -76,6 +73,7 @@ interface ClinicalRecordHeaderProps {
   patientId: string;
   patientName: string;
   patientStatus?: string | null;
+  generalMedicineMode?: boolean;
   canWriteNotes: boolean;
   canWriteEncounters: boolean;
   stripData: ClinicalSafetyStripData;
@@ -89,6 +87,7 @@ export function ClinicalRecordHeader({
   patientId,
   patientName,
   patientStatus = null,
+  generalMedicineMode = false,
   canWriteNotes,
   canWriteEncounters,
   stripData,
@@ -103,6 +102,10 @@ export function ClinicalRecordHeader({
   const adminExactAge = showPedBadges
     ? formatAdministrativeExactAge(stripData.birthDate, todayIso)
     : null;
+  const adultAgeYears =
+    !stripData.pediatricsModuleActive && stripData.birthDate
+      ? formatGeneralPatientAge(stripData.birthDate, todayIso)
+      : null;
   const ageStage = showPedBadges
     ? pediatricAgeStageOf(stripData.birthDate, todayIso)
     : null;
@@ -121,7 +124,7 @@ export function ClinicalRecordHeader({
       ? PEDIATRIC_AGE_STAGE_LABELS[ageStage].replace(/\s*\([^)]*\)\s*$/, "")
       : null;
   const demographicParts = [
-    showPedBadges && adminExactAge ? adminExactAge : null,
+    showPedBadges && adminExactAge ? adminExactAge : adultAgeYears,
     stageLabel,
     stripData.safetySexLabel,
     stripData.pediatricsModuleActive && stripData.legalGuardianSummary
@@ -270,7 +273,7 @@ export function ClinicalRecordHeader({
               onClick={onOpenNewEncounter}
             >
               <Plus size={16} aria-hidden="true" />
-              Registrar atención
+              {generalMedicineMode ? "Nueva consulta" : "Registrar atención"}
             </button>
           )}
           {hasOverflowActions && (

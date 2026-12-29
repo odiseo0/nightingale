@@ -70,17 +70,17 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "a88f3f60632f56af8eef8b25dc62ba0a301fe540"
+        "8914587f7bdb5dbf902d8c971c5d6b85f6b2a895"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "89a5fa708fe1901e934c74b376170be0722278f60bfbf74076a6191f59ac9f35"
+        "2fc03186f3909452114e564272b9b21ab2a663ddcac1584b0652cfbf1c34b183"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        174
+        191
     );
 
     for action in administrative_actions {
@@ -1644,6 +1644,25 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "UpdatePediatricAdolescentAssessment",
         "InvalidatePediatricAdolescentAssessment",
     ];
+    let general_medicine_core = [
+        "AddEncounterDiagnosis",
+        "UpdateEncounterDiagnosis",
+        "InvalidateEncounterDiagnosis",
+        "CaptureGeneralPhysicalExam",
+        "UpdateGeneralPhysicalExam",
+        "InvalidateGeneralPhysicalExam",
+        "CreateMedicalLeaveDraft",
+        "UpdateMedicalLeaveDraft",
+        "CreateMedicalCertificateDraft",
+        "UpdateMedicalCertificateDraft",
+        "CreateSpecialistReferralDraft",
+        "UpdateSpecialistReferralDraft",
+        "CheckInAppointment",
+        "StartAppointmentConsultation",
+        "CheckOutAppointment",
+        "ClosePatientEncounter",
+        "AddPatientEncounterAddendum",
+    ];
     for action in administrative
         .into_iter()
         .chain(previous_clinical)
@@ -1655,6 +1674,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         .chain(pediatric_dentistry_fase4)
         .chain(practice_inventory)
         .chain(pediatrics_ve)
+        .chain(general_medicine_core)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1664,7 +1684,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 + 8 actions"
+        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 + 8 + 17 = 191 actions"
     );
 }
 
@@ -2962,4 +2982,217 @@ fn billing_contract_and_remote_models_match_exported_bundle() {
             "accepted-operations missing {action}"
         );
     }
+}
+
+#[test]
+fn general_medicine_wave1_actions_and_remote_models_match_exported_bundle() {
+    let capabilities: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/capabilities.json"
+    ))
+    .unwrap();
+    let ops_schema: Value = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/api-v1/accepted-operations.schema.json"
+    ))
+    .unwrap();
+    let root = contract();
+    let catalog = capabilities["operationCatalog"].as_array().unwrap();
+    let online_only = capabilities["onlineOnlyActions"].as_array().unwrap();
+    assert_eq!(online_only.len(), 20);
+
+    let patient = "019a1234-0000-7000-8000-000000000010";
+    let encounter = "019a1234-0000-7000-8000-000000000020";
+    let samples = [
+        (
+            "AddEncounterDiagnosis",
+            0,
+            json!({
+                "patientId": patient,
+                "encounterId": encounter,
+                "icd10Code": "I10",
+                "icd10Display": "HIPERTENSIÓN ESENCIAL (PRIMARIA)",
+                "label": "Hipertensión esencial",
+                "diagnosisRole": "primary"
+            }),
+        ),
+        (
+            "UpdateEncounterDiagnosis",
+            1,
+            json!({
+                "diagnosisRole": "secondary",
+                "correctionReason": "Ajuste sintético"
+            }),
+        ),
+        (
+            "InvalidateEncounterDiagnosis",
+            1,
+            json!({ "correctionReason": "Error de captura" }),
+        ),
+        (
+            "CaptureGeneralPhysicalExam",
+            0,
+            json!({
+                "patientId": patient,
+                "encounterId": encounter,
+                "examinedAt": "2026-12-28T12:00:00Z",
+                "generalAppearanceStatus": "normal",
+                "cardiopulmonaryStatus": "abnormal",
+                "cardiopulmonaryNote": "Soplo sistólico leve"
+            }),
+        ),
+        (
+            "UpdateGeneralPhysicalExam",
+            1,
+            json!({ "summaryNotes": "Resumen sintético" }),
+        ),
+        (
+            "InvalidateGeneralPhysicalExam",
+            1,
+            json!({ "correctionReason": "Error de captura" }),
+        ),
+        (
+            "UpdateProfessionalProfile",
+            1,
+            json!({
+                "publicName": "Dra. Ana Pérez",
+                "licenseMpps": "MPPS-12345",
+                "medicalBoardNumber": "CM-6789",
+                "specialtyTitle": "Médico Cirujano",
+                "professionalSubtitle": "Medicina General"
+            }),
+        ),
+        (
+            "CreateMedicalLeaveDraft",
+            0,
+            json!({
+                "patientId": patient,
+                "encounterId": encounter,
+                "scope": "work",
+                "startDate": "2026-12-28",
+                "endDate": "2026-12-30",
+                "includeDiagnosis": false
+            }),
+        ),
+        (
+            "UpdateMedicalLeaveDraft",
+            1,
+            json!({ "recommendations": "Reposo relativo" }),
+        ),
+        (
+            "CreateMedicalCertificateDraft",
+            0,
+            json!({
+                "patientId": patient,
+                "purpose": "Constancia de asistencia",
+                "certificateBody": "Se hace constar que el paciente asistió a consulta."
+            }),
+        ),
+        (
+            "UpdateMedicalCertificateDraft",
+            1,
+            json!({ "recipient": "Departamento de RRHH" }),
+        ),
+        (
+            "CreateSpecialistReferralDraft",
+            0,
+            json!({
+                "patientId": patient,
+                "targetSpecialty": "Cardiología",
+                "priority": "routine",
+                "referralReason": "Evaluación de control"
+            }),
+        ),
+        (
+            "UpdateSpecialistReferralDraft",
+            1,
+            json!({ "clinicalSummary": "Resumen clínico sintético" }),
+        ),
+    ];
+
+    for (idx, (action, expected_version, payload)) in samples.into_iter().enumerate() {
+        assert!(catalog.contains(&json!(action)), "missing {action}");
+        assert!(
+            !online_only.contains(&json!(action)),
+            "{action} must stay offline-capable"
+        );
+        let operation = json!({
+            "operationId": format!("019a1234-0000-7000-8000-{:012}", idx + 1200),
+            "contractVersion": 1,
+            "action": action,
+            "entityKey": patient,
+            "expectedVersion": expected_version,
+            "payload": payload,
+            "dependsOn": []
+        });
+        check(&ops_schema, &ops_schema, &operation, action).unwrap();
+    }
+
+    let dx_state = json!({
+        "diagnosisId": "019a1234-0000-7000-8000-000000000d01",
+        "patientId": patient,
+        "encounterId": encounter,
+        "conditionId": null,
+        "icd10Code": "I10",
+        "icd10Display": "HIPERTENSIÓN ESENCIAL (PRIMARIA)",
+        "label": "Hipertensión esencial",
+        "diagnosisRole": "primary",
+        "isAdolescentConfidential": false,
+        "recordStatus": "valid",
+        "correctionReason": null,
+        "createdAt": "2026-12-28T12:00:00Z",
+        "updatedAt": "2026-12-28T12:00:00Z",
+        "version": 1
+    });
+    check(
+        &root,
+        &root["components"]["schemas"]["EncounterDiagnosisResponse"],
+        &dx_state,
+        "EncounterDiagnosisResponse",
+    )
+    .unwrap();
+    let parsed_dx: RemoteState =
+        serde_json::from_value(json!({"entityType": "encounter_diagnosis", "state": dx_state}))
+            .unwrap();
+    assert_eq!(parsed_dx.version(), 1);
+
+    let exam_state = json!({
+        "examId": "019a1234-0000-7000-8000-000000000e01",
+        "patientId": patient,
+        "encounterId": encounter,
+        "examinedAt": "2026-12-28T12:00:00Z",
+        "capturedAtLocal": null,
+        "generalAppearanceStatus": "normal",
+        "generalAppearanceNote": null,
+        "headEntStatus": "not_examined",
+        "headEntNote": null,
+        "neckThyroidStatus": "not_examined",
+        "neckThyroidNote": null,
+        "cardiopulmonaryStatus": "normal",
+        "cardiopulmonaryNote": null,
+        "abdomenStatus": "not_examined",
+        "abdomenNote": null,
+        "genitourinaryStatus": "not_examined",
+        "genitourinaryNote": null,
+        "musculoskeletalExtremitiesStatus": "not_examined",
+        "musculoskeletalExtremitiesNote": null,
+        "neurologicalSkinStatus": "not_examined",
+        "neurologicalSkinNote": null,
+        "summaryNotes": null,
+        "recordStatus": "valid",
+        "correctionReason": null,
+        "createdAt": "2026-12-28T12:00:00Z",
+        "updatedAt": "2026-12-28T12:00:00Z",
+        "version": 1
+    });
+    check(
+        &root,
+        &root["components"]["schemas"]["GeneralPhysicalExamResponse"],
+        &exam_state,
+        "GeneralPhysicalExamResponse",
+    )
+    .unwrap();
+    let parsed_exam: RemoteState = serde_json::from_value(
+        json!({"entityType": "general_physical_exam", "state": exam_state}),
+    )
+    .unwrap();
+    assert_eq!(parsed_exam.version(), 1);
 }

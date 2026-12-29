@@ -137,12 +137,26 @@ pub struct OfferStatusRequest {
     pub status: String,
 }
 
+fn double_option<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProfessionalRequest {
     pub professional_id: String,
     pub expected_version: i64,
     pub public_name: String,
+    #[serde(default, deserialize_with = "double_option")]
+    pub license_mpps: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub medical_board_number: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub specialty_title: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub professional_subtitle: Option<Option<String>>,
 }
 
 #[tauri::command]
@@ -281,16 +295,47 @@ pub fn services_set_service_offer_status(
     })
 }
 
+fn run_update_professional_profile(
+    connection: State<Mutex<Connection>>,
+    request: ProfessionalRequest,
+) -> Result<LocalMutationResult> {
+    let has_credentials = request.license_mpps.is_some()
+        || request.medical_board_number.is_some()
+        || request.specialty_title.is_some()
+        || request.professional_subtitle.is_some();
+    let credentials = if has_credentials {
+        Some(ProfessionalCredentials {
+            license_mpps: request.license_mpps,
+            medical_board_number: request.medical_board_number,
+            specialty_title: request.specialty_title,
+            professional_subtitle: request.professional_subtitle,
+        })
+    } else {
+        None
+    };
+    run(&mut *connection.lock().map_err(|_| locked())?, |cases| {
+        cases.update_professional_profile_with_credentials(
+            request.professional_id.try_into()?,
+            request.expected_version,
+            request.public_name,
+            credentials,
+        )
+    })
+}
+
 #[tauri::command]
 pub fn services_update_professional_profile(
     connection: State<Mutex<Connection>>,
     request: ProfessionalRequest,
 ) -> Result<LocalMutationResult> {
-    run(&mut *connection.lock().map_err(|_| locked())?, |cases| {
-        cases.update_professional_profile(
-            request.professional_id.try_into()?,
-            request.expected_version,
-            request.public_name,
-        )
-    })
+    run_update_professional_profile(connection, request)
+}
+
+/// Alias IPC explícito para `AccountSettingsPage` (`CD-O02`) delegando al mismo caso de uso.
+#[tauri::command]
+pub fn update_professional_profile(
+    connection: State<Mutex<Connection>>,
+    request: ProfessionalRequest,
+) -> Result<LocalMutationResult> {
+    run_update_professional_profile(connection, request)
 }

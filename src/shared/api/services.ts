@@ -23,7 +23,15 @@ export interface ServiceOfferView {
   status: CatalogStatus; version: number; serviceVersion: number;
 }
 export interface ProfessionalView {
-  professionalId: string; userId: string; publicName: string; status: CatalogStatus; version: number;
+  professionalId: string;
+  userId: string;
+  publicName: string;
+  licenseMpps?: string | null;
+  medicalBoardNumber?: string | null;
+  specialtyTitle?: string | null;
+  professionalSubtitle?: string | null;
+  status: CatalogStatus;
+  version: number;
 }
 export type ServiceDraft = Omit<ServiceView, "version">;
 export type ServicePriceDraft = Omit<ServicePriceView, "version">;
@@ -32,7 +40,15 @@ export interface ServiceOfferPriceDraft {
   currency: ServiceCurrency | null; removed: boolean;
 }
 export type ServiceOfferDraft = Pick<ServiceOfferView, "professionalId" | "serviceId" | "durationMinutesOverride" | "status">;
-export type ProfessionalDraft = Pick<ProfessionalView, "professionalId" | "publicName">;
+export type ProfessionalDraft = Pick<
+  ProfessionalView,
+  | "professionalId"
+  | "publicName"
+  | "licenseMpps"
+  | "medicalBoardNumber"
+  | "specialtyTitle"
+  | "professionalSubtitle"
+>;
 export interface LocalChange {
   operationId: string; action: string; expectedVersion: number;
   syncStatus: "pending" | "in_flight" | "unknown" | "retryable" | "accepted" | "conflict" | "rejected" | "review_required";

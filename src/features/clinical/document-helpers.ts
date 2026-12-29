@@ -15,6 +15,9 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   parent_guidance: "Guía para padres y signos de alarma",
   informed_consent: "Consentimiento informado",
   vaccination_certificate: "Certificado de vacunación",
+  medical_leave: "Reposo médico",
+  medical_certificate: "Constancia médica",
+  specialist_referral: "Referencia a especialista",
 };
 
 export const DOCUMENT_TYPE_SHORT_LABELS: Record<DocumentType, string> = {
@@ -23,7 +26,16 @@ export const DOCUMENT_TYPE_SHORT_LABELS: Record<DocumentType, string> = {
   parent_guidance: "Guía padres",
   informed_consent: "Consentimiento",
   vaccination_certificate: "Cert. vacunación",
+  medical_leave: "Reposo",
+  medical_certificate: "Constancia",
+  specialist_referral: "Referencia",
 };
+
+export function parseInitialCreateDocumentType(raw: string | null): DocumentType | null {
+  return raw && Object.prototype.hasOwnProperty.call(DOCUMENT_TYPE_LABELS, raw)
+    ? (raw as DocumentType)
+    : null;
+}
 
 export interface DocumentStatusMeta {
   label: string;
@@ -61,13 +73,19 @@ export const COPY_KIND_LABELS: Record<CopyKind, string> = {
   parent_guidance: "Guía para padres",
   informed_consent: "Copia de consentimiento informado",
   vaccination_certificate: "Certificado privado de vacunación",
+  medical_leave: "Reposo médico",
+  medical_certificate: "Constancia médica",
+  specialist_referral: "Referencia a especialista",
 };
 
 export function canShareDocumentInHub(documentType: DocumentType): boolean {
   return (
     documentType !== "informed_consent" &&
     documentType !== "vaccination_certificate" &&
-    documentType !== "parent_guidance"
+    documentType !== "parent_guidance" &&
+    documentType !== "medical_leave" &&
+    documentType !== "medical_certificate" &&
+    documentType !== "specialist_referral"
   );
 }
 
@@ -110,6 +128,18 @@ export function itemSummaryLabel(doc: ClinicalDocumentState): string {
       ? `Guía para padres (${sections.join(" y ")})`
       : "Guía para padres";
   }
+  if (doc.documentType === "medical_leave") {
+    const days = doc.medicalLeave?.restDays;
+    return days ? `${days} ${days === 1 ? "día" : "días"} de reposo` : "Reposo médico";
+  }
+  if (doc.documentType === "medical_certificate") {
+    return doc.medicalCertificate?.purpose?.trim() || "Constancia médica";
+  }
+  if (doc.documentType === "specialist_referral") {
+    return doc.specialistReferral?.targetSpecialty?.trim()
+      ? `Referencia a ${doc.specialistReferral.targetSpecialty.trim()}`
+      : "Referencia a especialista";
+  }
   const count = itemCountOf(doc);
   if (doc.documentType === "prescription") {
     return count === 1 ? "1 medicamento" : `${count} medicamentos`;
@@ -125,6 +155,9 @@ export function documentTitleOf(doc: ClinicalDocumentState): string {
   if (doc.documentType === "parent_guidance") return "Borrador de guía para padres";
   if (doc.documentType === "informed_consent") return "Borrador de consentimiento";
   if (doc.documentType === "vaccination_certificate") return "Borrador de certificado vacunal";
+  if (doc.documentType === "medical_leave") return "Borrador de reposo médico";
+  if (doc.documentType === "medical_certificate") return "Borrador de constancia médica";
+  if (doc.documentType === "specialist_referral") return "Borrador de referencia";
   return "Borrador de orden";
 }
 

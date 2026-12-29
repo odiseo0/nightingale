@@ -1,4 +1,6 @@
 use super::super::domain::*;
+use super::super::encounter_diagnosis::EncounterDiagnosis;
+use super::super::general_physical_exam::GeneralPhysicalExam;
 use super::super::pediatric_adolescent::PediatricAdolescentAssessment;
 use super::super::pediatric_development::{PediatricDevelopmentAssessment, PediatricScreening};
 use super::super::pediatric_physical_exam::PediatricPhysicalExam;
@@ -109,6 +111,8 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 )?,
                 onset_date: date(value.onset_date.clone())?,
                 abatement_date: date(value.abatement_date.clone())?,
+                icd10_code: value.icd10_code.clone(),
+                icd10_display: value.icd10_display.clone(),
                 correction_reason: value.correction_reason.clone(),
                 version: value.version,
             };
@@ -209,6 +213,12 @@ fn canonical(state: &remote::RemoteState) -> Result<Option<CanonicalProjection>>
                 why_now_note: value.why_now_note.clone(),
                 socrates_summary: value.socrates_summary.clone(),
                 is_adolescent_confidential: value.is_adolescent_confidential,
+                clinical_lock_status: value.clinical_lock_status.as_ref().map(|s| match s {
+                    remote::ClinicalLockStatus::Open => "open".to_owned(),
+                    remote::ClinicalLockStatus::Closed => "closed".to_owned(),
+                }),
+                closed_at: value.closed_at.clone(),
+                closed_by_user_id: value.closed_by_user_id.as_ref().map(id),
                 record_status: record_status(value.record_status)?,
                 correction_reason: value.correction_reason.clone(),
                 version: value.version,
@@ -618,6 +628,71 @@ fn stage_three_row(state: &remote::RemoteState) -> Result<Option<StageThreeRow>>
                 value.version,
             )?
         }
+        remote::RemoteState::EncounterDiagnosis(value) => {
+            let state = EncounterDiagnosis {
+                diagnosis_id: id(&value.diagnosis_id),
+                patient_id: id(&value.patient_id),
+                encounter_id: id(&value.encounter_id),
+                condition_id: value.condition_id.as_ref().map(id),
+                icd10_code: value.icd10_code.clone(),
+                icd10_display: value.icd10_display.clone(),
+                label: value.label.clone(),
+                diagnosis_role: value.diagnosis_role,
+                is_adolescent_confidential: value.is_adolescent_confidential,
+                record_status: record_status(value.record_status)?,
+                correction_reason: value.correction_reason.clone(),
+                created_at: value.created_at.clone(),
+                updated_at: value.updated_at.clone(),
+                version: value.version,
+            };
+            patient_row(
+                "encounter_diagnosis",
+                state.diagnosis_id.clone(),
+                state.patient_id.clone(),
+                vec![],
+                json(&state)?,
+                value.version,
+            )?
+        }
+        remote::RemoteState::GeneralPhysicalExam(value) => {
+            let state = GeneralPhysicalExam {
+                exam_id: id(&value.exam_id),
+                patient_id: id(&value.patient_id),
+                encounter_id: value.encounter_id.as_ref().map(id),
+                examined_at: value.examined_at.clone(),
+                captured_at_local: value.captured_at_local.clone(),
+                general_appearance_status: value.general_appearance_status,
+                general_appearance_note: value.general_appearance_note.clone(),
+                head_ent_status: value.head_ent_status,
+                head_ent_note: value.head_ent_note.clone(),
+                neck_thyroid_status: value.neck_thyroid_status,
+                neck_thyroid_note: value.neck_thyroid_note.clone(),
+                cardiopulmonary_status: value.cardiopulmonary_status,
+                cardiopulmonary_note: value.cardiopulmonary_note.clone(),
+                abdomen_status: value.abdomen_status,
+                abdomen_note: value.abdomen_note.clone(),
+                genitourinary_status: value.genitourinary_status,
+                genitourinary_note: value.genitourinary_note.clone(),
+                musculoskeletal_extremities_status: value.musculoskeletal_extremities_status,
+                musculoskeletal_extremities_note: value.musculoskeletal_extremities_note.clone(),
+                neurological_skin_status: value.neurological_skin_status,
+                neurological_skin_note: value.neurological_skin_note.clone(),
+                summary_notes: value.summary_notes.clone(),
+                record_status: record_status(value.record_status)?,
+                correction_reason: value.correction_reason.clone(),
+                created_at: value.created_at.clone(),
+                updated_at: value.updated_at.clone(),
+                version: value.version,
+            };
+            patient_row(
+                "general_physical_exam",
+                state.exam_id.clone(),
+                state.patient_id.clone(),
+                vec![],
+                json(&state)?,
+                value.version,
+            )?
+        }
         remote::RemoteState::PediatricAdolescentAssessment(value) => {
             let state = PediatricAdolescentAssessment {
                 assessment_id: id(&value.assessment_id),
@@ -707,6 +782,8 @@ impl RemoteProjector for ClinicalProjector {
             "clinical_pediatric_development_view",
             "clinical_pediatric_screening_view",
             "clinical_pediatric_physical_exam_view",
+            "clinical_general_physical_exam_view",
+            "clinical_encounter_diagnosis_view",
             "clinical_pediatric_adolescent_view",
         ] {
             tx.execute(
@@ -801,8 +878,10 @@ impl RemoteProjector for ClinicalProjector {
                         }
                     };
 
-                    if entity_type_string == "pediatric_adolescent_assessment"
-                        && let StageThreeIdentity::PatientOwned { entity_id, .. } = identity
+                    if matches!(
+                        entity_type_string,
+                        "pediatric_adolescent_assessment" | "encounter_diagnosis"
+                    ) && let StageThreeIdentity::PatientOwned { entity_id, .. } = identity
                     {
                         purge_clinical_local_entity(tx, scope, entity_type_string, entity_id)
                             .map_err(|_| invalid())?;

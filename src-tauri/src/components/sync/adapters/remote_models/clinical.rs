@@ -250,6 +250,10 @@ pub struct PatientConditionResponse {
     #[serde(default)]
     pub abatement_date: Option<String>,
     #[serde(default)]
+    pub icd10_code: Option<String>,
+    #[serde(default)]
+    pub icd10_display: Option<String>,
+    #[serde(default)]
     pub correction_reason: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -351,8 +355,137 @@ pub struct PatientEncounterResponse {
     pub record_status: RecordStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub correction_reason: Option<String>,
+    #[serde(default)]
+    pub clinical_lock_status: Option<ClinicalLockStatus>,
+    #[serde(default)]
+    pub closed_at: Option<String>,
+    #[serde(default)]
+    pub closed_by_user_id: Option<ProjectionId>,
     pub created_at: String,
     pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClinicalLockStatus {
+    #[default]
+    Open,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnosisRole {
+    #[default]
+    Primary,
+    Secondary,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneralSystemExamStatus {
+    #[default]
+    NotExamined,
+    Normal,
+    Abnormal,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EncounterDiagnosisResponse {
+    pub diagnosis_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    pub encounter_id: ProjectionId,
+    #[serde(default)]
+    pub condition_id: Option<ProjectionId>,
+    #[serde(default)]
+    pub icd10_code: Option<String>,
+    #[serde(default)]
+    pub icd10_display: Option<String>,
+    pub label: String,
+    #[serde(default)]
+    pub diagnosis_role: DiagnosisRole,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
+    pub record_status: RecordStatus,
+    #[serde(default)]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeneralPhysicalExamResponse {
+    pub exam_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    #[serde(deserialize_with = "required_nullable")]
+    pub encounter_id: Option<ProjectionId>,
+    pub examined_at: String,
+    #[serde(default)]
+    pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub general_appearance_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub general_appearance_note: Option<String>,
+    #[serde(default)]
+    pub head_ent_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub head_ent_note: Option<String>,
+    #[serde(default)]
+    pub neck_thyroid_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub neck_thyroid_note: Option<String>,
+    #[serde(default)]
+    pub cardiopulmonary_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub cardiopulmonary_note: Option<String>,
+    #[serde(default)]
+    pub abdomen_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub abdomen_note: Option<String>,
+    #[serde(default)]
+    pub genitourinary_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub genitourinary_note: Option<String>,
+    #[serde(default)]
+    pub musculoskeletal_extremities_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub musculoskeletal_extremities_note: Option<String>,
+    #[serde(default)]
+    pub neurological_skin_status: GeneralSystemExamStatus,
+    #[serde(default)]
+    pub neurological_skin_note: Option<String>,
+    #[serde(default)]
+    pub summary_notes: Option<String>,
+    pub record_status: RecordStatus,
+    #[serde(deserialize_with = "required_nullable")]
+    pub correction_reason: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub version: i64,
+}
+
+fn default_version() -> i64 {
+    1
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClinicalEncounterAddendumResponse {
+    pub addendum_id: ProjectionId,
+    pub encounter_id: ProjectionId,
+    pub patient_id: ProjectionId,
+    pub author_user_id: ProjectionId,
+    pub body: String,
+    #[serde(default)]
+    pub captured_at_local: Option<String>,
+    #[serde(default)]
+    pub is_adolescent_confidential: bool,
+    pub created_at: String,
+    #[serde(default = "default_version")]
     pub version: i64,
 }
 

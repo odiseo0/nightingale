@@ -11,22 +11,27 @@ use crate::shared_kernel::id::OperationId;
 use std::path::PathBuf;
 
 pub fn ensure_grantable_document(document_type: DocumentType) -> Result<()> {
-    if document_type == DocumentType::InformedConsent {
-        return Err(ClinicalDocumentError::validation(
+    match document_type {
+        DocumentType::Prescription | DocumentType::DiagnosticOrder => Ok(()),
+        DocumentType::InformedConsent => Err(ClinicalDocumentError::validation(
             "los consentimientos informados son privados y no pueden compartirse en el Portal del Paciente",
-        ));
-    }
-    if document_type == DocumentType::VaccinationCertificate {
-        return Err(ClinicalDocumentError::validation(
+        )),
+        DocumentType::VaccinationCertificate => Err(ClinicalDocumentError::validation(
             "los certificados de vacunación son privados y no pueden compartirse en el Portal del Paciente",
-        ));
-    }
-    if document_type == DocumentType::ParentGuidance {
-        return Err(ClinicalDocumentError::validation(
+        )),
+        DocumentType::ParentGuidance => Err(ClinicalDocumentError::validation(
             "las guías para padres son privadas y no pueden compartirse en el Portal del Paciente",
-        ));
+        )),
+        DocumentType::MedicalLeave => Err(ClinicalDocumentError::validation(
+            "los reposos médicos son privados y no pueden compartirse en el Portal del Paciente",
+        )),
+        DocumentType::MedicalCertificate => Err(ClinicalDocumentError::validation(
+            "las constancias médicas son privadas y no pueden compartirse en el Portal del Paciente",
+        )),
+        DocumentType::SpecialistReferral => Err(ClinicalDocumentError::validation(
+            "las referencias a especialista son privadas y no pueden compartirse en el Portal del Paciente",
+        )),
     }
-    Ok(())
 }
 
 pub(crate) fn require_owner_grant_access(access: &AccountAccess) -> Result<()> {

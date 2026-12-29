@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, ShieldWarning } from "@phosphor-icons/react";
+import { ArrowRight, Plus, ShieldWarning } from "@phosphor-icons/react";
 import {
   visibleClinical,
   type AllergyState,
@@ -7,6 +7,7 @@ import {
   type ClinicalPermissions,
   type ClinicalProfileState,
   type ConditionState,
+  type DiagnosticReportState,
   type EncounterState,
   type EntityView,
   type ImmunizationState,
@@ -17,7 +18,9 @@ import {
 import { civilToday } from "../appointments/presentation";
 import { parseEncounterIndications, partitionCarePlans } from "./care-helpers";
 import ClinicalFollowUpSuggestionsPanel from "./ClinicalFollowUpSuggestionsPanel";
+import { computeAdultBmi, isAdultPatientOn } from "./consultation-helpers";
 import { ageDaysOn, findPediatricEncounters, wellChildAgeStage } from "./pediatric-helpers";
+import { REPORT_KIND_LABELS } from "./report-helpers";
 import {
   activeAllergiesOf,
   activeConditionsOf,
@@ -45,13 +48,17 @@ interface Props {
   carePlans: EntityView<CarePlanState>[];
   lastVisit: LastVisitState | null;
   measurementsSummary: MeasurementState[];
+  measurements?: EntityView<MeasurementState>[];
+  diagnosticReports?: EntityView<DiagnosticReportState>[];
   dentalFindingsCount?: number;
+  generalMedicineMode?: boolean;
   pediatricsModuleActive?: boolean;
   hasPediatricHistory?: boolean;
   birthDate?: string | null;
   immunizations?: EntityView<ImmunizationState>[];
   onSelectSection: (section: ChartSectionId, recordId?: string) => void;
   onEditEncounter?: (row: EntityView<EncounterState>) => void;
+  onOpenNewConsultation?: () => void;
   onOpenPediatricVisit?: (kind: "well_child" | "morbidity") => void;
 }
 
@@ -97,13 +104,17 @@ export default function ClinicalOverviewPanel({
   carePlans,
   lastVisit,
   measurementsSummary,
+  measurements = [],
+  diagnosticReports = [],
   dentalFindingsCount = 0,
+  generalMedicineMode = false,
   pediatricsModuleActive = false,
   hasPediatricHistory = false,
   birthDate = null,
   immunizations = [],
   onSelectSection,
   onEditEncounter,
+  onOpenNewConsultation,
   onOpenPediatricVisit,
 }: Props) {
   const canProfile = canReadChartSection(permissions, "clinicalProfile");
@@ -117,7 +128,7 @@ export default function ClinicalOverviewPanel({
   const activeConditions = canConditions ? activeConditionsOf(conditions) : [];
   const activeAllergies = canAllergies ? activeAllergiesOf(allergies) : [];
   const todayIso = civilToday(zone);
-  const effectiveBirthDate = profile?.birthDate ?? birthDate ?? null;
+  const effectiveBirthDate = profile?.birthDate || birthDate || null;
   const ageDays = ageDaysOn(effectiveBirthDate, todayIso);
   const vpcdStage = wellChildAgeStage(ageDays);
   const validImmunizationsCount = canImmunizations
@@ -172,15 +183,78 @@ export default function ClinicalOverviewPanel({
         .slice(0, 2)
     : [];
 
-  const ageText = profile
-    ? formatClinicalAge(profile.birthDate, profile.ageYears, todayIso)
-    : "";
+  const ageText = formatClinicalAge(
+    effectiveBirthDate,
+    profile?.ageYears ?? null,
+    todayIso,
+  );
+
+  const canDiagnosticReports = canReadChartSection(permissions, "diagnosticReports");
+  const bpTrend = generalMedicineMode && canMeasurements
+    ? measurements
+        .map((row) => visibleClinical(row))
+        .filter(
+          (m): m is MeasurementState =>
+            m !== null &&
+            m.recordStatus === "valid" &&
+            m.kind === "blood_pressure" &&
+            (m.systolicValue !== null || m.diastolicValue !== null),
+        )
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))
+        .slice(0, 5)
+    : [];
+  const isAdult = isAdultPatientOn(effectiveBirthDate, todayIso);
+  const latestAdultHeightCm = generalMedicineMode && isAdult && canMeasurements
+    ? measurements
+        .map((row) => visibleClinical(row))
+        .filter(
+          (m): m is MeasurementState =>
+            m !== null &&
+            m.recordStatus === "valid" &&
+            m.kind === "height" &&
+            m.value !== null,
+        )
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0]?.value ??
+      measurementsSummary
+        .filter((m) => m.recordStatus === "valid" && m.kind === "height" && m.value !== null)
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0]?.value ??
+      null
+    : null;
+  const weightTrend = generalMedicineMode && canMeasurements
+    ? measurements
+        .map((row) => visibleClinical(row))
+        .filter(
+          (m): m is MeasurementState =>
+            m !== null && m.recordStatus === "valid" && m.kind === "weight" && m.value !== null,
+        )
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))
+        .slice(0, 5)
+    : [];
+  const recentReports = generalMedicineMode && canDiagnosticReports
+    ? diagnosticReports
+        .map((row) => visibleClinical(row))
+        .filter((r): r is DiagnosticReportState => r !== null && r.recordStatus === "valid")
+        .sort((a, b) => (b.issuedDate ?? b.sampleDate ?? "").localeCompare(a.issuedDate ?? a.sampleDate ?? ""))
+        .slice(0, 3)
+    : [];
 
   return (
     <div className="clinical-overview">
-      <h2 id="clinical-section-title" tabIndex={-1}>
-        Resumen clínico
-      </h2>
+      <div className="clinical-history-head">
+        <h2 id="clinical-section-title" tabIndex={-1}>
+          Resumen clínico
+        </h2>
+        {generalMedicineMode && canWriteEncounters && onOpenNewConsultation && (
+          <button
+            type="button"
+            className="btn btn--primary small-button"
+            onClick={onOpenNewConsultation}
+          >
+            <Plus size={14} aria-hidden="true" />
+            Nueva consulta
+          </button>
+        )}
+      </div>
 
       {canProfile && (
         <section className="chart-profile-summary" aria-labelledby="chart-profile-title">
@@ -196,7 +270,7 @@ export default function ClinicalOverviewPanel({
             </div>
             <div>
               <dt>Edad</dt>
-              <dd>{ageText || "Sin registrar"}</dd>
+              <dd className="tabular-nums">{ageText || "Sin registrar"}</dd>
             </div>
           </dl>
           <button
@@ -315,6 +389,86 @@ export default function ClinicalOverviewPanel({
             </section>
           )}
         </div>
+      )}
+
+      {generalMedicineMode && (canMeasurements || canDiagnosticReports) && (
+        <section className="clinical-context-group" aria-labelledby="overview-gp-trends-title">
+          <div className="clinical-history-head">
+            <h3 id="overview-gp-trends-title">Tendencias recientes</h3>
+          </div>
+          <div className="gp-overview-trends">
+            {canMeasurements && (
+              <div>
+                <h4>Presión arterial (últimas 5)</h4>
+                {bpTrend.length === 0 ? (
+                  <p className="small muted">Sin tomas de presión registradas.</p>
+                ) : (
+                  <ul className="gp-trend-list">
+                    {bpTrend.map((m) => (
+                      <li key={m.measurementId} className="gp-trend-row tabular">
+                        <strong>{formatMeasurementValue(m)} mmHg</strong>
+                        <span className="small muted">
+                          {formatClinicalKnownDate(m.measuredAt, zone)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {canMeasurements && (
+              <div>
+                <h4>{isAdult ? "Peso e IMC adulto informativo (últimos 5)" : "Peso (últimos 5)"}</h4>
+                {weightTrend.length === 0 ? (
+                  <p className="small muted">Sin registros de peso.</p>
+                ) : (
+                  <ul className="gp-trend-list">
+                    {weightTrend.map((m) => {
+                      const bmi = isAdult ? computeAdultBmi(m.value, latestAdultHeightCm) : null;
+                      return (
+                        <li key={m.measurementId} className="gp-trend-row tabular">
+                          <span>
+                            <strong>{m.value} kg</strong>
+                            {bmi ? ` · IMC ${bmi.formatted} kg/m²` : ""}
+                          </span>
+                          <span className="small muted">
+                            {formatClinicalKnownDate(m.measuredAt, zone)}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+          {canDiagnosticReports && (
+            <div>
+              <h4>Últimos resultados diagnósticos</h4>
+              {recentReports.length === 0 ? (
+                <p className="small muted">Sin informes diagnósticos registrados.</p>
+              ) : (
+                <ul className="gp-trend-list">
+                  {recentReports.map((r) => (
+                    <li key={r.reportId}>
+                      <button
+                        type="button"
+                        className="btn btn--subtle small-button"
+                        onClick={() => onSelectSection("diagnosticReports", r.reportId)}
+                      >
+                        <span className="tabular">
+                          {formatClinicalKnownDate(r.issuedDate ?? r.sampleDate, zone)}
+                        </span>{" "}
+                        · {r.sourceName || REPORT_KIND_LABELS[r.reportKind] || r.reportKind}
+                        {r.clinicalSummary ? ` — ${r.clinicalSummary}` : ""}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
       )}
 
       {showPediatricCard && pediatricsModuleActive && (

@@ -359,6 +359,10 @@ pub struct Condition {
     pub source_type: SourceType,
     pub onset_date: Option<ClinicalDate>,
     pub abatement_date: Option<ClinicalDate>,
+    #[serde(default)]
+    pub icd10_code: Option<String>,
+    #[serde(default)]
+    pub icd10_display: Option<String>,
     pub correction_reason: Option<String>,
     pub version: i64,
 }
@@ -519,6 +523,12 @@ pub struct Encounter {
     pub socrates_summary: Option<String>,
     #[serde(default)]
     pub is_adolescent_confidential: bool,
+    #[serde(default)]
+    pub clinical_lock_status: Option<String>,
+    #[serde(default)]
+    pub closed_at: Option<String>,
+    #[serde(default)]
+    pub closed_by_user_id: Option<String>,
     pub record_status: RecordStatus,
     pub correction_reason: Option<String>,
     pub version: i64,

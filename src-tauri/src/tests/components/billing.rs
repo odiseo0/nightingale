@@ -231,7 +231,7 @@ fn billing_permissions_three_field_matrix_and_persistence() {
         let ver: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(ver, 37);
+        assert_eq!(ver, 38);
         seed_identity(&mut conn, &charges_only);
     }
     {

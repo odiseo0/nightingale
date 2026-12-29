@@ -6,6 +6,7 @@ mod dental_sessions_tests;
 mod dentistry_e2e_tests;
 mod dentistry_tests;
 mod domain_tests;
+mod general_medicine_tests;
 mod history_privacy_tests;
 mod ipc_tests;
 mod medication_tests;

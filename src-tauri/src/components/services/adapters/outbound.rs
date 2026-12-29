@@ -7,7 +7,8 @@ use crate::{
             repository::{AccessStore, SqliteAccessStore},
         },
         sync::{
-            adapters::outbound::SqliteOperationStore, application::record_operation,
+            adapters::outbound::SqliteOperationStore,
+            application::record_operation,
             domain::NewOperation,
         },
     },
@@ -131,7 +132,7 @@ pub(super) fn read_professionals(
     c: &Connection,
     s: &OperationContext,
 ) -> Result<Vec<ProfessionalView>> {
-    let mut q = c.prepare("SELECT professional_id,professional_user_id,public_name,status,version FROM professional_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY professional_id").map_err(storage_error)?;
+    let mut q = c.prepare("SELECT professional_id,professional_user_id,public_name,license_mpps,medical_board_number,specialty_title,professional_subtitle,status,version FROM professional_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 ORDER BY professional_id").map_err(storage_error)?;
     q.query_map(
         params![
             s.account_id.as_str(),
@@ -143,14 +144,124 @@ pub(super) fn read_professionals(
                 professional_id: r.get(0)?,
                 user_id: r.get(1)?,
                 public_name: r.get(2)?,
-                status: r.get(3)?,
-                version: r.get(4)?,
+                license_mpps: r.get(3)?,
+                medical_board_number: r.get(4)?,
+                specialty_title: r.get(5)?,
+                professional_subtitle: r.get(6)?,
+                status: r.get(7)?,
+                version: r.get(8)?,
             })
         },
     )
     .map_err(storage_error)?
     .collect::<rusqlite::Result<Vec<_>>>()
     .map_err(storage_error)
+}
+
+pub fn read_own_professional_profile(
+    connection: &Connection,
+    access: &AccountAccess,
+) -> Result<Option<OwnProfessionalProfile>> {
+    let s = &access.context;
+    let Some(base) = read_professionals(connection, s)?
+        .into_iter()
+        .find(|v| v.user_id == s.user_id.as_str())
+    else {
+        return Ok(None);
+    };
+
+    let mut profile = OwnProfessionalProfile {
+        professional_id: base.professional_id.clone(),
+        user_id: base.user_id,
+        public_name: base.public_name,
+        license_mpps: base.license_mpps,
+        medical_board_number: base.medical_board_number,
+        specialty_title: base.specialty_title,
+        professional_subtitle: base.professional_subtitle,
+        status: base.status,
+        version: base.version,
+        has_pending_change: false,
+    };
+
+    apply_pending_professional_overlay(connection, s, &mut profile)?;
+    Ok(Some(profile))
+}
+
+fn apply_pending_professional_overlay(
+    connection: &Connection,
+    s: &OperationContext,
+    profile: &mut OwnProfessionalProfile,
+) -> Result<()> {
+    // Reuse services' own intent loader & receipt reconciliation rules so
+    // accepted/projected drafts never mask newer remote profile versions.
+    let active_intent = intents::load(connection, s)?
+        .into_iter()
+        .rev()
+        .find(|intent| {
+            if intent.kind != "professional"
+                || intent.professional != profile.professional_id
+                || intent.action != "UpdateProfessionalProfile"
+            {
+                return false;
+            }
+            let Ok(op_id) = OperationId::try_from(intent.operation_id.clone()) else {
+                return false;
+            };
+            let result = SqliteOperationStore
+                .operation_result(connection, s, &op_id)
+                .ok()
+                .flatten();
+            match result {
+                None => true,
+                Some(res) => match res.status {
+                    crate::components::sync::domain::OperationStatus::Conflict
+                    | crate::components::sync::domain::OperationStatus::Rejected => false,
+                    crate::components::sync::domain::OperationStatus::Accepted
+                        if res.review_code.is_none() =>
+                    {
+                        let accepted_ver = res
+                            .result
+                            .as_ref()
+                            .and_then(|r| r.get("entityVersion"))
+                            .and_then(Value::as_i64)
+                            .filter(|v| *v > 0);
+                        !matches!(accepted_ver, Some(v) if profile.version >= v)
+                    }
+                    _ => true,
+                },
+            }
+        });
+
+    if let Some(intent) = active_intent {
+        let val = intent.draft;
+        if let Some(name) = val.get("publicName").and_then(Value::as_str) {
+            profile.public_name = name.to_owned();
+        }
+        if val.get("licenseMpps").is_some() {
+            profile.license_mpps = val.get("licenseMpps").and_then(Value::as_str).map(str::to_owned);
+        }
+        if val.get("medicalBoardNumber").is_some() {
+            profile.medical_board_number = val
+                .get("medicalBoardNumber")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+        }
+        if val.get("specialtyTitle").is_some() {
+            profile.specialty_title = val
+                .get("specialtyTitle")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+        }
+        if val.get("professionalSubtitle").is_some() {
+            profile.professional_subtitle = val
+                .get("professionalSubtitle")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+        }
+        profile.has_pending_change = true;
+    }
+
+    Ok(())
 }
 
 impl CatalogQuery for SqliteCatalogRepository<'_> {
@@ -568,6 +679,7 @@ fn prepare(
         CatalogMutation::UpdateProfessionalProfile {
             professional,
             public_name,
+            credentials,
             ..
         } => {
             let v = read_professionals(c, s)?
@@ -575,15 +687,78 @@ fn prepare(
                 .find(|v| v.professional_id == professional.as_str())
                 .ok_or_else(missing)?;
             version(v.version, m.version())?;
+            let mut effective = OwnProfessionalProfile {
+                professional_id: v.professional_id.clone(),
+                user_id: v.user_id.clone(),
+                public_name: v.public_name.clone(),
+                license_mpps: v.license_mpps.clone(),
+                medical_board_number: v.medical_board_number.clone(),
+                specialty_title: v.specialty_title.clone(),
+                professional_subtitle: v.professional_subtitle.clone(),
+                status: v.status.clone(),
+                version: v.version,
+                has_pending_change: false,
+            };
+            apply_pending_professional_overlay(c, s, &mut effective)?;
+            let merge = |patch: &Option<Option<String>>, current: &Option<String>| match patch {
+                None => current.clone(),
+                Some(next) => next.clone(),
+            };
+            let (mpps, board, spec, sub) = match credentials {
+                Some(cred) => (
+                    merge(&cred.license_mpps, &effective.license_mpps),
+                    merge(&cred.medical_board_number, &effective.medical_board_number),
+                    merge(&cred.specialty_title, &effective.specialty_title),
+                    merge(&cred.professional_subtitle, &effective.professional_subtitle),
+                ),
+                None => (
+                    effective.license_mpps.clone(),
+                    effective.medical_board_number.clone(),
+                    effective.specialty_title.clone(),
+                    effective.professional_subtitle.clone(),
+                ),
+            };
+            let trimmed_name = public_name.trim().to_owned();
+            if trimmed_name == effective.public_name
+                && mpps == effective.license_mpps
+                && board == effective.medical_board_number
+                && spec == effective.specialty_title
+                && sub == effective.professional_subtitle
+            {
+                return Err(ServicesError::new(
+                    "NO_CHANGES",
+                    "no hay cambios por guardar en el perfil profesional",
+                ));
+            }
             let d = ProfessionalDraft {
                 professional_id: professional.as_str().into(),
-                public_name: public_name.clone(),
+                public_name: trimmed_name.clone(),
+                license_mpps: mpps.clone(),
+                medical_board_number: board.clone(),
+                specialty_title: spec.clone(),
+                professional_subtitle: sub.clone(),
             };
+            let mut payload_map = serde_json::Map::new();
+            payload_map.insert("publicName".into(), json!(trimmed_name));
+            if let Some(cred) = credentials {
+                if cred.license_mpps.is_some() {
+                    payload_map.insert("licenseMpps".into(), json!(mpps));
+                }
+                if cred.medical_board_number.is_some() {
+                    payload_map.insert("medicalBoardNumber".into(), json!(board));
+                }
+                if cred.specialty_title.is_some() {
+                    payload_map.insert("specialtyTitle".into(), json!(spec));
+                }
+                if cred.professional_subtitle.is_some() {
+                    payload_map.insert("professionalSubtitle".into(), json!(sub));
+                }
+            }
             (
                 "professional",
                 d.professional_id.clone(),
                 None,
-                json!({"publicName":public_name}),
+                Value::Object(payload_map),
                 json_value(&d)?,
             )
         }

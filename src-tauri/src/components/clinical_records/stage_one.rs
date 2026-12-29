@@ -141,6 +141,10 @@ pub struct NewCondition {
     pub source_type: SourceType,
     pub onset_date: Option<ClinicalDate>,
     pub abatement_date: Option<ClinicalDate>,
+    #[serde(default)]
+    pub icd10_code: Option<String>,
+    #[serde(default)]
+    pub icd10_display: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -483,6 +487,11 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         validate_present_text(Some(&input.name))?;
+        let (icd10_code, icd10_display) =
+            super::encounter_diagnosis::normalize_and_validate_icd10(
+                input.icd10_code.as_deref(),
+                input.icd10_display.as_deref(),
+            )?;
         let id = ids.new_id().to_string();
         let condition = Condition {
             condition_id: id.clone(),
@@ -493,6 +502,8 @@ impl ClinicalRecords<'_> {
             source_type: input.source_type,
             onset_date: input.onset_date,
             abatement_date: input.abatement_date,
+            icd10_code,
+            icd10_display,
             correction_reason: None,
             version: 1,
         };
@@ -526,11 +537,17 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         let mut condition: Condition = self.visible(Section::Conditions, id)?;
         ensure_condition_editable(condition.verification_status)?;
+        let mut normalized_patch = patch;
+        super::encounter_diagnosis::normalize_icd10_patch(
+            &mut normalized_patch,
+            condition.icd10_code.as_deref(),
+            condition.icd10_display.as_deref(),
+        )?;
         let mut state =
             serde_json::to_value(&condition).map_err(|_| ClinicalError::validation())?;
         let payload = apply_patch(
             &mut state,
-            &patch,
+            &normalized_patch,
             &[
                 "name",
                 "clinicalStatus",
@@ -538,6 +555,8 @@ impl ClinicalRecords<'_> {
                 "sourceType",
                 "onsetDate",
                 "abatementDate",
+                "icd10Code",
+                "icd10Display",
                 "correctionReason",
             ],
             &["name", "clinicalStatus", "verificationStatus", "sourceType"],
@@ -549,6 +568,12 @@ impl ClinicalRecords<'_> {
 
         condition = serde_json::from_value(state).map_err(|_| ClinicalError::validation())?;
         validate_present_text(Some(&condition.name))?;
+        let (norm_code, norm_display) = super::encounter_diagnosis::normalize_and_validate_icd10(
+            condition.icd10_code.as_deref(),
+            condition.icd10_display.as_deref(),
+        )?;
+        condition.icd10_code = norm_code;
+        condition.icd10_display = norm_display;
         condition.version = next_version(condition.version, &Some(base.clone()))?;
 
         self.mutate(
@@ -882,9 +907,18 @@ fn local_section(section: ReviewSection) -> Section {
 }
 
 fn condition_payload(condition: &Condition) -> Result<Value> {
-    Ok(
-        json!({"patientId":condition.patient_id,"name":condition.name,"clinicalStatus":condition.clinical_status,"verificationStatus":condition.verification_status,"sourceType":condition.source_type,"onsetDate":condition.onset_date,"abatementDate":condition.abatement_date,"correctionReason":condition.correction_reason}),
-    )
+    Ok(json!({
+        "patientId": condition.patient_id,
+        "name": condition.name,
+        "clinicalStatus": condition.clinical_status,
+        "verificationStatus": condition.verification_status,
+        "sourceType": condition.source_type,
+        "onsetDate": condition.onset_date,
+        "abatementDate": condition.abatement_date,
+        "icd10Code": condition.icd10_code,
+        "icd10Display": condition.icd10_display,
+        "correctionReason": condition.correction_reason,
+    }))
 }
 
 fn allergy_payload(allergy: &Allergy) -> Result<Value> {

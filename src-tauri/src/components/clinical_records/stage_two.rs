@@ -160,6 +160,9 @@ impl ClinicalRecords<'_> {
             why_now_note: input.why_now_note,
             socrates_summary: input.socrates_summary,
             is_adolescent_confidential: input.is_adolescent_confidential,
+            clinical_lock_status: Some("open".into()),
+            closed_at: None,
+            closed_by_user_id: None,
             record_status: RecordStatus::Valid,
             correction_reason: None,
             version: 1,
@@ -192,6 +195,12 @@ impl ClinicalRecords<'_> {
     ) -> Result<MutationOutcome> {
         let mut encounter: Encounter = self.visible(Section::Encounters, id)?;
         ensure_editable(encounter.record_status)?;
+        if encounter.clinical_lock_status.as_deref() == Some("closed") {
+            return Err(ClinicalError::new(
+                "ENCOUNTER_CLOSED",
+                "la atención está cerrada; registre una adenda en lugar de modificarla",
+            ));
+        }
         let was_confidential = encounter.is_adolescent_confidential;
         let mut state =
             serde_json::to_value(&encounter).map_err(|_| ClinicalError::validation())?;
@@ -294,13 +303,21 @@ impl ClinicalRecords<'_> {
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
         let mut encounter: Encounter = self.visible(Section::Encounters, id)?;
-        if encounter.is_adolescent_confidential {
+        let is_closed = encounter.clinical_lock_status.as_deref() == Some("closed");
+        if encounter.is_adolescent_confidential || is_closed {
             self.require_owner_role()?;
         }
         ensure_editable(encounter.record_status)?;
         validate_present_text(reason.as_deref())?;
+        if is_closed && reason.as_deref().is_none_or(|s| s.trim().is_empty()) {
+            return Err(ClinicalError::new(
+                "VALIDATION_ERROR",
+                "se requiere un motivo para anular una atención cerrada",
+            ));
+        }
+        let trimmed_reason = reason.map(|s| s.trim().to_owned());
         encounter.record_status = RecordStatus::EnteredInError;
-        encounter.correction_reason = reason.clone();
+        encounter.correction_reason = trimmed_reason.clone();
         encounter.version = next_version(encounter.version, &Some(base.clone()))?;
 
         self.save(
@@ -310,7 +327,7 @@ impl ClinicalRecords<'_> {
             encounter.patient_id.clone(),
             Some(base),
             vec![],
-            invalidate_payload(reason),
+            invalidate_payload(trimmed_reason),
             serde_json::to_value(encounter).map_err(|_| ClinicalError::validation())?,
             ids,
             clock,
@@ -654,7 +671,49 @@ impl ClinicalRecords<'_> {
             .unwrap_or(false)
     }
 
-    pub(super) fn validate_linked_encounter(
+    pub(super) fn ensure_encounter_open_and_valid(&self, encounter_id: &str) -> Result<()> {
+        let view = self.read(Section::Encounters, encounter_id)?;
+        let encounter: Encounter = serde_json::from_value(
+            view.visible()
+                .cloned()
+                .ok_or_else(ClinicalError::validation)?,
+        )
+        .map_err(|_| ClinicalError::validation())?;
+        if encounter.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "la atención vinculada fue anulada por error",
+            ));
+        }
+        if encounter.clinical_lock_status.as_deref() == Some("closed") {
+            return Err(ClinicalError::new(
+                "ENCOUNTER_CLOSED",
+                "la atención está cerrada; registre una adenda en lugar de modificarla",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn ensure_encounter_not_closed(&self, encounter_id: &str) -> Result<()> {
+        let view = self.read(Section::Encounters, encounter_id)?;
+        let encounter: Encounter = serde_json::from_value(
+            view.visible()
+                .cloned()
+                .ok_or_else(ClinicalError::validation)?,
+        )
+        .map_err(|_| ClinicalError::validation())?;
+        if encounter.record_status == RecordStatus::Valid
+            && encounter.clinical_lock_status.as_deref() == Some("closed")
+        {
+            return Err(ClinicalError::new(
+                "ENCOUNTER_CLOSED",
+                "la atención está cerrada; registre una adenda en lugar de modificarla",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_linked_encounter(
         &self,
         patient_id: &str,
         encounter_id: Option<&str>,
@@ -670,13 +729,59 @@ impl ClinicalRecords<'_> {
                 .ok_or_else(ClinicalError::validation)?,
         )
         .map_err(|_| ClinicalError::validation())?;
-        if encounter.patient_id != patient_id || encounter.record_status != RecordStatus::Valid {
+        if encounter.patient_id != patient_id {
+            return Err(ClinicalError::validation());
+        }
+        if encounter.record_status != RecordStatus::Valid {
             return Err(ClinicalError::validation());
         }
         if encounter.is_adolescent_confidential && !allow_confidential {
             return Err(ClinicalError::new(
                 "VALIDATION_ERROR",
                 "no se puede vincular un registro no confidencial a una atención confidencial",
+            ));
+        }
+        Ok(self
+            .provisional_dependency_for_section(Section::Encounters, Some(eid))?
+            .into_iter()
+            .collect())
+    }
+
+    pub(super) fn validate_linked_open_encounter(
+        &self,
+        patient_id: &str,
+        encounter_id: Option<&str>,
+        allow_confidential: bool,
+    ) -> Result<Vec<OperationId>> {
+        let Some(eid) = encounter_id else {
+            return Ok(vec![]);
+        };
+        let view = self.read(Section::Encounters, eid)?;
+        let encounter: Encounter = serde_json::from_value(
+            view.visible()
+                .cloned()
+                .ok_or_else(ClinicalError::validation)?,
+        )
+        .map_err(|_| ClinicalError::validation())?;
+        if encounter.patient_id != patient_id {
+            return Err(ClinicalError::validation());
+        }
+        if encounter.is_adolescent_confidential && !allow_confidential {
+            return Err(ClinicalError::new(
+                "VALIDATION_ERROR",
+                "no se puede vincular un registro no confidencial a una atención confidencial",
+            ));
+        }
+        if encounter.record_status != RecordStatus::Valid {
+            return Err(ClinicalError::new(
+                "INVALID_STATE_TRANSITION",
+                "la atención vinculada fue anulada por error",
+            ));
+        }
+        if encounter.clinical_lock_status.as_deref() == Some("closed") {
+            return Err(ClinicalError::new(
+                "ENCOUNTER_CLOSED",
+                "la atención está cerrada; registre una adenda en lugar de modificarla",
             ));
         }
         Ok(self
@@ -1546,6 +1651,52 @@ impl ClinicalRecords<'_> {
                             patient_id: patient_id.into(),
                             source_section: "encounters".into(),
                             occurred_at: s["screenedAt"].as_str().map(str::to_owned),
+                            date_precision: Some("minute".into()),
+                            version: s["version"].as_i64().unwrap_or(1),
+                            record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),
+                        });
+                    }
+                }
+            }
+            if let Ok(rows) = self.list_encounter_diagnoses(patient_id, None, true) {
+                let encounter_dates: std::collections::HashMap<String, String> = items
+                    .iter()
+                    .filter(|h| h.entity_type == "clinical_encounter")
+                    .filter_map(|h| Some((h.entity_id.clone(), h.occurred_at.clone()?)))
+                    .collect();
+                for view in rows {
+                    if let Some(s) = view.visible() {
+                        let enc_occurred = s["encounterId"]
+                            .as_str()
+                            .and_then(|eid| encounter_dates.get(eid))
+                            .cloned();
+                        items.push(HistoryReference {
+                            entity_type: "encounter_diagnosis".into(),
+                            entity_id: s["diagnosisId"].as_str().unwrap_or_default().into(),
+                            patient_id: patient_id.into(),
+                            source_section: "encounters".into(),
+                            occurred_at: enc_occurred.or_else(|| {
+                                s["createdAt"]
+                                    .as_str()
+                                    .or_else(|| s["updatedAt"].as_str())
+                                    .map(str::to_owned)
+                            }),
+                            date_precision: Some("minute".into()),
+                            version: s["version"].as_i64().unwrap_or(1),
+                            record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),
+                        });
+                    }
+                }
+            }
+            if let Ok(rows) = self.list_general_physical_exams(patient_id, true) {
+                for view in rows {
+                    if let Some(s) = view.visible() {
+                        items.push(HistoryReference {
+                            entity_type: "general_physical_exam".into(),
+                            entity_id: s["examId"].as_str().unwrap_or_default().into(),
+                            patient_id: patient_id.into(),
+                            source_section: "encounters".into(),
+                            occurred_at: s["examinedAt"].as_str().map(str::to_owned),
                             date_precision: Some("minute".into()),
                             version: s["version"].as_i64().unwrap_or(1),
                             record_status: s["recordStatus"].as_str().unwrap_or("valid").into(),

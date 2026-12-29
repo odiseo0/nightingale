@@ -109,6 +109,7 @@ impl From<AccountView> for AccountViewDto {
 pub struct AccountScreenDto {
     pub viewer_role: AccessRole,
     pub account: Option<AccountViewDto>,
+    pub professional: Option<application::ProfessionalProfileView>,
     pub preferences: PreferencesDto,
     pub can_manage: bool,
 }
@@ -307,6 +308,7 @@ fn read_view(connection: &mut Connection) -> Result<AccountScreenDto> {
     Ok(AccountScreenDto {
         viewer_role: screen.viewer_role,
         account: screen.account.map(Into::into),
+        professional: screen.professional,
         preferences: screen.preferences.into(),
         can_manage: screen.can_manage,
     })

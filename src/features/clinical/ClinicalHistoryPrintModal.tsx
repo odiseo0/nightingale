@@ -2,11 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { CircleNotch, Printer } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
-import type { AccountView, SpecialtyModule } from "../../shared/api/account";
+import type { AccountView, ProfessionalProfileView, SpecialtyModule } from "../../shared/api/account";
 import {
   listDentalLabOrders,
   listDentalPeriodontalCharts,
   listDentalSessionNotes,
+  listEncounterDiagnoses,
+  listGeneralPhysicalExams,
   listPediatricAdolescentAssessments,
   listPediatricDevelopment,
   listPediatricPhysicalExams,
@@ -23,8 +25,10 @@ import {
   type DentalPeriodontalChartState,
   type DentalSessionNoteState,
   type DiagnosticReportState,
+  type EncounterDiagnosisState,
   type EncounterState,
   type EntityView,
+  type GeneralPhysicalExamState,
   type ImmunizationState,
   type MeasurementState,
   type NoteState,
@@ -53,6 +57,7 @@ interface Props {
   identifiers: IdentifierState[];
   legalGuardianSummary: string | null;
   account: AccountView | null;
+  professional?: ProfessionalProfileView | null;
   zone: string;
   role: string;
   enabledSpecialtyModules: SpecialtyModule[];
@@ -85,6 +90,7 @@ export default function ClinicalHistoryPrintModal({
   identifiers,
   legalGuardianSummary,
   account,
+  professional = null,
   zone,
   role,
   enabledSpecialtyModules,
@@ -144,6 +150,8 @@ export default function ClinicalHistoryPrintModal({
   >([]);
   const [dentalSessions, setDentalSessions] = useState<EntityView<DentalSessionNoteState>[]>([]);
   const [dentalLabOrders, setDentalLabOrders] = useState<EntityView<DentalLabOrderState>[]>([]);
+  const [encounterDiagnoses, setEncounterDiagnoses] = useState<EntityView<EncounterDiagnosisState>[]>([]);
+  const [generalPhysicalExams, setGeneralPhysicalExams] = useState<EntityView<GeneralPhysicalExamState>[]>([]);
 
   useEffect(() => {
     if (!open) {
@@ -154,6 +162,8 @@ export default function ClinicalHistoryPrintModal({
       setPeriodontalCharts([]);
       setDentalSessions([]);
       setDentalLabOrders([]);
+      setEncounterDiagnoses([]);
+      setGeneralPhysicalExams([]);
       setLoadingExtra(false);
       return;
     }
@@ -171,6 +181,8 @@ export default function ClinicalHistoryPrintModal({
     setPeriodontalCharts([]);
     setDentalSessions([]);
     setDentalLabOrders([]);
+    setEncounterDiagnoses([]);
+    setGeneralPhysicalExams([]);
   }, [patientId]);
 
   useEffect(() => {
@@ -187,10 +199,15 @@ export default function ClinicalHistoryPrintModal({
     }
     const canReadPed = canReadSection(permissions.encounters);
     const canReadDental = canReadSection(permissions.specialtyTemplates);
+    const loadGeneral = canReadPed;
     const loadPed =
       canReadPed && (modes.includes("pediatric") || modes.includes("pediatric_dentistry"));
     const loadDental =
       canReadDental && (modes.includes("dental") || modes.includes("pediatric_dentistry"));
+    if (!loadGeneral) {
+      setEncounterDiagnoses([]);
+      setGeneralPhysicalExams([]);
+    }
     if (!loadPed) {
       setPhysicalExams([]);
       setDevelopments([]);
@@ -202,7 +219,7 @@ export default function ClinicalHistoryPrintModal({
       setDentalSessions([]);
       setDentalLabOrders([]);
     }
-    if (!loadPed && !loadDental) {
+    if (!loadGeneral && !loadPed && !loadDental) {
       setLoadingExtra(false);
       return;
     }
@@ -210,6 +227,8 @@ export default function ClinicalHistoryPrintModal({
 
     setLoadingExtra(true);
     void Promise.all([
+      loadGeneral ? listEncounterDiagnoses(patientId, null, false).catch(() => []) : Promise.resolve([]),
+      loadGeneral ? listGeneralPhysicalExams(patientId, false).catch(() => []) : Promise.resolve([]),
       loadPed ? listPediatricPhysicalExams(patientId).catch(() => []) : Promise.resolve([]),
       loadPed ? listPediatricDevelopment(patientId).catch(() => []) : Promise.resolve([]),
       loadPed ? listPediatricScreenings(patientId).catch(() => []) : Promise.resolve([]),
@@ -220,8 +239,10 @@ export default function ClinicalHistoryPrintModal({
       loadDental ? listDentalSessionNotes(patientId).catch(() => []) : Promise.resolve([]),
       loadDental ? listDentalLabOrders(patientId).catch(() => []) : Promise.resolve([]),
     ])
-      .then(([exams, devs, scrs, ados, perios, sessions, labs]) => {
+      .then(([dxRows, genExams, exams, devs, scrs, ados, perios, sessions, labs]) => {
         if (cancelled) return;
+        setEncounterDiagnoses(dxRows);
+        setGeneralPhysicalExams(genExams);
         setPhysicalExams(exams);
         setDevelopments(devs);
         setScreenings(scrs);
@@ -247,17 +268,19 @@ export default function ClinicalHistoryPrintModal({
         encounters,
         notes,
         adolescentAssessments,
+        encounterDiagnoses,
         canReadEncounters: canReadSection(permissions.encounters),
         canReadNotes: canReadSection(permissions.notes),
         includeAdolescent: includeAdolescentInMode,
       }),
-    [encounters, notes, adolescentAssessments, permissions.encounters, permissions.notes, includeAdolescentInMode],
+    [encounters, notes, adolescentAssessments, encounterDiagnoses, permissions.encounters, permissions.notes, includeAdolescentInMode],
   );
 
   const sheetProps = {
     mode: selectedMode,
     issuedAtIso,
     account,
+    professional,
     zone,
     patientName,
     patientProfile,
@@ -281,6 +304,8 @@ export default function ClinicalHistoryPrintModal({
     diagnosticReports,
     encounters,
     notes,
+    encounterDiagnoses,
+    generalPhysicalExams,
     dentalFindings,
     physicalExams,
     developments,
@@ -373,7 +398,7 @@ export default function ClinicalHistoryPrintModal({
 
         {isOwner && hiddenConfidentialCount > 0 && !includeConfidential && (
           <p className="notice small no-print" role="status">
-            Se omiten <strong className="tabular-nums">{hiddenConfidentialCount}</strong> registros
+            Se omiten <strong className="tabular">{hiddenConfidentialCount}</strong> registros
             confidenciales LOPNNA en la copia impresa (no se indica su existencia en el papel/PDF).
           </p>
         )}

@@ -58,7 +58,25 @@ export interface AccountView {
   version: number;
   updatedAt: string | null;
 }
-export interface AccountScreen { viewerRole: "owner" | "assistant"; account: AccountView | null; preferences: Preferences; canManage: boolean }
+export interface ProfessionalProfileView {
+  professionalId: string;
+  userId: string;
+  publicName: string;
+  licenseMpps: string | null;
+  medicalBoardNumber: string | null;
+  specialtyTitle: string | null;
+  professionalSubtitle: string | null;
+  status: AccountStatus;
+  version: number;
+  hasPendingChange?: boolean;
+}
+export interface AccountScreen {
+  viewerRole: "owner" | "assistant";
+  account: AccountView | null;
+  professional?: ProfessionalProfileView | null;
+  preferences: Preferences;
+  canManage: boolean;
+}
 export type AccountDetailsPatch = Partial<Pick<AccountView,
   "displayName" | "timeZone" | "locationName" | "locationAddress" | "locationCity" | "locationState" | "locationCountry"
 >>;
@@ -72,6 +90,21 @@ export interface AccountMutationResult {
 export interface AccountCommandError { code: string; message: string; operationId?: string; correlationId?: string }
 
 export const getAccountView = () => invoke<AccountScreen>("account_get_view");
+export const updateProfessionalProfile = (request: {
+  professionalId: string;
+  expectedVersion: number;
+  publicName: string;
+  licenseMpps?: string | null;
+  medicalBoardNumber?: string | null;
+  specialtyTitle?: string | null;
+  professionalSubtitle?: string | null;
+}) =>
+  invoke<{
+    operationId: string;
+    entityType: string;
+    entityKey: string;
+    syncStatus: "pending";
+  }>("update_professional_profile", { request });
 export const getPreferences = () => invoke<Preferences>("account_get_preferences");
 export const setPreference = (
   request:

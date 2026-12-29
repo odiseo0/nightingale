@@ -1,32 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   CircleNotch,
 } from "@phosphor-icons/react";
 import { formatPatientDisplayName } from "../../shared/ui/format";
-import { getAccountView, type AccountView, type SpecialtyModule } from "../../shared/api/account";
-import {
-  listAppointments,
-  type AppointmentState,
-  type EntityRow as AppointmentRow,
-} from "../../shared/api/appointments";
+import { getAccountView, type AccountView, type ProfessionalProfileView, type SpecialtyModule } from "../../shared/api/account";
+import { listAppointments, type AppointmentState, type EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import * as api from "../../shared/api/clinical";
-import {
-  listClinicalDocuments,
-  type ClinicalDocumentView,
-  type DocumentType,
-} from "../../shared/api/clinical-documents";
-import {
-  getPatient,
-  listPatientContacts,
-  listPatientIdentifiers,
-  visibleOf as visiblePatientOf,
-  type IdentifierState,
-  type ProfileState,
-} from "../../shared/api/patients";
+import { listClinicalDocuments, type ClinicalDocumentView, type DocumentType } from "../../shared/api/clinical-documents";
+import { getPatient, listPatientContacts, listPatientIdentifiers, visibleOf as visiblePatientOf, type IdentifierState, type ProfileState } from "../../shared/api/patients";
 import { civilToday } from "../appointments/presentation";
 import { relationshipKindLabel } from "../patients/presentation";
+import { parseInitialCreateDocumentType } from "./document-helpers";
+import ClinicalGeneralConsultationModal from "./ClinicalGeneralConsultationModal";
 import ClinicalHistoryPrintModal from "./ClinicalHistoryPrintModal";
 import ClinicalPairTabs, { buildActivePairTabs } from "./ClinicalPairTabs";
 import ClinicalPediatricVisitModal from "./ClinicalPediatricVisitModal";
@@ -68,6 +55,7 @@ function fullPatientName(profile: ProfileState | null): string {
 export default function ClinicalRecordPage() {
   const { patientId = "" } = useParams<{ patientId: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTransition = location.state as PatientRecordTransitionState | null;
   const transition = rawTransition?.patientId === patientId ? rawTransition : null;
@@ -77,7 +65,11 @@ export default function ClinicalRecordPage() {
   const [zone, setZone] = useState("UTC");
   const [role, setRole] = useState<string>("owner");
   const [accountInfo, setAccountInfo] = useState<AccountView | null>(null);
+  const [professionalInfo, setProfessionalInfo] = useState<ProfessionalProfileView | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [gpModalOpen, setGpModalOpen] = useState(false);
+  const [gpModalEncounterId, setGpModalEncounterId] = useState<string | null>(null);
+  const gpSavedRef = useRef(false);
   const [enabledSpecialtyModules, setEnabledSpecialtyModules] = useState<SpecialtyModule[]>([]);
 
   const [patientProfile, setPatientProfile] = useState<ProfileState | null>(null);
@@ -168,6 +160,7 @@ export default function ClinicalRecordPage() {
     setHasExtraPediatricHistory(false);
     setHasExtraDentalHistory(false);
     setAccountInfo(null);
+    setProfessionalInfo(null);
     setPrintModalOpen(false);
     setEnabledSpecialtyModules([]);
     setAppointments([]);
@@ -183,6 +176,9 @@ export default function ClinicalRecordPage() {
     setEditingEncounterRow(null);
     setPediatricVisitModalOpen(false);
     setPediatricVisitInitialKind("well_child");
+    setGpModalOpen(false);
+    setGpModalEncounterId(null);
+    gpSavedRef.current = false;
     setLegalGuardianSummary(null);
     setInformantLabels({});
   }, []);
@@ -234,6 +230,7 @@ export default function ClinicalRecordPage() {
         setAccountInfo(accountRes.account);
         setEnabledSpecialtyModules(accountModules);
       }
+      setProfessionalInfo(accountRes?.professional ?? null);
       if (accountRes?.viewerRole) {
         setRole(accountRes.viewerRole);
       }
@@ -525,14 +522,7 @@ export default function ClinicalRecordPage() {
   const selectedRecordId = searchParams.get("registro");
   const initialAppointmentId = searchParams.get("cita");
   const rawCreate = searchParams.get("crear");
-  const initialCreateType: DocumentType | null =
-    rawCreate === "prescription" ||
-    rawCreate === "diagnostic_order" ||
-    rawCreate === "parent_guidance" ||
-    rawCreate === "vaccination_certificate" ||
-    rawCreate === "informed_consent"
-      ? rawCreate
-      : null;
+  const initialCreateType: DocumentType | null = parseInitialCreateDocumentType(rawCreate);
   const defaultSection = defaultChartSectionForModules(permissions, clinicalDocumentPermissions, {
     pediatricsModuleActive,
     dentistryModuleActive,
@@ -654,6 +644,12 @@ export default function ClinicalRecordPage() {
   }
 
   function openEncounterOrPediatric(row: api.EntityView<api.EncounterState> | null) {
+    if (enabledSpecialtyModules.length === 0) {
+      const enc = row ? api.visibleClinical(row) : null;
+      setGpModalEncounterId(enc?.encounterId ?? null);
+      setGpModalOpen(true);
+      return;
+    }
     if (row === null && pediatricsModuleActive) {
       openPediatricVisit("well_child");
       return;
@@ -721,6 +717,7 @@ export default function ClinicalRecordPage() {
         patientId={patientId}
         patientName={patientName}
         patientStatus={patientProfile?.status ?? transition?.patientStatus ?? null}
+        generalMedicineMode={enabledSpecialtyModules.length === 0}
         canWriteNotes={canWriteNotes}
         canWriteEncounters={canWriteEncounters}
         stripData={headerStripData}
@@ -863,6 +860,7 @@ export default function ClinicalRecordPage() {
               adolescentModuleActive={adolescentModuleActive}
               dentistryModuleActive={dentistryModuleActive}
               pediatricDentistryActive={pediatricDentistryActive}
+              generalMedicineMode={enabledSpecialtyModules.length === 0}
               hasPediatricHistory={hasPediatricHistory}
               informantLabels={informantLabels}
               onSelectSection={selectSection}
@@ -874,6 +872,7 @@ export default function ClinicalRecordPage() {
                 setNoteModalOpen(true);
               }}
               onOpenEncounterModal={(row) => openEncounterOrPediatric(row)}
+              onOpenNewConsultation={() => openEncounterOrPediatric(null)}
               onOpenPediatricVisit={openPediatricVisit}
             />
           </div>
@@ -943,6 +942,16 @@ export default function ClinicalRecordPage() {
             }}
           />
 
+          <ClinicalGeneralConsultationModal
+            open={gpModalOpen}
+            patientId={patientId}
+            encounterId={gpModalEncounterId}
+            initialAppointmentId={initialAppointmentId ?? ""}
+            onClose={() => { const saved = gpSavedRef.current; gpSavedRef.current = false; setGpModalOpen(false); setGpModalEncounterId(null); if (saved && initialAppointmentId) clearCreateIntent(); }}
+            onSaved={async () => { gpSavedRef.current = true; await loadClinicalRecord(); }}
+            onScheduleFollowUp={(url) => navigate(url)}
+          />
+
           <ClinicalHistoryPrintModal
             open={printModalOpen}
             patientId={patientId}
@@ -951,6 +960,7 @@ export default function ClinicalRecordPage() {
             identifiers={identifiers}
             legalGuardianSummary={legalGuardianSummary}
             account={accountInfo}
+            professional={professionalInfo}
             zone={zone}
             role={role}
             enabledSpecialtyModules={enabledSpecialtyModules}

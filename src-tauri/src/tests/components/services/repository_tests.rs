@@ -267,6 +267,7 @@ fn status_override_and_profile_changes_use_owned_tables_and_exact_payloads() {
             professional: PROFESSIONAL.to_owned().try_into().unwrap(),
             version: 1,
             public_name: "Changed".into(),
+            credentials: None,
         },
     ];
     for mutation in mutations {

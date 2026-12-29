@@ -67,6 +67,7 @@ interface ClinicalRecordSectionViewProps {
   adolescentModuleActive?: boolean;
   dentistryModuleActive: boolean;
   pediatricDentistryActive: boolean;
+  generalMedicineMode?: boolean;
   hasPediatricHistory: boolean;
   informantLabels?: Record<string, string>;
   onSelectSection: (section: ChartSectionId, recordId?: string, fromHistory?: boolean) => void;
@@ -75,6 +76,7 @@ interface ClinicalRecordSectionViewProps {
   onLoadClinicalRecord: () => Promise<void>;
   onOpenNoteModal: (row: api.EntityView<api.NoteState> | null) => void;
   onOpenEncounterModal: (row: api.EntityView<api.EncounterState> | null) => void;
+  onOpenNewConsultation?: () => void;
   onOpenPediatricVisit?: (kind: "well_child" | "morbidity") => void;
 }
 
@@ -123,6 +125,7 @@ export function ClinicalRecordSectionView({
   adolescentModuleActive = false,
   dentistryModuleActive,
   pediatricDentistryActive,
+  generalMedicineMode = false,
   hasPediatricHistory,
   informantLabels,
   onSelectSection,
@@ -131,6 +134,7 @@ export function ClinicalRecordSectionView({
   onLoadClinicalRecord,
   onOpenNoteModal,
   onOpenEncounterModal,
+  onOpenNewConsultation,
   onOpenPediatricVisit,
 }: ClinicalRecordSectionViewProps) {
   if (sectionDenied) {
@@ -161,13 +165,17 @@ export function ClinicalRecordSectionView({
         carePlans={carePlans}
         lastVisit={lastVisit}
         measurementsSummary={measurementsSummary}
+        measurements={measurements}
+        diagnosticReports={diagnosticReports}
         dentalFindingsCount={dentalFindings.length}
+        generalMedicineMode={generalMedicineMode}
         pediatricsModuleActive={pediatricsModuleActive}
         hasPediatricHistory={hasPediatricHistory}
         birthDate={birthDate}
         immunizations={immunizations}
         onSelectSection={(sec, recId) => onSelectSection(sec, recId)}
         onEditEncounter={(row) => onOpenEncounterModal(row)}
+        onOpenNewConsultation={onOpenNewConsultation}
         onOpenPediatricVisit={onOpenPediatricVisit}
       />
     );
@@ -183,8 +191,23 @@ export function ClinicalRecordSectionView({
         clinicalDocumentPermissions={clinicalDocumentPermissions}
         localHistory={history}
         localError={sectionErrors.history ?? null}
+        encounters={encounters}
+        notes={notes}
+        conditions={conditions}
+        allergies={allergies}
+        measurements={measurements}
+        antecedents={antecedents}
+        immunizations={immunizations}
+        declaredMedications={declaredMedications}
+        carePlans={carePlans}
+        diagnosticReports={diagnosticReports}
+        clinicalDocuments={clinicalDocuments}
+        specialtyRecords={specialtyRecords}
+        specialtyTemplates={specialtyTemplates}
+        specialtyTemplateVersions={specialtyTemplateVersions}
+        clinicalProfile={clinicalProfile}
         onOpenReference={(targetSection, entityId) =>
-          onSelectSection(targetSection, entityId, true)
+          onSelectSection(targetSection, entityId || undefined, true)
         }
       />
     );
@@ -196,6 +219,8 @@ export function ClinicalRecordSectionView({
         patientId={patientId}
         patientName={patientName}
         identityLine={identityLine}
+        birthDate={birthDate}
+        pediatricsModuleActive={pediatricsModuleActive}
         zone={zone}
         permissions={permissions}
         activeSection={activeSection}

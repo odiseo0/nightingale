@@ -111,9 +111,9 @@ impl RemoteProjector for ServicesProjector {
                         params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id(&v.professional_id),id(&v.service_id),v.name,v.default_duration_minutes,v.duration_minutes_override,v.effective_duration_minutes,status(&v.service_status),status(&v.status),v.version,v.service_version]).map_err(storage_error)?;
                 }
                 RemoteState::Professional(v) => {
-                    tx.execute("INSERT INTO professional_view (account_id,user_id,device_id,professional_id,professional_user_id,public_name,status,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
-                        ON CONFLICT(account_id,user_id,device_id,professional_id) DO UPDATE SET professional_user_id=excluded.professional_user_id,public_name=excluded.public_name,status=excluded.status,version=excluded.version WHERE excluded.version>professional_view.version",
-                        params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id(&v.id),id(&v.user_id),v.public_name,status(&v.status),v.version]).map_err(storage_error)?;
+                    tx.execute("INSERT INTO professional_view (account_id,user_id,device_id,professional_id,professional_user_id,public_name,license_mpps,medical_board_number,specialty_title,professional_subtitle,status,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+                        ON CONFLICT(account_id,user_id,device_id,professional_id) DO UPDATE SET professional_user_id=excluded.professional_user_id,public_name=excluded.public_name,license_mpps=excluded.license_mpps,medical_board_number=excluded.medical_board_number,specialty_title=excluded.specialty_title,professional_subtitle=excluded.professional_subtitle,status=excluded.status,version=excluded.version WHERE excluded.version>=professional_view.version",
+                        params![s.account_id.as_str(),s.user_id.as_str(),s.device_id.as_str(),id(&v.id),id(&v.user_id),v.public_name,v.license_mpps,v.medical_board_number,v.specialty_title,v.professional_subtitle,status(&v.status),v.version]).map_err(storage_error)?;
                 }
                 _ => {}
             },

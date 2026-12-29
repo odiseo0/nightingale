@@ -211,6 +211,9 @@ fn action_str(
         A::Cancelled => "cancelled",
         A::Completed => "completed",
         A::NoShow => "no_show",
+        A::CheckedIn => "checked_in",
+        A::ConsultationStarted => "consultation_started",
+        A::CheckedOut => "checked_out",
     }
 }
 

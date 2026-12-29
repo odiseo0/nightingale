@@ -94,6 +94,14 @@ pub struct ProfessionalView {
     pub professional_id: String,
     pub user_id: String,
     pub public_name: String,
+    #[serde(default)]
+    pub license_mpps: Option<String>,
+    #[serde(default)]
+    pub medical_board_number: Option<String>,
+    #[serde(default)]
+    pub specialty_title: Option<String>,
+    #[serde(default)]
+    pub professional_subtitle: Option<String>,
     pub status: String,
     pub version: i64,
 }
@@ -136,11 +144,47 @@ pub struct ServiceOfferDraft {
     pub status: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfessionalCredentials {
+    #[serde(default)]
+    pub license_mpps: Option<Option<String>>,
+    #[serde(default)]
+    pub medical_board_number: Option<Option<String>>,
+    #[serde(default)]
+    pub specialty_title: Option<Option<String>>,
+    #[serde(default)]
+    pub professional_subtitle: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnProfessionalProfile {
+    pub professional_id: String,
+    pub user_id: String,
+    pub public_name: String,
+    pub license_mpps: Option<String>,
+    pub medical_board_number: Option<String>,
+    pub specialty_title: Option<String>,
+    pub professional_subtitle: Option<String>,
+    pub status: String,
+    pub version: i64,
+    pub has_pending_change: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfessionalDraft {
     pub professional_id: String,
     pub public_name: String,
+    #[serde(default)]
+    pub license_mpps: Option<String>,
+    #[serde(default)]
+    pub medical_board_number: Option<String>,
+    #[serde(default)]
+    pub specialty_title: Option<String>,
+    #[serde(default)]
+    pub professional_subtitle: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -295,6 +339,7 @@ pub enum CatalogMutation {
         professional: ProfessionalId,
         version: i64,
         public_name: String,
+        credentials: Option<ProfessionalCredentials>,
     },
 }
 impl CatalogMutation {
@@ -537,10 +582,71 @@ impl<R: CatalogRepository, I: IdGenerator, C: Clock> CatalogUseCases<'_, R, I, C
         version: i64,
         public_name: String,
     ) -> Result<LocalMutationResult> {
-        self.write(CatalogMutation::UpdateProfessionalProfile {
+        self.update_professional_profile_with_credentials(
             professional,
             version,
             public_name,
+            None,
+        )
+    }
+
+    pub fn update_professional_profile_with_credentials(
+        &mut self,
+        professional: ProfessionalId,
+        version: i64,
+        public_name: String,
+        credentials: Option<ProfessionalCredentials>,
+    ) -> Result<LocalMutationResult> {
+        let trimmed_name = public_name.trim().to_owned();
+        if trimmed_name.is_empty() || trimmed_name.chars().count() > 200 {
+            return Err(ServicesError::new(
+                "VALIDATION_ERROR",
+                "nombre público inválido (1 a 200 caracteres)",
+            ));
+        }
+        let normalized_credentials = credentials
+            .map(|c| -> Result<ProfessionalCredentials> {
+                fn clean(
+                    field: Option<Option<String>>,
+                    max_len: usize,
+                    label: &str,
+                ) -> Result<Option<Option<String>>> {
+                    match field {
+                        None => Ok(None),
+                        Some(None) => Ok(Some(None)),
+                        Some(Some(raw)) => {
+                            let trimmed = raw.trim();
+                            if trimmed.is_empty() || trimmed.chars().count() > max_len {
+                                return Err(ServicesError::new(
+                                    "VALIDATION_ERROR",
+                                    &format!("{label} inválido (máximo {max_len} caracteres)"),
+                                ));
+                            }
+                            Ok(Some(Some(trimmed.to_owned())))
+                        }
+                    }
+                }
+                Ok(ProfessionalCredentials {
+                    license_mpps: clean(c.license_mpps, 80, "licencia MPPS")?,
+                    medical_board_number: clean(
+                        c.medical_board_number,
+                        80,
+                        "número de colegio médico",
+                    )?,
+                    specialty_title: clean(c.specialty_title, 160, "título de especialidad")?,
+                    professional_subtitle: clean(
+                        c.professional_subtitle,
+                        200,
+                        "subtítulo profesional",
+                    )?,
+                })
+            })
+            .transpose()?;
+        self.write(CatalogMutation::UpdateProfessionalProfile {
+            professional,
+            version,
+            public_name: trimmed_name,
+            credentials: normalized_credentials,
         })
     }
 }

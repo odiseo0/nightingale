@@ -58,8 +58,30 @@ pub trait AccountViewQuery {
     fn account_policy(&self, scope: &OperationContext) -> Result<Option<AccountPolicy>>;
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfessionalProfileView {
+    pub professional_id: String,
+    pub user_id: String,
+    pub public_name: String,
+    pub license_mpps: Option<String>,
+    pub medical_board_number: Option<String>,
+    pub specialty_title: Option<String>,
+    pub professional_subtitle: Option<String>,
+    pub status: String,
+    pub version: i64,
+    pub has_pending_change: bool,
+}
+
 pub trait AccountReadRepository: AccountViewQuery {
     fn preferences(&self, scope: &OperationContext) -> Result<Preferences>;
+
+    fn professional_profile(
+        &self,
+        _access: &AccountAccess,
+    ) -> Result<Option<ProfessionalProfileView>> {
+        Ok(None)
+    }
 
     /// The adapter commits one local transaction and never writes an Outbox item.
     fn set_preference(
@@ -72,6 +94,7 @@ pub trait AccountReadRepository: AccountViewQuery {
 pub struct AccountScreen {
     pub viewer_role: AccessRole,
     pub account: Option<AccountView>,
+    pub professional: Option<ProfessionalProfileView>,
     pub preferences: Preferences,
     pub can_manage: bool,
 }
@@ -96,6 +119,7 @@ pub fn get_account_view(
     Ok(AccountScreen {
         viewer_role: access.role.clone(),
         account: repository.account_view(&access.context)?,
+        professional: repository.professional_profile(access)?,
         preferences: repository.preferences(&access.context)?,
         can_manage: access.role == AccessRole::Owner
             && [

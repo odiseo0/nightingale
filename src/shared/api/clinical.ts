@@ -56,6 +56,8 @@ export interface NewConditionInput {
   sourceType: SourceType;
   onsetDate: string | null;
   abatementDate: string | null;
+  icd10Code?: string | null;
+  icd10Display?: string | null;
 }
 
 export interface NewAllergyInput {
@@ -823,6 +825,181 @@ export const invalidatePediatricPhysicalExam = (
     request: { entityId, base, correctionReason: correctionReason ?? null },
   });
 
+export type DiagnosisRole = "primary" | "secondary";
+export type GeneralSystemExamStatus = "not_examined" | "normal" | "abnormal";
+
+export interface EncounterDiagnosisState {
+  diagnosisId: string;
+  patientId: string;
+  encounterId: string;
+  conditionId: string | null;
+  icd10Code: string | null;
+  icd10Display: string | null;
+  label: string;
+  diagnosisRole: DiagnosisRole;
+  isAdolescentConfidential: boolean;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface NewEncounterDiagnosisInput {
+  patientId: string;
+  encounterId: string;
+  conditionId?: string | null;
+  icd10Code?: string | null;
+  icd10Display?: string | null;
+  label: string;
+  diagnosisRole?: DiagnosisRole;
+}
+
+export const listEncounterDiagnoses = (
+  patientId: string,
+  encounterId?: string | null,
+  includeInvalidated = false,
+) =>
+  invoke<EntityView<EncounterDiagnosisState>[]>(
+    "clinical_list_encounter_diagnoses",
+    {
+      request: {
+        patientId,
+        encounterId: encounterId ?? null,
+        includeInvalidated,
+      },
+    },
+  );
+export const getEncounterDiagnosis = (patientId: string, diagnosisId: string) =>
+  invoke<EntityView<EncounterDiagnosisState>>(
+    "clinical_get_encounter_diagnosis",
+    { request: { patientId, entityId: diagnosisId } },
+  );
+export const addEncounterDiagnosis = (input: NewEncounterDiagnosisInput) =>
+  invoke<MutationOutcome>("clinical_add_encounter_diagnosis", {
+    request: { input },
+  });
+export const updateEncounterDiagnosis = (
+  entityId: string,
+  base: EditBase,
+  patch: Record<string, unknown>,
+) =>
+  invoke<MutationOutcome>("clinical_update_encounter_diagnosis", {
+    request: { entityId, base, patch },
+  });
+export const invalidateEncounterDiagnosis = (
+  entityId: string,
+  base: EditBase,
+  correctionReason?: string,
+) =>
+  invoke<MutationOutcome>("clinical_invalidate_encounter_diagnosis", {
+    request: { entityId, base, correctionReason: correctionReason ?? null },
+  });
+
+export interface GeneralPhysicalExamState {
+  examId: string;
+  patientId: string;
+  encounterId: string | null;
+  examinedAt: string;
+  capturedAtLocal: string | null;
+  generalAppearanceStatus: GeneralSystemExamStatus;
+  generalAppearanceNote: string | null;
+  headEntStatus: GeneralSystemExamStatus;
+  headEntNote: string | null;
+  neckThyroidStatus: GeneralSystemExamStatus;
+  neckThyroidNote: string | null;
+  cardiopulmonaryStatus: GeneralSystemExamStatus;
+  cardiopulmonaryNote: string | null;
+  abdomenStatus: GeneralSystemExamStatus;
+  abdomenNote: string | null;
+  genitourinaryStatus: GeneralSystemExamStatus;
+  genitourinaryNote: string | null;
+  musculoskeletalExtremitiesStatus: GeneralSystemExamStatus;
+  musculoskeletalExtremitiesNote: string | null;
+  neurologicalSkinStatus: GeneralSystemExamStatus;
+  neurologicalSkinNote: string | null;
+  summaryNotes: string | null;
+  recordStatus: "valid" | "entered-in-error";
+  correctionReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface NewGeneralPhysicalExamInput {
+  patientId: string;
+  encounterId?: string | null;
+  examinedAt?: string | null;
+  capturedAtLocal?: string | null;
+  generalAppearanceStatus?: GeneralSystemExamStatus;
+  generalAppearanceNote?: string | null;
+  headEntStatus?: GeneralSystemExamStatus;
+  headEntNote?: string | null;
+  neckThyroidStatus?: GeneralSystemExamStatus;
+  neckThyroidNote?: string | null;
+  cardiopulmonaryStatus?: GeneralSystemExamStatus;
+  cardiopulmonaryNote?: string | null;
+  abdomenStatus?: GeneralSystemExamStatus;
+  abdomenNote?: string | null;
+  genitourinaryStatus?: GeneralSystemExamStatus;
+  genitourinaryNote?: string | null;
+  musculoskeletalExtremitiesStatus?: GeneralSystemExamStatus;
+  musculoskeletalExtremitiesNote?: string | null;
+  neurologicalSkinStatus?: GeneralSystemExamStatus;
+  neurologicalSkinNote?: string | null;
+  summaryNotes?: string | null;
+}
+
+export const listGeneralPhysicalExams = (
+  patientId: string,
+  includeInvalidated = false,
+) =>
+  invoke<EntityView<GeneralPhysicalExamState>[]>(
+    "clinical_list_general_physical_exams",
+    { request: { patientId, includeInvalidated } },
+  );
+export const getGeneralPhysicalExam = (patientId: string, examId: string) =>
+  invoke<EntityView<GeneralPhysicalExamState>>(
+    "clinical_get_general_physical_exam",
+    { request: { patientId, entityId: examId } },
+  );
+export const captureGeneralPhysicalExam = (input: NewGeneralPhysicalExamInput) =>
+  invoke<MutationOutcome>("clinical_capture_general_physical_exam", {
+    request: { input },
+  });
+export const updateGeneralPhysicalExam = (
+  entityId: string,
+  base: EditBase,
+  patch: Record<string, unknown>,
+) =>
+  invoke<MutationOutcome>("clinical_update_general_physical_exam", {
+    request: { entityId, base, patch },
+  });
+export interface Icd10Entry {
+  code: string;
+  display: string;
+}
+
+export interface Icd10SearchResult {
+  catalogVersion: string;
+  source: string;
+  entries: Icd10Entry[];
+}
+
+export const searchIcd10Codes = (query: string, limit = 15) =>
+  invoke<Icd10SearchResult>("clinical_search_icd10_codes", {
+    request: { query, limit },
+  });
+
+export const invalidateGeneralPhysicalExam = (
+  entityId: string,
+  base: EditBase,
+  correctionReason?: string,
+) =>
+  invoke<MutationOutcome>("clinical_invalidate_general_physical_exam", {
+    request: { entityId, base, correctionReason: correctionReason ?? null },
+  });
+
 export type ClinicalDocumentAccess = "none" | "granted";
 export interface ClinicalDocumentPermissions {
   clinicalDocumentsRead: ClinicalDocumentAccess;
@@ -881,6 +1058,8 @@ export interface ConditionState {
   sourceType: SourceType;
   onsetDate: string | null;
   abatementDate: string | null;
+  icd10Code?: string | null;
+  icd10Display?: string | null;
   correctionReason: string | null;
   version: number;
 }
@@ -940,6 +1119,9 @@ export interface EncounterState {
   whyNowNote?: string | null;
   socratesSummary?: string | null;
   isAdolescentConfidential?: boolean;
+  clinicalLockStatus?: string | null;
+  closedAt?: string | null;
+  closedByUserId?: string | null;
   recordStatus: "valid" | "entered-in-error";
   correctionReason: string | null;
   version: number;

@@ -5,7 +5,10 @@ export type DocumentType =
   | "diagnostic_order"
   | "parent_guidance"
   | "informed_consent"
-  | "vaccination_certificate";
+  | "vaccination_certificate"
+  | "medical_leave"
+  | "medical_certificate"
+  | "specialist_referral";
 export type DocumentStatus = "draft" | "issued" | "superseded" | "voided";
 export type CopyKind =
   | "pharmacy"
@@ -13,7 +16,12 @@ export type CopyKind =
   | "diagnostic_order"
   | "parent_guidance"
   | "informed_consent"
-  | "vaccination_certificate";
+  | "vaccination_certificate"
+  | "medical_leave"
+  | "medical_certificate"
+  | "specialist_referral";
+export type MedicalLeaveScope = "work" | "school" | "physical_activity" | "other";
+export type ReferralPriority = "routine" | "priority" | "urgent";
 export type PrescriptionScheduleKind = "fixed" | "conditional";
 export type DoseBasisMode = "per_day" | "per_dose";
 export type ScheduleProfile = "ve_pai_svpp" | "cdc_cdsi";
@@ -38,6 +46,35 @@ export interface ProfessionalSnapshot {
   professionalId: string;
   userId: string;
   publicName: string;
+  licenseMpps?: string | null;
+  medicalBoardNumber?: string | null;
+  specialtyTitle?: string | null;
+  professionalSubtitle?: string | null;
+}
+
+export interface MedicalLeaveDetailResponse {
+  scope: MedicalLeaveScope;
+  startDate: string;
+  endDate: string;
+  restDays: number;
+  includeDiagnosis?: boolean;
+  diagnosisText?: string | null;
+  recommendations?: string | null;
+}
+
+export interface MedicalCertificateDetailResponse {
+  purpose: string;
+  certificateBody: string;
+  recipient?: string | null;
+}
+
+export interface SpecialistReferralDetailResponse {
+  targetSpecialty: string;
+  targetProfessionalName?: string | null;
+  priority: ReferralPriority;
+  referralReason: string;
+  clinicalSummary?: string | null;
+  studiesSummary?: string | null;
 }
 
 export interface PatientSnapshot {
@@ -175,6 +212,9 @@ export interface ClinicalDocumentState {
   scheduleProfile?: ScheduleProfile | null;
   guardianSnapshot?: GuardianSnapshot | null;
   vaccinationSnapshot?: VaccinationSnapshot | null;
+  medicalLeave?: MedicalLeaveDetailResponse | null;
+  medicalCertificate?: MedicalCertificateDetailResponse | null;
+  specialistReferral?: SpecialistReferralDetailResponse | null;
   headerSnapshot: AccountHeaderSnapshot | null;
   professionalSnapshot: ProfessionalSnapshot | null;
   patientSnapshot: PatientSnapshot | null;
@@ -444,6 +484,96 @@ export const updateVaccinationCertificateDraft = (request: {
     "clinical_documents_update_vaccination_certificate_draft",
     { request },
   );
+
+export interface CreateMedicalLeaveDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  scope?: MedicalLeaveScope;
+  startDate: string;
+  endDate: string;
+  includeDiagnosis?: boolean;
+  diagnosisText?: string | null;
+  recommendations?: string | null;
+}
+
+export interface UpdateMedicalLeaveDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  scope?: MedicalLeaveScope;
+  startDate?: string;
+  endDate?: string;
+  includeDiagnosis?: boolean;
+  diagnosisText?: string | null;
+  recommendations?: string | null;
+}
+
+export interface CreateMedicalCertificateDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  purpose: string;
+  certificateBody: string;
+  recipient?: string | null;
+}
+
+export interface UpdateMedicalCertificateDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  purpose?: string;
+  certificateBody?: string;
+  recipient?: string | null;
+}
+
+export interface CreateSpecialistReferralDraftInput {
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  targetSpecialty: string;
+  targetProfessionalName?: string | null;
+  priority?: ReferralPriority;
+  referralReason: string;
+  clinicalSummary?: string | null;
+  studiesSummary?: string | null;
+}
+
+export interface UpdateSpecialistReferralDraftInput {
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  targetSpecialty?: string;
+  targetProfessionalName?: string | null;
+  priority?: ReferralPriority;
+  referralReason?: string;
+  clinicalSummary?: string | null;
+  studiesSummary?: string | null;
+}
+
+export const createMedicalLeaveDraft = (request: CreateMedicalLeaveDraftInput) =>
+  invoke<DocumentDraftSaved>("clinical_documents_create_medical_leave_draft", { request });
+
+export const updateMedicalLeaveDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdateMedicalLeaveDraftInput;
+}) => invoke<DocumentDraftSaved>("clinical_documents_update_medical_leave_draft", { request });
+
+export const createMedicalCertificateDraft = (request: CreateMedicalCertificateDraftInput) =>
+  invoke<DocumentDraftSaved>("clinical_documents_create_medical_certificate_draft", { request });
+
+export const updateMedicalCertificateDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdateMedicalCertificateDraftInput;
+}) => invoke<DocumentDraftSaved>("clinical_documents_update_medical_certificate_draft", { request });
+
+export const createSpecialistReferralDraft = (request: CreateSpecialistReferralDraftInput) =>
+  invoke<DocumentDraftSaved>("clinical_documents_create_specialist_referral_draft", { request });
+
+export const updateSpecialistReferralDraft = (request: {
+  documentId: string;
+  base: DraftBaseInput;
+  patch: UpdateSpecialistReferralDraftInput;
+}) => invoke<DocumentDraftSaved>("clinical_documents_update_specialist_referral_draft", { request });
 
 export const emitClinicalDocument = (request: {
   documentId: string;

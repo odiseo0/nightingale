@@ -1,6 +1,6 @@
 # P-20261227-01-general-medicine-core-desktop: Medicina General Fluida y Base Clínica Transversal (Desktop)
 
-**Status:** Approved
+**Status:** In Progress (Ola 1 `T01`–`T09` completada; detenida en `C01` esperando validación del usuario)
 **Created:** 2026-12-27
 **Updated:** 2026-12-28
 **Task list:** [todo.md](todo.md)
@@ -55,7 +55,7 @@ Transformar la experiencia diaria de **Medicina General** en Nightingale Desktop
   - Conflicto/rechazo remoto (`409 ENCOUNTER_CLOSED` o permiso revocado): conservación en `SyncReviewPage` / aviso claro junto al dato.
   - Fallo de red al emitir documento o consultar auditoría: mensaje claro sin perder el borrador local guardado.
 - **Contratos compartidos antes de paralelo:**
-  - Cada Ola de Desktop depende del checkpoint API correspondiente (`API C01` → Ola 1 Desktop, `API C02` → Ola 2 Desktop, `API C03` → Ola 3 Desktop) y de copiar `contracts/api-v1/` a `docs/contracts/api-v1/`. **`API C01` fue aprobado y sus contratos `api-v1` saneados el 2026-12-28** (`221 paths, 476 HTTP schemas, 186 batch actions`), desbloqueando Ola 1 Desktop (`T01`–`T09`).
+  - Cada Ola de Desktop depende del checkpoint API correspondiente (`API C01` → Ola 1 Desktop, `API C02` → Ola 2 Desktop, `API C03` → Ola 3 Desktop) y de copiar `contracts/api-v1/` a `docs/contracts/api-v1/`. **`API C01`–`C03` fueron aprobados en `../nightingale-api` (`alembic head = 20261227_03`) y el corte `2026-12-28` importado byte-a-byte en `docs/contracts/`** (`225 paths, 482 HTTP schemas, 191 batch actions, 20 onlineOnlyActions`; `sourceHead = 8914587f7bdb5dbf902d8c971c5d6b85f6b2a895`, `sourceSha256 = 2fc03186f3909452114e564272b9b21ab2a663ddcac1584b0652cfbf1c34b183`, `API HEAD = df39a8cce0b311fe81531528792371ec3d23afaa`). Desktop Ola 1 (`T01`–`T09`) implementa únicamente el alcance de `C01`.
 
 ## Dependency Order
 
@@ -87,18 +87,18 @@ Fase 3 · Ola 3 (requiere API C03 y C02)
 ## Task List
 
 ### Phase 1: Ola 1 — Consulta General Unificada en 1 Vista + Base Transversal
-- [ ] T01: Sincronizar contratos `api-v1`, crear migración SQLite `0038_general_medicine_core.sql` y comandos Rust IPC/sync (parte 1: diagnósticos y examen adulto)
-- [ ] T02: Completar comandos Rust IPC/sync (parte 2: `update_professional_profile`, documentos `REP`/`CST`/`REF` y `specialty = "general"`)
-- [ ] T03: Embeber catálogo CIE-10 ambulatorio offline en Rust (`<50 ms`) y construir componente `<Icd10Picker>` reutilizable
-- [ ] T04: Construir marco transversal `ClinicalConsultationWorkspace` en ruta dedicada con `useBlocker` y divulgación progresiva
-- [ ] T05: Implementar bloques GP parte 1 — vitales con precarga del día, IMC adulto, SOAP y examen físico adulto plegable
-- [ ] T06: Implementar bloques GP parte 2 — diagnósticos de consulta, emisión/impresión en línea de documentos y seguimiento 1-clic
-- [ ] T07: Actualizar cabecera (edad GP), `ClinicalOverviewPanel` (tendencias GP) y `ClinicalHistoryPrintModal`/`Sheet`
-- [ ] T08: Cablear credenciales `CD-O02` en `AccountSettingsPage` y habilitar `"general"` como "Campos personalizados" (corrigiendo `?section=` → `?seccion=` en destino y callers)
-- [ ] T09: Añadir pruebas UI/design-system de Ola 1 y ejecutar validación manual *"Prueba de una tarde"*
+- [x] T01: Sincronizar contratos `api-v1`, crear migración SQLite `0038_general_medicine_core.sql` y comandos Rust IPC/sync (parte 1: diagnósticos y examen adulto)
+- [x] T02: Completar comandos Rust IPC/sync (parte 2: `update_professional_profile`, documentos `REP`/`CST`/`REF` y `specialty = "general"`)
+- [x] T03: Embeber catálogo CIE-10 ambulatorio offline en Rust (`<50 ms`) y construir componente `<Icd10Picker>` reutilizable
+- [x] T04: Construir marco transversal `ClinicalConsultationWorkspace` en ruta dedicada con `useBlocker` y divulgación progresiva
+- [x] T05: Implementar bloques GP parte 1 — vitales con precarga del día, IMC adulto, SOAP y examen físico adulto plegable
+- [x] T06: Implementar bloques GP parte 2 — diagnósticos de consulta, emisión/impresión en línea de documentos y seguimiento 1-clic
+- [x] T07: Actualizar cabecera (edad GP), `ClinicalOverviewPanel` (tendencias GP) y `ClinicalHistoryPrintModal`/`Sheet`
+- [x] T08: Cablear credenciales `CD-O02` en `AccountSettingsPage` y habilitar `"general"` como "Campos personalizados" (corrigiendo `?section=` → `?seccion=` en destino y callers)
+- [x] T09: Añadir pruebas UI/design-system de Ola 1 y ejecutar validación manual *"Prueba de una tarde"* (automatización y revisión profunda listas; validación manual en `C01`)
 
 ### C01: Checkpoint Fin Ola 1 Desktop
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan
+- [x] `pnpm build`, `pnpm test:ui` (`271/271`) y `cargo test --workspace --locked` (`630 passed; 0 failed; 9 ignored` + `5` `core_persistence` + `1` doc-test) pasan tras remediación exhaustiva Rondas 1 y 2 (ver evidencia en `todo.md`)
 - [ ] *"Prueba de una tarde"* validada con flujo completo offline/online y revisión del usuario
 
 ### Phase 2: Ola 2 — Operación Diaria Recepción ↔ Consultorio

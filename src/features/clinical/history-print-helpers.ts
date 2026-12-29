@@ -2,6 +2,7 @@ import type { AccountView, SpecialtyModule } from "../../shared/api/account.ts";
 import type {
   AllergyState,
   ConditionState,
+  EncounterDiagnosisState,
   EncounterState,
   EntityView,
   MeasurementState,
@@ -165,6 +166,16 @@ export function filterPrintableAdolescentAssessments(
     .sort((a, b) => (b.assessedAt ?? "").localeCompare(a.assessedAt ?? ""));
 }
 
+export function filterPrintableEncounterDiagnoses(
+  rows: readonly EntityView<EncounterDiagnosisState>[],
+  options: ConfidentialFilterOptions,
+): EncounterDiagnosisState[] {
+  const allowConfidential = options.isOwner && options.includeConfidential;
+  return filterPrintableValid(rows).filter(
+    (item) => !(item.isAdolescentConfidential === true && !allowConfidential),
+  );
+}
+
 export function civilDateInZone(
   instant: string | null | undefined,
   zone = "UTC",
@@ -191,6 +202,7 @@ export function countConfidentialRecords(input: {
   encounters: readonly EntityView<EncounterState>[];
   notes: readonly EntityView<NoteState>[];
   adolescentAssessments: readonly EntityView<PediatricAdolescentAssessmentState>[];
+  encounterDiagnoses?: readonly EntityView<EncounterDiagnosisState>[];
   canReadEncounters?: boolean;
   canReadNotes?: boolean;
   includeAdolescent?: boolean;
@@ -198,9 +210,16 @@ export function countConfidentialRecords(input: {
   const canReadEnc = input.canReadEncounters ?? true;
   const canReadNotes = input.canReadNotes ?? true;
   const includeAdo = input.includeAdolescent ?? true;
-  const encCount = canReadEnc
+  const confidentialEncounters = canReadEnc
     ? filterPrintableValid(input.encounters).filter((enc) => enc.isAdolescentConfidential === true)
-        .length
+    : [];
+  const confidentialEncounterIds = new Set(confidentialEncounters.map((enc) => enc.encounterId));
+  const dxCount = canReadEnc
+    ? filterPrintableValid(input.encounterDiagnoses ?? []).filter(
+        (dx) =>
+          dx.isAdolescentConfidential === true &&
+          !confidentialEncounterIds.has(dx.encounterId),
+      ).length
     : 0;
   const noteCount = canReadNotes
     ? filterPrintableValid(input.notes).filter((note) => note.isAdolescentConfidential === true)
@@ -212,7 +231,7 @@ export function countConfidentialRecords(input: {
           (item) => item.isConfidential === true,
         ).length
       : 0;
-  return encCount + noteCount + adoCount;
+  return confidentialEncounters.length + dxCount + noteCount + adoCount;
 }
 
 export interface LatestMeasurementSummary {

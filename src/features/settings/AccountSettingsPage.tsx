@@ -4,8 +4,9 @@ import { CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   getAccountView, getPreferences, setPreference, updateAccountDetails, updateAccountPolicy,
-  updateAccountSpecialtyModules,
-  type AccountScreen, type AccountView, type HourFormat, type SpecialtyModule,
+  updateAccountSpecialtyModules, updateProfessionalProfile,
+  type AccountScreen, type AccountView, type HourFormat, type ProfessionalProfileView,
+  type SpecialtyModule,
 } from "../../shared/api/account";
 import { SPECIALTY_CLUSTERS, toggleSpecialtyModule } from "../clinical/record-helpers";
 import { setDisplayHourFormat } from "../appointments/presentation";
@@ -22,6 +23,13 @@ export default function AccountSettingsPage() {
   const [form, setForm] = useState<Record<string, string>>({});
   const [grace, setGrace] = useState("");
   const [modules, setModules] = useState<SpecialtyModule[]>([]);
+  const [profForm, setProfForm] = useState({
+    publicName: "",
+    licenseMpps: "",
+    medicalBoardNumber: "",
+    specialtyTitle: "",
+    professionalSubtitle: "",
+  });
   const [showInactive, setShowInactive] = useState(false);
   const [hourFormat, setHourFormat] = useState<HourFormat>("24");
   const [saving, setSaving] = useState<string | null>(null);
@@ -30,7 +38,7 @@ export default function AccountSettingsPage() {
   const dirtyRef = useRef(false);
   const baseId = useId();
 
-  const load = useCallback(async (options?: { preserveForm?: boolean }) => {
+  const load = useCallback(async (options?: { preserveAccountForm?: boolean; preserveProfForm?: boolean }) => {
     try {
       const [view, preferences] = await Promise.all([getAccountView(), getPreferences()]);
       setScreen(view);
@@ -38,7 +46,7 @@ export default function AccountSettingsPage() {
       setHourFormat(preferences.hourFormat);
       setDisplayHourFormat(preferences.hourFormat);
       const account = view.account;
-      if (account && !options?.preserveForm) {
+      if (account && !options?.preserveAccountForm) {
         setForm({
           displayName: account.displayName,
           locationName: account.locationName,
@@ -49,12 +57,21 @@ export default function AccountSettingsPage() {
         setGrace(String(account.policy.noShowGraceMinutes));
         setModules(account.enabledSpecialtyModules ?? []);
       }
-      if (!options?.preserveForm) {
+      if (view.professional && !options?.preserveProfForm) {
+        setProfForm({
+          publicName: view.professional.publicName ?? "",
+          licenseMpps: view.professional.licenseMpps ?? "",
+          medicalBoardNumber: view.professional.medicalBoardNumber ?? "",
+          specialtyTitle: view.professional.specialtyTitle ?? "",
+          professionalSubtitle: view.professional.professionalSubtitle ?? "",
+        });
+      }
+      if (!options?.preserveAccountForm && !options?.preserveProfForm) {
         savedRef.current = false;
       }
       setPhase(view.account ? "ready" : "syncing");
     } catch (error: unknown) {
-      if (!options?.preserveForm) {
+      if (!options?.preserveAccountForm && !options?.preserveProfForm) {
         setPhase(isNoActiveAccountError(error) ? "no-session" : "error");
       }
     }
@@ -69,6 +86,7 @@ export default function AccountSettingsPage() {
   }, [phase, load]);
 
   const account: AccountView | null = screen?.account ?? null;
+  const professional: ProfessionalProfileView | null = screen?.professional ?? null;
   const original = account ? {
     displayName: account.displayName,
     locationName: account.locationName,
@@ -76,15 +94,31 @@ export default function AccountSettingsPage() {
     locationCity: account.locationCity,
     locationState: account.locationState,
   } : null;
+  const originalProf = professional ? {
+    publicName: professional.publicName ?? "",
+    licenseMpps: professional.licenseMpps ?? "",
+    medicalBoardNumber: professional.medicalBoardNumber ?? "",
+    specialtyTitle: professional.specialtyTitle ?? "",
+    professionalSubtitle: professional.professionalSubtitle ?? "",
+  } : null;
+  const trimProf = (v: typeof profForm) => ({
+    publicName: v.publicName.trim(),
+    licenseMpps: v.licenseMpps.trim(),
+    medicalBoardNumber: v.medicalBoardNumber.trim(),
+    specialtyTitle: v.specialtyTitle.trim(),
+    professionalSubtitle: v.professionalSubtitle.trim(),
+  });
+  const profDirty = originalProf !== null && JSON.stringify(trimProf(profForm)) !== JSON.stringify(trimProf(originalProf));
   const originalModules = account?.enabledSpecialtyModules ?? [];
   const originalModulesSet = new Set(originalModules);
   const currentModulesSet = new Set(modules);
   const modulesDirty = account !== null
     && (currentModulesSet.size !== originalModulesSet.size
       || modules.some((item) => !originalModulesSet.has(item)));
-  const dirty = (original !== null && JSON.stringify(form) !== JSON.stringify(original))
+  const accountDirty = (original !== null && JSON.stringify(form) !== JSON.stringify(original))
     || (account !== null && grace !== String(account.policy.noShowGraceMinutes))
     || modulesDirty;
+  const dirty = accountDirty || profDirty;
   dirtyRef.current = dirty;
   const blocker = useBlocker(() => dirtyRef.current && !savedRef.current);
 
@@ -102,7 +136,7 @@ export default function AccountSettingsPage() {
   async function handleNonAccepted(status: "conflict" | "rejected" | "retryable_failure") {
     if (status === "conflict") {
       await syncNow().catch(() => null);
-      await load({ preserveForm: true });
+      await load({ preserveAccountForm: true, preserveProfForm: profDirty });
       showToast(
         "Los datos de la cuenta cambiaron en el servidor. Ya actualizamos la versión más reciente; revisa tus cambios y vuelve a guardar.",
         { tone: "error", durationMs: 6500 },
@@ -110,7 +144,7 @@ export default function AccountSettingsPage() {
       return;
     }
     showToast(resultErrorMessage(status), { tone: "error", durationMs: 6500 });
-    await load({ preserveForm: true });
+    await load({ preserveAccountForm: true, preserveProfForm: profDirty });
   }
 
   async function saveDetails(event: FormEvent<HTMLFormElement>) {
@@ -177,17 +211,59 @@ export default function AccountSettingsPage() {
       } else {
         showToast("Datos de la cuenta actualizados.", { tone: "success" });
       }
-      savedRef.current = true;
-      await load();
+      savedRef.current = !profDirty;
+      await load({ preserveProfForm: profDirty });
     } catch (error: unknown) {
       const code = errorCodeOf(error);
       if (code === "VERSION_CONFLICT") {
         await syncNow().catch(() => null);
-        await load({ preserveForm: true });
+        await load({ preserveAccountForm: true, preserveProfForm: profDirty });
       } else if (updatedCount > 0) {
-        await load({ preserveForm: true });
+        await load({ preserveAccountForm: true, preserveProfForm: profDirty });
       }
       showToast(errorMessageOf(error), { tone: "error", durationMs: 6500 });
+    } finally {
+      savingRef.current = false;
+      setSaving(null);
+    }
+  }
+
+  async function saveProfessionalProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!professional || savingRef.current) return;
+    const cleanPublicName = profForm.publicName.trim();
+    if (!cleanPublicName) {
+      showToast("Indica el nombre público del profesional.", { tone: "error" });
+      return;
+    }
+    savingRef.current = true;
+    setSaving("professional");
+    try {
+      await updateProfessionalProfile({
+        professionalId: professional.professionalId,
+        expectedVersion: professional.version,
+        publicName: cleanPublicName,
+        licenseMpps: profForm.licenseMpps.trim() || null,
+        medicalBoardNumber: profForm.medicalBoardNumber.trim() || null,
+        specialtyTitle: profForm.specialtyTitle.trim() || null,
+        professionalSubtitle: profForm.professionalSubtitle.trim() || null,
+      });
+      savedRef.current = !accountDirty;
+      showToast("Cambios guardados", { tone: "success" });
+      await load({ preserveAccountForm: accountDirty });
+    } catch (error: unknown) {
+      const code = errorCodeOf(error);
+      if (code === "NO_CHANGES") {
+        setProfForm(trimProf(profForm));
+        savedRef.current = !accountDirty;
+        showToast(professionalErrorMessage(error), { tone: "info" });
+        return;
+      }
+      if (code === "VERSION_CONFLICT") {
+        await syncNow().catch(() => null);
+        await load({ preserveAccountForm: accountDirty, preserveProfForm: true });
+      }
+      showToast(professionalErrorMessage(error), { tone: "error", durationMs: 6500 });
     } finally {
       savingRef.current = false;
       setSaving(null);
@@ -381,9 +457,36 @@ export default function AccountSettingsPage() {
               <fieldset className="specialty-modules-group" aria-describedby="specialty-modules-hint">
                 <legend>Módulos clínicos de la cuenta</legend>
                 <p id="specialty-modules-hint" className="muted specialty-modules-hint">
-                  Activa solo los módulos que usa tu consulta. Desactivar un módulo oculta la captura activa y conserva los registros históricos en solo lectura.
+                  Medicina General es el flujo base cuando no hay especialidades marcadas. Activa solo los módulos adicionales que usa tu consulta; desactivar un módulo conserva sus registros previos en solo lectura.
                 </p>
                 <div className="specialty-modules-clusters">
+                  <div className="specialty-module-cluster specialty-module-cluster--wide">
+                    <div className="specialty-module-row">
+                      <input
+                        id="specialty-module-general"
+                        name="specialtyModule_general"
+                        type="checkbox"
+                        checked={modules.length === 0}
+                        aria-describedby="specialty-module-desc-general"
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setModules([]);
+                          } else {
+                            showToast(
+                              "Medicina General es el flujo base cuando no hay especialidades activas. Marca una especialidad debajo si deseas cambiar.",
+                              { tone: "info" },
+                            );
+                          }
+                        }}
+                      />
+                      <label htmlFor="specialty-module-general">Medicina General (consulta base)</label>
+                      <span id="specialty-module-desc-general" className="specialty-module-dep">
+                        {modules.length === 0
+                          ? "Base activa · Consulta unificada, CIE-10, examen físico adulto y documentos (para cambiar, activa una especialidad debajo)."
+                          : "Márcalo para volver a Medicina General (desactiva las especialidades; tus registros previos se conservan en solo lectura)."}
+                      </span>
+                    </div>
+                  </div>
                   {SPECIALTY_CLUSTERS.map((cluster, clusterIdx) => (
                     <div
                       key={clusterIdx}
@@ -426,19 +529,108 @@ export default function AccountSettingsPage() {
             <div className="settings-form-footer">
               {!canManage ? (
                 <p className="muted">Tu acceso permite solo lectura de estos datos.</p>
-              ) : dirty ? (
+              ) : accountDirty ? (
                 <p className="muted">Tienes cambios pendientes por guardar en la consulta.</p>
               ) : null}
               <button
                 type="submit"
                 className="btn btn--primary"
-                disabled={!canManage || saving !== null || !dirty}
+                disabled={!canManage || saving !== null || !accountDirty}
               >
                 {saving === "details" ? "Guardando…" : "Guardar datos de cuenta"}
               </button>
             </div>
           </form>
         </section>
+
+        {professional && (
+          <section className="settings-panel" aria-labelledby={`${baseId}-prof-title`}>
+            <div className="settings-block-head">
+              <div className="settings-block-head-copy">
+                <h2 id={`${baseId}-prof-title`}>Perfil profesional y credenciales</h2>
+                <p>Se muestran en historias clínicas imprimibles, récipes, reposos, constancias y referencias.</p>
+              </div>
+              <span className="badge" data-tone={canManage ? "blue" : "neutral"}>
+                {canManage ? "Editable" : "Solo lectura"}
+              </span>
+            </div>
+
+            <form className="settings-form" onSubmit={(event) => void saveProfessionalProfile(event)}>
+              <fieldset className="settings-fieldset-root" disabled={!canManage || saving !== null}>
+                <div className="settings-grid-2">
+                  <div className="field">
+                    <label htmlFor={`${baseId}-prof-name`}>Nombre público</label>
+                    <input
+                      id={`${baseId}-prof-name`}
+                      type="text"
+                      required
+                      maxLength={200}
+                      value={profForm.publicName}
+                      onChange={(e) => setProfForm({ ...profForm, publicName: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${baseId}-prof-specialty`}>Título / especialidad</label>
+                    <input
+                      id={`${baseId}-prof-specialty`}
+                      type="text"
+                      maxLength={160}
+                      placeholder="Ej. Médico Cirujano · Medicina General"
+                      value={profForm.specialtyTitle}
+                      onChange={(e) => setProfForm({ ...profForm, specialtyTitle: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${baseId}-prof-mpps`}>Registro MPPS</label>
+                    <input
+                      id={`${baseId}-prof-mpps`}
+                      type="text"
+                      className="tabular"
+                      maxLength={80}
+                      value={profForm.licenseMpps}
+                      onChange={(e) => setProfForm({ ...profForm, licenseMpps: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${baseId}-prof-cm`}>Colegio de Médicos (CM)</label>
+                    <input
+                      id={`${baseId}-prof-cm`}
+                      type="text"
+                      className="tabular"
+                      maxLength={80}
+                      value={profForm.medicalBoardNumber}
+                      onChange={(e) => setProfForm({ ...profForm, medicalBoardNumber: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor={`${baseId}-prof-subtitle`}>Subtítulo profesional (opcional)</label>
+                  <input
+                    id={`${baseId}-prof-subtitle`}
+                    type="text"
+                    maxLength={200}
+                    placeholder="Ej. Universidad Central de Venezuela"
+                    value={profForm.professionalSubtitle}
+                    onChange={(e) => setProfForm({ ...profForm, professionalSubtitle: e.target.value })}
+                  />
+                </div>
+              </fieldset>
+
+              <div className="settings-form-footer">
+                {profDirty ? (
+                  <p className="muted">Tienes cambios pendientes en tus credenciales.</p>
+                ) : null}
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={!canManage || saving !== null || !profDirty}
+                >
+                  {saving === "professional" ? "Guardando…" : "Guardar perfil profesional"}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
 
         <section className="settings-panel" aria-labelledby={`${baseId}-local-title`}>
           <div className="settings-block-head">
@@ -530,4 +722,24 @@ function errorMessageOf(error: unknown): string {
     return "Tu acceso actual no permite modificar la cuenta; inicia sesión con una cuenta autorizada.";
   }
   return "No se pudo conectar o completar el guardado en el servidor. Comprueba tu conexión e inténtalo de nuevo.";
+}
+
+function professionalErrorMessage(error: unknown): string {
+  const code = errorCodeOf(error);
+  if (code === "VALIDATION_ERROR") {
+    return "Revisa los campos del perfil profesional e inténtalo de nuevo.";
+  }
+  if (code === "NO_CHANGES") {
+    return "Sin cambios nuevos que guardar en el perfil profesional.";
+  }
+  if (code === "PERMISSION_DENIED" || code === "AUTHENTICATION_REQUIRED") {
+    return "Tu acceso actual no permite modificar el perfil profesional.";
+  }
+  if (code === "VERSION_CONFLICT") {
+    return "El perfil profesional cambió en el servidor. Ya actualizamos la versión más reciente; revisa tus cambios e inténtalo de nuevo.";
+  }
+  if (code === "SERVICE_UNAVAILABLE") {
+    return "El servicio local no está disponible en este momento. Inténtalo de nuevo.";
+  }
+  return "No se pudo guardar el perfil profesional. Inténtalo de nuevo.";
 }

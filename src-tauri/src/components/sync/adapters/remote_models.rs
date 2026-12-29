@@ -155,6 +155,14 @@ pub struct ProfessionalResponse {
     pub created_at: Option<String>,
     pub id: ProjectionId,
     pub public_name: String,
+    #[serde(default)]
+    pub license_mpps: Option<String>,
+    #[serde(default)]
+    pub medical_board_number: Option<String>,
+    #[serde(default)]
+    pub specialty_title: Option<String>,
+    #[serde(default)]
+    pub professional_subtitle: Option<String>,
     pub status: AccountResponseStatus,
     #[serde(deserialize_with = "required_nullable")]
     pub updated_at: Option<String>,
@@ -487,6 +495,14 @@ pub struct AppointmentResponse {
     pub starts_at: String,
     pub status: AppointmentResponseStatus,
     pub time_zone_snapshot: String,
+    #[serde(default)]
+    pub arrival_status: Option<String>,
+    #[serde(default)]
+    pub arrived_at: Option<String>,
+    #[serde(default)]
+    pub consultation_started_at: Option<String>,
+    #[serde(default)]
+    pub checked_out_at: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub updated_at: Option<String>,
     pub version: i64,
@@ -506,6 +522,12 @@ pub enum AppointmentHistoryResponseAction {
     Completed,
     #[serde(rename = "no_show")]
     NoShow,
+    #[serde(rename = "checked_in")]
+    CheckedIn,
+    #[serde(rename = "consultation_started")]
+    ConsultationStarted,
+    #[serde(rename = "checked_out")]
+    CheckedOut,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -548,6 +570,14 @@ pub struct AppointmentHistoryResponse {
     pub starts_at: String,
     pub status: AppointmentResponseStatus,
     pub time_zone_snapshot: String,
+    #[serde(default)]
+    pub arrival_status: Option<String>,
+    #[serde(default)]
+    pub arrived_at: Option<String>,
+    #[serde(default)]
+    pub consultation_started_at: Option<String>,
+    #[serde(default)]
+    pub checked_out_at: Option<String>,
     pub version: i64,
 }
 
@@ -580,6 +610,9 @@ pub enum RemoteDocumentType {
     ParentGuidance,
     InformedConsent,
     VaccinationCertificate,
+    MedicalLeave,
+    MedicalCertificate,
+    SpecialistReferral,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -600,6 +633,9 @@ pub enum RemoteCopyKind {
     ParentGuidance,
     InformedConsent,
     VaccinationCertificate,
+    MedicalLeave,
+    MedicalCertificate,
+    SpecialistReferral,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -628,6 +664,14 @@ pub struct RemoteProfessionalSnapshot {
     pub professional_id: ProjectionId,
     pub user_id: ProjectionId,
     pub public_name: String,
+    #[serde(default)]
+    pub license_mpps: Option<String>,
+    #[serde(default)]
+    pub medical_board_number: Option<String>,
+    #[serde(default)]
+    pub specialty_title: Option<String>,
+    #[serde(default)]
+    pub professional_subtitle: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -751,6 +795,12 @@ pub struct ClinicalDocumentResponse {
     #[serde(default)]
     pub vaccination_snapshot: Option<serde_json::Value>,
     #[serde(default)]
+    pub medical_leave: Option<serde_json::Value>,
+    #[serde(default)]
+    pub medical_certificate: Option<serde_json::Value>,
+    #[serde(default)]
+    pub specialist_referral: Option<serde_json::Value>,
+    #[serde(default)]
     pub header_snapshot: Option<RemoteAccountHeaderSnapshot>,
     #[serde(default)]
     pub professional_snapshot: Option<RemoteProfessionalSnapshot>,
@@ -868,6 +918,8 @@ pub enum RemoteState {
     PatientClinicalSectionReview(ClinicalSectionReviewResponse),
     PatientAllergyIntolerance(PatientAllergyIntoleranceResponse),
     ClinicalEncounter(PatientEncounterResponse),
+    EncounterDiagnosis(EncounterDiagnosisResponse),
+    ClinicalEncounterAddendum(ClinicalEncounterAddendumResponse),
     PatientNote(PatientNoteResponse),
     PatientMeasurement(PatientMeasurementResponse),
     PatientImmunization(PatientImmunizationResponse),
@@ -891,6 +943,7 @@ pub enum RemoteState {
     PediatricDevelopmentAssessment(PediatricDevelopmentAssessmentResponse),
     PediatricScreening(PediatricScreeningResponse),
     PediatricPhysicalExam(Box<PediatricPhysicalExamResponse>),
+    GeneralPhysicalExam(Box<GeneralPhysicalExamResponse>),
     PediatricAdolescentAssessment(Box<PediatricAdolescentAssessmentResponse>),
     ClinicalDocument(Box<ClinicalDocumentResponse>),
     InventoryLocation(InventoryLocationResponse),
@@ -930,6 +983,8 @@ impl RemoteState {
             Self::PatientClinicalSectionReview(state) => state.version,
             Self::PatientAllergyIntolerance(state) => state.version,
             Self::ClinicalEncounter(state) => state.version,
+            Self::EncounterDiagnosis(state) => state.version,
+            Self::ClinicalEncounterAddendum(state) => state.version,
             Self::PatientNote(state) => state.version,
             Self::PatientMeasurement(state) => state.version,
             Self::PatientImmunization(state) => state.version,
@@ -953,6 +1008,7 @@ impl RemoteState {
             Self::PediatricDevelopmentAssessment(state) => state.version,
             Self::PediatricScreening(state) => state.version,
             Self::PediatricPhysicalExam(state) => state.version,
+            Self::GeneralPhysicalExam(state) => state.version,
             Self::PediatricAdolescentAssessment(state) => state.version,
             Self::ClinicalDocument(state) => state.version,
             Self::InventoryLocation(state) => state.version,
@@ -998,6 +1054,8 @@ impl RemoteState {
             }
             Self::PatientAllergyIntolerance(state) => serde_json::json!(state.allergy_id),
             Self::ClinicalEncounter(state) => serde_json::json!(state.encounter_id),
+            Self::EncounterDiagnosis(state) => serde_json::json!(state.diagnosis_id),
+            Self::ClinicalEncounterAddendum(state) => serde_json::json!(state.addendum_id),
             Self::PatientNote(state) => serde_json::json!(state.note_id),
             Self::PatientMeasurement(state) => serde_json::json!(state.measurement_id),
             Self::PatientImmunization(state) => serde_json::json!(state.immunization_id),
@@ -1023,6 +1081,7 @@ impl RemoteState {
             Self::PediatricDevelopmentAssessment(state) => serde_json::json!(state.assessment_id),
             Self::PediatricScreening(state) => serde_json::json!(state.screening_id),
             Self::PediatricPhysicalExam(state) => serde_json::json!(state.exam_id),
+            Self::GeneralPhysicalExam(state) => serde_json::json!(state.exam_id),
             Self::PediatricAdolescentAssessment(state) => serde_json::json!(state.assessment_id),
             Self::ClinicalDocument(state) => serde_json::json!(state.id),
             Self::InventoryLocation(state) => serde_json::json!(state.id),

@@ -519,7 +519,7 @@ test("Phase 5 audit regressions: pediatric first visit <18y, ketorolac query, se
   assert.match(devTsx, /if \(!checked\)\s*(?:\{\s*)?setRegressionNotes\(""\)/);
 
   const settingsTsx = readFileSync("src/features/settings/AccountSettingsPage.tsx", "utf8");
-  assert.match(settingsTsx, /preserveForm:\s*true/);
+  assert.match(settingsTsx, /preserveAccountForm:\s*true/);
 });
 
 test("Phase 3A/3B audit regressions: dosing <0.05 ml guard, miel word boundary, worst-case Ketorolac, Design System, DESIGN-RULES, and voiding Alert modals", async () => {

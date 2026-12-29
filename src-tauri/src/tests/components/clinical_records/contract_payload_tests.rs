@@ -85,6 +85,8 @@ fn the_eight_clinical_actions_persist_contract_valid_envelopes() {
                 source_type: SourceType::Patient,
                 onset_date: Some(ClinicalDate::parse("2026-11").unwrap()),
                 abatement_date: None,
+                icd10_code: None,
+                icd10_display: None,
             },
             &UuidV7Generator,
             &SystemClock,

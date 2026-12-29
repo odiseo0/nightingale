@@ -1,6 +1,8 @@
 //! SQLite persistence and translation of accepted API projections.
 use super::super::{
-    application::{AccountError, AccountReadRepository, AccountViewQuery, Result},
+    application::{
+        AccountError, AccountReadRepository, AccountViewQuery, ProfessionalProfileView, Result,
+    },
     domain::{
         AccountPolicy, AccountStatus, AccountView, HourFormat, OnboardingState, Preference,
         Preferences, SpecialtyModule, SpecialtyModulesPatch, Theme,
@@ -159,6 +161,29 @@ fn read_preferences(connection: &Connection, scope: &OperationContext) -> Result
 impl AccountReadRepository for SqliteAccountRepository<'_> {
     fn preferences(&self, scope: &OperationContext) -> Result<Preferences> {
         read_preferences(self.connection, scope)
+    }
+
+    fn professional_profile(
+        &self,
+        access: &crate::components::identity::domain::AccountAccess,
+    ) -> Result<Option<ProfessionalProfileView>> {
+        let profile = crate::components::services::adapters::outbound::read_own_professional_profile(
+            self.connection,
+            access,
+        )
+        .map_err(|err| AccountError::new(&err.code, &err.message))?;
+        Ok(profile.map(|p| ProfessionalProfileView {
+            professional_id: p.professional_id,
+            user_id: p.user_id,
+            public_name: p.public_name,
+            license_mpps: p.license_mpps,
+            medical_board_number: p.medical_board_number,
+            specialty_title: p.specialty_title,
+            professional_subtitle: p.professional_subtitle,
+            status: p.status,
+            version: p.version,
+            has_pending_change: p.has_pending_change,
+        }))
     }
 
     fn set_preference(

@@ -1,13 +1,17 @@
 use super::super::domain::{
     ClinicalDocumentError, ClinicalDocumentState, ClinicalDocumentView,
     CreateDiagnosticOrderDraftInput, CreateInformedConsentDraftInput,
+    CreateMedicalCertificateDraftInput, CreateMedicalLeaveDraftInput,
     CreateParentGuidanceDraftInput, CreatePrescriptionDraftInput,
-    CreateVaccinationCertificateDraftInput, DiagnosticOrderItemInput,
-    DiagnosticOrderItemResponse, DocumentDraftSaved, DocumentStatus, DocumentType,
-    PrescriptionItemInput, PrescriptionItemResponse, Result, ScheduleProfile,
+    CreateSpecialistReferralDraftInput, CreateVaccinationCertificateDraftInput,
+    DiagnosticOrderItemInput, DiagnosticOrderItemResponse, DocumentDraftSaved, DocumentStatus,
+    DocumentType, MedicalCertificateDetail, MedicalLeaveDetail, PrescriptionItemInput,
+    PrescriptionItemResponse, Result, ScheduleProfile, SpecialistReferralDetail,
     UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput,
+    UpdateMedicalCertificateDraftInput, UpdateMedicalLeaveDraftInput,
     UpdateParentGuidanceDraftInput, UpdatePrescriptionDraftInput,
-    UpdateVaccinationCertificateDraftInput, validate_uuid_v7,
+    UpdateSpecialistReferralDraftInput, UpdateVaccinationCertificateDraftInput,
+    compute_rest_days, validate_medical_leave_diagnosis, validate_uuid_v7,
 };
 use super::super::repository::{LocalDocumentRow, SqliteClinicalDocumentRepository};
 use super::queries::read_document_view;
@@ -343,6 +347,9 @@ pub fn create_prescription_draft(
         schedule_profile: None,
         guardian_snapshot: None,
         vaccination_snapshot: None,
+        medical_leave: None,
+        medical_certificate: None,
+        specialist_referral: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -424,6 +431,9 @@ pub fn create_diagnostic_order_draft(
         schedule_profile: None,
         guardian_snapshot: None,
         vaccination_snapshot: None,
+        medical_leave: None,
+        medical_certificate: None,
+        specialist_referral: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -541,7 +551,6 @@ pub fn update_prescription_draft(
         },
     )
 }
-
 pub fn update_diagnostic_order_draft(
     connection: &mut Connection,
     access: &AccountAccess,
@@ -615,7 +624,6 @@ pub fn update_diagnostic_order_draft(
         },
     )
 }
-
 pub fn create_informed_consent_draft(
     connection: &mut Connection,
     access: &AccountAccess,
@@ -662,6 +670,9 @@ pub fn create_informed_consent_draft(
         schedule_profile: None,
         guardian_snapshot: None,
         vaccination_snapshot: None,
+        medical_leave: None,
+        medical_certificate: None,
+        specialist_referral: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -788,7 +799,6 @@ pub fn update_informed_consent_draft(
         },
     )
 }
-
 pub fn create_parent_guidance_draft(
     connection: &mut Connection,
     access: &AccountAccess,
@@ -835,6 +845,9 @@ pub fn create_parent_guidance_draft(
         schedule_profile: None,
         guardian_snapshot: None,
         vaccination_snapshot: None,
+        medical_leave: None,
+        medical_certificate: None,
+        specialist_referral: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -961,7 +974,6 @@ pub fn update_parent_guidance_draft(
         },
     )
 }
-
 pub fn create_vaccination_certificate_draft(
     connection: &mut Connection,
     access: &AccountAccess,
@@ -1012,6 +1024,9 @@ pub fn create_vaccination_certificate_draft(
         ),
         guardian_snapshot: None,
         vaccination_snapshot: None,
+        medical_leave: None,
+        medical_certificate: None,
+        specialist_referral: None,
         header_snapshot: None,
         professional_snapshot: None,
         patient_snapshot: None,
@@ -1115,6 +1130,445 @@ pub fn update_vaccination_certificate_draft(
     let payload = serde_json::to_value(&validated)
         .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
 
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version,
+            depends_on,
+            payload,
+            draft_state: &next_state,
+        },
+    )
+}
+
+fn new_empty_document_state(
+    access: &AccountAccess,
+    document_id: String,
+    patient_id: String,
+    document_type: DocumentType,
+    appointment_id: Option<String>,
+    encounter_id: Option<String>,
+) -> ClinicalDocumentState {
+    ClinicalDocumentState {
+        id: document_id,
+        account_id: access.context.account_id.as_str().to_owned(),
+        patient_id,
+        document_type,
+        status: DocumentStatus::Draft,
+        appointment_id,
+        encounter_id,
+        professional_id: None,
+        draft_author_user_id: access.context.user_id.as_str().to_owned(),
+        issued_by_user_id: None,
+        document_number: None,
+        issued_at: None,
+        issued_date: None,
+        issued_time_zone: None,
+        general_instructions: None,
+        safety_netting_notes: None,
+        anticipatory_guidance_notes: None,
+        clinical_reason: None,
+        procedure_name: None,
+        teeth_fdi: None,
+        specific_risks: None,
+        alternatives_discussed: None,
+        schedule_profile: None,
+        guardian_snapshot: None,
+        vaccination_snapshot: None,
+        medical_leave: None,
+        medical_certificate: None,
+        specialist_referral: None,
+        header_snapshot: None,
+        professional_snapshot: None,
+        patient_snapshot: None,
+        template_version: "v1".to_owned(),
+        supersedes_document_id: None,
+        superseded_by_document_id: None,
+        voided_at: None,
+        void_reason: None,
+        prescription_items: Vec::new(),
+        diagnostic_order_items: Vec::new(),
+        artifacts: Vec::new(),
+        created_at: None,
+        updated_at: None,
+        version: 0,
+    }
+}
+
+pub fn create_medical_leave_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    input: &CreateMedicalLeaveDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "CreateMedicalLeaveDraft";
+    require_draft(access, ACTION)?;
+    let (validated, rest_days) = input.validate()?;
+    let document_id = ids.new_id().to_string();
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+    let mut draft_state = new_empty_document_state(
+        access,
+        document_id,
+        validated.patient_id,
+        DocumentType::MedicalLeave,
+        validated.appointment_id,
+        validated.encounter_id,
+    );
+    draft_state.medical_leave = Some(MedicalLeaveDetail {
+        scope: validated.scope,
+        start_date: validated.start_date,
+        end_date: validated.end_date,
+        rest_days,
+        include_diagnosis: validated.include_diagnosis,
+        diagnosis_text: validated.diagnosis_text,
+        recommendations: validated.recommendations,
+    });
+    let mut depends_on = Vec::new();
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        Some(&draft_state.patient_id),
+        draft_state.appointment_id.as_deref(),
+        draft_state.encounter_id.as_deref(),
+    )?;
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version: 0,
+            depends_on,
+            payload,
+            draft_state: &draft_state,
+        },
+    )
+}
+
+pub fn update_medical_leave_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    document_id: &str,
+    base: &DraftEditBase,
+    input: &UpdateMedicalLeaveDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "UpdateMedicalLeaveDraft";
+    require_draft(access, ACTION)?;
+    let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
+    let mut validated = input.validate()?;
+    let current = read_document_view(connection, &access.context, &document_id)?
+        .ok_or_else(|| ClinicalDocumentError::not_found("documento clínico no encontrado"))?;
+    if current.visible.document_type != DocumentType::MedicalLeave {
+        return Err(ClinicalDocumentError::validation("el documento no es un reposo médico"));
+    }
+    if current.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::invalid_state("solo se pueden editar documentos en estado borrador"));
+    }
+    let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        None,
+        validated.appointment_id.as_ref().and_then(|v| v.as_deref()),
+        validated.encounter_id.as_ref().and_then(|v| v.as_deref()),
+    )?;
+    let mut next_state = current.visible;
+    if let Some(appointment_id) = &validated.appointment_id {
+        next_state.appointment_id = appointment_id.clone();
+    }
+    if let Some(encounter_id) = &validated.encounter_id {
+        next_state.encounter_id = encounter_id.clone();
+    }
+    let mut detail = next_state
+        .medical_leave
+        .clone()
+        .ok_or_else(|| ClinicalDocumentError::internal("detalle de reposo ausente"))?;
+    if let Some(scope) = validated.scope {
+        detail.scope = scope;
+    }
+    if let Some(start_date) = &validated.start_date {
+        detail.start_date = start_date.clone();
+    }
+    if let Some(end_date) = &validated.end_date {
+        detail.end_date = end_date.clone();
+    }
+    detail.rest_days = compute_rest_days(&detail.start_date, &detail.end_date)?;
+    if let Some(include) = validated.include_diagnosis {
+        detail.include_diagnosis = include;
+        if !include && validated.diagnosis_text.is_none() {
+            detail.diagnosis_text = None;
+            validated.diagnosis_text = Some(None);
+        }
+    }
+    if let Some(dx) = &validated.diagnosis_text {
+        detail.diagnosis_text = dx.clone();
+    }
+    validate_medical_leave_diagnosis(detail.include_diagnosis, detail.diagnosis_text.as_deref())?;
+    if let Some(rec) = &validated.recommendations {
+        detail.recommendations = rec.clone();
+    }
+    next_state.medical_leave = Some(detail);
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version,
+            depends_on,
+            payload,
+            draft_state: &next_state,
+        },
+    )
+}
+
+pub fn create_medical_certificate_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    input: &CreateMedicalCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "CreateMedicalCertificateDraft";
+    require_draft(access, ACTION)?;
+    let validated = input.validate()?;
+    let document_id = ids.new_id().to_string();
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+    let mut draft_state = new_empty_document_state(
+        access,
+        document_id,
+        validated.patient_id,
+        DocumentType::MedicalCertificate,
+        validated.appointment_id,
+        validated.encounter_id,
+    );
+    draft_state.medical_certificate = Some(MedicalCertificateDetail {
+        purpose: validated.purpose,
+        certificate_body: validated.certificate_body,
+        recipient: validated.recipient,
+    });
+    let mut depends_on = Vec::new();
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        Some(&draft_state.patient_id),
+        draft_state.appointment_id.as_deref(),
+        draft_state.encounter_id.as_deref(),
+    )?;
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version: 0,
+            depends_on,
+            payload,
+            draft_state: &draft_state,
+        },
+    )
+}
+
+pub fn update_medical_certificate_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    document_id: &str,
+    base: &DraftEditBase,
+    input: &UpdateMedicalCertificateDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "UpdateMedicalCertificateDraft";
+    require_draft(access, ACTION)?;
+    let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
+    let validated = input.validate()?;
+    let current = read_document_view(connection, &access.context, &document_id)?
+        .ok_or_else(|| ClinicalDocumentError::not_found("documento clínico no encontrado"))?;
+    if current.visible.document_type != DocumentType::MedicalCertificate {
+        return Err(ClinicalDocumentError::validation("el documento no es una constancia médica"));
+    }
+    if current.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::invalid_state("solo se pueden editar documentos en estado borrador"));
+    }
+    let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        None,
+        validated.appointment_id.as_ref().and_then(|v| v.as_deref()),
+        validated.encounter_id.as_ref().and_then(|v| v.as_deref()),
+    )?;
+    let mut next_state = current.visible;
+    if let Some(appointment_id) = &validated.appointment_id {
+        next_state.appointment_id = appointment_id.clone();
+    }
+    if let Some(encounter_id) = &validated.encounter_id {
+        next_state.encounter_id = encounter_id.clone();
+    }
+    let mut detail = next_state
+        .medical_certificate
+        .clone()
+        .ok_or_else(|| ClinicalDocumentError::internal("detalle de constancia ausente"))?;
+    if let Some(purpose) = &validated.purpose {
+        detail.purpose = purpose.clone();
+    }
+    if let Some(body) = &validated.certificate_body {
+        detail.certificate_body = body.clone();
+    }
+    if let Some(recipient) = &validated.recipient {
+        detail.recipient = recipient.clone();
+    }
+    next_state.medical_certificate = Some(detail);
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version,
+            depends_on,
+            payload,
+            draft_state: &next_state,
+        },
+    )
+}
+
+pub fn create_specialist_referral_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    input: &CreateSpecialistReferralDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "CreateSpecialistReferralDraft";
+    require_draft(access, ACTION)?;
+    let validated = input.validate()?;
+    let document_id = ids.new_id().to_string();
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+    let mut draft_state = new_empty_document_state(
+        access,
+        document_id,
+        validated.patient_id,
+        DocumentType::SpecialistReferral,
+        validated.appointment_id,
+        validated.encounter_id,
+    );
+    draft_state.specialist_referral = Some(SpecialistReferralDetail {
+        target_specialty: validated.target_specialty,
+        target_professional_name: validated.target_professional_name,
+        priority: validated.priority,
+        referral_reason: validated.referral_reason,
+        clinical_summary: validated.clinical_summary,
+        studies_summary: validated.studies_summary,
+    });
+    let mut depends_on = Vec::new();
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        Some(&draft_state.patient_id),
+        draft_state.appointment_id.as_deref(),
+        draft_state.encounter_id.as_deref(),
+    )?;
+    persist_draft_operation(
+        connection,
+        access,
+        ids,
+        clock,
+        PendingDraftOp {
+            action: ACTION,
+            expected_version: 0,
+            depends_on,
+            payload,
+            draft_state: &draft_state,
+        },
+    )
+}
+
+pub fn update_specialist_referral_draft(
+    connection: &mut Connection,
+    access: &AccountAccess,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+    document_id: &str,
+    base: &DraftEditBase,
+    input: &UpdateSpecialistReferralDraftInput,
+) -> Result<DocumentDraftSaved> {
+    const ACTION: &str = "UpdateSpecialistReferralDraft";
+    require_draft(access, ACTION)?;
+    let document_id = validate_uuid_v7(document_id, "El documento clínico")?;
+    let validated = input.validate()?;
+    let current = read_document_view(connection, &access.context, &document_id)?
+        .ok_or_else(|| ClinicalDocumentError::not_found("documento clínico no encontrado"))?;
+    if current.visible.document_type != DocumentType::SpecialistReferral {
+        return Err(ClinicalDocumentError::validation("el documento no es una referencia a especialista"));
+    }
+    if current.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::invalid_state("solo se pueden editar documentos en estado borrador"));
+    }
+    let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    attach_link_dependencies(
+        connection,
+        access,
+        &mut depends_on,
+        None,
+        validated.appointment_id.as_ref().and_then(|v| v.as_deref()),
+        validated.encounter_id.as_ref().and_then(|v| v.as_deref()),
+    )?;
+    let mut next_state = current.visible;
+    if let Some(appointment_id) = &validated.appointment_id {
+        next_state.appointment_id = appointment_id.clone();
+    }
+    if let Some(encounter_id) = &validated.encounter_id {
+        next_state.encounter_id = encounter_id.clone();
+    }
+    let mut detail = next_state
+        .specialist_referral
+        .clone()
+        .ok_or_else(|| ClinicalDocumentError::internal("detalle de referencia ausente"))?;
+    if let Some(spec) = &validated.target_specialty {
+        detail.target_specialty = spec.clone();
+    }
+    if let Some(name) = &validated.target_professional_name {
+        detail.target_professional_name = name.clone();
+    }
+    if let Some(priority) = validated.priority {
+        detail.priority = priority;
+    }
+    if let Some(reason) = &validated.referral_reason {
+        detail.referral_reason = reason.clone();
+    }
+    if let Some(summary) = &validated.clinical_summary {
+        detail.clinical_summary = summary.clone();
+    }
+    if let Some(studies) = &validated.studies_summary {
+        detail.studies_summary = studies.clone();
+    }
+    next_state.specialist_referral = Some(detail);
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
     persist_draft_operation(
         connection,
         access,

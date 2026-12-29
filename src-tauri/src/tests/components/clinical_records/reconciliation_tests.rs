@@ -24,6 +24,8 @@ fn provisional_retires_only_with_accepted_receipt_and_confirmed_view() {
             source_type: SourceType::Patient,
             onset_date: None,
             abatement_date: None,
+                icd10_code: None,
+                icd10_display: None,
         },
         &UuidV7Generator,
         &SystemClock,

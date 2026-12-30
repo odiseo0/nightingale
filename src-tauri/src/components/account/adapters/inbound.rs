@@ -3,8 +3,9 @@ use super::super::{
     application::{
         self, AccountChange, AccountDevicesPage, AccountError, AccountInvitationView,
         AccountMemberView, AccountMutationResult, AccountPage, AuditEventView, AuditEventsQuery,
-        MemberBillingPermissionsView, MemberClinicalPermissionsView,
-        MemberInventoryPermissionsView, Result,
+        InvitationCodeIssuedView, MemberBillingPermissionsView, MemberClinicalPermissionsView,
+        MemberInventoryPermissionsView, MemberPermissionsBundlePatch, MemberPermissionsBundleView,
+        Result,
     },
     domain::{
         AccountDetailsPatch, AccountPolicyPatch, AccountStatus, AccountView, HourFormat,
@@ -22,8 +23,8 @@ use crate::{
         repository::SqliteAccessStore,
     },
     shared_kernel::{
-        SystemClock,
-        id::{DeviceId, OperationId, UserId},
+        SystemClock, UuidV7Generator,
+        id::{DeviceId, InvitationId, OperationId, UserId},
     },
 };
 use rusqlite::Connection;
@@ -213,6 +214,28 @@ pub struct MemberBillingPermissionsRequest {
     pub user_id: UserId,
     pub expected_membership_version: i64,
     pub billing_permissions: BillingPermissions,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemberPermissionsBundleRequest {
+    pub user_id: UserId,
+    pub expected_membership_version: i64,
+    #[serde(default)]
+    pub clinical_permissions: Option<ClinicalPermissions>,
+    #[serde(default)]
+    pub clinical_document_permissions: Option<ClinicalDocumentPermissions>,
+    #[serde(default)]
+    pub inventory_permissions: Option<InventoryPermissions>,
+    #[serde(default)]
+    pub billing_permissions: Option<BillingPermissions>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateInvitationCodeRequest {
+    #[serde(default)]
+    pub invitation_id: Option<InvitationId>,
 }
 
 #[derive(Deserialize)]
@@ -511,6 +534,34 @@ pub async fn account_set_member_billing_permissions(
 }
 
 #[tauri::command]
+pub async fn account_update_member_permissions_bundle(
+    app: AppHandle,
+    request: MemberPermissionsBundleRequest,
+) -> Result<AccountMutationResult> {
+    let patch = MemberPermissionsBundlePatch {
+        clinical_permissions: request.clinical_permissions,
+        clinical_document_permissions: request.clinical_document_permissions,
+        inventory_permissions: request.inventory_permissions,
+        billing_permissions: request.billing_permissions,
+    };
+    if patch.is_empty() {
+        return Err(AccountError::new(
+            "VALIDATION_ERROR",
+            "seleccione al menos un grupo de permisos para actualizar",
+        ));
+    }
+    desktop::execute(
+        app,
+        request.expected_membership_version,
+        AccountChange::MemberPermissionsBundle {
+            user_id: request.user_id,
+            patch,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn account_list_members(
     app: AppHandle,
     request: Option<PageRequest>,
@@ -573,6 +624,46 @@ pub async fn account_get_member_billing_permissions(
     .await?
     {
         desktop::AccountQueryOutput::MemberBillingPermissions(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_get_member_permissions(
+    app: AppHandle,
+    request: UserIdRequest,
+) -> Result<MemberPermissionsBundleView> {
+    match desktop::query_owner(
+        app,
+        desktop::AccountQuery::MemberPermissions {
+            user_id: request.user_id,
+        },
+    )
+    .await?
+    {
+        desktop::AccountQueryOutput::MemberPermissions(result) => Ok(result),
+        _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
+    }
+}
+
+#[tauri::command]
+pub async fn account_create_invitation_code(
+    app: AppHandle,
+    request: Option<CreateInvitationCodeRequest>,
+) -> Result<InvitationCodeIssuedView> {
+    use crate::shared_kernel::IdGenerator;
+
+    let invitation_id = match request.and_then(|r| r.invitation_id) {
+        Some(id) => id,
+        None => InvitationId::try_from(UuidV7Generator.new_id().to_string())?,
+    };
+    match desktop::query_owner(
+        app,
+        desktop::AccountQuery::CreateInvitationCode { invitation_id },
+    )
+    .await?
+    {
+        desktop::AccountQueryOutput::InvitationCodeIssued(result) => Ok(*result),
         _ => Err(AccountError::new("INTERNAL_ERROR", "respuesta inesperada")),
     }
 }
@@ -942,6 +1033,9 @@ mod tests {
             "account_set_member_inventory_permissions",
             "account_get_member_billing_permissions",
             "account_set_member_billing_permissions",
+            "account_get_member_permissions",
+            "account_update_member_permissions_bundle",
+            "account_create_invitation_code",
             "account_list_members",
             "account_get_member_clinical_permissions",
             "account_list_invitations",

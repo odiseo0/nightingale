@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useBlocker } from "react-router-dom";
+import { useBlocker, useLocation } from "react-router-dom";
 import { CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
@@ -18,12 +18,14 @@ import {
 } from "../../shared/api/sync-events";
 import { showToast } from "../../shared/ui/toast";
 import Select from "../../components/primitives/Select";
+import AccountCommunicationsSection from "./AccountCommunicationsSection";
 import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
 
 /** S12 · Cuenta: datos compartidos (canal remoto) y preferencias del
  * dispositivo (canal local), separados. Solo tema claro implementado. */
 export default function AccountSettingsPage() {
   const session = useOptionalSessionAccess();
+  const location = useLocation();
   const [screen, setScreen] = useState<AccountScreen | null>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "syncing" | "no-session" | "error">("loading");
   const [form, setForm] = useState<Record<string, string>>({});
@@ -36,8 +38,8 @@ export default function AccountSettingsPage() {
     specialtyTitle: "",
     professionalSubtitle: "",
   });
-  const [showInactive, setShowInactive] = useState(false);
   const [hourFormat, setHourFormat] = useState<HourFormat>("24");
+  const [commDirty, setCommDirty] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const savingRef = useRef(false);
   const savedRef = useRef(false);
@@ -55,7 +57,6 @@ export default function AccountSettingsPage() {
       const [view, preferences] = await Promise.all([getAccountView(), getPreferences()]);
       if (request !== generationRef.current) return;
       setScreen(view);
-      setShowInactive(preferences.servicesShowInactive);
       setHourFormat(preferences.hourFormat);
       setDisplayHourFormat(preferences.hourFormat);
       const account = view.account;
@@ -152,7 +153,7 @@ export default function AccountSettingsPage() {
   const accountDirty = (original !== null && JSON.stringify(form) !== JSON.stringify(original))
     || (account !== null && grace !== String(account.policy.noShowGraceMinutes))
     || modulesDirty;
-  const dirty = accountDirty || profDirty;
+  const dirty = accountDirty || profDirty || commDirty;
   accountDirtyRef.current = accountDirty;
   profDirtyRef.current = profDirty;
   dirtyRef.current = dirty;
@@ -161,6 +162,12 @@ export default function AccountSettingsPage() {
   useEffect(() => {
     if (dirty) savedRef.current = false;
   }, [dirty]);
+
+  useEffect(() => {
+    if (phase === "ready" && location.hash === "#comunicaciones") {
+      document.getElementById("comunicaciones")?.scrollIntoView({ block: "start" });
+    }
+  }, [phase, location.hash]);
 
   useEffect(() => {
     if (!dirty || savedRef.current) return;
@@ -247,7 +254,7 @@ export default function AccountSettingsPage() {
       } else {
         showToast("Datos de la cuenta actualizados.", { tone: "success" });
       }
-      savedRef.current = !profDirty;
+      savedRef.current = !profDirty && !commDirty;
       await load({ preserveProfForm: profDirty });
     } catch (error: unknown) {
       const code = errorCodeOf(error);
@@ -284,14 +291,14 @@ export default function AccountSettingsPage() {
         specialtyTitle: profForm.specialtyTitle.trim() || null,
         professionalSubtitle: profForm.professionalSubtitle.trim() || null,
       });
-      savedRef.current = !accountDirty;
+      savedRef.current = !accountDirty && !commDirty;
       showToast("Cambios guardados", { tone: "success" });
       await load({ preserveAccountForm: accountDirty });
     } catch (error: unknown) {
       const code = errorCodeOf(error);
       if (code === "NO_CHANGES") {
         setProfForm(trimProf(profForm));
-        savedRef.current = !accountDirty;
+        savedRef.current = !accountDirty && !commDirty;
         showToast(professionalErrorMessage(error), { tone: "info" });
         return;
       }
@@ -303,21 +310,6 @@ export default function AccountSettingsPage() {
     } finally {
       savingRef.current = false;
       setSaving(null);
-    }
-  }
-
-  async function toggleShowInactive(value: boolean) {
-    setShowInactive(value);
-    try {
-      await setPreference({ key: "servicesShowInactive", value });
-      setScreen((prev) =>
-        prev ? { ...prev, preferences: { ...prev.preferences, servicesShowInactive: value } } : prev,
-      );
-      session?.updatePreferences((prev) => ({ ...prev, servicesShowInactive: value }));
-      showToast("Preferencia guardada en este dispositivo.", { tone: "success" });
-    } catch {
-      showToast("No se pudo guardar la preferencia local.", { tone: "error" });
-      setShowInactive(!value);
     }
   }
 
@@ -576,13 +568,29 @@ export default function AccountSettingsPage() {
               ) : accountDirty ? (
                 <p className="muted">Tienes cambios pendientes por guardar en la consulta.</p>
               ) : null}
-              <button
-                type="submit"
-                className="btn btn--primary"
-                disabled={!canManage || saving !== null || !accountDirty}
-              >
-                {saving === "details" ? "Guardando…" : "Guardar datos de cuenta"}
-              </button>
+              <div className="group">
+                {canManage && accountDirty && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={saving !== null}
+                    onClick={() => {
+                      if (original) setForm(original);
+                      setGrace(String(account.policy.noShowGraceMinutes));
+                      setModules(account.enabledSpecialtyModules ?? []);
+                    }}
+                  >
+                    Descartar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="btn btn--primary"
+                  disabled={!canManage || saving !== null || !accountDirty}
+                >
+                  {saving === "details" ? "Guardando…" : "Guardar datos de cuenta"}
+                </button>
+              </div>
             </div>
           </form>
         </section>
@@ -664,17 +672,40 @@ export default function AccountSettingsPage() {
                 {profDirty ? (
                   <p className="muted">Tienes cambios pendientes en tus credenciales.</p>
                 ) : null}
-                <button
-                  type="submit"
-                  className="btn btn--primary"
-                  disabled={!canManage || saving !== null || !profDirty}
-                >
-                  {saving === "professional" ? "Guardando…" : "Guardar perfil profesional"}
-                </button>
+                <div className="group">
+                  {canManage && profDirty && (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={saving !== null}
+                      onClick={() => {
+                        if (originalProf) setProfForm(originalProf);
+                      }}
+                    >
+                      Descartar
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="btn btn--primary"
+                    disabled={!canManage || saving !== null || !profDirty}
+                  >
+                    {saving === "professional" ? "Guardando…" : "Guardar perfil profesional"}
+                  </button>
+                </div>
               </div>
             </form>
           </section>
         )}
+
+        <AccountCommunicationsSection
+          account={account}
+          canManage={canManage}
+          onRefresh={() =>
+            load({ preserveAccountForm: accountDirty, preserveProfForm: profDirty })
+          }
+          onDirtyChange={setCommDirty}
+        />
 
         <section className="settings-panel" aria-labelledby={`${baseId}-local-title`}>
           <div className="settings-block-head">
@@ -685,38 +716,17 @@ export default function AccountSettingsPage() {
             <span className="badge badge--local">Local</span>
           </div>
 
-          <label className="settings-check-row" htmlFor={`${baseId}-show-inactive`}>
-            <input
-              id={`${baseId}-show-inactive`}
-              name="servicesShowInactive"
-              type="checkbox"
-              checked={showInactive}
-              onChange={(event) => void toggleShowInactive(event.target.checked)}
-            />
-            <span>Mostrar servicios inactivos en el catálogo</span>
-          </label>
-
-          <div className="settings-grid-2">
-            <div className="field">
-              <label htmlFor="account-hour-format">Formato de hora en este dispositivo</label>
-              <Select
-                id="account-hour-format"
-                name="hourFormat"
-                value={hourFormat}
-                onChange={(event) => void changeHourFormat(event.target.value as HourFormat)}
-              >
-                <option value="24">24 horas</option>
-                <option value="12">12 horas</option>
-              </Select>
-            </div>
-
-            <div className="settings-meta-box">
-              <span className="settings-meta-box-label">Tema</span>
-              <span className="settings-meta-box-value">Claro</span>
-              <small className="muted">
-                Único tema implementado. Otras opciones llegarán con la decisión de diseño correspondiente.
-              </small>
-            </div>
+          <div className="field settings-field-compact">
+            <label htmlFor="account-hour-format">Formato de hora en este dispositivo</label>
+            <Select
+              id="account-hour-format"
+              name="hourFormat"
+              value={hourFormat}
+              onChange={(event) => void changeHourFormat(event.target.value as HourFormat)}
+            >
+              <option value="24">24 horas</option>
+              <option value="12">12 horas</option>
+            </Select>
           </div>
         </section>
       </div>

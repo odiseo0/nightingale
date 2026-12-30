@@ -118,7 +118,7 @@ export function evaluateSetupReadiness(
       : "Recordatorios desactivados en la política de la cuenta. Puedes activarlos o configurar permisos de equipo.",
     done: remindersEnabled,
     optional: true,
-    to: "/configuracion/comunicaciones",
+    to: "/configuracion/cuenta#comunicaciones",
     ctaLabel: "Abrir comunicaciones",
   };
 

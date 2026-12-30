@@ -85,10 +85,6 @@ export default function StepRoleAndAccount({
 
     const submittedPassword = password;
     const submittedConfirm = confirmPassword;
-    setPassword("");
-    setConfirmPassword("");
-    setShowPassword(false);
-    setShowConfirmPassword(false);
 
     const validation = validateRegistrationInput({
       fullName,
@@ -121,6 +117,10 @@ export default function StepRoleAndAccount({
         password: submittedPassword,
       });
       if (outcome.status === "authenticated") {
+        setPassword("");
+        setConfirmPassword("");
+        setShowPassword(false);
+        setShowConfirmPassword(false);
         await onRegistered({
           role,
           displayName: outcome.displayName,

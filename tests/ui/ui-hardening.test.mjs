@@ -173,11 +173,12 @@ test("ClinicalTemplateSettingsPage usa claves estables, deriva fieldKey completo
   assert.match(sched, /s\.professionalId === professionalId/);
 });
 
-test("todos los componentes TSX de clínica, pacientes y agenda son menores a 1000 líneas", () => {
+test("todos los componentes TSX de clínica, pacientes, agenda y horarios son menores a 1000 líneas", () => {
   const dirs = [
     path.join(ROOT, "src/features/clinical"),
     path.join(ROOT, "src/features/patients"),
     path.join(ROOT, "src/features/appointments"),
+    path.join(ROOT, "src/features/scheduling"),
   ];
   const oversized = [];
   for (const dir of dirs) {

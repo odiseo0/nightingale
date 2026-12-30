@@ -1,10 +1,10 @@
 import { Suspense, type ComponentType } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
-  Bell,
   Briefcase,
   CircleNotch,
   Clock,
+  CreditCard,
   Desktop,
   DownloadSimple,
   FileText,
@@ -39,7 +39,6 @@ const BASE_GROUPS: SettingsSectionGroup[] = [
   {
     label: "Administración",
     items: [
-      { to: "/configuracion/comunicaciones", label: "Comunicaciones", Icon: Bell },
       { to: "/configuracion/permisos-clinicos", label: "Equipo y permisos", Icon: UsersThree },
       { to: "/configuracion/dispositivos", label: "Dispositivos", Icon: Desktop },
     ],
@@ -56,6 +55,7 @@ const CLINICAL_GROUP: SettingsSectionGroup = {
 const OWNER_GROUP: SettingsSectionGroup = {
   label: "Control y respaldo",
   items: [
+    { to: "/configuracion/suscripcion", label: "Suscripción", Icon: CreditCard },
     { to: "/configuracion/exportacion", label: "Respaldo y exportación", Icon: DownloadSimple },
     { to: "/configuracion/auditoria", label: "Auditoría", Icon: ShieldCheck },
   ],

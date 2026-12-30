@@ -178,9 +178,7 @@ test("AuthGate, AuthShell, wizard y CSS cumplen seguridad, accesibilidad, móvil
     step1: readFileSync("src/features/identity/wizard/StepRoleAndAccount.tsx", "utf8"),
     invitations: readFileSync("src/features/identity/wizard/AssistantInvitationsStep.tsx", "utf8"),
     step2: readFileSync("src/features/identity/wizard/StepPracticeLocation.tsx", "utf8"),
-    step3: readFileSync("src/features/identity/wizard/StepSpecialties.tsx", "utf8"),
-    step4: readFileSync("src/features/identity/wizard/StepInitialSetup.tsx", "utf8"),
-    step5: readFileSync("src/features/identity/wizard/StepSummary.tsx", "utf8"),
+    step3: readFileSync("src/features/identity/wizard/StepInitialSetup.tsx", "utf8"),
   };
   const appLayout = readFileSync("src/app/AppLayout.tsx", "utf8");
   const authCss = readFileSync("src/styles/auth-wizard.css", "utf8");
@@ -195,8 +193,9 @@ test("AuthGate, AuthShell, wizard y CSS cumplen seguridad, accesibilidad, móvil
   assert.match(files.authGate, /handleAuthChanged = useCallback/);
   assert.doesNotMatch(appLayout, /useState\(true\)\s*;\s*\/\/\s*signedIn|const \[signedIn, setSignedIn\] = useState\(true\)/);
 
-  assert.match(files.step1, /setPassword\(""\)/);
-  assert.match(files.step1, /setConfirmPassword\(""\)/);
+  // T19: conserva contraseñas ante errores y limpia solo al autenticar.
+  assert.match(files.step1, /outcome\.status === "authenticated"[\s\S]*setPassword\(""\)/);
+  assert.match(files.step1, /outcome\.status === "authenticated"[\s\S]*setConfirmPassword\(""\)/);
   assert.match(files.step1, /autoComplete="new-password"/);
   assert.match(files.step1, /<Eye/);
   assert.match(files.step1, /<EyeSlash/);
@@ -206,30 +205,31 @@ test("AuthGate, AuthShell, wizard y CSS cumplen seguridad, accesibilidad, móvil
   assert.match(files.invitations, /accountDisplayName/);
   assert.match(files.invitations, /listOwnInvitations/);
   assert.match(files.invitations, /acceptInvitation/);
+  assert.match(files.invitations, /redeemInvitation/);
   assert.match(files.invitations, /activateAccount/);
   assert.match(files.invitations, /welcomeStatus:\s*"completed"/);
 
   assert.match(files.step2, /<Select/);
   assert.doesNotMatch(files.step2, /<select\b/);
-  assert.match(files.step3, /SPECIALTY_CLUSTERS/);
-  assert.match(files.step3, /createPractice\(/);
-  assert.match(files.step3, /activateAccount\(/);
-  assert.match(files.step3, /syncNow\(/);
+  assert.match(files.step2, /SPECIALTY_CLUSTERS/);
+  assert.match(files.step2, /createPractice\(/);
+  assert.match(files.step2, /activateAccount\(/);
+  assert.match(files.step2, /syncNow\(/);
+  assert.match(files.step2, /isSyncCycleComplete\(/);
+  assert.match(files.step2, /createdAccount/);
+
+  assert.match(files.step3, /createService\(/);
+  assert.match(files.step3, /offerService\(/);
+  assert.match(files.step3, /createRule\(/);
   assert.match(files.step3, /isSyncCycleComplete\(/);
-  assert.match(files.step3, /createdAccount/);
+  assert.match(files.step3, /row\.accepted\?\.status !== "inactive"/);
+  assert.match(files.step3, /Omitir e ir a la agenda/);
+  assert.match(files.step3, /Reintentar sincronización/);
+  assert.match(files.step3, /Omitir por ahora e ir a la agenda/);
 
-  assert.match(files.step4, /createService\(/);
-  assert.match(files.step4, /offerService\(/);
-  assert.match(files.step4, /createRule\(/);
-  assert.match(files.step4, /isSyncCycleComplete\(/);
-  assert.match(files.step4, /row\.accepted\?\.status !== "inactive"/);
-  assert.match(files.step4, /Omitir por ahora/);
-  assert.match(files.step4, /Reintentar sincronización/);
-  assert.match(files.step4, /Omitir por ahora e ir a la agenda/);
-
-  assert.match(files.step5, /welcomeStatus:\s*"completed"/);
-  assert.match(files.step5, /setPreference\(/);
-
+  assert.match(files.wizard, /total:\s*3/);
+  assert.doesNotMatch(files.wizard, /StepSummary|StepSpecialties|"summary"/);
+  assert.match(files.wizard, /welcomeStatus:\s*"completed"/);
   assert.match(files.wizard, /role="progressbar"/);
   assert.match(files.wizard, /aria-valuenow=/);
   assert.match(files.wizard, /aria-valuemin=\{1\}/);
@@ -263,6 +263,7 @@ test("los 3 nuevos comandos IPC de registro e invitaciones tienen ACL completa e
     ["identity_register_with_credentials", "allow-identity-register-with-credentials"],
     ["identity_list_own_invitations", "allow-identity-list-own-invitations"],
     ["identity_accept_invitation", "allow-identity-accept-invitation"],
+    ["identity_redeem_invitation", "allow-identity-redeem-invitation"],
   ];
 
   for (const [command, permission] of entries) {
@@ -272,8 +273,19 @@ test("los 3 nuevos comandos IPC de registro e invitaciones tienen ACL completa e
     assert.match(identityApi, new RegExp(`"${command}"`));
   }
 
+  for (const [command, permission] of [
+    ["account_get_member_permissions", "allow-account-get-member-permissions"],
+    ["account_update_member_permissions_bundle", "allow-account-update-member-permissions-bundle"],
+    ["account_create_invitation_code", "allow-account-create-invitation-code"],
+  ]) {
+    assert.match(libRs, new RegExp(command));
+    assert.match(buildRs, new RegExp(`"${command}"`));
+    assert.match(capJson, new RegExp(`"${permission}"`));
+  }
+
   assert.match(identityApi, /userId:\s*string\s*\|\s*null/);
   assert.match(identityApi, /export const registerWithCredentials/);
   assert.match(identityApi, /export const listOwnInvitations/);
   assert.match(identityApi, /export const acceptInvitation/);
+  assert.match(identityApi, /export const redeemInvitation/);
 });

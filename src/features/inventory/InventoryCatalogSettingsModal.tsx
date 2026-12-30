@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Archive, ArrowCounterClockwise, MapPin, PencilSimple, Plus, Truck } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
@@ -61,6 +61,15 @@ export default function InventoryCatalogSettingsModal({
     setSupEmail("");
     setSupNotes("");
   }
+
+  useEffect(() => {
+    if (!open) {
+      resetLocationForm();
+      resetSupplierForm();
+      setError("");
+      setTab("locations");
+    }
+  }, [open]);
 
   function startEditLocation(loc: InventoryLocationView) {
     setEditingLocId(loc.id);
@@ -208,12 +217,13 @@ export default function InventoryCatalogSettingsModal({
             aria-selected={tab === "locations"}
             onClick={() => {
               setTab("locations");
+              resetSupplierForm();
               setError("");
             }}
           >
             <span className="group">
               <MapPin size={16} aria-hidden="true" />
-              <span>Ubicaciones ({locations.length})</span>
+              <span>Ubicaciones (<span className="tabular-nums">{locations.length}</span>)</span>
             </span>
           </button>
           <button
@@ -223,12 +233,13 @@ export default function InventoryCatalogSettingsModal({
             aria-selected={tab === "suppliers"}
             onClick={() => {
               setTab("suppliers");
+              resetLocationForm();
               setError("");
             }}
           >
             <span className="group">
               <Truck size={16} aria-hidden="true" />
-              <span>Proveedores ({suppliers.length})</span>
+              <span>Proveedores (<span className="tabular-nums">{suppliers.length}</span>)</span>
             </span>
           </button>
         </div>

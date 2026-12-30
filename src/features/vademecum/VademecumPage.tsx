@@ -12,6 +12,7 @@ import {
   Tag,
   X,
 } from "@phosphor-icons/react";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import {
   listVademecumMonographs,
   listVademecumProducts,
@@ -24,6 +25,7 @@ import {
 } from "./VademecumCatalogBanner";
 import {
   filterDistinctAliases,
+  formatMonographIdLabel,
   formatRegistryText,
   formatVademecumDate,
   formatVademecumNumber,
@@ -32,6 +34,36 @@ import {
   productDetailUrl,
 } from "./vademecum-helpers";
 import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
+
+const RECENTS_LIMIT = 5;
+
+function loadVademecumRecents(scopeKey: string): string[] {
+  try {
+    const raw = sessionStorage.getItem(scopeKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0).slice(0, RECENTS_LIMIT)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveVademecumRecent(scopeKey: string, query: string): string[] {
+  const trimmed = query.trim();
+  if (!trimmed) return loadVademecumRecents(scopeKey);
+  const existing = loadVademecumRecents(scopeKey).filter(
+    (item) => item.toLocaleLowerCase("es") !== trimmed.toLocaleLowerCase("es"),
+  );
+  const next = [trimmed, ...existing].slice(0, RECENTS_LIMIT);
+  try {
+    sessionStorage.setItem(scopeKey, JSON.stringify(next));
+  } catch {
+    /* sessionStorage unavailable */
+  }
+  return next;
+}
 
 type CatalogTab = "monografias" | "productos";
 const PAGE_SIZE = 24;
@@ -47,11 +79,14 @@ function parsePage(raw: string | null): number {
 }
 
 export default function VademecumPage() {
+  const session = useOptionalSessionAccess();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseTab(searchParams.get("tab"));
   const query = searchParams.get("q") ?? "";
   const page = parsePage(searchParams.get("page"));
 
+  const recentsKey = `nightingale:vademecum:recents:${session?.accountScreen?.account?.accountId ?? "none"}`;
+  const [recents, setRecents] = useState<string[]>(() => loadVademecumRecents(recentsKey));
   const [draftQuery, setDraftQuery] = useState(query);
   const [reloadTick, setReloadTick] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -63,8 +98,15 @@ export default function VademecumPage() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    setRecents(loadVademecumRecents(recentsKey));
+  }, [recentsKey]);
+
+  useEffect(() => {
     setDraftQuery(query);
-  }, [query]);
+    if (query.trim()) {
+      setRecents(saveVademecumRecent(recentsKey, query));
+    }
+  }, [query, recentsKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,35 +114,29 @@ export default function VademecumPage() {
     setError(null);
 
     const trimmedQ = query.trim() || undefined;
-    if (activeTab === "monografias") {
-      listVademecumMonographs({ q: trimmedQ, page, shows: PAGE_SIZE })
-        .then((res) => {
-          if (!cancelled) {
-            setMonographData(res);
-            setLoading(false);
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setError(err);
-            setLoading(false);
-          }
-        });
-    } else {
-      listVademecumProducts({ q: trimmedQ, page, shows: PAGE_SIZE })
-        .then((res) => {
-          if (!cancelled) {
-            setProductData(res);
-            setLoading(false);
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setError(err);
-            setLoading(false);
-          }
-        });
-    }
+    const monoPage = activeTab === "monografias" ? page : 1;
+    const prodPage = activeTab === "productos" ? page : 1;
+
+  Promise.allSettled([
+      listVademecumMonographs({ q: trimmedQ, page: monoPage, shows: PAGE_SIZE }),
+      listVademecumProducts({ q: trimmedQ, page: prodPage, shows: PAGE_SIZE }),
+    ])
+      .then(([monoRes, prodRes]) => {
+        if (cancelled) return;
+        if (monoRes.status === "fulfilled") {
+          setMonographData(monoRes.value);
+        }
+        if (prodRes.status === "fulfilled") {
+          setProductData(prodRes.value);
+        }
+        const activeResult = activeTab === "monografias" ? monoRes : prodRes;
+        if (activeResult.status === "rejected") {
+          setError(activeResult.reason);
+        } else {
+          setError(null);
+        }
+        setLoading(false);
+      });
 
     return () => {
       cancelled = true;
@@ -255,6 +291,23 @@ export default function VademecumPage() {
             </button>
           </form>
         </search>
+        {recents.length > 0 && (
+          <div className="vad-chip-row" aria-label="Búsquedas recientes">
+            {recents.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className="vad-chip"
+                onClick={() => {
+                  setDraftQuery(item);
+                  updateParams({ q: item, page: 1 });
+                }}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="vad-controls-bar">
@@ -278,7 +331,7 @@ export default function VademecumPage() {
           >
             <BookOpenText size={16} aria-hidden="true" />
             <span>Monografías</span>
-            {activeTab === "monografias" && monographData && (
+            {monographData && (
               <span className="vad-tab-count tabular-nums">
                 {formatVademecumNumber(monographData.total)}
               </span>
@@ -298,7 +351,7 @@ export default function VademecumPage() {
           >
             <Package size={16} aria-hidden="true" />
             <span>Productos registrados</span>
-            {activeTab === "productos" && productData && (
+            {productData && (
               <span className="vad-tab-count tabular-nums">
                 {formatVademecumNumber(productData.total)}
               </span>
@@ -534,9 +587,20 @@ export default function VademecumPage() {
                         </div>
                       </td>
                       <td className="vad-table-ingredient">
-                        {product.activeIngredientText
-                          ? formatRegistryText(product.activeIngredientText)
-                          : "—"}
+                        {product.monographIds.length > 0 ? (
+                          <Link
+                            to={monographDetailUrl(product.monographIds[0])}
+                            className="vad-table-primary-link"
+                          >
+                            {product.activeIngredientText
+                              ? formatRegistryText(product.activeIngredientText)
+                              : formatMonographIdLabel(product.monographIds[0])}
+                          </Link>
+                        ) : product.activeIngredientText ? (
+                          formatRegistryText(product.activeIngredientText)
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="tabular-nums vad-nowrap">
                         <code className="vad-code">{product.registrationNumber}</code>

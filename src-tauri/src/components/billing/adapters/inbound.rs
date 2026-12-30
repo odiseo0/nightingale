@@ -169,6 +169,40 @@ pub struct ChargeActionRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SyncAndIssueChargeRequest {
+    pub charge_id: String,
+    #[serde(default)]
+    pub operation_id: Option<String>,
+    #[serde(default)]
+    pub expected_version: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateAndIssueChargeRequest {
+    #[serde(default)]
+    pub operation_id: Option<String>,
+    #[serde(default)]
+    pub charge_id: Option<String>,
+    pub patient_id: String,
+    #[serde(default)]
+    pub appointment_id: Option<String>,
+    #[serde(default)]
+    pub encounter_id: Option<String>,
+    #[serde(default)]
+    pub service_id: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub amount: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub adjust_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChargeOptionalRequest {
     #[serde(default)]
     pub charge_id: Option<String>,
@@ -500,6 +534,174 @@ pub async fn billing_issue_charge(
         if can_read {
             let _ = sync_now(app).await;
         }
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn billing_sync_and_issue_charge(
+    app: AppHandle,
+    request: SyncAndIssueChargeRequest,
+) -> Result<ChargeMutationResult> {
+    let charge_id = validate_uuid(&request.charge_id, "Cargo")?;
+    let (expected_scope, needs_sync) = {
+        let database = app.state::<Mutex<Connection>>();
+        let mut guard = lock_db(&database)?;
+        let access = SqliteAccessStore
+            .selected_access(&guard)
+            .map_err(|e| BillingError::internal(e.message))?
+            .ok_or_else(|| BillingError::authentication_required("Inicia sesión y elige una cuenta."))?;
+        application::require_charges(&access)?;
+        let repo = SqliteBillingRepository {
+            connection: &mut guard,
+        };
+        let draft = repo
+            .list_local_drafts(&access.context, None)?
+            .into_iter()
+            .find(|d| d.charge_id == charge_id);
+        let sync_needed = match draft.as_ref() {
+            Some(d) => d.sync_status != "accepted" || d.accepted_version.filter(|v| *v >= 1).is_none(),
+            None => request.expected_version.filter(|v| *v >= 1).is_none(),
+        };
+        (access.context, sync_needed)
+    };
+
+    let mut sync_incomplete = false;
+    if needs_sync {
+        let cycle = sync_now(app.clone()).await.map_err(|_| {
+            BillingError::service_unavailable(
+                "No se pudo sincronizar el borrador. Verifica tu conexión; el borrador sigue guardado localmente.",
+            )
+        })?;
+        if cycle.outcome == crate::components::sync::coordinator::CycleOutcome::AccessDenied {
+            return Err(BillingError::permission_denied(
+                "Tu acceso fue revocado o actualizado. Inicia sesión de nuevo.",
+            ));
+        }
+        sync_incomplete = cycle.outcome != crate::components::sync::coordinator::CycleOutcome::Complete;
+    }
+
+    let (result, scope, can_read) = {
+        let session = app.state::<DesktopSession>();
+        let _gate = session.gate.read().await;
+        let (http, cred, access) = load_online(&app)?;
+        if access.context.account_id != expected_scope.account_id
+            || access.context.user_id != expected_scope.user_id
+            || access.context.device_id != expected_scope.device_id
+        {
+            return Err(BillingError::permission_denied(
+                "La cuenta activa cambió durante la sincronización. Vuelve a intentarlo en la cuenta correcta.",
+            ));
+        }
+        application::require_charges(&access)?;
+        let (draft, synced_draft_version) = {
+            let database = app.state::<Mutex<Connection>>();
+            let mut guard = lock_db(&database)?;
+            let repo = SqliteBillingRepository {
+                connection: &mut guard,
+            };
+            let found_draft = repo
+                .list_local_drafts(&access.context, None)?
+                .into_iter()
+                .find(|d| d.charge_id == charge_id);
+            let mut synced_ver = None;
+            if found_draft.is_none()
+                && request.expected_version.is_none()
+                && let Some(local_charge) = repo.get_local_charge(&access.context, &charge_id)?
+            {
+                if matches!(local_charge.status.as_str(), "issued" | "cancelled") {
+                    return Err(BillingError::new(
+                        "CHARGE_NOT_DRAFT",
+                        "El cargo ya fue emitido o cancelado.",
+                    ));
+                }
+                if local_charge.status == "draft" {
+                    synced_ver = Some(local_charge.version);
+                }
+            }
+            (found_draft, synced_ver)
+        };
+        if draft.is_none()
+            && request.expected_version.is_none()
+            && synced_draft_version.is_none()
+            && sync_incomplete
+        {
+            return Err(BillingError::service_unavailable(
+                "No se pudo completar la sincronización para confirmar la versión del cargo. Verifica tu conexión.",
+            ));
+        }
+        let expected_version = application::resolve_sync_and_issue_version(
+            draft.as_ref(),
+            request.expected_version.or(synced_draft_version),
+        )?;
+        let op_id = parse_or_new_op_id(request.operation_id.as_deref())?;
+        let res = OnlineBilling {
+            http: &http,
+            token: &cred.token,
+            scope: &access.context,
+        }
+        .send_charge_op(
+            "IssuePatientCharge",
+            &charge_id,
+            expected_version,
+            json!({}),
+            op_id,
+        )
+        .await?;
+        let can_read = access.can_read_billing();
+        (res, access.context, can_read)
+    };
+    if result.status == "accepted" {
+        if let Ok(mut guard) = lock_db(&app.state::<Mutex<Connection>>()) {
+            let mut repo = SqliteBillingRepository {
+                connection: &mut guard,
+            };
+            let _ = repo.retire_accepted_local_draft(&scope, &charge_id);
+        }
+        if can_read {
+            let _ = sync_now(app).await;
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn billing_create_and_issue_charge(
+    app: AppHandle,
+    request: CreateAndIssueChargeRequest,
+) -> Result<ChargeMutationResult> {
+    let charge_id = match request.charge_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        Some(value) => validate_uuid(value, "Cargo")?,
+        None => UuidV7Generator.new_id().to_string(),
+    };
+    let draft_input = CreateChargeDraftInput {
+        patient_id: request.patient_id,
+        appointment_id: request.appointment_id,
+        encounter_id: request.encounter_id,
+        service_id: request.service_id,
+        description: request.description,
+        amount: request.amount,
+        currency: request.currency,
+        adjust_reason: request.adjust_reason,
+    };
+    let validated = application::validate_create_charge(&draft_input)?;
+    let (result, can_read) = {
+        let session = app.state::<DesktopSession>();
+        let _gate = session.gate.read().await;
+        let (http, cred, access) = load_online(&app)?;
+        application::require_charges(&access)?;
+        let op_id = parse_or_new_op_id(request.operation_id.as_deref())?;
+        let res = OnlineBilling {
+            http: &http,
+            token: &cred.token,
+            scope: &access.context,
+        }
+        .create_and_issue_charge(&charge_id, validated.payload, op_id)
+        .await?;
+        (res, access.can_read_billing())
+    };
+    if result.status == "accepted" && can_read {
+        let _ = sync_now(app).await;
     }
     Ok(result)
 }

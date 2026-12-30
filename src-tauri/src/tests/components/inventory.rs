@@ -1146,3 +1146,367 @@ fn account_timezone_date_roll_and_offline_chaining_quarantine_and_kardex() {
     .unwrap_err();
     assert_eq!(q_restock.code, "BATCH_UNAVAILABLE");
 }
+
+#[test]
+fn t23_apply_movements_batch_is_atomic_tracks_cumulative_stock_and_checks_permissions() {
+    use crate::components::inventory::application::{
+        InventoryBatchMovementEntry, InventoryBatchMovementOp,
+    };
+
+    let mut conn = open(Path::new(":memory:")).unwrap();
+    let owner = seed_access(
+        &mut conn,
+        AccessRole::Owner,
+        InventoryPermissions {
+            inventory_read: InventoryAccess::Granted,
+            inventory_use: InventoryAccess::Granted,
+            inventory_manage: InventoryAccess::Granted,
+        },
+    );
+    let clock = FixedClock(SystemTime::now());
+    let mut repo = SqliteInventoryRepository {
+        connection: &mut conn,
+    };
+
+    let item = application::create_item(
+        &mut repo,
+        &owner,
+        CreateItemInput {
+            name: "Gasas estériles".into(),
+            sku: None,
+            item_kind: ItemKind::Consumable,
+            category: ItemCategory::WoundCareInjection,
+            counting_unit: CountingUnit::Pack,
+            pack_size_note: None,
+            location_id: None,
+            preferred_supplier_id: None,
+            initial_qty: 5,
+            min_stock: 1,
+            par_level: 10,
+            instrument_status: None,
+            maintenance_notes: None,
+            next_maintenance_date: None,
+            last_unit_cost: None,
+            cost_currency: None,
+            notes: None,
+        },
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap();
+
+    // 1. Over-deducting cumulatively across 2 entries (3 + 3 > 5) must roll back ALL entries.
+    let err = application::apply_movements_batch(
+        &mut repo,
+        &owner,
+        vec![
+            InventoryBatchMovementEntry {
+                op: InventoryBatchMovementOp::Usage,
+                item_id: item.entity_key.clone(),
+                qty: 3,
+                kind: None,
+                batch_id: None,
+                batch_code: None,
+                expires_at: None,
+                unit_cost: None,
+                cost_currency: None,
+                reason: Some("Uso 1".into()),
+            },
+            InventoryBatchMovementEntry {
+                op: InventoryBatchMovementOp::Usage,
+                item_id: item.entity_key.clone(),
+                qty: 3,
+                kind: None,
+                batch_id: None,
+                batch_code: None,
+                expires_at: None,
+                unit_cost: None,
+                cost_currency: None,
+                reason: Some("Uso 2".into()),
+            },
+        ],
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "INSUFFICIENT_STOCK");
+    let after_rollback = application::get_item(&repo, &owner, &clock, &item.entity_key).unwrap();
+    assert_eq!(after_rollback.current_qty, 5);
+    let moves_after_rollback =
+        application::list_item_movements(&repo, &owner, &clock, &item.entity_key).unwrap();
+    // create_item with initial_qty=5 records 1 initial PurchaseIn movement; failed batch added 0.
+    assert_eq!(moves_after_rollback.len(), 1);
+
+    // 2. Valid batch (usage -2, waste -1, restock +4 => 6) commits atomically with chaining.
+    let res = application::apply_movements_batch(
+        &mut repo,
+        &owner,
+        vec![
+            InventoryBatchMovementEntry {
+                op: InventoryBatchMovementOp::Usage,
+                item_id: item.entity_key.clone(),
+                qty: 2,
+                kind: None,
+                batch_id: None,
+                batch_code: None,
+                expires_at: None,
+                unit_cost: None,
+                cost_currency: None,
+                reason: Some("Consulta".into()),
+            },
+            InventoryBatchMovementEntry {
+                op: InventoryBatchMovementOp::Waste,
+                item_id: item.entity_key.clone(),
+                qty: 1,
+                kind: Some(MovementKind::WasteDamaged),
+                batch_id: None,
+                batch_code: None,
+                expires_at: None,
+                unit_cost: None,
+                cost_currency: None,
+                reason: Some("Empaque roto".into()),
+            },
+            InventoryBatchMovementEntry {
+                op: InventoryBatchMovementOp::RestockIn,
+                item_id: item.entity_key.clone(),
+                qty: 4,
+                kind: None,
+                batch_id: None,
+                batch_code: None,
+                expires_at: None,
+                unit_cost: None,
+                cost_currency: None,
+                reason: Some("Ingreso".into()),
+            },
+        ],
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap();
+    assert_eq!(res.len(), 3);
+    let updated = application::get_item(&repo, &owner, &clock, &item.entity_key).unwrap();
+    assert_eq!(updated.current_qty, 6);
+
+    // 3. Use-only assistant cannot include waste/restock_in in a batch.
+    let use_only = AccountAccess {
+        context: owner.context.clone(),
+        role: AccessRole::Assistant,
+        status: AccessStatus::Active,
+        allowed_actions: owner.allowed_actions.clone(),
+        clinical_permissions: None,
+        clinical_document_permissions: None,
+        inventory_permissions: Some(InventoryPermissions {
+            inventory_read: InventoryAccess::Granted,
+            inventory_use: InventoryAccess::Granted,
+            inventory_manage: InventoryAccess::None,
+        }),
+        billing_permissions: None,
+        checked_at_millis: 1,
+    };
+    let denied = application::apply_movements_batch(
+        &mut repo,
+        &use_only,
+        vec![InventoryBatchMovementEntry {
+            op: InventoryBatchMovementOp::Waste,
+            item_id: item.entity_key.clone(),
+            qty: 1,
+            kind: Some(MovementKind::WasteDamaged),
+            batch_id: None,
+            batch_code: None,
+            expires_at: None,
+            unit_cost: None,
+            cost_currency: None,
+            reason: None,
+        }],
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(denied.code, "PERMISSION_DENIED");
+
+    // 4. Non-expirable waste/usage with batch_id and restock_in on reusable instrument return ITEM_KIND_MISMATCH.
+    let mismatch = application::apply_movements_batch(
+        &mut repo,
+        &owner,
+        vec![InventoryBatchMovementEntry {
+            op: InventoryBatchMovementOp::Waste,
+            item_id: item.entity_key.clone(),
+            qty: 1,
+            kind: Some(MovementKind::WasteDamaged),
+            batch_id: Some("019a1234-0000-7000-8000-000000000088".into()),
+            batch_code: None,
+            expires_at: None,
+            unit_cost: None,
+            cost_currency: None,
+            reason: None,
+        }],
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(mismatch.code, "ITEM_KIND_MISMATCH");
+
+    let usage_mismatch = application::apply_movements_batch(
+        &mut repo,
+        &owner,
+        vec![InventoryBatchMovementEntry {
+            op: InventoryBatchMovementOp::Usage,
+            item_id: item.entity_key,
+            qty: 1,
+            kind: None,
+            batch_id: Some("019a1234-0000-7000-8000-000000000088".into()),
+            batch_code: None,
+            expires_at: None,
+            unit_cost: None,
+            cost_currency: None,
+            reason: None,
+        }],
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(usage_mismatch.code, "ITEM_KIND_MISMATCH");
+
+    let inst = application::create_item(
+        &mut repo,
+        &owner,
+        CreateItemInput {
+            name: "Pinza quirúrgica".into(),
+            sku: None,
+            item_kind: ItemKind::ReusableInstrument,
+            category: ItemCategory::ReusableInstruments,
+            counting_unit: CountingUnit::Unit,
+            pack_size_note: None,
+            location_id: None,
+            preferred_supplier_id: None,
+            initial_qty: 1,
+            min_stock: 1,
+            par_level: 2,
+            instrument_status: Some(InstrumentStatus::Operational),
+            maintenance_notes: None,
+            next_maintenance_date: None,
+            last_unit_cost: None,
+            cost_currency: None,
+            notes: None,
+        },
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap();
+    let restock_inst_err = application::apply_movements_batch(
+        &mut repo,
+        &owner,
+        vec![InventoryBatchMovementEntry {
+            op: InventoryBatchMovementOp::RestockIn,
+            item_id: inst.entity_key,
+            qty: 1,
+            kind: None,
+            batch_id: None,
+            batch_code: None,
+            expires_at: None,
+            unit_cost: None,
+            cost_currency: None,
+            reason: None,
+        }],
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap_err();
+    assert_eq!(restock_inst_err.code, "ITEM_KIND_MISMATCH");
+
+    // 5. Expirable waste without batch_id deducts quarantined first for WasteDamaged,
+    //    and active expired batches for WasteExpired (matching intents.rs).
+    let s = owner.context.clone();
+    let exp_item_id = "019a1234-0000-7000-8000-000000000100";
+    repo.connection
+        .execute(
+            "INSERT INTO inventory_items_view
+             (account_id,user_id,device_id,item_id,name,sku,template_item_code,item_kind,category,counting_unit,
+              pack_size_note,location_id,preferred_supplier_id,current_qty,min_stock,par_level,
+              instrument_status,maintenance_notes,next_maintenance_date,last_unit_cost,cost_currency,notes,status,created_at,updated_at,version)
+             VALUES (?1,?2,?3,?4,'Vacuna control',NULL,NULL,'expirable_consumable','emergency_kit','unit',
+              NULL,NULL,NULL,9,1,10,NULL,NULL,NULL,NULL,NULL,NULL,'active','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',1)",
+            rusqlite::params![
+                s.account_id.as_str(),
+                s.user_id.as_str(),
+                s.device_id.as_str(),
+                exp_item_id,
+            ],
+        )
+        .unwrap();
+    let q_id = "019a1234-0000-7000-8000-000000000101";
+    let e_id = "019a1234-0000-7000-8000-000000000102";
+    let f_id = "019a1234-0000-7000-8000-000000000103";
+    for (bid, code, exp, qty, status) in [
+        (q_id, "Q-1", "2028-01-01", 2, "quarantined"),
+        (e_id, "E-1", "2020-01-01", 3, "active"),
+        (f_id, "F-1", "2029-01-01", 4, "active"),
+    ] {
+        repo.connection
+            .execute(
+                "INSERT INTO inventory_batches_view
+                 (account_id,user_id,device_id,batch_id,item_id,batch_code,expires_at,qty_remaining,status,quarantine_reason,created_at,updated_at,version)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,NULL,NULL,NULL,1)",
+                rusqlite::params![
+                    s.account_id.as_str(),
+                    s.user_id.as_str(),
+                    s.device_id.as_str(),
+                    bid,
+                    exp_item_id,
+                    code,
+                    exp,
+                    qty,
+                    status,
+                ],
+            )
+            .unwrap();
+    }
+
+    application::apply_movements_batch(
+        &mut repo,
+        &owner,
+        vec![
+            InventoryBatchMovementEntry {
+                op: InventoryBatchMovementOp::Waste,
+                item_id: exp_item_id.into(),
+                qty: 2,
+                kind: Some(MovementKind::WasteDamaged),
+                batch_id: None,
+                batch_code: None,
+                expires_at: None,
+                unit_cost: None,
+                cost_currency: None,
+                reason: Some("Caja dañada".into()),
+            },
+            InventoryBatchMovementEntry {
+                op: InventoryBatchMovementOp::Waste,
+                item_id: exp_item_id.into(),
+                qty: 3,
+                kind: Some(MovementKind::WasteExpired),
+                batch_id: None,
+                batch_code: None,
+                expires_at: None,
+                unit_cost: None,
+                cost_currency: None,
+                reason: Some("Vencido".into()),
+            },
+        ],
+        &UuidV7Generator,
+        &clock,
+    )
+    .unwrap();
+    let after_waste = application::get_item(&repo, &owner, &clock, exp_item_id).unwrap();
+    assert_eq!(after_waste.current_qty, 4);
+    assert_eq!(
+        after_waste.batches.iter().find(|b| b.id == q_id).unwrap().qty_remaining,
+        0
+    );
+    assert_eq!(
+        after_waste.batches.iter().find(|b| b.id == e_id).unwrap().qty_remaining,
+        0
+    );
+    assert_eq!(
+        after_waste.batches.iter().find(|b| b.id == f_id).unwrap().qty_remaining,
+        4
+    );
+}

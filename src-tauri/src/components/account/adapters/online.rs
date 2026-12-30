@@ -1,8 +1,9 @@
 use super::super::application::{
     AccountDeviceView, AccountDevicesPage, AccountError, AccountInvitationView, AccountMemberView,
     AccountMutationResult, AccountOnlinePort, AccountPage, AuditEventView, AuditEventsQuery,
-    MemberBillingPermissionsView, MemberClinicalPermissionsView, MemberInventoryPermissionsView,
-    MutationStatus, RefreshStatus, Result,
+    InvitationCodeIssuedView, MemberBillingPermissionsView, MemberClinicalPermissionsView,
+    MemberInventoryPermissionsView, MemberPermissionsBundleView, MutationStatus, RefreshStatus,
+    Result,
 };
 use crate::{
     components::{
@@ -16,7 +17,7 @@ use crate::{
         http::{APIFailure, APITransport},
         secrets::Secret,
     },
-    shared_kernel::id::{OperationContext, OperationId, UserId},
+    shared_kernel::id::{InvitationId, OperationContext, OperationId, UserId},
 };
 use reqwest::Method;
 
@@ -204,6 +205,53 @@ impl OnlineAccount<'_> {
                 ),
                 Some(self.token),
                 None,
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
+    }
+
+    pub async fn get_member_permissions(
+        &self,
+        user_id: &UserId,
+    ) -> Result<MemberPermissionsBundleView> {
+        let response = self
+            .http
+            .request::<MemberPermissionsBundleView>(
+                Method::GET,
+                &format!(
+                    "v1/accounts/{}/members/{}/permissions",
+                    self.scope.account_id.as_str(),
+                    user_id.as_str()
+                ),
+                Some(self.token),
+                None,
+            )
+            .await
+            .map_err(remote_error)?;
+
+        Ok(response.value)
+    }
+
+    pub async fn create_invitation_code(
+        &self,
+        invitation_id: &InvitationId,
+    ) -> Result<InvitationCodeIssuedView> {
+        let body = serde_json::to_vec(&serde_json::json!({
+            "invitationId": invitation_id.as_str()
+        }))
+        .map_err(|_| AccountError::new("VALIDATION_ERROR", "solicitud de código inválida"))?;
+        let response = self
+            .http
+            .request::<InvitationCodeIssuedView>(
+                Method::POST,
+                &format!(
+                    "v1/accounts/{}/invitations/code",
+                    self.scope.account_id.as_str()
+                ),
+                Some(self.token),
+                Some(body),
             )
             .await
             .map_err(remote_error)?;

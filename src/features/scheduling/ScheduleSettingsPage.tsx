@@ -1,26 +1,40 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { CircleNotch, Lock, Plus, Power } from "@phosphor-icons/react";
-import DatePicker from "../../components/primitives/DatePicker";
-import Modal from "../../components/primitives/Modal";
-import TimePicker, { parseTimeValue } from "../../components/primitives/TimePicker";
-import {
-  createBlock, createException, createRule, listBlocks, listExceptions, listRules,
-  setBlockStatus, setExceptionStatus, setRuleStatus,
-  type BlockState, type EntityRow, type ExceptionState, type RuleState,
-} from "../../shared/api/scheduling";
-import { getBookingContext } from "../../shared/api/appointments";
+import { CircleNotch, Lock, PencilSimple, Plus, Power } from "@phosphor-icons/react";
+import Select from "../../components/primitives/Select";
 import { getAccountView } from "../../shared/api/account";
-import { civilToday, formatDateTime, mutationErrorMessage } from "../appointments/presentation";
-import { fromLocalDateTimeInput } from "../clinical/visit-helpers";
+import { getBookingContext } from "../../shared/api/appointments";
+import {
+  createBlock,
+  createException,
+  createRule,
+  listBlocks,
+  listExceptions,
+  listRules,
+  setBlockStatus,
+  setExceptionStatus,
+  setRuleStatus,
+  updateBlock,
+  updateException,
+  updateRule,
+  type BlockState,
+  type EditBase,
+  type EntityRow,
+  type ExceptionState,
+  type RuleState,
+} from "../../shared/api/scheduling";
 import {
   subscribeAccountChanges,
   subscribeOutboxChanges,
   subscribeSyncUpdates,
 } from "../../shared/api/sync-events";
-import Select from "../../components/primitives/Select";
+import { civilToday, formatDateTime, mutationErrorMessage } from "../appointments/presentation";
+import { fromLocalDateTimeInput, toLocalDateTimeInput } from "../clinical/visit-helpers";
 import NoActiveAccountState, { isNoActiveAccountError } from "../settings/NoActiveAccountState";
+import { parseTimeValue } from "../../components/primitives/TimePicker";
+import ScheduleEditorModals from "./ScheduleEditorModals";
 
 const weekdayLabel = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const weekdayShort = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
 const blockReasonLabel: Record<string, string> = {
   vacation: "Vacaciones",
@@ -35,14 +49,19 @@ const timeToMinutes = (time: string): number | null => {
   return parsed ? parsed.hour * 60 + parsed.minute : null;
 };
 
-function baseOf<T>(row: EntityRow<T>): { acceptedVersion?: number; operationId?: string } {
+function baseOf<T>(row: EntityRow<T>): EditBase {
   return row.provisional
     ? { operationId: row.provisional.operationId }
     : { acceptedVersion: row.accepted!.version };
 }
 
-/** S12 · Horarios: reglas semanales, excepciones y bloqueos con controles
- * nativos; la conversión a minutos/instantes ocurre solo en la frontera DTO. */
+type EditorState =
+  | { kind: "none" }
+  | { kind: "rule"; editing?: { ruleId: string; base: EditBase; originalValidUntil: string | null } }
+  | { kind: "exception"; editing?: { exceptionId: string; base: EditBase } }
+  | { kind: "block"; editing?: { blockId: string; base: EditBase } };
+
+/** T20/S12 · Horarios: pills multi-día, edición de reglas/excepciones/bloqueos y filtro de inactivos. */
 export default function ScheduleSettingsPage() {
   const [rules, setRules] = useState<EntityRow<RuleState>[] | null>(null);
   const [exceptions, setExceptions] = useState<EntityRow<ExceptionState>[] | null>(null);
@@ -51,11 +70,28 @@ export default function ScheduleSettingsPage() {
   const [professionals, setProfessionals] = useState<{ professionalId: string; publicName: string }[]>([]);
   const [professionalId, setProfessionalId] = useState("");
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
   const [phase, setPhase] = useState<"loading" | "ready" | "no-session" | "error">("loading");
-  const [editor, setEditor] = useState<"none" | "rule" | "exception" | "block">("none");
-  const [ruleDraft, setRuleDraft] = useState({ weekday: "2", start: "09:00", end: "12:00", validFrom: "", validUntil: "" });
-  const [exceptionDraft, setExceptionDraft] = useState({ date: "", kind: "closed", start: "09:00", end: "12:00" });
-  const [blockDraft, setBlockDraft] = useState({ start: "", end: "", reason: "vacation", global: false });
+  const [editor, setEditor] = useState<EditorState>({ kind: "none" });
+  const [ruleDraft, setRuleDraft] = useState({
+    weekdays: [1, 2, 3, 4, 5],
+    start: "09:00",
+    end: "12:00",
+    validFrom: "",
+    validUntil: "",
+  });
+  const [exceptionDraft, setExceptionDraft] = useState({
+    date: "",
+    kind: "closed",
+    start: "09:00",
+    end: "12:00",
+  });
+  const [blockDraft, setBlockDraft] = useState({
+    start: "",
+    end: "",
+    reason: "vacation",
+    global: false,
+  });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -67,7 +103,11 @@ export default function ScheduleSettingsPage() {
     const request = ++generation.current;
     try {
       const [ruleRows, exceptionRows, blockRows, context, screen] = await Promise.all([
-        listRules(), listExceptions(), listBlocks(), getBookingContext(), getAccountView(),
+        listRules(),
+        listExceptions(),
+        listBlocks(),
+        getBookingContext(),
+        getAccountView(),
       ]);
       if (request !== generation.current) return;
       const activeProfs = (context.professionals ?? [])
@@ -98,9 +138,15 @@ export default function ScheduleSettingsPage() {
     const onChange = () => {
       void load();
     };
+    const onAccountChange = () => {
+      setEditor({ kind: "none" });
+      setNotice(null);
+      setFormError(null);
+      void load();
+    };
     const offSync = subscribeSyncUpdates(onChange);
     const offOutbox = subscribeOutboxChanges(onChange);
-    const offAccount = subscribeAccountChanges(onChange);
+    const offAccount = subscribeAccountChanges(onAccountChange);
     return () => {
       generation.current += 1;
       offSync();
@@ -112,7 +158,7 @@ export default function ScheduleSettingsPage() {
   function closeEditor() {
     if (saving) return;
     setFormError(null);
-    setEditor("none");
+    setEditor({ kind: "none" });
   }
 
   async function run(work: () => Promise<unknown>, success = "Cambios guardados.") {
@@ -123,7 +169,7 @@ export default function ScheduleSettingsPage() {
     try {
       await work();
       setNotice(success);
-      setEditor("none");
+      setEditor({ kind: "none" });
       await load();
     } catch (error: unknown) {
       setFormError(mutationErrorMessage(error));
@@ -133,32 +179,122 @@ export default function ScheduleSettingsPage() {
     }
   }
 
-  function submitRule(event: FormEvent<HTMLFormElement>) {
+  function toggleWeekday(iso: number) {
+    setRuleDraft((prev) => {
+      const next = prev.weekdays.includes(iso)
+        ? prev.weekdays.filter((d) => d !== iso)
+        : [...prev.weekdays, iso].sort((a, b) => a - b);
+      return { ...prev, weekdays: next };
+    });
+  }
+
+  async function submitRule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
+    if (editor.kind !== "rule" || savingRef.current) return;
+    if (!professionalId) {
+      setFormError("No hay un profesional activo seleccionado.");
+      return;
+    }
     const start = timeToMinutes(ruleDraft.start);
     const end = timeToMinutes(ruleDraft.end);
-    if (start === null || end === null) { setFormError("Indica una hora válida de inicio y fin."); return; }
-    if (end <= start) { setFormError("La hora de fin debe ser posterior al inicio."); return; }
+    if (start === null || end === null) {
+      setFormError("Indica una hora válida de inicio y fin.");
+      return;
+    }
+    if (end <= start) {
+      setFormError("La hora de fin debe ser posterior al inicio.");
+      return;
+    }
     const validFrom = ruleDraft.validFrom.trim() || civilToday(zone);
-    if (ruleDraft.validUntil.trim() && ruleDraft.validUntil.trim() < validFrom) {
+    const trimmedUntil = ruleDraft.validUntil.trim();
+    if (trimmedUntil && trimmedUntil < validFrom) {
       setFormError("La fecha límite de la regla no puede ser anterior al inicio.");
       return;
     }
-    void run(() => createRule({
-      professionalId,
-      isoWeekday: Number(ruleDraft.weekday),
-      localStartMinute: start,
-      localEndMinute: end,
-      validFrom,
-      ...(ruleDraft.validUntil ? { validUntil: ruleDraft.validUntil } : {}),
-    }), "Regla guardada.");
+    if (ruleDraft.weekdays.length === 0) {
+      setFormError("Selecciona al menos un día de la semana.");
+      return;
+    }
+
+    if (editor.editing) {
+      const target = editor.editing;
+      const patch = {
+        isoWeekday: ruleDraft.weekdays[0],
+        localStartMinute: start,
+        localEndMinute: end,
+        validFrom,
+        ...(trimmedUntil
+          ? { validUntil: trimmedUntil }
+          : target.originalValidUntil !== null
+            ? { validUntil: null }
+            : {}),
+      };
+      await run(
+        () => updateRule({ ruleId: target.ruleId, base: target.base, patch }),
+        "Regla actualizada.",
+      );
+      return;
+    }
+
+    const orderedDays = [...ruleDraft.weekdays].sort((a, b) => a - b);
+    savingRef.current = true;
+    setSaving(true);
+    setFormError(null);
+    const failedDays: number[] = [];
+    let createdCount = 0;
+    let lastError = "";
+    try {
+      for (const isoWeekday of orderedDays) {
+        try {
+          await createRule({
+            professionalId,
+            isoWeekday,
+            localStartMinute: start,
+            localEndMinute: end,
+            validFrom,
+            ...(trimmedUntil ? { validUntil: trimmedUntil } : {}),
+          });
+          createdCount += 1;
+        } catch (err: unknown) {
+          failedDays.push(isoWeekday);
+          lastError = mutationErrorMessage(err);
+        }
+      }
+      if (createdCount > 0) {
+        await load();
+      }
+      if (failedDays.length === 0) {
+        setNotice(
+          createdCount === 1
+            ? "Regla guardada."
+            : `${createdCount} reglas semanales guardadas.`,
+        );
+        setEditor({ kind: "none" });
+      } else {
+        setRuleDraft((prev) => ({ ...prev, weekdays: failedDays }));
+        setFormError(
+          createdCount > 0
+            ? `Se guardaron ${createdCount} reglas, pero fallaron ${failedDays.map((d) => weekdayShort[d - 1]).join(", ")}: ${lastError}`
+            : lastError,
+        );
+      }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   function submitException(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
-    if (!exceptionDraft.date) { setFormError("Indica la fecha de la excepción."); return; }
+    if (editor.kind !== "exception") return;
+    if (!professionalId) {
+      setFormError("No hay un profesional activo seleccionado.");
+      return;
+    }
+    if (!editor.editing && !exceptionDraft.date) {
+      setFormError("Indica la fecha de la excepción.");
+      return;
+    }
     let exceptionStart: number | undefined;
     let exceptionEnd: number | undefined;
     if (exceptionDraft.kind === "replacement") {
@@ -175,20 +311,55 @@ export default function ScheduleSettingsPage() {
       exceptionStart = start;
       exceptionEnd = end;
     }
-    void run(() => createException({
-      professionalId,
-      localDate: exceptionDraft.date,
-      kind: exceptionDraft.kind as "closed" | "replacement",
-      ...(exceptionDraft.kind === "replacement" && exceptionStart !== undefined && exceptionEnd !== undefined
-        ? { localStartMinute: exceptionStart, localEndMinute: exceptionEnd }
-        : {}),
-    }), "Excepción guardada.");
+
+    if (editor.editing) {
+      const target = editor.editing;
+      void run(
+        () =>
+          updateException({
+            exceptionId: target.exceptionId,
+            base: target.base,
+            patch: {
+              kind: exceptionDraft.kind as "closed" | "replacement",
+              ...(exceptionDraft.kind === "replacement" &&
+              exceptionStart !== undefined &&
+              exceptionEnd !== undefined
+                ? { localStartMinute: exceptionStart, localEndMinute: exceptionEnd }
+                : {}),
+            },
+          }),
+        "Excepción actualizada.",
+      );
+      return;
+    }
+
+    void run(
+      () =>
+        createException({
+          professionalId,
+          localDate: exceptionDraft.date,
+          kind: exceptionDraft.kind as "closed" | "replacement",
+          ...(exceptionDraft.kind === "replacement" &&
+          exceptionStart !== undefined &&
+          exceptionEnd !== undefined
+            ? { localStartMinute: exceptionStart, localEndMinute: exceptionEnd }
+            : {}),
+        }),
+      "Excepción guardada.",
+    );
   }
 
   function submitBlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!professionalId) { setFormError("No hay un profesional activo seleccionado."); return; }
-    if (!blockDraft.start || !blockDraft.end) { setFormError("Indica inicio y fin del bloqueo."); return; }
+    if (editor.kind !== "block") return;
+    if (!professionalId) {
+      setFormError("No hay un profesional activo seleccionado.");
+      return;
+    }
+    if (!blockDraft.start || !blockDraft.end) {
+      setFormError("Indica inicio y fin del bloqueo.");
+      return;
+    }
     const startsAtIso = fromLocalDateTimeInput(blockDraft.start, zone);
     const endsAtIso = fromLocalDateTimeInput(blockDraft.end, zone);
     if (!startsAtIso || !endsAtIso) {
@@ -199,17 +370,36 @@ export default function ScheduleSettingsPage() {
       setFormError("El fin del bloqueo debe ser posterior al inicio.");
       return;
     }
-    void run(() => createBlock({
-      professionalId,
-      /* El contrato usa accountId ausente/null = bloqueo global; el bloqueo de
-         la cuenta exige el identificador de la cuenta activa. */
-      ...(blockDraft.global || !accountId
-        ? { accountId: null }
-        : { accountId }),
-      startsAt: startsAtIso,
-      endsAt: endsAtIso,
-      reasonCode: blockDraft.reason as "vacation" | "administrative" | "unavailable",
-    }), "Bloqueo guardado.");
+
+    if (editor.editing) {
+      const target = editor.editing;
+      void run(
+        () =>
+          updateBlock({
+            blockId: target.blockId,
+            base: target.base,
+            patch: {
+              startsAt: startsAtIso,
+              endsAt: endsAtIso,
+              reasonCode: blockDraft.reason as "vacation" | "administrative" | "unavailable",
+            },
+          }),
+        "Bloqueo actualizado.",
+      );
+      return;
+    }
+
+    void run(
+      () =>
+        createBlock({
+          professionalId,
+          ...(blockDraft.global || !accountId ? { accountId: null } : { accountId }),
+          startsAt: startsAtIso,
+          endsAt: endsAtIso,
+          reasonCode: blockDraft.reason as "vacation" | "administrative" | "unavailable",
+        }),
+      "Bloqueo guardado.",
+    );
   }
 
   if (phase === "loading") {
@@ -236,16 +426,32 @@ export default function ScheduleSettingsPage() {
 
   const visibleRules = (rules ?? []).filter((row) => {
     const s = row.provisional?.state ?? row.accepted?.state ?? null;
-    return Boolean(s && (!professionalId || s.professionalId === professionalId));
+    return Boolean(
+      s &&
+        (!professionalId || s.professionalId === professionalId) &&
+        (showInactive || s.status === "active"),
+    );
   });
   const visibleExceptions = (exceptions ?? []).filter((row) => {
     const s = row.provisional?.state ?? row.accepted?.state ?? null;
-    return Boolean(s && (!professionalId || s.professionalId === professionalId));
+    return Boolean(
+      s &&
+        (!professionalId || s.professionalId === professionalId) &&
+        (showInactive || s.status === "active"),
+    );
   });
   const visibleBlocks = (blocks ?? []).filter((row) => {
     const s = row.provisional?.state ?? row.accepted?.state ?? null;
-    return Boolean(s && (!professionalId || s.professionalId === professionalId));
+    return Boolean(
+      s &&
+        (!professionalId || s.professionalId === professionalId) &&
+        (showInactive || s.status === "active"),
+    );
   });
+
+  const isEditingRule = editor.kind === "rule" && Boolean(editor.editing);
+  const isEditingException = editor.kind === "exception" && Boolean(editor.editing);
+  const isEditingBlock = editor.kind === "block" && Boolean(editor.editing);
 
   return (
     <>
@@ -254,26 +460,37 @@ export default function ScheduleSettingsPage() {
           <h1 className="page-heading">Horarios y bloqueos</h1>
           <p className="muted">Reglas semanales, excepciones por fecha y bloqueos de la cuenta.</p>
         </div>
-        {professionals.length > 1 && (
-          <div className="field settings-field-compact">
-            <label htmlFor={`${dateBaseId}-professional`}>Profesional</label>
-            <Select
-              id={`${dateBaseId}-professional`}
-              value={professionalId}
-              onChange={(e) => setProfessionalId(e.target.value)}
-            >
-              {professionals.map((p) => (
-                <option key={p.professionalId} value={p.professionalId}>
-                  {p.publicName}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
+        <div className="group">
+          {professionals.length > 1 && (
+            <div className="field settings-field-compact">
+              <label htmlFor={`${dateBaseId}-professional`}>Profesional</label>
+              <Select
+                id={`${dateBaseId}-professional`}
+                value={professionalId}
+                onChange={(e) => setProfessionalId(e.target.value)}
+              >
+                {professionals.map((p) => (
+                  <option key={p.professionalId} value={p.professionalId}>
+                    {p.publicName}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          <label className="settings-check-row" htmlFor={`${dateBaseId}-show-inactive`}>
+            <input
+              id={`${dateBaseId}-show-inactive`}
+              type="checkbox"
+              checked={showInactive}
+              onChange={(e) => setShowInactive(e.target.checked)}
+            />
+            <span className="muted">Mostrar inactivos</span>
+          </label>
+        </div>
       </div>
 
       {notice && <div className="notice" role="status" aria-live="polite"><p>{notice}</p></div>}
-      {editor === "none" && formError && <div className="notice" role="alert"><p>{formError}</p></div>}
+      {editor.kind === "none" && formError && <div className="notice notice--danger" role="alert"><p>{formError}</p></div>}
 
       <p className="notice">
         <Lock size={16} aria-hidden="true" />{" "}
@@ -282,7 +499,6 @@ export default function ScheduleSettingsPage() {
       </p>
 
       <div className="settings-stack">
-        {/* Reglas */}
         <section className="settings-panel" aria-labelledby="reglas-titulo">
           <div className="settings-block-head">
             <div className="settings-block-head-copy">
@@ -294,19 +510,33 @@ export default function ScheduleSettingsPage() {
               className="btn btn--primary small-button"
               onClick={() => {
                 setFormError(null);
-                setRuleDraft({ weekday: "2", start: "09:00", end: "12:00", validFrom: civilToday(zone), validUntil: "" });
-                setEditor("rule");
+                setRuleDraft({
+                  weekdays: [1, 2, 3, 4, 5],
+                  start: "09:00",
+                  end: "12:00",
+                  validFrom: civilToday(zone),
+                  validUntil: "",
+                });
+                setEditor({ kind: "rule" });
               }}
             >
               <Plus size={14} aria-hidden="true" />
               Nueva regla
             </button>
           </div>
-          {visibleRules.length === 0 ? <p className="muted">Sin reglas semanales.</p> : (
+          {visibleRules.length === 0 ? (
+            <p className="muted">Sin reglas semanales{showInactive ? "." : " activas."}</p>
+          ) : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Reglas semanales">
               <table className="data-table data-table--cards">
                 <thead>
-                  <tr><th scope="col">Día</th><th scope="col">Horario</th><th scope="col">Vigencia</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
+                  <tr>
+                    <th scope="col">Día</th>
+                    <th scope="col">Horario</th>
+                    <th scope="col">Vigencia</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Acciones</th>
+                  </tr>
                 </thead>
                 <tbody>
                   {visibleRules.map((row) => {
@@ -316,22 +546,65 @@ export default function ScheduleSettingsPage() {
                     return (
                       <tr key={rule.ruleId}>
                         <td data-label="Día">{weekdayLabel[rule.isoWeekday - 1] ?? rule.isoWeekday}</td>
-                        <td className="num" data-label="Horario">{minutesToTime(rule.localStartMinute)}–{minutesToTime(rule.localEndMinute)}</td>
-                        <td className="num" data-label="Vigencia">{rule.validFrom}{rule.validUntil ? ` – ${rule.validUntil}` : " en adelante"}</td>
+                        <td className="num tabular-nums" data-label="Horario">
+                          {minutesToTime(rule.localStartMinute)}–{minutesToTime(rule.localEndMinute)}
+                        </td>
+                        <td className="num tabular-nums" data-label="Vigencia">
+                          {rule.validFrom}{rule.validUntil ? ` – ${rule.validUntil}` : " en adelante"}
+                        </td>
                         <td data-label="Estado">
                           <span className="badge" data-tone={rule.status === "active" ? "green" : "neutral"}>
                             {rule.status === "active" ? "Activa" : "Inactiva"}
                           </span>
                         </td>
                         <td data-label="Acciones">
-                          <button type="button" className="btn small-button" disabled={busy || saving}
-                            onClick={() => void run(() => setRuleStatus({
-                              ruleId: rule.ruleId, base: baseOf(row),
-                              status: rule.status === "active" ? "inactive" : "active",
-                            }), `Regla ${rule.status === "active" ? "desactivada" : "activada"}.`)}>
-                            <Power size={14} aria-hidden="true" />
-                            {rule.status === "active" ? "Desactivar" : "Activar"}
-                          </button>
+                          <div className="group">
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              disabled={busy || saving}
+                              onClick={() => {
+                                setFormError(null);
+                                setRuleDraft({
+                                  weekdays: [rule.isoWeekday],
+                                  start: minutesToTime(rule.localStartMinute),
+                                  end: minutesToTime(rule.localEndMinute),
+                                  validFrom: rule.validFrom,
+                                  validUntil: rule.validUntil ?? "",
+                                });
+                                setEditor({
+                                  kind: "rule",
+                                  editing: {
+                                    ruleId: rule.ruleId,
+                                    base: baseOf(row),
+                                    originalValidUntil: rule.validUntil,
+                                  },
+                                });
+                              }}
+                            >
+                              <PencilSimple size={14} aria-hidden="true" />
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              disabled={busy || saving}
+                              onClick={() =>
+                                void run(
+                                  () =>
+                                    setRuleStatus({
+                                      ruleId: rule.ruleId,
+                                      base: baseOf(row),
+                                      status: rule.status === "active" ? "inactive" : "active",
+                                    }),
+                                  `Regla ${rule.status === "active" ? "desactivada" : "activada"}.`,
+                                )
+                              }
+                            >
+                              <Power size={14} aria-hidden="true" />
+                              {rule.status === "active" ? "Desactivar" : "Activar"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -342,7 +615,6 @@ export default function ScheduleSettingsPage() {
           )}
         </section>
 
-        {/* Excepciones */}
         <section className="settings-panel" aria-labelledby="excepciones-titulo">
           <div className="settings-block-head">
             <div className="settings-block-head-copy">
@@ -355,18 +627,26 @@ export default function ScheduleSettingsPage() {
               onClick={() => {
                 setFormError(null);
                 setExceptionDraft({ date: "", kind: "closed", start: "09:00", end: "12:00" });
-                setEditor("exception");
+                setEditor({ kind: "exception" });
               }}
             >
               <Plus size={14} aria-hidden="true" />
               Nueva excepción
             </button>
           </div>
-          {visibleExceptions.length === 0 ? <p className="muted">Sin excepciones registradas.</p> : (
+          {visibleExceptions.length === 0 ? (
+            <p className="muted">Sin excepciones registradas{showInactive ? "." : " activas."}</p>
+          ) : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Excepciones por fecha">
               <table className="data-table data-table--cards">
                 <thead>
-                  <tr><th scope="col">Fecha</th><th scope="col">Tipo</th><th scope="col">Horario</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
+                  <tr>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Tipo</th>
+                    <th scope="col">Horario</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Acciones</th>
+                  </tr>
                 </thead>
                 <tbody>
                   {visibleExceptions.map((row) => {
@@ -375,10 +655,12 @@ export default function ScheduleSettingsPage() {
                     const busy = row.provisional !== null;
                     return (
                       <tr key={exception.exceptionId}>
-                        <td className="num" data-label="Fecha">{exception.localDate}</td>
+                        <td className="num tabular-nums" data-label="Fecha">{exception.localDate}</td>
                         <td data-label="Tipo">{exception.kind === "closed" ? "Cierre" : "Reemplazo"}</td>
-                        <td className="num" data-label="Horario">
-                          {exception.kind === "closed" ? "—" : `${minutesToTime(exception.localStartMinute ?? 0)}–${minutesToTime(exception.localEndMinute ?? 0)}`}
+                        <td className="num tabular-nums" data-label="Horario">
+                          {exception.kind === "closed"
+                            ? "—"
+                            : `${minutesToTime(exception.localStartMinute ?? 0)}–${minutesToTime(exception.localEndMinute ?? 0)}`}
                         </td>
                         <td data-label="Estado">
                           <span className="badge" data-tone={exception.status === "active" ? "green" : "neutral"}>
@@ -386,14 +668,51 @@ export default function ScheduleSettingsPage() {
                           </span>
                         </td>
                         <td data-label="Acciones">
-                          <button type="button" className="btn small-button" disabled={busy || saving}
-                            onClick={() => void run(() => setExceptionStatus({
-                              exceptionId: exception.exceptionId, base: baseOf(row),
-                              status: exception.status === "active" ? "inactive" : "active",
-                            }), `Excepción ${exception.status === "active" ? "desactivada" : "activada"}.`)}>
-                            <Power size={14} aria-hidden="true" />
-                            {exception.status === "active" ? "Desactivar" : "Activar"}
-                          </button>
+                          <div className="group">
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              disabled={busy || saving}
+                              onClick={() => {
+                                setFormError(null);
+                                setExceptionDraft({
+                                  date: exception.localDate,
+                                  kind: exception.kind,
+                                  start: minutesToTime(exception.localStartMinute ?? 540),
+                                  end: minutesToTime(exception.localEndMinute ?? 720),
+                                });
+                                setEditor({
+                                  kind: "exception",
+                                  editing: {
+                                    exceptionId: exception.exceptionId,
+                                    base: baseOf(row),
+                                  },
+                                });
+                              }}
+                            >
+                              <PencilSimple size={14} aria-hidden="true" />
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              disabled={busy || saving}
+                              onClick={() =>
+                                void run(
+                                  () =>
+                                    setExceptionStatus({
+                                      exceptionId: exception.exceptionId,
+                                      base: baseOf(row),
+                                      status: exception.status === "active" ? "inactive" : "active",
+                                    }),
+                                  `Excepción ${exception.status === "active" ? "desactivada" : "activada"}.`,
+                                )
+                              }
+                            >
+                              <Power size={14} aria-hidden="true" />
+                              {exception.status === "active" ? "Desactivar" : "Activar"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -404,7 +723,6 @@ export default function ScheduleSettingsPage() {
           )}
         </section>
 
-        {/* Bloqueos */}
         <section className="settings-panel" aria-labelledby="bloqueos-titulo">
           <div className="settings-block-head">
             <div className="settings-block-head-copy">
@@ -417,18 +735,26 @@ export default function ScheduleSettingsPage() {
               onClick={() => {
                 setFormError(null);
                 setBlockDraft({ start: "", end: "", reason: "vacation", global: false });
-                setEditor("block");
+                setEditor({ kind: "block" });
               }}
             >
               <Plus size={14} aria-hidden="true" />
               Nuevo bloqueo
             </button>
           </div>
-          {visibleBlocks.length === 0 ? <p className="muted">Sin bloqueos registrados.</p> : (
+          {visibleBlocks.length === 0 ? (
+            <p className="muted">Sin bloqueos registrados{showInactive ? "." : " activos."}</p>
+          ) : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Bloqueos de agenda">
               <table className="data-table data-table--cards">
                 <thead>
-                  <tr><th scope="col">Intervalo</th><th scope="col">Ámbito</th><th scope="col">Motivo</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr>
+                  <tr>
+                    <th scope="col">Intervalo</th>
+                    <th scope="col">Ámbito</th>
+                    <th scope="col">Motivo</th>
+                    <th scope="col">Estado</th>
+                    <th scope="col">Acciones</th>
+                  </tr>
                 </thead>
                 <tbody>
                   {visibleBlocks.map((row) => {
@@ -437,23 +763,64 @@ export default function ScheduleSettingsPage() {
                     const busy = row.provisional !== null;
                     return (
                       <tr key={block.blockId}>
-                        <td className="num" data-label="Intervalo">{formatDateTime(zone, block.startsAt)} – {formatDateTime(zone, block.endsAt)}</td>
+                        <td className="num tabular-nums" data-label="Intervalo">
+                          {formatDateTime(zone, block.startsAt)} – {formatDateTime(zone, block.endsAt)}
+                        </td>
                         <td data-label="Ámbito">{block.blockAccountId ? "Cuenta" : "Global"}</td>
-                        <td data-label="Motivo">{block.reasonCode ? (blockReasonLabel[block.reasonCode] ?? block.reasonCode) : "No registrado"}</td>
+                        <td data-label="Motivo">
+                          {block.reasonCode ? (blockReasonLabel[block.reasonCode] ?? block.reasonCode) : "No registrado"}
+                        </td>
                         <td data-label="Estado">
                           <span className="badge" data-tone={block.status === "active" ? "green" : "neutral"}>
                             {block.status === "active" ? "Activo" : "Inactivo"}
                           </span>
                         </td>
                         <td data-label="Acciones">
-                          <button type="button" className="btn small-button" disabled={busy || saving}
-                            onClick={() => void run(() => setBlockStatus({
-                              blockId: block.blockId, base: baseOf(row),
-                              status: block.status === "active" ? "inactive" : "active",
-                            }), `Bloqueo ${block.status === "active" ? "desactivado" : "activado"}.`)}>
-                            <Power size={14} aria-hidden="true" />
-                            {block.status === "active" ? "Desactivar" : "Activar"}
-                          </button>
+                          <div className="group">
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              disabled={busy || saving}
+                              onClick={() => {
+                                setFormError(null);
+                                setBlockDraft({
+                                  start: toLocalDateTimeInput(block.startsAt, zone),
+                                  end: toLocalDateTimeInput(block.endsAt, zone),
+                                  reason: block.reasonCode ?? "vacation",
+                                  global: block.blockAccountId === null,
+                                });
+                                setEditor({
+                                  kind: "block",
+                                  editing: {
+                                    blockId: block.blockId,
+                                    base: baseOf(row),
+                                  },
+                                });
+                              }}
+                            >
+                              <PencilSimple size={14} aria-hidden="true" />
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn small-button"
+                              disabled={busy || saving}
+                              onClick={() =>
+                                void run(
+                                  () =>
+                                    setBlockStatus({
+                                      blockId: block.blockId,
+                                      base: baseOf(row),
+                                      status: block.status === "active" ? "inactive" : "active",
+                                    }),
+                                  `Bloqueo ${block.status === "active" ? "desactivado" : "activado"}.`,
+                                )
+                              }
+                            >
+                              <Power size={14} aria-hidden="true" />
+                              {block.status === "active" ? "Desactivar" : "Activar"}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -465,202 +832,29 @@ export default function ScheduleSettingsPage() {
         </section>
       </div>
 
-      <Modal
-        open={editor === "rule"}
-        title="Nueva regla semanal"
+      <ScheduleEditorModals
+        editorKind={editor.kind}
+        isEditingRule={isEditingRule}
+        isEditingException={isEditingException}
+        isEditingBlock={isEditingBlock}
+        ruleDraft={ruleDraft}
+        exceptionDraft={exceptionDraft}
+        blockDraft={blockDraft}
+        setRuleDraft={setRuleDraft}
+        setExceptionDraft={setExceptionDraft}
+        setBlockDraft={setBlockDraft}
+        weekdayLabel={weekdayLabel}
+        weekdayShort={weekdayShort}
+        toggleWeekday={toggleWeekday}
+        zone={zone}
+        dateBaseId={dateBaseId}
+        saving={saving}
+        formError={formError}
         onClose={closeEditor}
-        maxWidth={560}
-      >
-        <form className="clinical-editor-form" onSubmit={(e) => void submitRule(e)}>
-          {formError && <div className="notice" role="alert"><p>{formError}</p></div>}
-          <div className="settings-grid-3">
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-rule-weekday`}>Día de la semana</label>
-              <Select
-                id={`${dateBaseId}-rule-weekday`}
-                value={ruleDraft.weekday}
-                onChange={(e) => setRuleDraft({ ...ruleDraft, weekday: e.target.value })}
-              >
-                {weekdayLabel.map((label, index) => (
-                  <option key={label} value={index + 1}>{label}</option>
-                ))}
-              </Select>
-            </div>
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-rule-start`}>Inicio</label>
-              <TimePicker
-                id={`${dateBaseId}-rule-start`}
-                required
-                value={ruleDraft.start}
-                onChange={(val) => setRuleDraft({ ...ruleDraft, start: val })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-rule-end`}>Fin</label>
-              <TimePicker
-                id={`${dateBaseId}-rule-end`}
-                required
-                allowEndOfDay
-                value={ruleDraft.end}
-                onChange={(val) => setRuleDraft({ ...ruleDraft, end: val })}
-              />
-            </div>
-          </div>
-          <div className="settings-grid-2">
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-rule-from`}>Válida desde</label>
-              <DatePicker
-                id={`${dateBaseId}-rule-from`}
-                timeZone={zone}
-                value={ruleDraft.validFrom}
-                onChange={(val) => setRuleDraft({ ...ruleDraft, validFrom: val })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-rule-until`}>Válida hasta (opcional)</label>
-              <DatePicker
-                id={`${dateBaseId}-rule-until`}
-                timeZone={zone}
-                value={ruleDraft.validUntil}
-                onChange={(val) => setRuleDraft({ ...ruleDraft, validUntil: val })}
-              />
-            </div>
-          </div>
-          <div className="dialog-actions">
-            <button type="button" className="btn" disabled={saving} onClick={closeEditor}>Cancelar</button>
-            <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? "Guardando…" : "Guardar regla"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={editor === "exception"}
-        title="Nueva excepción por fecha"
-        onClose={closeEditor}
-        maxWidth={540}
-      >
-        <form className="clinical-editor-form" onSubmit={(e) => void submitException(e)}>
-          {formError && <div className="notice" role="alert"><p>{formError}</p></div>}
-          <p className="small muted">Una excepción cambia la atención de un día concreto: cierre total o horario de reemplazo.</p>
-          <div className="settings-grid-2">
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-exc-date`}>Fecha</label>
-              <DatePicker
-                id={`${dateBaseId}-exc-date`}
-                timeZone={zone}
-                value={exceptionDraft.date}
-                onChange={(val) => setExceptionDraft({ ...exceptionDraft, date: val })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-exc-kind`}>Tipo</label>
-              <Select
-                id={`${dateBaseId}-exc-kind`}
-                value={exceptionDraft.kind}
-                onChange={(e) => setExceptionDraft({ ...exceptionDraft, kind: e.target.value })}
-              >
-                <option value="closed">Cierre (día completo)</option>
-                <option value="replacement">Horario de reemplazo</option>
-              </Select>
-            </div>
-            {exceptionDraft.kind === "replacement" && (
-              <>
-                <div className="field">
-                  <label htmlFor={`${dateBaseId}-exc-start`}>Inicio</label>
-                  <TimePicker
-                    id={`${dateBaseId}-exc-start`}
-                    required
-                    value={exceptionDraft.start}
-                    onChange={(val) => setExceptionDraft({ ...exceptionDraft, start: val })}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor={`${dateBaseId}-exc-end`}>Fin</label>
-                  <TimePicker
-                    id={`${dateBaseId}-exc-end`}
-                    required
-                    allowEndOfDay
-                    value={exceptionDraft.end}
-                    onChange={(val) => setExceptionDraft({ ...exceptionDraft, end: val })}
-                  />
-                </div>
-              </>
-            )}
-          </div>
-          <div className="dialog-actions">
-            <button type="button" className="btn" disabled={saving} onClick={closeEditor}>Cancelar</button>
-            <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? "Guardando…" : "Guardar excepción"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={editor === "block"}
-        title="Nuevo bloqueo"
-        onClose={closeEditor}
-        maxWidth={560}
-      >
-        <form className="clinical-editor-form" onSubmit={(e) => void submitBlock(e)}>
-          {formError && <div className="notice" role="alert"><p>{formError}</p></div>}
-          <p className="small muted">
-            Un bloqueo impide reservar en un intervalo concreto. El bloqueo global solo lo gestiona el
-            profesional propio; el proceso local valida el permiso.
-          </p>
-          <div className="settings-grid-2">
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-block-start`}>Inicio</label>
-              <DatePicker
-                id={`${dateBaseId}-block-start`}
-                mode="datetime"
-                timeZone={zone}
-                value={blockDraft.start}
-                onChange={(val) => setBlockDraft({ ...blockDraft, start: val })}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor={`${dateBaseId}-block-end`}>Fin</label>
-              <DatePicker
-                id={`${dateBaseId}-block-end`}
-                mode="datetime"
-                timeZone={zone}
-                value={blockDraft.end}
-                onChange={(val) => setBlockDraft({ ...blockDraft, end: val })}
-              />
-            </div>
-          </div>
-          <div className="field settings-field-compact">
-            <label htmlFor={`${dateBaseId}-block-reason`}>Motivo</label>
-            <Select
-              id={`${dateBaseId}-block-reason`}
-              value={blockDraft.reason}
-              onChange={(e) => setBlockDraft({ ...blockDraft, reason: e.target.value })}
-            >
-              <option value="vacation">Vacaciones</option>
-              <option value="administrative">Administrativo</option>
-              <option value="unavailable">No disponible</option>
-            </Select>
-          </div>
-          <label className="settings-check-row" htmlFor={`${dateBaseId}-block-global`}>
-            <input
-              id={`${dateBaseId}-block-global`}
-              type="checkbox"
-              checked={blockDraft.global}
-              onChange={(e) => setBlockDraft({ ...blockDraft, global: e.target.checked })}
-            />
-            <span>Bloqueo global (toda la cuenta, solo profesional propio)</span>
-          </label>
-          <div className="dialog-actions">
-            <button type="button" className="btn" disabled={saving} onClick={closeEditor}>Cancelar</button>
-            <button type="submit" className="btn btn--primary" disabled={saving}>
-              {saving ? "Guardando…" : "Guardar bloqueo"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+        onSubmitRule={(e) => void submitRule(e)}
+        onSubmitException={(e) => void submitException(e)}
+        onSubmitBlock={(e) => void submitBlock(e)}
+      />
     </>
   );
 }

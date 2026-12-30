@@ -20,6 +20,7 @@ import { getAccountView } from "../../shared/api/account";
 import { syncNow } from "../../shared/api/identity";
 import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import {
+  applyInventoryMovementsBatch,
   getInventoryAccess,
   getInventorySummary,
   listInventoryItems,
@@ -45,6 +46,7 @@ import {
   StockStatusBadge,
 } from "./InventoryStatusBadge";
 import InventoryTemplatesModal from "./InventoryTemplatesModal";
+import InventoryWasteModal from "./InventoryWasteModal";
 import {
   filterInventoryItems,
   isCanonicalUuidV7,
@@ -88,6 +90,8 @@ export default function InventoryPage() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [restockTarget, setRestockTarget] = useState<InventoryItemView | null>(null);
+  const [wasteTarget, setWasteTarget] = useState<InventoryItemView | null>(null);
+  const [usageDrafts, setUsageDrafts] = useState<Record<string, string>>({});
 
   const generation = useRef(0);
   const templateSyncAttemptedRef = useRef(false);
@@ -160,6 +164,22 @@ export default function InventoryPage() {
     }));
   }
 
+  const refreshDynamic = useCallback(async () => {
+    const req = ++generation.current;
+    try {
+      const [sum, allItems] = await Promise.all([
+        getInventorySummary(),
+        listInventoryItems(),
+      ]);
+      if (req !== generation.current) return;
+      setSummary(sum);
+      setItems(allItems);
+    } catch {
+      /* Fallback to full reload on transient error */
+      if (req === generation.current) void load();
+    }
+  }, [load]);
+
   async function handleQuickDelta(item: InventoryItemView, delta: -1 | 1) {
     if (busyItemId) return;
     setActionError("");
@@ -171,18 +191,75 @@ export default function InventoryPage() {
     setBusyItemId(item.id);
     try {
       if (delta === -1) {
-        await recordInventoryUsage({ itemId: item.id, qty: 1 });
-        setNotice(`Se descontó 1 de «${item.name}».`);
+        const rawQty = (usageDrafts[item.id] ?? "1").trim();
+        const qty = Number(rawQty);
+        if (!Number.isInteger(qty) || qty < 1) {
+          setActionError("La cantidad a descontar debe ser un entero mayor o igual a 1.");
+          return;
+        }
+        await recordInventoryUsage({ itemId: item.id, qty });
+        setUsageDrafts((prev) => {
+          if (!(item.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+        setNotice(
+          qty === 1
+            ? `Se descontó 1 de «${item.name}».`
+            : `Se descontaron ${qty} de «${item.name}».`,
+        );
       } else {
         await recordInventoryRestockIn({ itemId: item.id, qty: 1 });
         setNotice(`Se sumó 1 a «${item.name}».`);
       }
-      await load();
+      await refreshDynamic();
     } catch (err: unknown) {
       setActionError(inventoryErrorMessage(err));
     } finally {
       setBusyItemId(null);
     }
+  }
+
+  async function handleDisposeExpired(item: InventoryItemView) {
+    if (busyItemId) return;
+    const expiredBatches = item.batches.filter(
+      (b) => b.qtyRemaining > 0 && b.expiryBand === "expired",
+    );
+    if (expiredBatches.length === 0 || expiredBatches.some((b) => !isCanonicalUuidV7(b.id))) {
+      setWasteTarget(item);
+      return;
+    }
+    setActionError("");
+    setNotice("");
+    setBusyItemId(item.id);
+    try {
+      await applyInventoryMovementsBatch(
+        expiredBatches.map((b) => ({
+          op: "waste" as const,
+          itemId: item.id,
+          kind: "waste_expired" as const,
+          batchId: b.id,
+          qty: b.qtyRemaining,
+          reason: "Baja por vencimiento",
+        })),
+      );
+      const totalQty = expiredBatches.reduce((sum, b) => sum + b.qtyRemaining, 0);
+      setNotice(
+        `Se dieron de baja ${totalQty} unidad(es) vencida(s) en ${expiredBatches.length} lote(s) de «${item.name}».`,
+      );
+      await refreshDynamic();
+    } catch (err: unknown) {
+      setActionError(inventoryErrorMessage(err));
+    } finally {
+      setBusyItemId(null);
+    }
+  }
+
+  function handleDynamicMutationDone(message: string) {
+    setActionError("");
+    setNotice(message);
+    void refreshDynamic();
   }
 
   function handleMutationDone(message: string) {
@@ -557,35 +634,87 @@ export default function InventoryPage() {
                       ) : (
                         <div className="inv-qty-actions">
                           {canUse && (
-                            <button
-                              type="button"
-                              className="btn small-button"
-                              disabled={
-                                rowBusy ||
-                                !isCanonicalUuidV7(item.id) ||
-                                item.currentQty <= 0 ||
-                                item.status !== "active"
-                              }
-                              aria-label={`Descontar 1 unidad de ${item.name}`}
-                              onClick={() => void handleQuickDelta(item, -1)}
-                            >
-                              <Minus size={14} aria-hidden="true" />
-                              <span>1</span>
-                            </button>
+                            <>
+                              <input
+                                type="number"
+                                min={1}
+                                max={Math.max(1, item.currentQty)}
+                                step={1}
+                                inputMode="numeric"
+                                className="input-text inv-quick-qty-input num"
+                                aria-label={`Cantidad a descontar de ${item.name}`}
+                                value={usageDrafts[item.id] ?? "1"}
+                                disabled={
+                                  rowBusy ||
+                                  !isCanonicalUuidV7(item.id) ||
+                                  item.currentQty <= 0 ||
+                                  item.status !== "active"
+                                }
+                                onChange={(e) =>
+                                  setUsageDrafts((prev) => ({
+                                    ...prev,
+                                    [item.id]: e.target.value,
+                                  }))
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="btn small-button"
+                                disabled={
+                                  rowBusy ||
+                                  !isCanonicalUuidV7(item.id) ||
+                                  item.currentQty <= 0 ||
+                                  item.status !== "active"
+                                }
+                                aria-label={`Descontar de ${item.name}`}
+                                onClick={() => void handleQuickDelta(item, -1)}
+                              >
+                                <Minus size={14} aria-hidden="true" />
+                                <span>{(usageDrafts[item.id] ?? "1").trim() || "1"}</span>
+                              </button>
+                            </>
                           )}
                           {canManage && (
-                            <button
-                              type="button"
-                              className="btn small-button"
-                              disabled={
-                                rowBusy || !isCanonicalUuidV7(item.id) || item.status !== "active"
-                              }
-                              aria-label={`Ingresar 1 unidad de ${item.name}`}
-                              onClick={() => void handleQuickDelta(item, 1)}
-                            >
-                              <Plus size={14} aria-hidden="true" />
-                              <span>1</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                className="btn small-button"
+                                disabled={
+                                  rowBusy || !isCanonicalUuidV7(item.id) || item.status !== "active"
+                                }
+                                aria-label={`Ingresar 1 unidad de ${item.name}`}
+                                onClick={() => void handleQuickDelta(item, 1)}
+                              >
+                                <Plus size={14} aria-hidden="true" />
+                                <span>1</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn small-button"
+                                disabled={
+                                  rowBusy ||
+                                  !isCanonicalUuidV7(item.id) ||
+                                  item.currentQty <= 0 ||
+                                  item.status !== "active"
+                                }
+                                aria-label={
+                                  nearest?.expiryBand === "expired"
+                                    ? `Dar de baja lotes vencidos de ${item.name}`
+                                    : `Registrar merma de ${item.name}`
+                                }
+                                onClick={() => {
+                                  if (nearest?.expiryBand === "expired") {
+                                    void handleDisposeExpired(item);
+                                  } else {
+                                    setWasteTarget(item);
+                                  }
+                                }}
+                              >
+                                <span>
+                                  {nearest?.expiryBand === "expired" ? "Baja vencido" : "Merma"}
+                                </span>
+                              </button>
+                            </>
                           )}
                           {!canUse && !canManage && (
                             <span className="small muted">Solo lectura</span>
@@ -635,7 +764,14 @@ export default function InventoryPage() {
         defaultQty="1"
         timeZone={timeZone}
         onClose={() => setRestockTarget(null)}
-        onSaved={handleMutationDone}
+        onSaved={handleDynamicMutationDone}
+      />
+
+      <InventoryWasteModal
+        open={wasteTarget !== null}
+        item={wasteTarget}
+        onClose={() => setWasteTarget(null)}
+        onSaved={handleDynamicMutationDone}
       />
     </div>
   );

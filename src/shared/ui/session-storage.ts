@@ -1,5 +1,6 @@
 const SENSITIVE_PREFIXES = [
   "nightingale:palette:recents:",
+  "nightingale:vademecum:recents:",
   "pacientes:",
   "agenda:",
   "cita:",

@@ -170,6 +170,21 @@ export function convertVesToUsdExact(amountVes: string, rateVesPerUsd: string): 
   return `${whole}.${frac}`;
 }
 
+/** Exact fixed-point USD -> VES conversion using ROUND_HALF_UP (no IEEE-754 float math). */
+export function convertUsdToVesExact(amountUsd: string, rateVesPerUsd: string): string | null {
+  const usdCents = parseScaledBigInt(amountUsd, 2);
+  const rateMicro = parseScaledBigInt(rateVesPerUsd, 6);
+  if (usdCents === null || rateMicro === null || rateMicro <= 0n) return null;
+  const product = usdCents * rateMicro;
+  const divisor = 1_000_000n;
+  const quotient = product / divisor;
+  const remainder = product % divisor;
+  const roundedCents = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  const whole = roundedCents / 100n;
+  const frac = String(roundedCents % 100n).padStart(2, "0");
+  return `${whole}.${frac}`;
+}
+
 export function isDecimalInputValid(
   raw: string,
   allowZero: boolean,

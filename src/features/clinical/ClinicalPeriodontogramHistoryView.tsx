@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { ArrowsLeftRight } from "@phosphor-icons/react";
+import { ArrowsLeftRight, CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
 import type {
@@ -39,6 +39,7 @@ interface ClinicalPeriodontogramHistoryViewProps {
   currentCompareId: string;
   comparison: DentalPeriodontalComparison | null;
   compareError: string | null;
+  comparing?: boolean;
   onChangeBaselineId: (id: string) => void;
   onChangeCurrentCompareId: (id: string) => void;
   onCompare: () => void;
@@ -66,6 +67,7 @@ export function ClinicalPeriodontogramHistoryView({
   currentCompareId,
   comparison,
   compareError,
+  comparing = false,
   onChangeBaselineId,
   onChangeCurrentCompareId,
   onCompare,
@@ -274,10 +276,15 @@ export function ClinicalPeriodontogramHistoryView({
             <button
               type="button"
               className="btn small-button"
+              disabled={comparing}
               onClick={onCompare}
             >
-              <ArrowsLeftRight size={16} aria-hidden="true" />
-              Comparar sesiones
+              {comparing ? (
+                <CircleNotch size={16} className="spin" aria-hidden="true" />
+              ) : (
+                <ArrowsLeftRight size={16} aria-hidden="true" />
+              )}
+              {comparing ? "Comparando…" : "Comparar sesiones"}
             </button>
           </div>
           <div className="clinical-editor-grid">

@@ -413,12 +413,38 @@
 .vad-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 4px 10px;
   border-radius: 9999px;
   font-size: var(--type-small);
   background: var(--color-surface-secondary);
   color: var(--color-text-secondary);
   border: 1px solid var(--color-border);
+}
+
+button.vad-chip {
+  cursor: pointer;
+  font-family: var(--font-sans);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+@media (hover: hover) {
+  button.vad-chip:hover {
+    background: var(--color-surface-interaction);
+    border-color: var(--color-accent);
+    color: var(--color-text-primary);
+  }
+}
+
+button.vad-chip:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+@media screen and (max-width: 44rem), (pointer: coarse) {
+  button.vad-chip {
+    min-block-size: 44px;
+    padding-inline: 14px;
+  }
 }
 
 .vad-monograph-pill {
@@ -617,6 +643,28 @@
   .vad-table td:nth-child(2)::before { content: var(--label-2); }
   .vad-table td:nth-child(3)::before { content: var(--label-3); }
   .vad-table td:nth-child(4)::before { content: var(--label-4); }
+  .vad-table-wrapper--forms {
+    --label-1: "Sustancia";
+    --label-2: "Forma farmacéutica";
+    --label-3: "Concentración";
+  }
+  .vad-table-wrapper--specialties {
+    --label-1: "Especialidad";
+    --label-2: "Forma farmacéutica";
+    --label-3: "Concentración";
+    --label-4: "País";
+  }
+  .vad-table-wrapper--linked-products {
+    --label-1: "Producto";
+    --label-2: "Registro sanitario";
+    --label-3: "Vigencia";
+  }
+  .vad-table-wrapper--provenance {
+    --label-1: "Fuente";
+    --label-2: "Sección origen";
+    --label-3: "Ruta";
+    --label-4: "Método";
+  }
   .vad-table td:nth-child(5)::before { content: var(--label-5); }
 
   .vad-table td.vad-table-action-cell {

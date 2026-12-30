@@ -3,8 +3,6 @@ import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowsClockwise,
-  BookOpenText,
   CalendarBlank,
   CheckCircle,
   Compass,
@@ -132,7 +130,7 @@ export default function WelcomeWizardModal() {
       <div className="onboarding-wizard">
         <div className="onboarding-progress" aria-label="Progreso de la guía">
           <div className="onboarding-progress__meta">
-            <span>
+            <span className="tabular-nums">
               Paso {safeIndex + 1} de {wizardSteps.length}
             </span>
             <span>{ownerManager ? "Titular de consulta" : "Equipo de consulta"}</span>
@@ -159,16 +157,16 @@ export default function WelcomeWizardModal() {
               <div className="onboarding-point__copy">
                 <p className="onboarding-point__title">Agenda y citas</p>
                 <p className="onboarding-point__detail">
-                  Tu pantalla principal para ver el día, la semana o el mes, confirmar asistencias y agendar nuevas citas.
+                  Vistas Día, Semana y Mes con acciones rápidas y registro directo sin perder contexto.
                 </p>
               </div>
             </li>
             <li className="onboarding-point">
               <Users size={18} aria-hidden="true" className="onboarding-point__icon" />
               <div className="onboarding-point__copy">
-                <p className="onboarding-point__title">Pacientes y fichas</p>
+                <p className="onboarding-point__title">Pacientes y fichas separadas</p>
                 <p className="onboarding-point__detail">
-                  Directorio administrativo separado del registro clínico; cada usuario ve solo las secciones clínicas autorizadas.
+                  Directorio administrativo aislado del registro clínico; cada usuario ve solo las secciones autorizadas.
                 </p>
               </div>
             </li>
@@ -178,85 +176,55 @@ export default function WelcomeWizardModal() {
                 <div className="onboarding-point__copy">
                   <p className="onboarding-point__title">Inventario del consultorio</p>
                   <p className="onboarding-point__detail">
-                    Control de existencias, lotes FEFO, conteos rápidos e instrumental separado de las fichas de pacientes.
+                    Control de existencias, lotes FEFO, conteos rápidos y reposición desde el tablero.
                   </p>
                 </div>
               </li>
             )}
             <li className="onboarding-point">
-              <BookOpenText size={18} aria-hidden="true" className="onboarding-point__icon" />
-              <div className="onboarding-point__copy">
-                <p className="onboarding-point__title">Vademecum de referencia</p>
-                <p className="onboarding-point__detail">
-                  Consulta farmacológica en línea de solo lectura, disponible en todo momento desde la barra lateral.
-                </p>
-              </div>
-            </li>
-          </ul>
-        )}
-
-        {currentStep.id === "workflow" && (
-          <ul className="onboarding-points">
-            <li className="onboarding-point">
               <HardDrive size={18} aria-hidden="true" className="onboarding-point__icon" />
               <div className="onboarding-point__copy">
-                <p className="onboarding-point__title">Guardado inmediato en este equipo</p>
+                <p className="onboarding-point__title">Local-first y sincronización silenciosa</p>
                 <p className="onboarding-point__detail">
-                  Puedes consultar la agenda y registrar cambios permitidos incluso sin internet. Al recuperar conexión se sincronizan automáticamente.
-                </p>
-              </div>
-            </li>
-            <li className="onboarding-point">
-              <ArrowsClockwise size={18} aria-hidden="true" className="onboarding-point__icon" />
-              <div className="onboarding-point__copy">
-                <p className="onboarding-point__title">Sincronización silenciosa y «Por revisar»</p>
-                <p className="onboarding-point__detail">
-                  El proceso normal no interrumpe tu trabajo. Solo verás «Por revisar» en el menú cuando un conflicto o cambio remoto requiera tu decisión.
+                  Trabaja incluso sin internet; solo verás «Por revisar» cuando un cambio requiera tu decisión.
                 </p>
               </div>
             </li>
             <li className="onboarding-point">
               <MagnifyingGlass size={18} aria-hidden="true" className="onboarding-point__icon" />
               <div className="onboarding-point__copy">
-                <p className="onboarding-point__title">Búsqueda rápida con Ctrl+K</p>
+                <p className="onboarding-point__title">Búsqueda y atajos con Ctrl+K</p>
                 <p className="onboarding-point__detail">
-                  Usa el botón «Buscar paciente» en la barra superior o presiona Ctrl+K (Cmd+K en Mac) para abrir una ficha al instante.
+                  Presiona Ctrl+K (Cmd+K en Mac) para abrir fichas o acciones rápidas al instante.
                 </p>
               </div>
             </li>
           </ul>
         )}
 
-        {wizardOpen && currentStep.id === "setup" && ownerManager && (
-          <>
-            <SetupChecklist onNavigate={() => handleClose(false, true)} />
-            <div className="onboarding-point">
-              <ShieldCheck size={18} aria-hidden="true" className="onboarding-point__icon" />
-              <div className="onboarding-point__copy">
-                <p className="onboarding-point__title">Equipo y permisos por sección</p>
-                <p className="onboarding-point__detail">
-                  Si trabajas con asistentes, define permisos granulares desde{" "}
-                  <Link
-                    to="/configuracion/permisos-clinicos"
-                    onClick={() => handleClose(false, true)}
-                  >
-                    Equipo y permisos
-                  </Link>
-                  .
-                </p>
-              </div>
-            </div>
-          </>
-        )}
-
         {currentStep.id === "tours" && (
           <>
-            <div className="onboarding-completion" role="status">
-              <CheckCircle size={24} aria-hidden="true" />
-              <span>
-                Ya conoces lo esencial. Elige un recorrido guiado corto o cierra este diálogo para continuar.
-              </span>
-            </div>
+            {wizardOpen && ownerManager && (
+              <>
+                <SetupChecklist onNavigate={() => handleClose(false, true)} />
+                <div className="onboarding-point">
+                  <ShieldCheck size={18} aria-hidden="true" className="onboarding-point__icon" />
+                  <div className="onboarding-point__copy">
+                    <p className="onboarding-point__title">Equipo y permisos</p>
+                    <p className="onboarding-point__detail">
+                      Invita asistentes por código y ajusta permisos en{" "}
+                      <Link
+                        to="/configuracion/permisos-clinicos"
+                        onClick={() => handleClose(false, true)}
+                      >
+                        Equipo y permisos
+                      </Link>
+                      .
+                    </p>
+                  </div>
+                </div>
+              </>
+            )}
 
             <ul className="onboarding-tour-grid">
               {availableTours.map((tour) => {

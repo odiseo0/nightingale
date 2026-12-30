@@ -2,8 +2,8 @@
 
 use super::super::{
     application::{
-        self, CreateItemInput, CreateSupplierInput, CycleCountEntryInput, OrderLineRequest,
-        ReceiveLineRequest,
+        self, CreateItemInput, CreateSupplierInput, CycleCountEntryInput,
+        InventoryBatchMovementEntry, OrderLineRequest, ReceiveLineRequest,
     },
     domain::{
         CatalogStatus, CostCurrency, ExpiryBand, InstrumentStatus, InventoryError, InventoryResult,
@@ -225,6 +225,12 @@ pub struct CancelRestockOrderRequest {
     pub expected_version: i64,
     #[serde(default)]
     pub reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApplyMovementsBatchRequest {
+    pub entries: Vec<InventoryBatchMovementEntry>,
 }
 
 #[tauri::command]
@@ -695,6 +701,22 @@ pub fn inventory_cancel_restock_order(
             &request.order_id,
             request.expected_version,
             request.reason.as_deref(),
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn inventory_apply_movements_batch(
+    c: State<Mutex<Connection>>,
+    request: ApplyMovementsBatchRequest,
+) -> InventoryResult<Vec<InventoryMutationResult>> {
+    with_repo(&c, |repo, access| {
+        application::apply_movements_batch(
+            repo,
+            access,
+            request.entries,
             &UuidV7Generator,
             &SystemClock,
         )

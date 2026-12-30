@@ -23,6 +23,7 @@ import {
   type ReviewDetailView,
 } from "../../shared/api/billing";
 import { getPatient, visibleOf } from "../../shared/api/patients";
+import BcvRatePreviewBanner from "./BcvRatePreviewBanner";
 import {
   billingErrorMessage,
   convertVesToUsdExact,
@@ -39,11 +40,21 @@ interface Props {
   open: boolean;
   reportId: string | null;
   access: BillingAccessView;
+  nextPendingReportId?: string | null;
   onClose: () => void;
   onDecided: (message: string) => void;
+  onApprovedAndNext?: (message: string, nextReportId: string) => void;
 }
 
-export default function ReviewDetailModal({ open, reportId, access, onClose, onDecided }: Props) {
+export default function ReviewDetailModal({
+  open,
+  reportId,
+  access,
+  nextPendingReportId = null,
+  onClose,
+  onDecided,
+  onApprovedAndNext,
+}: Props) {
   const [detail, setDetail] = useState<ReviewDetailView | null>(null);
   const [charge, setCharge] = useState<ChargeDetailView | null>(null);
   const [patientName, setPatientName] = useState<string | null>(null);
@@ -179,6 +190,7 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
       return;
     }
     let cancelled = false;
+    setRates([]);
     setRatesLoading(true);
     setRatesError(null);
     listBillingExchangeRates({ shows: 100, until: verifiedPaidOn })
@@ -235,7 +247,7 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
     link.remove();
   }
 
-  async function handleApprove() {
+  async function handleApprove(advanceNext: boolean) {
     if (!detail || busy) return;
     if (charge?.currency === "USD" && verifiedCurrency === "VES" && ratesLoading) return;
     setError(null);
@@ -249,6 +261,10 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
     }
     if (!isDecimalInputValid(verifiedAmount, false, 2)) {
       setError("El monto verificado debe ser mayor a cero (hasta 2 decimales).");
+      return;
+    }
+    if (charge?.currency === "USD" && verifiedCurrency === "VES" && !applicableRate) {
+      setError("No hay tasa BCV disponible para esa fecha verificada. Reintenta o cambia la fecha antes de aprobar.");
       return;
     }
     if (charge?.currency === "USD" && verifiedCurrency === "VES" && roundsToZeroUsd) {
@@ -294,8 +310,12 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
         internalNote: trimmedNote,
       });
       approveOpRef.current = null;
-      onDecided("Reporte aprobado y pago registrado.");
-      onClose();
+      if (advanceNext && nextPendingReportId && onApprovedAndNext) {
+        onApprovedAndNext("Reporte aprobado. Abriendo el siguiente pendiente.", nextPendingReportId);
+      } else {
+        onDecided("Reporte aprobado y pago registrado.");
+        onClose();
+      }
     } catch (err: unknown) {
       setError(billingErrorMessage(err));
     } finally {
@@ -341,6 +361,249 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
     }
   }
 
+  const approveDisabled =
+    busy ||
+    isUnsupportedConversion ||
+    (charge?.currency === "USD" &&
+      verifiedCurrency === "VES" &&
+      (ratesLoading || !applicableRate || roundsToZeroUsd));
+
+  const reviewDetailsBlock = detail ? (
+    <div className="billing-stack">
+      <div className="billing-compare-box">
+        <h3>Declarado por el paciente (inmutable)</h3>
+        <dl className="billing-dl">
+          <div className="billing-kv">
+            <dt>Estado</dt>
+            <dd>{REPORT_STATUS_LABELS[detail.status]}</dd>
+          </div>
+          <div className="billing-kv">
+            <dt>Fecha</dt>
+            <dd>{formatIsoDate(detail.declared.paidOn)}</dd>
+          </div>
+          <div className="billing-kv">
+            <dt>Monto</dt>
+            <dd>{formatMoney(detail.declared.amount, detail.declared.currency)}</dd>
+          </div>
+          <div className="billing-kv">
+            <dt>Método</dt>
+            <dd>{detail.declared.method}</dd>
+          </div>
+          <div className="billing-kv">
+            <dt>Referencia (últimos 4)</dt>
+            <dd>{detail.declared.referenceLast4 ?? "—"}</dd>
+          </div>
+          {detail.declared.note && (
+            <div className="billing-kv">
+              <dt>Nota</dt>
+              <dd>{detail.declared.note}</dd>
+            </div>
+          )}
+          {detail.previousReportId && (
+            <div className="billing-kv">
+              <dt>Reenvío de</dt>
+              <dd className="tabular-nums">{detail.previousReportId.slice(0, 8)}…</dd>
+            </div>
+          )}
+          <div className="billing-kv">
+            <dt>Recibido</dt>
+            <dd>{formatIsoDateTime(detail.createdAt)}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div className="billing-compare-box">
+        <h3>
+          {detail.status === "pending"
+            ? access.billingReview
+              ? "Datos verificados por el equipo"
+              : "Revisión (solo lectura)"
+            : "Resultado"}
+        </h3>
+        {detail.status === "pending" && !access.billingReview ? (
+          <p className="billing-basis-note">
+            Este reporte está pendiente de revisión. Tu permiso actual es de solo lectura; para
+            aprobar o rechazar solicita permiso de revisión, pagos y tasas.
+          </p>
+        ) : detail.status === "pending" ? (
+          <div className="billing-stack">
+            <div className="billing-form-grid">
+              <div className="field">
+                <label htmlFor="rev-date">Fecha verificada</label>
+                <input
+                  id="rev-date"
+                  type="date"
+                  className="tabular-nums"
+                  value={verifiedPaidOn}
+                  onChange={(e) => setVerifiedPaidOn(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="rev-amount">Monto verificado</label>
+                <input
+                  id="rev-amount"
+                  type="text"
+                  inputMode="decimal"
+                  className="tabular-nums"
+                  value={verifiedAmount}
+                  onChange={(e) => setVerifiedAmount(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="billing-form-grid">
+              <div className="field">
+                <label htmlFor="rev-currency">Moneda</label>
+                <Select
+                  id="rev-currency"
+                  value={verifiedCurrency}
+                  onChange={(e) => setVerifiedCurrency(e.target.value as BillingCurrency)}
+                >
+                  <option value="USD">USD</option>
+                  <option value="VES">VES</option>
+                </Select>
+              </div>
+              <div className="field">
+                <label htmlFor="rev-method">Método</label>
+                <input
+                  id="rev-method"
+                  type="text"
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="billing-form-grid">
+              <div className="field">
+                <label htmlFor="rev-ref">Últimos 4 dígitos</label>
+                <input
+                  id="rev-ref"
+                  type="text"
+                  inputMode="numeric"
+                  className="tabular-nums"
+                  maxLength={4}
+                  value={referenceLast4}
+                  onChange={(e) =>
+                    setReferenceLast4(e.target.value.replace(/\D/g, "").slice(0, 4))
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="rev-internal">Nota interna (opcional)</label>
+                <input
+                  id="rev-internal"
+                  type="text"
+                  value={internalNote}
+                  onChange={(e) => setInternalNote(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <dl className="billing-dl">
+            <div className="billing-kv">
+              <dt>Decisión</dt>
+              <dd>
+                {detail.review
+                  ? detail.review.decision === "approved"
+                    ? "Aprobado"
+                    : "Rechazado"
+                  : "—"}
+              </dd>
+            </div>
+            {detail.review?.verifiedAmount && detail.review.verifiedCurrency && (
+              <div className="billing-kv">
+                <dt>Monto verificado</dt>
+                <dd className="tabular-nums">
+                  {formatMoney(detail.review.verifiedAmount, detail.review.verifiedCurrency)}
+                </dd>
+              </div>
+            )}
+            {detail.review?.verifiedPaidOn && (
+              <div className="billing-kv">
+                <dt>Fecha verificada</dt>
+                <dd className="tabular-nums">
+                  {formatIsoDate(detail.review.verifiedPaidOn)}
+                </dd>
+              </div>
+            )}
+            <div className="billing-kv">
+              <dt>Motivo</dt>
+              <dd>{detail.review?.reason ?? "—"}</dd>
+            </div>
+            <div className="billing-kv">
+              <dt>Nota interna</dt>
+              <dd>{detail.review?.internalNote ?? "—"}</dd>
+            </div>
+            <div className="billing-kv">
+              <dt>Fecha</dt>
+              <dd>{formatIsoDateTime(detail.review?.decidedAt)}</dd>
+            </div>
+          </dl>
+        )}
+      </div>
+
+      {detail.status === "pending" &&
+        access.billingReview &&
+        charge?.currency === "USD" &&
+        verifiedCurrency === "VES" && (
+          <BcvRatePreviewBanner
+            validDate={validVerifiedPaidOn}
+            dateLabel="fecha verificada"
+            dateValue={verifiedPaidOn}
+            ratesLoading={ratesLoading}
+            ratesError={ratesError}
+            applicableRate={applicableRate}
+            convertedPreview={convertedPreview}
+            roundsToZeroUsd={roundsToZeroUsd}
+            onRetry={() => setRatesReloadTick((t) => t + 1)}
+          />
+        )}
+
+      {detail.status === "pending" && access.billingReview && isUnsupportedConversion && (
+        <div className="billing-notice billing-notice--error">
+          <WarningCircle size={18} aria-hidden="true" />
+          <span>Los cargos en VES no admiten conversión automática desde USD.</span>
+        </div>
+      )}
+
+      {detail.status === "pending" && access.billingReview && rejectMode && (
+        <form
+          className="billing-compare-box"
+          noValidate
+          onSubmit={(e) => void handleReject(e)}
+        >
+          <h3>Confirmar rechazo del reporte</h3>
+          <p className="billing-basis-note">
+            El motivo será visible para el paciente para que pueda enviar un nuevo comprobante.
+          </p>
+          <div className="field">
+            <label htmlFor="rev-reject-reason">Motivo de rechazo</label>
+            <input
+              id="rev-reject-reason"
+              type="text"
+              value={rejectReason}
+              placeholder="Ej. Comprobante ilegible o monto no recibido"
+              onChange={(e) => setRejectReason(e.target.value)}
+            />
+          </div>
+          <div className="billing-actions-row">
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => setRejectMode(false)}
+            >
+              Cancelar rechazo
+            </button>
+            <button type="submit" className="btn btn--danger" disabled={busy}>
+              Confirmar rechazo
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  ) : null;
+
   return (
     <Modal
       open={open}
@@ -349,7 +612,7 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
       onClose={() => {
         if (!busy) onClose();
       }}
-      maxWidth={820}
+      maxWidth={detail?.evidence ? 1120 : 820}
     >
       <div className="billing-stack">
         {loading && (
@@ -405,309 +668,47 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
               </div>
             )}
 
-            <div className="billing-compare-grid">
-              <div className="billing-compare-box">
-                <h3>Declarado por el paciente (inmutable)</h3>
-                <dl className="billing-dl">
-                  <div className="billing-kv">
-                    <dt>Estado</dt>
-                    <dd>{REPORT_STATUS_LABELS[detail.status]}</dd>
-                  </div>
-                  <div className="billing-kv">
-                    <dt>Fecha</dt>
-                    <dd>{formatIsoDate(detail.declared.paidOn)}</dd>
-                  </div>
-                  <div className="billing-kv">
-                    <dt>Monto</dt>
-                    <dd>{formatMoney(detail.declared.amount, detail.declared.currency)}</dd>
-                  </div>
-                  <div className="billing-kv">
-                    <dt>Método</dt>
-                    <dd>{detail.declared.method}</dd>
-                  </div>
-                  <div className="billing-kv">
-                    <dt>Referencia (últimos 4)</dt>
-                    <dd>{detail.declared.referenceLast4 ?? "—"}</dd>
-                  </div>
-                  {detail.declared.note && (
-                    <div className="billing-kv">
-                      <dt>Nota</dt>
-                      <dd>{detail.declared.note}</dd>
-                    </div>
-                  )}
-                  {detail.previousReportId && (
-                    <div className="billing-kv">
-                      <dt>Reenvío de</dt>
-                      <dd className="tabular-nums">{detail.previousReportId.slice(0, 8)}…</dd>
-                    </div>
-                  )}
-                  <div className="billing-kv">
-                    <dt>Recibido</dt>
-                    <dd>{formatIsoDateTime(detail.createdAt)}</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="billing-compare-box">
-                <h3>
-                  {detail.status === "pending"
-                    ? access.billingReview
-                      ? "Datos verificados por el equipo"
-                      : "Revisión (solo lectura)"
-                    : "Resultado"}
-                </h3>
-                {detail.status === "pending" && !access.billingReview ? (
-                  <p className="billing-basis-note">
-                    Este reporte está pendiente de revisión. Tu permiso actual es de solo lectura;
-                    para aprobar o rechazar solicita permiso de revisión, pagos y tasas.
-                  </p>
-                ) : detail.status === "pending" ? (
-                  <div className="billing-stack">
-                    <div className="billing-form-grid">
-                      <div className="field">
-                        <label htmlFor="rev-date">Fecha verificada</label>
-                        <input
-                          id="rev-date"
-                          type="date"
-                          className="tabular-nums"
-                          value={verifiedPaidOn}
-                          onChange={(e) => setVerifiedPaidOn(e.target.value)}
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor="rev-amount">Monto verificado</label>
-                        <input
-                          id="rev-amount"
-                          type="text"
-                          inputMode="decimal"
-                          className="tabular-nums"
-                          value={verifiedAmount}
-                          onChange={(e) => setVerifiedAmount(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="billing-form-grid">
-                      <div className="field">
-                        <label htmlFor="rev-currency">Moneda</label>
-                        <Select
-                          id="rev-currency"
-                          value={verifiedCurrency}
-                          onChange={(e) => setVerifiedCurrency(e.target.value as BillingCurrency)}
-                        >
-                          <option value="USD">USD</option>
-                          <option value="VES">VES</option>
-                        </Select>
-                      </div>
-                      <div className="field">
-                        <label htmlFor="rev-method">Método</label>
-                        <input
-                          id="rev-method"
-                          type="text"
-                          value={method}
-                          onChange={(e) => setMethod(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="billing-form-grid">
-                      <div className="field">
-                        <label htmlFor="rev-ref">Últimos 4 dígitos</label>
-                        <input
-                          id="rev-ref"
-                          type="text"
-                          inputMode="numeric"
-                          className="tabular-nums"
-                          maxLength={4}
-                          value={referenceLast4}
-                          onChange={(e) =>
-                            setReferenceLast4(e.target.value.replace(/\D/g, "").slice(0, 4))
-                          }
-                        />
-                      </div>
-                      <div className="field">
-                        <label htmlFor="rev-internal">Nota interna (opcional)</label>
-                        <input
-                          id="rev-internal"
-                          type="text"
-                          value={internalNote}
-                          onChange={(e) => setInternalNote(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <dl className="billing-dl">
-                    <div className="billing-kv">
-                      <dt>Decisión</dt>
-                      <dd>
-                        {detail.review
-                          ? detail.review.decision === "approved"
-                            ? "Aprobado"
-                            : "Rechazado"
-                          : "—"}
-                      </dd>
-                    </div>
-                    {detail.review?.verifiedAmount && detail.review.verifiedCurrency && (
-                      <div className="billing-kv">
-                        <dt>Monto verificado</dt>
-                        <dd className="tabular-nums">
-                          {formatMoney(detail.review.verifiedAmount, detail.review.verifiedCurrency)}
-                        </dd>
-                      </div>
-                    )}
-                    {detail.review?.verifiedPaidOn && (
-                      <div className="billing-kv">
-                        <dt>Fecha verificada</dt>
-                        <dd className="tabular-nums">
-                          {formatIsoDate(detail.review.verifiedPaidOn)}
-                        </dd>
-                      </div>
-                    )}
-                    <div className="billing-kv">
-                      <dt>Motivo</dt>
-                      <dd>{detail.review?.reason ?? "—"}</dd>
-                    </div>
-                    <div className="billing-kv">
-                      <dt>Nota interna</dt>
-                      <dd>{detail.review?.internalNote ?? "—"}</dd>
-                    </div>
-                    <div className="billing-kv">
-                      <dt>Fecha</dt>
-                      <dd>{formatIsoDateTime(detail.review?.decidedAt)}</dd>
-                    </div>
-                  </dl>
-                )}
-              </div>
-            </div>
-
-            {detail.status === "pending" &&
-              access.billingReview &&
-              charge?.currency === "USD" &&
-              verifiedCurrency === "VES" && (
-                <div className="billing-notice billing-notice--warn">
-                  <Warning size={18} aria-hidden="true" />
-                  {!validVerifiedPaidOn ? (
-                    <span>
-                      Indica una fecha verificada válida (AAAA-MM-DD) para consultar la tasa de
-                      cambio.
-                    </span>
-                  ) : ratesLoading ? (
-                    <span role="status">
-                      <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando tasa
-                      de cambio aplicable…
-                    </span>
-                  ) : ratesError ? (
-                    <span>
-                      No se pudo consultar la tasa de cambio aplicable: {ratesError}{" "}
+            {detail.evidence ? (
+              <div className="review-modal-split">
+                <div className="review-modal-evidence">
+                  <div className="billing-pagination">
+                    <h3 className="billing-section-title">
+                      Comprobante adjunto (
+                      <span className="tabular-nums">
+                        {Math.max(1, Math.round(detail.evidence.sizeBytes / 1024))} KB ·{" "}
+                        {formatIsoDateTime(detail.evidence.uploadedAt)}
+                      </span>
+                      )
+                    </h3>
+                    {evidenceUrl && (
                       <button
                         type="button"
                         className="btn btn--subtle"
-                        onClick={() => setRatesReloadTick((t) => t + 1)}
+                        onClick={handleDownloadEvidence}
                       >
-                        Reintentar
+                        <DownloadSimple size={16} aria-hidden="true" /> Descargar
                       </button>
-                    </span>
-                  ) : !applicableRate ? (
-                    <span>
-                      No se encontró tasa de cambio para{" "}
-                      <span className="tabular-nums">{verifiedPaidOn}</span>. La tasa BCV se
-                      sincroniza automáticamente; reintenta en unos segundos.
-                    </span>
-                  ) : !convertedPreview ? (
-                    <span>
-                      Tasa {applicableRate.source}{" "}
-                      <span className="tabular-nums">{applicableRate.rateDate}</span> (
-                      <span className="tabular-nums">{applicableRate.rateVesPerUsd}</span> VES/USD)
-                      disponible. Ingresa un monto válido en VES para ver la conversión.
-                    </span>
-                  ) : (
-                    <span>
-                      Conversión exacta con tasa {applicableRate.source}{" "}
-                      <span className="tabular-nums">{applicableRate.rateDate}</span> (
-                      <span className="tabular-nums">{applicableRate.rateVesPerUsd}</span> VES/USD):{" "}
-                      <strong className="tabular-nums">${convertedPreview} USD</strong>.
-                      {roundsToZeroUsd
-                        ? " El monto es demasiado bajo y redondea a $0.00 USD."
-                        : ""}
-                    </span>
-                  )}
+                    )}
+                  </div>
+                  {evidenceUrl &&
+                    (evidenceType.startsWith("image/") ? (
+                      <img
+                        src={evidenceUrl}
+                        alt="Comprobante enviado por el paciente"
+                        className="billing-preview-image"
+                      />
+                    ) : (
+                      <iframe
+                        src={evidenceUrl}
+                        title="Comprobante PDF enviado por el paciente"
+                        className="billing-preview-frame"
+                      />
+                    ))}
                 </div>
-              )}
-
-            {detail.status === "pending" && access.billingReview && isUnsupportedConversion && (
-              <div className="billing-notice billing-notice--error">
-                <WarningCircle size={18} aria-hidden="true" />
-                <span>Los cargos en VES no admiten conversión automática desde USD.</span>
+                {reviewDetailsBlock}
               </div>
-            )}
-
-            {detail.status === "pending" && access.billingReview && rejectMode && (
-              <form
-                className="billing-compare-box"
-                noValidate
-                onSubmit={(e) => void handleReject(e)}
-              >
-                <h3>Confirmar rechazo del reporte</h3>
-                <p className="billing-basis-note">
-                  El motivo será visible para el paciente para que pueda enviar un nuevo comprobante.
-                </p>
-                <div className="field">
-                  <label htmlFor="rev-reject-reason">Motivo de rechazo</label>
-                  <input
-                    id="rev-reject-reason"
-                    type="text"
-                    value={rejectReason}
-                    placeholder="Ej. Comprobante ilegible o monto no recibido"
-                    onChange={(e) => setRejectReason(e.target.value)}
-                  />
-                </div>
-                <div className="billing-actions-row">
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => setRejectMode(false)}
-                  >
-                    Cancelar rechazo
-                  </button>
-                  <button type="submit" className="btn btn--danger" disabled={busy}>
-                    Confirmar rechazo
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {detail.evidence && (
-              <div className="billing-stack">
-                <div className="billing-pagination">
-                  <h3 className="billing-section-title">
-                    Comprobante adjunto (
-                    <span className="tabular-nums">
-                      {Math.max(1, Math.round(detail.evidence.sizeBytes / 1024))} KB ·{" "}
-                      {formatIsoDateTime(detail.evidence.uploadedAt)}
-                    </span>
-                    )
-                  </h3>
-                  {evidenceUrl && (
-                    <button type="button" className="btn btn--subtle" onClick={handleDownloadEvidence}>
-                      <DownloadSimple size={16} aria-hidden="true" /> Descargar comprobante
-                    </button>
-                  )}
-                </div>
-                {evidenceUrl &&
-                  (evidenceType.startsWith("image/") ? (
-                    <img
-                      src={evidenceUrl}
-                      alt="Comprobante enviado por el paciente"
-                      className="billing-preview-image"
-                    />
-                  ) : (
-                    <iframe
-                      src={evidenceUrl}
-                      title="Comprobante PDF enviado por el paciente"
-                      className="billing-preview-frame"
-                    />
-                  ))}
-              </div>
+            ) : (
+              reviewDetailsBlock
             )}
 
             <div className="dialog-actions">
@@ -726,18 +727,22 @@ export default function ReviewDetailModal({ open, reportId, access, onClose, onD
                   </button>
                   <button
                     type="button"
-                    className="btn btn--primary"
-                    disabled={
-                      busy ||
-                      isUnsupportedConversion ||
-                      (charge?.currency === "USD" &&
-                        verifiedCurrency === "VES" &&
-                        (ratesLoading || roundsToZeroUsd))
-                    }
-                    onClick={() => void handleApprove()}
+                    className={nextPendingReportId ? "btn" : "btn btn--primary"}
+                    disabled={approveDisabled}
+                    onClick={() => void handleApprove(false)}
                   >
                     <Check size={16} aria-hidden="true" /> Aprobar y registrar pago
                   </button>
+                  {nextPendingReportId && onApprovedAndNext && (
+                    <button
+                      type="button"
+                      className="btn btn--primary"
+                      disabled={approveDisabled}
+                      onClick={() => void handleApprove(true)}
+                    >
+                      <Check size={16} aria-hidden="true" /> Aprobar y siguiente
+                    </button>
+                  )}
                 </>
               )}
             </div>

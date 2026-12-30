@@ -174,6 +174,17 @@ pub async fn execute(
                 )
                 .await?
             }
+            AccountChange::MemberPermissionsBundle { user_id, patch } => {
+                application::set_member_permissions_bundle(
+                    &remote,
+                    &access,
+                    user_id,
+                    expected_version,
+                    patch,
+                    &UuidV7Generator,
+                )
+                .await?
+            }
             AccountChange::CreateInvitation {
                 invitee_user_id, ..
             } => {
@@ -297,6 +308,12 @@ pub enum AccountQuery {
     MemberBillingPermissions {
         user_id: crate::shared_kernel::id::UserId,
     },
+    MemberPermissions {
+        user_id: crate::shared_kernel::id::UserId,
+    },
+    CreateInvitationCode {
+        invitation_id: crate::shared_kernel::id::InvitationId,
+    },
     ListInvitations {
         page: u64,
         shows: u16,
@@ -314,6 +331,8 @@ pub enum AccountQueryOutput {
     MemberClinicalPermissions(application::MemberClinicalPermissionsView),
     MemberInventoryPermissions(application::MemberInventoryPermissionsView),
     MemberBillingPermissions(application::MemberBillingPermissionsView),
+    MemberPermissions(application::MemberPermissionsBundleView),
+    InvitationCodeIssued(Box<application::InvitationCodeIssuedView>),
     Invitations(application::AccountPage<application::AccountInvitationView>),
     Devices(application::AccountDevicesPage),
     AuditEvents(application::AccountPage<application::AuditEventView>),
@@ -348,6 +367,14 @@ pub async fn query_owner(app: AppHandle, query: AccountQuery) -> Result<AccountQ
             Ok(AccountQueryOutput::MemberBillingPermissions(
                 remote.get_member_billing_permissions(&user_id).await?,
             ))
+        }
+        AccountQuery::MemberPermissions { user_id } => Ok(AccountQueryOutput::MemberPermissions(
+            remote.get_member_permissions(&user_id).await?,
+        )),
+        AccountQuery::CreateInvitationCode { invitation_id } => {
+            Ok(AccountQueryOutput::InvitationCodeIssued(Box::new(
+                remote.create_invitation_code(&invitation_id).await?,
+            )))
         }
         AccountQuery::ListInvitations {
             page,

@@ -422,3 +422,21 @@ export const cancelInventoryRestockOrder = (request: {
   expectedVersion: number;
   reason?: string | null;
 }) => invoke<InventoryMutationResult>("inventory_cancel_restock_order", { request });
+
+export type InventoryBatchMovementEntry = {
+  op: "usage" | "waste" | "restock_in";
+  itemId: string;
+  qty: number;
+  kind?: "waste_expired" | "waste_damaged" | null;
+  batchId?: string | null;
+  batchCode?: string | null;
+  expiresAt?: string | null;
+  unitCost?: string | null;
+  costCurrency?: CostCurrency | null;
+  reason?: string | null;
+};
+
+export const applyInventoryMovementsBatch = (entries: InventoryBatchMovementEntry[]) =>
+  invoke<InventoryMutationResult[]>("inventory_apply_movements_batch", {
+    request: { entries },
+  });

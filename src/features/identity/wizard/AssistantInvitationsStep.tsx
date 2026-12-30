@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   ArrowsClockwise,
   Check,
@@ -6,6 +6,7 @@ import {
   CircleNotch,
   Copy,
   SignOut,
+  Ticket,
   Warning,
 } from "@phosphor-icons/react";
 import { getPreferences, setPreference } from "../../../shared/api/account";
@@ -14,6 +15,7 @@ import {
   activateAccount,
   extractIdentityErrorMessage,
   listOwnInvitations,
+  redeemInvitation,
   syncNow,
   type OwnInvitation,
 } from "../../../shared/api/identity";
@@ -48,14 +50,42 @@ export default function AssistantInvitationsStep({
   onSwitchToOwner,
   onLogout,
 }: AssistantInvitationsStepProps) {
+  const codeId = useId();
   const [invitations, setInvitations] = useState<OwnInvitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [acceptedMap, setAcceptedMap] = useState<Record<string, string>>({});
+  const [redeemCode, setRedeemCode] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
+  const [redeemedAccountId, setRedeemedAccountId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const copyTimerRef = useRef<number | null>(null);
+
+  const activateAndFinish = useCallback(
+    async (accountId: string) => {
+      await activateAccount(accountId);
+      void syncNow().catch(() => null);
+
+      try {
+        const prefs = await getPreferences().catch(() => null);
+        await setPreference({
+          key: "onboardingState",
+          value: {
+            ...(prefs?.onboardingState ?? DEFAULT_ONBOARDING_STATE),
+            welcomeStatus: "completed",
+          },
+        });
+      } catch {
+        // Mejor esfuerzo: no bloquea el ingreso a la consulta recién activada.
+      }
+
+      clearWizardRole();
+      await onAccepted();
+    },
+    [onAccepted],
+  );
 
   const loadInvitations = useCallback(async () => {
     setLoading(true);
@@ -101,8 +131,39 @@ export default function AssistantInvitationsStep({
     }
   }
 
+  async function handleRedeemSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (redeeming || acceptingId) return;
+    const trimmed = redeemCode.trim();
+    if (!redeemedAccountId && !trimmed) {
+      setErrorMessage("Ingresa el código que te compartió el médico titular.");
+      return;
+    }
+    setRedeeming(true);
+    setErrorMessage(null);
+    try {
+      let accountId = redeemedAccountId;
+      if (!accountId) {
+        const result = await redeemInvitation(trimmed);
+        accountId = result.accountId;
+        if (mountedRef.current) setRedeemedAccountId(accountId);
+      }
+      await activateAndFinish(accountId);
+    } catch (error: unknown) {
+      if (!mountedRef.current) return;
+      setErrorMessage(
+        extractIdentityErrorMessage(
+          error,
+          "No se pudo canjear el código de invitación. Verifica que sea correcto y esté vigente.",
+        ),
+      );
+    } finally {
+      if (mountedRef.current) setRedeeming(false);
+    }
+  }
+
   async function handleAccept(invitation: OwnInvitation) {
-    if (acceptingId) return;
+    if (acceptingId || redeeming) return;
     setAcceptingId(invitation.id);
     setErrorMessage(null);
     try {
@@ -114,25 +175,7 @@ export default function AssistantInvitationsStep({
           setAcceptedMap((prev) => ({ ...prev, [invitation.id]: accountId }));
         }
       }
-
-      await activateAccount(accountId);
-      void syncNow().catch(() => null);
-
-      try {
-        const prefs = await getPreferences().catch(() => null);
-        await setPreference({
-          key: "onboardingState",
-          value: {
-            ...(prefs?.onboardingState ?? DEFAULT_ONBOARDING_STATE),
-            welcomeStatus: "completed",
-          },
-        });
-      } catch {
-        // Mejor esfuerzo: no bloquea el ingreso a la consulta recién activada.
-      }
-
-      clearWizardRole();
-      await onAccepted();
+      await activateAndFinish(accountId);
     } catch (error: unknown) {
       if (!mountedRef.current) return;
       setErrorMessage(
@@ -153,25 +196,9 @@ export default function AssistantInvitationsStep({
           Únete a una consulta
         </h1>
         <p className="auth-card__subtitle">
-          Comparte tu identificador de usuario con el médico titular para que te envíe una invitación.
+          Canjea el código que te envió el médico titular o acepta una invitación pendiente dirigida a tu usuario.
         </p>
       </div>
-
-      <section className="auth-uuid-box" aria-label="Tu identificador de usuario">
-        <div className="auth-uuid-box__info">
-          <span className="small muted">Tu ID de usuario</span>
-          <code className="auth-uuid-code tabular">{userId ?? "No disponible"}</code>
-        </div>
-        <button
-          type="button"
-          className="btn"
-          disabled={!userId}
-          onClick={() => void handleCopyUserId()}
-        >
-          {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-          {copied ? "Copiado" : "Copiar ID"}
-        </button>
-      </section>
 
       {errorMessage && (
         <div className="notice notice--danger" role="alert">
@@ -180,12 +207,53 @@ export default function AssistantInvitationsStep({
         </div>
       )}
 
+      <form
+        className="settings-inline-editor settings-form"
+        onSubmit={(event) => void handleRedeemSubmit(event)}
+      >
+        <div className="field">
+          <label htmlFor={codeId}>Código de invitación</label>
+          <input
+            id={codeId}
+            name="redeemCode"
+            type="text"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={128}
+            placeholder="Pega el código compartido por el titular"
+            disabled={redeeming || Boolean(acceptingId) || Boolean(redeemedAccountId)}
+            value={redeemCode}
+            onChange={(event) => setRedeemCode(event.target.value)}
+          />
+        </div>
+        <div className="settings-form-footer">
+          <p className="small muted">El código se valida en línea y activa la consulta en este equipo.</p>
+          <button
+            type="submit"
+            className="btn btn--primary"
+            disabled={redeeming || Boolean(acceptingId)}
+          >
+            {redeeming ? (
+              <CircleNotch size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <Ticket size={16} aria-hidden="true" />
+            )}
+            {redeeming
+              ? "Activando consulta…"
+              : redeemedAccountId
+                ? "Reintentar activación"
+                : "Canjear código"}
+          </button>
+        </div>
+      </form>
+
       <div className="auth-invitation-header">
         <h2 className="section-heading">Invitaciones pendientes</h2>
         <button
           type="button"
           className="btn"
-          disabled={loading || Boolean(acceptingId)}
+          disabled={loading || Boolean(acceptingId) || redeeming}
           onClick={() => void loadInvitations()}
         >
           {loading ? (
@@ -205,7 +273,7 @@ export default function AssistantInvitationsStep({
       ) : invitations.length === 0 ? (
         <div className="notice" role="status">
           <p>
-            Aún no tienes invitaciones pendientes. Cuando el titular te invite con tu ID, pulsa{" "}
+            No tienes invitaciones directas pendientes. Canjea el código de invitación arriba o pulsa{" "}
             <strong>Comprobar invitaciones</strong>.
           </p>
         </div>
@@ -226,7 +294,7 @@ export default function AssistantInvitationsStep({
                 <button
                   type="button"
                   className="btn btn--primary"
-                  disabled={Boolean(acceptingId)}
+                  disabled={Boolean(acceptingId) || redeeming}
                   onClick={() => void handleAccept(invitation)}
                 >
                   {isBusy ? (
@@ -246,11 +314,30 @@ export default function AssistantInvitationsStep({
         </ul>
       )}
 
+      <details className="settings-disclosure">
+        <summary>¿Necesitas compartir tu identificador de usuario?</summary>
+        <section className="auth-uuid-box" aria-label="Tu identificador de usuario">
+          <div className="auth-uuid-box__info">
+            <span className="small muted">Tu ID de usuario</span>
+            <code className="auth-uuid-code tabular">{userId ?? "No disponible"}</code>
+          </div>
+          <button
+            type="button"
+            className="btn"
+            disabled={!userId}
+            onClick={() => void handleCopyUserId()}
+          >
+            {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+            {copied ? "Copiado" : "Copiar ID"}
+          </button>
+        </section>
+      </details>
+
       <div className="auth-wizard__secondary-links">
         <button
           type="button"
           className="btn btn--subtle"
-          disabled={Boolean(acceptingId)}
+          disabled={Boolean(acceptingId) || redeeming}
           onClick={onSwitchToOwner}
         >
           Crear mi propia consulta
@@ -258,7 +345,7 @@ export default function AssistantInvitationsStep({
         <button
           type="button"
           className="btn btn--subtle"
-          disabled={Boolean(acceptingId)}
+          disabled={Boolean(acceptingId) || redeeming}
           onClick={() => void onLogout()}
         >
           <SignOut size={16} aria-hidden="true" />

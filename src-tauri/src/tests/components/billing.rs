@@ -2497,3 +2497,139 @@ fn resumed_snapshot_keeps_after_snapshot_pending_across_offline_catchup() {
     drop(db);
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn t22_validate_create_charge_and_sync_issue_resolution() {
+    use crate::components::billing::{
+        application::{resolve_sync_and_issue_version, validate_create_charge},
+        domain::LocalChargeDraftView,
+    };
+
+    let valid = validate_create_charge(&CreateChargeDraftInput {
+        patient_id: PATIENT.into(),
+        appointment_id: None,
+        encounter_id: None,
+        service_id: Some(SERVICE.into()),
+        description: Some("Consulta general".into()),
+        amount: Some("45.5".into()),
+        currency: Some("usd".into()),
+        adjust_reason: Some("Tarifa especial".into()),
+    })
+    .unwrap();
+    assert_eq!(valid.payload["amount"], "45.50");
+    assert_eq!(valid.payload["currency"], "USD");
+    assert_eq!(valid.payload["adjustReason"], "Tarifa especial");
+
+    assert!(
+        validate_create_charge(&CreateChargeDraftInput {
+            patient_id: PATIENT.into(),
+            appointment_id: None,
+            encounter_id: None,
+            service_id: None,
+            description: Some("Sin monto".into()),
+            amount: None,
+            currency: None,
+            adjust_reason: None,
+        })
+        .is_err()
+    );
+
+    let make_draft = |sync_status: &str, accepted_version: Option<i64>, review_code: Option<&str>| {
+        LocalChargeDraftView {
+            charge_id: CHARGE.into(),
+            operation_id: OP_ID.into(),
+            patient_id: PATIENT.into(),
+            appointment_id: None,
+            encounter_id: None,
+            service_id: None,
+            description: Some("Cargo".into()),
+            amount: Some("10.00".into()),
+            currency: Some("USD".into()),
+            adjust_reason: Some("Motivo".into()),
+            expected_version: 0,
+            next_expected_version: 1,
+            action: "CreatePatientCharge".into(),
+            sync_status: sync_status.into(),
+            accepted_version,
+            review_code: review_code.map(str::to_owned),
+            updated_at: 1,
+        }
+    };
+
+    assert_eq!(
+        resolve_sync_and_issue_version(Some(&make_draft("accepted", Some(3), None)), None).unwrap(),
+        3
+    );
+    assert_eq!(
+        resolve_sync_and_issue_version(
+            Some(&make_draft("conflict", None, Some("VERSION_CONFLICT"))),
+            Some(2),
+        )
+        .unwrap_err()
+        .code,
+        "VERSION_CONFLICT"
+    );
+    assert_eq!(
+        resolve_sync_and_issue_version(Some(&make_draft("pending", None, None)), Some(2))
+            .unwrap_err()
+            .code,
+        "SERVICE_UNAVAILABLE"
+    );
+    assert_eq!(resolve_sync_and_issue_version(None, Some(4)).unwrap(), 4);
+    assert_eq!(
+        resolve_sync_and_issue_version(None, None).unwrap_err().code,
+        "VALIDATION_ERROR"
+    );
+}
+
+#[test]
+fn t22_create_and_issue_charge_sends_online_only_action_with_zero_version() {
+    let body = json!({
+        "correlationId": OP_ID,
+        "results": [{
+            "operationId": OP_ID,
+            "status": "accepted",
+            "entityVersion": 2,
+            "state": null,
+            "error": null,
+            "originalResult": null
+        }]
+    });
+    let server = LoopbackServer::serve(vec![(
+        200,
+        "application/json",
+        serde_json::to_vec(&body).unwrap(),
+    )]);
+    let http = APITransport::new(server.config).unwrap();
+    let token = Secret::new("tok".into()).unwrap();
+    let op_id = OperationId::try_from(OP_ID.to_owned()).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let result = runtime
+        .block_on(
+            OnlineBilling {
+                http: &http,
+                token: &token,
+                scope: &scope(),
+            }
+            .create_and_issue_charge(
+                CHARGE,
+                json!({
+                    "patientId": PATIENT,
+                    "description": "Consulta inmediata",
+                    "amount": "25.00",
+                    "currency": "USD",
+                    "adjustReason": "Cobro en taquilla"
+                }),
+                op_id,
+            ),
+        )
+        .unwrap();
+    assert_eq!(result.status, "accepted");
+    assert_eq!(result.entity_version, Some(2));
+    let requests = server.handle.join().unwrap();
+    assert_eq!(requests.len(), 1);
+    let raw = &requests[0];
+    assert!(raw.contains("\"action\":\"CreateAndIssuePatientCharge\""), "{raw}");
+    assert!(raw.contains("\"expectedVersion\":0"), "{raw}");
+    assert!(raw.contains(&format!("\"entityKey\":\"{CHARGE}\"")), "{raw}");
+}

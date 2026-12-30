@@ -716,6 +716,159 @@ impl APITransport {
         })
     }
 
+    /// Sends a multipart POST expecting an empty 2xx response (e.g. HTTP 201 with no body).
+    pub(crate) async fn post_multipart_empty(
+        &self,
+        path: &str,
+        token: &Secret,
+        form: reqwest::multipart::Form,
+    ) -> APIResult<Option<OperationId>> {
+        let started = std::time::Instant::now();
+        let result = self.post_multipart_empty_inner(path, token, form).await;
+
+        use super::observability::{Event, Kind, Outcome, emit};
+
+        let mut event = Event::new(
+            Kind::Http,
+            if result.is_ok() {
+                Outcome::Success
+            } else {
+                Outcome::Failed
+            },
+            started.elapsed(),
+        );
+        match &result {
+            Ok(corr) => event.correlation_id = corr.clone(),
+            Err(error) => {
+                event.correlation_id = error.correlation_id.clone();
+                event.code = Some(error.code);
+            }
+        }
+        emit(&event);
+        result
+    }
+
+    async fn post_multipart_empty_inner(
+        &self,
+        path: &str,
+        token: &Secret,
+        form: reqwest::multipart::Form,
+    ) -> APIResult<Option<OperationId>> {
+        let invalid = || APIFailure::local(APICode::ValidationError);
+
+        if !path.starts_with("v1/") {
+            return Err(invalid());
+        }
+        let url = self.config.base_url().join(path).map_err(|_| invalid())?;
+        if url.origin() != self.config.base_url().origin()
+            || !url
+                .path()
+                .starts_with(&format!("{}v1/", self.config.base_url().path()))
+        {
+            return Err(invalid());
+        }
+
+        let mut bearer = header::HeaderValue::from_str(&format!("Bearer {}", token.expose()))
+            .map_err(|_| invalid())?;
+        bearer.set_sensitive(true);
+
+        let response = self
+            .client
+            .post(url)
+            .header(header::ACCEPT, "application/json")
+            .header(header::AUTHORIZATION, bearer)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|_| APIFailure::local(APICode::TemporaryFailure))?;
+        let raw = self.read_raw_response(response).await?;
+
+        if !raw.status.is_success() {
+            let error = serde_json::from_slice::<RemoteError>(&raw.bytes).ok();
+            return Err(match error {
+                Some(error) => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: error.code,
+                    correlation_id: Some(error.correlation_id),
+                    retry_after_seconds: raw.retry_after_seconds,
+                },
+                None => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: fallback_code(raw.status),
+                    correlation_id: raw.correlation_id,
+                    retry_after_seconds: raw.retry_after_seconds,
+                },
+            });
+        }
+
+        Ok(raw.correlation_id)
+    }
+
+    /// Sends an authenticated JSON request expecting a 2xx empty body (e.g. HTTP 204 No Content).
+    pub(crate) async fn request_empty(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&Secret>,
+        body: Option<Vec<u8>>,
+    ) -> APIResult<Option<OperationId>> {
+        let started = std::time::Instant::now();
+        let result = self.request_empty_inner(method, path, token, body).await;
+
+        use super::observability::{Event, Kind, Outcome, emit};
+
+        let mut event = Event::new(
+            Kind::Http,
+            if result.is_ok() {
+                Outcome::Success
+            } else {
+                Outcome::Failed
+            },
+            started.elapsed(),
+        );
+        match &result {
+            Ok(corr) => event.correlation_id = corr.clone(),
+            Err(error) => {
+                event.correlation_id = error.correlation_id.clone();
+                event.code = Some(error.code);
+            }
+        }
+        emit(&event);
+        result
+    }
+
+    async fn request_empty_inner(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&Secret>,
+        body: Option<Vec<u8>>,
+    ) -> APIResult<Option<OperationId>> {
+        let raw = self
+            .send_raw(method, path, token, body, &[], "application/json")
+            .await?;
+
+        if !raw.status.is_success() {
+            let error = serde_json::from_slice::<RemoteError>(&raw.bytes).ok();
+            return Err(match error {
+                Some(error) => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: error.code,
+                    correlation_id: Some(error.correlation_id),
+                    retry_after_seconds: raw.retry_after_seconds,
+                },
+                None => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: fallback_code(raw.status),
+                    correlation_id: raw.correlation_id,
+                    retry_after_seconds: raw.retry_after_seconds,
+                },
+            });
+        }
+
+        Ok(raw.correlation_id)
+    }
+
     async fn read_raw_response(&self, mut response: reqwest::Response) -> APIResult<RawResponse> {
         let status = response.status();
         let correlation_id = response

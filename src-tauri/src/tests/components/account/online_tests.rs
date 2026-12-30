@@ -799,3 +799,245 @@ fn invitation_models_accept_nullable_invitee_for_redeem_codes() {
         _ => panic!("expected RemoteState::Invitation"),
     }
 }
+
+#[test]
+fn member_permissions_bundle_and_invitation_code_roundtrip_over_http() {
+    tauri::async_runtime::block_on(async {
+        let mut access = access();
+        access.allowed_actions.push("SetMemberPermissions".into());
+        let server = TestApi::new(4, |request| {
+            if request.starts_with(&format!("GET /v1/accounts/{ACCOUNT}/members/{USER}/permissions "))
+            {
+                (
+                    200,
+                    json!({
+                        "userId": USER,
+                        "membershipVersion": 4,
+                        "clinicalPermissions": access_response()["clinicalPermissions"],
+                        "clinicalDocumentPermissions": {
+                            "clinicalDocumentsRead": "granted",
+                            "clinicalDocumentsDraft": "none"
+                        },
+                        "inventoryPermissions": {
+                            "inventoryRead": "granted",
+                            "inventoryUse": "granted",
+                            "inventoryManage": "none"
+                        },
+                        "billingPermissions": {
+                            "billingRead": "none",
+                            "billingCharges": "none",
+                            "billingReview": "none"
+                        }
+                    }),
+                )
+            } else if request.starts_with(&format!("GET /v1/accounts/{ACCOUNT}/access ")) {
+                let mut acc = access_response();
+                acc["allowedActions"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("SetMemberPermissions"));
+                (200, acc)
+            } else if request.starts_with(&format!("POST /v1/accounts/{ACCOUNT}/invitations/code "))
+            {
+                (
+                    200,
+                    json!({
+                        "invitation": {
+                            "id": "019a1234-0000-7000-8000-000000000091",
+                            "accountId": ACCOUNT,
+                            "inviteeUserId": null,
+                            "hasRedeemCode": true,
+                            "createdByUserId": USER,
+                            "status": "pending",
+                            "createdAt": "2026-12-30T12:00:00Z",
+                            "updatedAt": "2026-12-30T12:00:00Z",
+                            "expiresAt": "2027-01-06T12:00:00Z",
+                            "acceptedAt": null,
+                            "version": 1
+                        },
+                        "redeemCode": "NG-ABCD-1234",
+                        "duplicate": false
+                    }),
+                )
+            } else {
+                (200, reply(request, "accepted", None))
+            }
+        });
+
+        let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+        let token = Secret::new("synthetic-secret".into()).unwrap();
+        let remote = OnlineAccount {
+            http: &http,
+            token: &token,
+            scope: &access.context,
+        };
+        let target_user = USER.to_owned().try_into().unwrap();
+        let bundle = remote.get_member_permissions(&target_user).await.unwrap();
+        assert_eq!(bundle.membership_version, 4);
+        assert_eq!(
+            serde_json::to_value(bundle.inventory_permissions).unwrap()["inventoryUse"],
+            json!("granted")
+        );
+
+        let patch = application::MemberPermissionsBundlePatch {
+            clinical_permissions: Some(bundle.clinical_permissions),
+            clinical_document_permissions: Some(bundle.clinical_document_permissions),
+            inventory_permissions: Some(bundle.inventory_permissions),
+            billing_permissions: Some(bundle.billing_permissions),
+        };
+        let saved = application::set_member_permissions_bundle(
+            &remote,
+            &access,
+            target_user,
+            4,
+            patch,
+            &UuidV7Generator,
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.status, MutationStatus::Accepted);
+
+        let inv_id = "019a1234-0000-7000-8000-000000000091"
+            .to_owned()
+            .try_into()
+            .unwrap();
+        let code_res = remote.create_invitation_code(&inv_id).await.unwrap();
+        assert_eq!(code_res.redeem_code.as_deref(), Some("NG-ABCD-1234"));
+        assert!(!code_res.duplicate);
+        assert!(code_res.invitation.has_redeem_code);
+
+        let requests = server.finish();
+        assert_eq!(operation(&requests[2])["action"], json!("SetMemberPermissions"));
+        assert_eq!(operation(&requests[2])["expectedVersion"], json!(4));
+        assert!(requests[3].contains("019a1234-0000-7000-8000-000000000091"));
+    });
+}
+
+#[test]
+fn identity_redeem_invitation_validates_code_and_posts_expected_wire() {
+    use crate::components::identity::api::IdentityAPI;
+    use crate::components::identity::desktop::redeem_invitation_flow;
+    use crate::components::devices::activation::DeviceCredential;
+
+    tauri::async_runtime::block_on(async {
+        let server = TestApi::new(1, |request| {
+            assert!(request.starts_with("POST /v1/me/invitations/redeem "));
+            let body: Value =
+                serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+            assert_eq!(body["code"], json!("NG-ABCD-1234"));
+            assert!(body["operationId"].is_string());
+            (
+                200,
+                json!({
+                    "operationId": body["operationId"],
+                    "status": "accepted",
+                    "invitationId": "019a1234-0000-7000-8000-000000000091",
+                    "accountId": ACCOUNT,
+                    "membershipVersion": 1
+                }),
+            )
+        });
+        let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+        let token = Secret::new("synthetic-secret".into()).unwrap();
+        let cred = DeviceCredential::from_cached(
+            DEVICE.to_owned().try_into().unwrap(),
+            USER.to_owned().try_into().unwrap(),
+            Secret::new("synthetic-secret".into()).unwrap(),
+        );
+
+        assert!(
+            redeem_invitation_flow(&http, &cred, "   ".into(), &UuidV7Generator)
+                .await
+                .is_err()
+        );
+        assert!(
+            IdentityAPI(&http)
+                .redeem_invitation(
+                    &token,
+                    "bad\ncode",
+                    &"019a1234-0000-7000-8000-000000000077"
+                        .to_owned()
+                        .try_into()
+                        .unwrap(),
+                )
+                .await
+                .is_err()
+        );
+
+        let accepted = redeem_invitation_flow(
+            &http,
+            &cred,
+            " NG-ABCD-1234 ".into(),
+            &UuidV7Generator,
+        )
+        .await
+        .unwrap();
+        assert_eq!(accepted.account_id.as_str(), ACCOUNT);
+        assert_eq!(accepted.membership_version, 1);
+        server.finish();
+    });
+}
+
+#[test]
+fn t24_identity_own_devices_roundtrip_list_revoke_204_and_rotate_201() {
+    let device_id: crate::shared_kernel::id::DeviceId =
+        serde_json::from_value(json!(DEVICE)).unwrap();
+    let other_device_id: crate::shared_kernel::id::DeviceId =
+        serde_json::from_value(json!("019a1234-0000-7000-8000-000000000099")).unwrap();
+    let list_body = json!({
+        "items": [{
+            "id": DEVICE,
+            "userId": USER,
+            "displayName": "Consultorio PC",
+            "status": "active",
+            "clientVersion": "0.1.0",
+            "localSchemaVersion": 41,
+            "lastSeenAt": "2026-12-30T10:00:00Z",
+            "createdAt": "2026-12-01T10:00:00Z",
+            "updatedAt": "2026-12-30T10:00:00Z",
+            "version": 2
+        }],
+        "total": 1
+    });
+    let rotate_body = json!({
+        "accessToken": "new-secret-token-never-returned-to-js",
+        "tokenId": "019a1234-0000-7000-8000-000000000088",
+        "deviceId": DEVICE,
+        "userId": USER,
+        "issuedAt": "2026-12-30T12:00:00Z",
+        "tokenType": "Bearer"
+    });
+    let server = TestApi::new(3, move |req| {
+        if req.contains("GET /v1/me/devices") {
+            (200, list_body.clone())
+        } else if req.contains(&format!("POST /v1/me/devices/{}/revoke", other_device_id.as_str())) {
+            (204, json!(null))
+        } else if req.contains(&format!("POST /v1/me/devices/{DEVICE}/rotate-token")) {
+            (201, rotate_body.clone())
+        } else {
+            (404, json!({"code":"NOT_FOUND","correlationId":"019a1234-0000-7000-8000-000000000070"}))
+        }
+    });
+    let http = APITransport::new(APIConfig::parse(&server.url).unwrap()).unwrap();
+    let token = Secret::new("tok".into()).unwrap();
+    let api = crate::components::identity::api::IdentityAPI(&http);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let page = api.list_own_devices(&token, 1, 50).await.unwrap().value;
+        assert_eq!(page.total, 1);
+        assert_eq!(page.items[0].display_name, "Consultorio PC");
+
+        let other_id: crate::shared_kernel::id::DeviceId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000099")).unwrap();
+        api.revoke_own_device(&token, &other_id).await.unwrap();
+
+        let issued = api
+            .rotate_own_device_token(&token, &device_id)
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(issued.device_id, device_id);
+        assert_eq!(issued.access_token.expose(), "new-secret-token-never-returned-to-js");
+        server.finish();
+    });
+}

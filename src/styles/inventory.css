@@ -101,6 +101,7 @@
 .inv-qty-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -108,6 +109,27 @@
   font-variant-numeric: tabular-nums;
   min-inline-size: 48px;
   justify-content: center;
+}
+
+.inv-quick-qty-input {
+  inline-size: 56px;
+  min-block-size: 32px;
+  padding: 4px 6px;
+  text-align: center;
+}
+
+.inv-cycle-diff-stack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .inv-quick-qty-input {
+    min-block-size: 44px;
+    inline-size: 64px;
+  }
 }
 
 .inv-two-col {

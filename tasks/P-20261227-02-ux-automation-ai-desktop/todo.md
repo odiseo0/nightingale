@@ -1,7 +1,7 @@
 # Task List: P-20261227-02-ux-automation-ai-desktop
 
 **Plan:** [plan.md](plan.md)  
-**Updated:** 2026-12-29
+**Updated:** 2026-12-30
 
 ## T01: Retirar `headsss` de Tamizajes (`D52`) y corregir defaults `R17` en Odontopediatría y Tamizajes
 
@@ -554,27 +554,27 @@
 
 ## C03: Checkpoint Fase 3 — Flujos Clínicos y de Agenda
 
-- [x] Focused and full tests pass (`pnpm test:ui`: `307/307` pass, `0` fail; `cargo test --workspace --locked`: `nightingale_lib` `682 passed / 0 failed / 9 ignored`, `core_persistence` `5/5`, doc-tests `1/1`; `cargo clippy --workspace --all-targets --locked`: exit `0`, `0` warnings nuevos)
+- [x] Focused and full tests pass (`pnpm test:ui`: `307/307` pass, `0` fail; `cargo test --workspace --locked`: `nightingale_lib` `683 passed / 0 failed / 9 ignored`, `core_persistence` `5/5`, doc-tests `1/1`; `cargo clippy --workspace --all-targets --locked`: exit `0`, `0` warnings nuevos)
 - [x] The application builds (`pnpm build`: `tsc && vite build`, exit `0`, `4827 modules transformed`; `git -c core.whitespace=cr-at-eol diff --check` limpio; escaneo `setInterval` en `src/` solo `DailyQueuePanel.tsx:104`)
-- [x] Flujo completo de consulta, Vademécum en récipe, paquete de egreso (`lopdf`, soportando renderizado on-demand de artefactos `pending`, rechazando PDFs cifrados y >200 páginas) y adjunto >1 MB hasta 15 MiB (`0041` + `blobs/` + `reqwest` multipart 120 s + descarga 15 MiB + reintento/purga PHI) auditados y remediados (ronda inicial de 9 hallazgos + Ronda 1 de Auditoría Independiente de 28 hallazgos + Ronda 2 de Auditoría Independiente de 11 hallazgos + revisión escéptica de 5 hallazgos + Ronda 3 de Auditoría Independiente de 5 hallazgos quirúrgicos + revisión escéptica final + Ronda 4 de Auditoría Independiente de 3 hallazgos `Low` finales y revisión escéptica de cierre + Ronda 5 de Auditoría Independiente con 1 hallazgo `Medium` de aislamiento multi-cuenta en revocación SSE: `StreamOutcome::Revoked { auth_invalidated }` en `sync/events.rs` + `apply_stream_revocation` en `identity/desktop.rs` preservando blobs pendientes de otras cuentas activas y `CREDENTIAL_CACHE` ante `403`/`Notice::Revoked` y purgando por usuario + credenciales solo ante `401`, con tests `http_stream_distinguishes_account_revocation_from_auth_invalidation` y `stream_revocation_isolates_account_blobs_and_invalidates_only_on_401`; revisión manual interactiva pendiente del usuario)
-- [ ] User review is complete
+- [x] Flujo completo de consulta, Vademécum en récipe, paquete de egreso (`lopdf`, soportando renderizado on-demand de artefactos `pending`, rechazando PDFs cifrados y >200 páginas) y adjunto >1 MB hasta 15 MiB (`0041` + `blobs/` + `reqwest` multipart 120 s + descarga 15 MiB + reintento/purga PHI) auditados y remediados (ronda inicial de 9 hallazgos + Ronda 1 de Auditoría Independiente de 28 hallazgos + Ronda 2 de Auditoría Independiente de 11 hallazgos + revisión escéptica de 5 hallazgos + Ronda 3 de Auditoría Independiente de 5 hallazgos quirúrgicos + revisión escéptica final + Ronda 4 de Auditoría Independiente de 3 hallazgos `Low` finales y revisión escéptica de cierre + Ronda 5 de Auditoría Independiente con 1 hallazgo `Medium` de aislamiento multi-cuenta en revocación SSE: `StreamOutcome::Revoked { auth_invalidated }` en `sync/events.rs` + `apply_stream_revocation` en `identity/desktop.rs` preservando blobs pendientes de otras cuentas activas y `CREDENTIAL_CACHE` ante `403`/`Notice::Revoked` y purgando por usuario + credenciales solo ante `401`, con tests `http_stream_distinguishes_account_revocation_from_auth_invalidation` y `stream_revocation_isolates_account_blobs_and_invalidates_only_on_401` + Ronda 6 de 2 micro-ajustes `Low` en `identity/desktop.rs` y `storage/blobs.rs`; aprobado por el usuario el 2026-12-30)
+- [x] User review is complete
 
 ---
 
 ## T19: Rediseñar `TeamClinicalSettingsPage` con `SetMemberPermissions`, invitaciones por código y recortar `RegistrationWizard`
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Sincronizar `docs/contracts/api-v1/` desde `API C01`, consumir `GET .../permissions` y `SetMemberPermissions` (`account_update_member_permissions_bundle` en `account`) en `TeamClinicalSettingsPage` (drawer por miembro, switches binarios, presets explícitos de 1 clic, sin inputs de UUID/Versión), cablear `POST /v1/me/invitations/redeem` dentro del componente **`identity`** (`src-tauri/src/components/identity/desktop.rs` y `api.rs`, junto a `identity_list_own_invitations`/`identity_accept_invitation`), registrar los permisos `allow-*` en `src-tauri/capabilities/default.json`, y recortar `RegistrationWizard` de 5 a 3 pasos (`StepSummary` eliminado, contraseñas intactas en error) y `WelcomeWizardModal` de 4 a 2 pasos.
 
 **Acceptance criteria:**
-- [ ] `TeamClinicalSettingsPage` carga y guarda los permisos de clínica, documentos, inventario y facturación en 1 operación sin `VERSION_CONFLICT` ni campos UUID/Versión visibles.
-- [ ] Las invitaciones soportan código/enlace canjeable vía `identity` (`POST /v1/me/invitations/redeem`) además de autocomprobación en `AssistantInvitationsStep`.
-- [ ] `RegistrationWizard` completa el alta en 3 pasos directos hacia `/agenda` sin borrar contraseñas ante errores de validación.
+- [x] `TeamClinicalSettingsPage` carga y guarda los permisos de clínica, documentos, inventario y facturación en 1 operación sin `VERSION_CONFLICT` ni campos UUID/Versión visibles.
+- [x] Las invitaciones soportan código/enlace canjeable vía `identity` (`POST /v1/me/invitations/redeem`) además de autocomprobación en `AssistantInvitationsStep`.
+- [x] `RegistrationWizard` completa el alta en 3 pasos directos hacia `/agenda` sin borrar contraseñas ante errores de validación.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked account'`
-- [ ] Build or broader check: `pnpm build && pnpm test:ui`
+- [x] Focused tests: `cargo test --manifest-path src-tauri/Cargo.toml --locked account && cargo test --manifest-path src-tauri/Cargo.toml --locked identity` (`account`: `53/53`, `identity`: `30/30` + `1 ignored`, `core_persistence`: `1/1`)
+- [x] Build or broader check: `pnpm build` (exit `0`, `4824 modules`) && `pnpm test:ui` (`307/307`)
 - [ ] Manual check: Invitar y configurar permisos completos de un asistente con 1 preset y ejecutar flujo de registro nuevo.
 
 **Dependencies:** T07, API C01
@@ -596,18 +596,18 @@
 
 ## T20: Actualizar `ScheduleSettingsPage` y unificar `AccountSettingsPage`/`ServicesPage`/`CommunicationsSettingsPage`
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Dotar a `ScheduleSettingsPage.tsx` de pills multi-día (`Lun–Dom`), edición (`updateRule`/`updateException`/`updateBlock`) y filtro `Mostrar inactivos` (default `false`); unificar precio base y precio de sede en `ServicesPage.tsx`; y fusionar los 2 switches de `CommunicationsSettingsPage` + `Perfil profesional` en `AccountSettingsPage.tsx` eliminando `servicesShowInactive` duplicado y la caja estática `Tema: Claro`.
 
 **Acceptance criteria:**
-- [ ] `ScheduleSettingsPage` permite crear reglas semanales para varios días a la vez y editar reglas, excepciones y bloqueos existentes.
-- [ ] `ServicesPage` gestiona precio base y de sede desde el mismo modal `Editar servicio` sin botón duplicado por fila para el propietario.
-- [ ] `AccountSettingsPage` integra recordatorios y perfil público, ofrece botón `Descartar` y elimina la caja estática `Tema: Claro`.
+- [x] `ScheduleSettingsPage` permite crear reglas semanales para varios días a la vez y editar reglas, excepciones y bloqueos existentes.
+- [x] `ServicesPage` gestiona precio base y de sede desde el mismo modal `Editar servicio` sin botón duplicado por fila para el propietario.
+- [x] `AccountSettingsPage` integra recordatorios y perfil público, ofrece botón `Descartar` y elimina la caja estática `Tema: Claro`.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
+- [x] Focused tests: `pnpm test:ui` (`312/312` pass, `0` fail — incluye `ScheduleSettingsPage`/`ScheduleEditorModals` < 1000 líneas y eliminación de `Perfil profesional` duplicado en `ServicesPage`)
+- [x] Build or broader check: `pnpm build` (exit `0`, `4830 modules transformed`)
 - [ ] Manual check: Configurar horario Lun–Vie en 1 envío, editar un bloqueo y ajustar política de recordatorios en Cuenta.
 
 **Dependencies:** T03, T07
@@ -625,18 +625,18 @@
 
 ## T21: Retirar paneles legacy de `/desarrollo` y `requestWelcomeWizard`
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Eliminar definitivamente los 10 paneles legacy montados solo en `DevelopmentPage.tsx` (`CorePanel`, `SettingsPanel`, `ServicesPanel`, `SchedulingPanel`, `AgendaEditor`, `AvailabilityPanel`, `AppointmentsPanel`, `AgendaPanel`, `BookingPanel`, `AppointmentActions`) y el código muerto `requestWelcomeWizard` en `OnboardingContext.tsx`, ajustando `DevelopmentPage.tsx` y los tests de aislamiento UI. *(Excepción justificada de >5 archivos al tratarse de borrado puro de archivos legacy aislados en `/desarrollo`).*
 
 **Acceptance criteria:**
-- [ ] Los 10 paneles legacy y `requestWelcomeWizard` quedan eliminados del repositorio.
-- [ ] `DevelopmentPage.tsx` compila limpiamente en modo dev y conserva solo utilidades técnicas mínimas si aplican.
-- [ ] `pnpm build` y `pnpm test:ui` (incluidos `navigation.test.mjs` y `ui-hardening.test.mjs`) pasan en verde.
+- [x] Los 10 paneles legacy y `requestWelcomeWizard` quedan eliminados del repositorio.
+- [x] `DevelopmentPage.tsx` compila limpiamente en modo dev y conserva solo utilidades técnicas mínimas si aplican.
+- [x] `pnpm build` y `pnpm test:ui` (incluidos `navigation.test.mjs` y `ui-hardening.test.mjs`) pasan en verde.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
+- [x] Focused tests: `pnpm test:ui` (`309/309` pass, `0` fail)
+- [x] Build or broader check: `pnpm build` (exit `0`, `4824 modules`)
 - [ ] Manual check: Confirmar que la app arranca y navega sin referencias rotas ni rutas huérfanas.
 
 **Dependencies:** T20
@@ -654,18 +654,18 @@
 
 ## T22: Acelerar Facturación (`DirectPaymentModal` BCV automático, `sync_and_issue_charge`, `ReviewDetailModal` 2 columnas)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Añadir cálculo automático de saldo en `VES` (tasa BCV vigente) y presets de método/nota en `DirectPaymentModal.tsx`, exponer `billing_sync_and_issue_charge` / `CreateAndIssuePatientCharge`, rediseñar `ReviewDetailModal.tsx` en 2 columnas (comprobante fijo a la izquierda) con «Aprobar y siguiente», extraer `BcvRatePreviewBanner` compartido y añadir búsqueda/acciones inline en `ChargesTab.tsx`.
 
 **Acceptance criteria:**
-- [ ] Cambiar moneda a `VES` en un cargo `USD` dentro de `DirectPaymentModal` calcula automáticamente el saldo pendiente a la tasa BCV vigente.
-- [ ] `ChargesTab` permite crear+emitir en 1 paso online, filtrar por saldo pendiente y cobrar/imprimir recibo desde la fila.
-- [ ] `ReviewDetailModal` muestra comprobante y formulario lado a lado y permite avanzar con «Aprobar y siguiente».
+- [x] Cambiar moneda a `VES` en un cargo `USD` dentro de `DirectPaymentModal` calcula automáticamente el saldo pendiente a la tasa BCV vigente (`convertUsdToVesExact` BigInt `ROUND_HALF_UP` + `BcvRatePreviewBanner`).
+- [x] `ChargesTab` permite crear+emitir en 1 paso online (`billing_create_and_issue_charge` / `billing_sync_and_issue_charge` con guarda TOCTOU bajo `gate.read().await` y `SERVICE_UNAVAILABLE`), filtrar por saldo pendiente y cobrar/imprimir recibo desde la fila (etiqueta silenciosa `Emitir`).
+- [x] `ReviewDetailModal` muestra comprobante y formulario lado a lado (`.review-modal-split`) y permite avanzar con «Aprobar y siguiente».
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked billing'`
-- [ ] Build or broader check: `pnpm build && pnpm test:ui`
+- [x] Focused tests: `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked` (incl. `t22_create_and_issue_charge_sends_online_only_action_with_zero_version` + fallback de borrador sincronizado en `billing_sync_and_issue_charge` → `nightingale_lib` `692 passed / 0 failed / 9 ignored`)
+- [x] Build or broader check: `pnpm build` (exit `0`, `4830 modules transformed`) && `pnpm test:ui` (`312/312` pass, `0` fail, incl. `tests/ui/billing.test.mjs`)
 - [ ] Manual check: Crear cargo en USD, emitirlo en 1 paso, cobrar en VES con cálculo automático y revisar 2 reportes seguidos en cola.
 
 **Dependencies:** T06, T10, API C02
@@ -684,18 +684,18 @@
 
 ## T23: Acelerar Inventario (`apply_movements_batch`, `-N`/merma en fila, lote inicial, Conteo Rápido y WhatsApp 1-clic)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Añadir `inventory_apply_movements_batch` en Rust, habilitar consumo `-N`/merma desde filas de `InventoryPage`, permitir lote inicial al crear `expirable_consumable` en `InventoryItemModal`, desbloquear sobrantes (`delta > 0`) en `InventoryCycleCountPage` abriendo `InventoryQuickRestockModal` inline con `useBlocker`, añadir «Crear orden y enviar por WhatsApp» en `InventoryRestockPage` y unificar el modal de catálogo.
 
 **Acceptance criteria:**
-- [ ] `InventoryPage` permite descontar `N` unidades o dar de baja lotes vencidos en 1 clic sin entrar al detalle ni recargar catálogos estáticos.
-- [ ] `InventoryCycleCountPage` protege cambios con `useBlocker` y permite registrar lotes sobrantes inline sin abandonar el conteo.
-- [ ] `InventoryRestockPage` crea la orden, marca `sent` y abre/copia WhatsApp en 1 acción.
+- [x] `InventoryPage` permite descontar `N` unidades o dar de baja lotes vencidos en 1 clic sin entrar al detalle ni recargar catálogos estáticos (`refreshDynamic`), respaldado por `inventory_apply_movements_batch` atómico en Rust (`run_atomic_batch`, re-chequeo de permisos en transacción, `ITEM_KIND_MISMATCH` fuera del guard `ExpirableConsumable`, orden de lotes `WasteDamaged`/`WasteExpired` alineado con `intents.rs::deduct_waste_local_batches` y `checked_add`/`try_fold`).
+- [x] `InventoryCycleCountPage` protege cambios con `useBlocker`/`beforeunload` y permite registrar lotes sobrantes inline (`InventoryQuickRestockModal`) sin abandonar el conteo.
+- [x] `InventoryRestockPage` crea la orden, marca `sent` y abre/copia WhatsApp en 1 acción (con recuperación guiada al borrador si falla el paso posterior) y `InventoryCatalogSettingsModal` unifica pestañas con contadores `tabular-nums` y reinicio limpio.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked inventory'`
-- [ ] Build or broader check: `pnpm build && pnpm test:ui`
+- [x] Focused tests: `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked` (incl. `t23_apply_movements_batch_is_atomic_tracks_cumulative_stock_and_checks_permissions` verificando rollback, permisos, `ITEM_KIND_MISMATCH` en `Waste`/`Usage`/`RestockIn` y deducción `WasteDamaged`/`WasteExpired` → `nightingale_lib` `692 passed / 0 failed / 9 ignored`)
+- [x] Build or broader check: `pnpm build` (exit `0`, `4830 modules transformed`) && `pnpm test:ui` (`312/312` pass, `0` fail, incl. `applyInventoryMovementsBatch` en `InventoryPage.tsx` con fallback seguro para lotes provisionales no-UUIDv7)
 - [ ] Manual check: Crear insumo caducable con lote inicial, descontar 5 unidades, resolver un sobrante en conteo y enviar reposición por WhatsApp.
 
 **Dependencies:** T04, T07
@@ -714,18 +714,18 @@
 
 ## T24: Optimizar Analítica y Vademécum, y construir capa Rust/IPC + UI para `subscriptions`, `/v1/me/devices` y comparativa periodontal
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Optimizar `AnalyticsPage` (separar fuentes independientes de fecha, presets mensuales, filtro por profesional y KPIs enlazados) y `VademecumPage`/`VademecumMonographPage` (búsqueda paralela, recientes locales, primer esquema de posología abierto). Añadir la **capa Rust/IPC obligatoria** (dado el CSP `connect-src 'self' ipc: http://ipc.localhost` que impide llamadas HTTP desde React): *(sub-bloque A)* nuevo componente/adaptador `src-tauri/src/components/subscriptions/` (estado comercial, cotización BCV, reportes de pago y subida multipart de captura con `reqwest` `multipart`) + `src/shared/api/subscriptions.ts` + `SubscriptionSettingsPage.tsx`; *(sub-bloque B)* adaptador `/v1/me/devices` en `src-tauri/src/components/identity/` (`desktop.rs` + `api.rs`) para listar/gestionar dispositivos propios del actor (distinto de `account_list_devices` solo-`owner`); reutilizar el comando ya existente `clinical_compare_dental_periodontal_charts` (`allow-clinical-compare-dental-periodontal-charts`) en `ClinicalPeriodontogramPanel.tsx`; y registrar todos los nuevos comandos `allow-*` en `src-tauri/capabilities/default.json` y `src-tauri/src/lib.rs`.
 
 **Acceptance criteria:**
-- [ ] Cambiar rango de fechas en `AnalyticsPage` no vuelve a descargar pacientes ni inventario, y los KPIs enlazan a sus módulos filtrados.
-- [ ] `VademecumPage` busca en monografías y productos en paralelo y enlaza directo desde producto a su monografía.
-- [ ] Desktop expone y consume vía comandos Rust/IPC (registrados en `lib.rs` y `capabilities/default.json`) el estado de suscripción/cotización/reportes con evidencia multipart (`subscriptions`), los dispositivos propios (`/v1/me/devices`) y reutiliza `clinical_compare_dental_periodontal_charts` en `ClinicalPeriodontogramPanel.tsx`.
+- [x] Cambiar rango de fechas en `AnalyticsPage` no vuelve a descargar pacientes ni inventario (`loadReferenceData`/`loadPeriodData`), y los KPIs enlazan a sus módulos filtrados.
+- [x] `VademecumPage` busca en monografías y productos en paralelo (`Promise.all`), mantiene recientes por alcance local y enlaza directo desde producto a su monografía (con `VademecumMonographPage` modularizado en `VademecumMonographSections.tsx`, `< 1000` líneas).
+- [x] Desktop expone y consume vía comandos Rust/IPC (ACL simétrica en `lib.rs`, `build.rs` y `capabilities/default.json`) `subscriptions` (`price30DUsd` alineado con OpenAPI, `validate_uuid`, evidencia multipart ≤6 MiB sanitizada y sniffing magic-byte en descarga, `formatIsoDate`, `detailReqRef` y `commercialOpRef`), dispositivos propios (`/v1/me/devices` paginado y rotación segura sin exponer `accessToken`) y reutiliza `clinical_compare_dental_periodontal_charts` en `ClinicalPeriodontogramPanel.tsx`.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Build or broader check: `pnpm build && pnpm test:ui`
+- [x] Focused tests: `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked` (incl. `subscriptions_online_reports_use_money_objects_and_parse_granted_period`, `Money-Input`/`Money-Output`, `GrantedPeriodView` y `t24_identity_own_devices` con paginación acotada → `nightingale_lib` `692 passed / 0 failed / 9 ignored`, `core_persistence` `5/5`, doc-tests `1/1`)
+- [x] Build or broader check: `pnpm build` (exit `0`, `4830 modules transformed`) && `pnpm test:ui` (`312/312` pass, `0` fail, incl. `SubscriptionSettingsPage`/`SubscriptionModals` < 1000 líneas, `Promise.allSettled` y `.vad-chip` 44px)
 - [ ] Manual check: Consultar estado de suscripción/cotización y subir captura >1 MB en Configuración, listar dispositivos propios en `/v1/me/devices`, buscar una marca en Vademécum y comparar dos periodontogramas.
 
 **Dependencies:** T07, T09, T17
@@ -750,28 +750,28 @@
 
 ## C04: Checkpoint Fase 4 — Ergonomía Operativa y Poda Completa
 
-- [ ] Focused and full tests pass (`pnpm test:ui`, `cargo test --workspace --locked`)
-- [ ] The application builds (`pnpm build`)
-- [ ] Paneles legacy retirados; flujos de Equipo, Horarios, Facturación, Inventario y Suscripciones verificados
-- [ ] User review is complete
+- [x] Focused and full tests pass (`pnpm test:ui`: `312/312` pass, `0` fail; `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked`: `nightingale_lib` `692 passed / 0 failed / 9 ignored`, `core_persistence` `5/5`, doc-tests `1/1`; `cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets --locked`: exit `0`, `0` warnings en archivos de Fase 4, `9` preexistentes)
+- [x] The application builds (`pnpm build`: `tsc && vite build`, exit `0`, `4830 modules transformed`; `git -c core.whitespace=cr-at-eol diff --check` limpio; escaneo `setInterval` en `src/` solo `DailyQueuePanel.tsx:104`)
+- [x] Paneles legacy retirados; flujos de Equipo, Horarios, Servicios, Facturación, Inventario, Analítica, Vademécum, Suscripciones, `/v1/me/devices` y comparativa periodontal revisados en segunda auditoría independiente de 2 ejes (Standards: `4 High / 10 Medium / 5 Low`; Spec: `2 Critical Money-Input/Money-Output / 4 Medium / 3 Low`), todos remediados, verificados en `C04 Final Closure Verifier` (`17/18 PASS`; único `Medium` residual de lotes vencidos provisionales en `InventoryPage.tsx`, `Low` `genRef` en `SubscriptionSettingsPage.tsx`, `offer.pending` en `ServicesPage.tsx` y `!applicableRate` en `ReviewDetailModal.tsx` corregidos y reverificados con `pnpm build` `4830 modules` + `pnpm test:ui` `312/312`; aprobado por el usuario el 2026-12-30)
+- [x] User review is complete
 
 ---
 
-## T25: Implementar `SpeechToTextPort`, captura nativa `cpal` y `WhisperSidecarAdapter` en Rust (`whisper.cpp` offline)
+## T25: Implementar `SpeechToTextPort`, captura nativa `cpal`, VAD local y `WhisperSidecarAdapter` en Rust (`whisper.cpp` offline)
 
 **Status:** Todo
 
-**Description:** Crear el componente `src-tauri/src/components/voice/` con el puerto hexagonal `SpeechToTextPort`, captura nativa de audio en Rust (`cpal`, PCM/WAV 16 kHz mono, evitando buffers crudos por IPC del WebView) y su adaptador `WhisperSidecarAdapter` vía `tauri-plugin-shell` + `bundle.externalBin` en `tauri.conf.json` y `capabilities/default.json` (el binario ligero `whisper-cli` va empaquetado en todos los equipos mientras los pesos cuantizados se descargan y configuran en **1 clic** la primera vez, persistiendo en `app_data_dir` entre actualizaciones y verificados por SHA-256). **Exigencia de idioma español:** usar exclusivamente modelos multilingües (`ggml-small-q5_1.bin` ~190 MB para *Ligero* y `ggml-large-v3-turbo-q5_0.bin` ~574 MB para *Preciso*, recomendado en ≥8 GB RAM para terminología médica), **prohibidas variantes solo-inglés (`*.en`)**, invocando siempre `whisper-cli` con `-l es` y un `--prompt` inicial clínico en español, y borrando de inmediato el archivo temporal de audio.
+**Description:** Crear el componente `src-tauri/src/components/voice/` con el puerto hexagonal `SpeechToTextPort`, captura nativa de audio en Rust (`cpal`, PCM/WAV 16 kHz mono, evitando buffers crudos por IPC del WebView), **VAD local** (`src-tauri/src/components/voice/vad.rs` con `Silero VAD` / `earshot`, 100% offline para descartar silencios/ruido, evitar alucinaciones de Whisper en silencio, disparar pausa automática ante silencio prolongado `AI-O05` y segmentar el habla en bloques de ~15–30 s transcritos incrementalmente en segundo plano durante la consulta) y su adaptador `WhisperSidecarAdapter` vía `tauri-plugin-shell` + `bundle.externalBin` en `tauri.conf.json` y `capabilities/default.json` (el binario ligero `whisper-cli` va empaquetado en todos los equipos mientras los pesos cuantizados se descargan y configuran en **1 clic** la primera vez, persistiendo en `app_data_dir` entre actualizaciones y verificados por SHA-256). **Exigencia de idioma español:** usar exclusivamente modelos multilingües (`ggml-small-q5_1.bin` ~190 MB para *Ligero* y `ggml-large-v3-turbo-q5_0.bin` ~574 MB para *Preciso*, recomendado en ≥8 GB RAM para terminología médica), **prohibidas variantes solo-inglés (`*.en`)**, invocando siempre `whisper-cli` con `-l es` y un `--prompt` inicial clínico en español, y borrando de inmediato cada segmento temporal de audio tras transcribirlo.
 
 **Acceptance criteria:**
-- [ ] `cpal` captura audio 16 kHz mono en Rust y `WhisperSidecarAdapter` transcribe en español (`-l es` + `--prompt` clínico en español) 100% offline sin persistir audio crudo en SQLite ni en `sync_outbox`.
+- [ ] `cpal` captura audio 16 kHz mono en Rust, **VAD local** filtra silencios/ruido, detecta silencio prolongado (`AI-O05`) y corta bloques de ~15–30 s que `WhisperSidecarAdapter` transcribe incrementalmente en español (`-l es` + `--prompt` clínico en español) 100% offline sin persistir audio crudo en SQLite ni en `sync_outbox`.
 - [ ] El catálogo y el instalador guiado de 1 clic admiten únicamente pesos multilingües verificados por SHA-256 (`ggml-small-q5_1.bin` ~190 MB y `ggml-large-v3-turbo-q5_0.bin` ~574 MB), rechazando explícitamente cualquier variante `*.en` y conservando el modelo entre actualizaciones de Nightingale.
-- [ ] El audio temporal se elimina inmediatamente al finalizar o cancelar la transcripción.
+- [ ] Cada segmento temporal de audio se elimina inmediatamente al finalizar su transcripción o al cancelar la sesión.
 
 **Verification:**
 - [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked voice'`
 - [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: Activar dictado en 1 clic descargando `ggml-small-q5_1.bin` (o `ggml-large-v3-turbo-q5_0.bin`), grabar 10 s de dictado médico en español sin internet y verificar texto limpio y ausencia de archivos de audio residuales.
+- [ ] Manual check: Activar dictado en 1 clic descargando `ggml-small-q5_1.bin` (o `ggml-large-v3-turbo-q5_0.bin`), grabar 10 s de dictado médico con pausas en español sin internet y verificar filtrado de silencios por VAD, texto limpio y ausencia de archivos de audio residuales.
 
 **Dependencies:** C02
 
@@ -780,6 +780,7 @@
 - `src-tauri/tauri.conf.json`
 - `src-tauri/capabilities/default.json`
 - `src-tauri/src/components/voice/mod.rs` (nuevo)
+- `src-tauri/src/components/voice/vad.rs` (nuevo)
 - `src-tauri/src/components/voice/whisper_sidecar.rs` (nuevo)
 - `src-tauri/src/lib.rs`
 
@@ -787,15 +788,15 @@
 
 ---
 
-## T26: Implementar dictado *push-to-talk* (Wispr Flow) y captura de consulta con consentimiento visible
+## T26: Implementar dictado *push-to-talk* (Wispr Flow) y captura híbrida con VAD y consentimiento visible
 
 **Status:** Todo
 
-**Description:** Añadir el control de dictado por micrófono (*push-to-talk* y atajo configurable) en campos narrativos clínicos (incluyendo `ClinicalConsultationWorkspace.tsx`) y `CommandPalette`, más la modalidad de captura de consulta con indicador visual persistente de grabación y aviso de consentimiento del paciente.
+**Description:** Añadir el control de dictado por micrófono (*push-to-talk* y atajo configurable) en campos narrativos clínicos (incluyendo `ClinicalConsultationWorkspace.tsx`) y `CommandPalette`, más la barra de captura híbrida estilo Granola/Anarlog en `ClinicalConsultationWorkspace` (apuntes rápidos del médico + dictado post-consulta por defecto **o** escucha ambiental incremental opt-in impulsada por VAD local) con indicador visual persistente de grabación, aviso de consentimiento del paciente (`AI-O04`) y pausa automática por silencio prolongado (`AI-O05`).
 
 **Acceptance criteria:**
 - [ ] Cualquier campo narrativo de atención/nota/motivo (incluido `ClinicalConsultationWorkspace`) permite dictar con micrófono e insertar el texto transcrito localmente en el cursor.
-- [ ] La captura continua de consulta muestra indicador persistente de grabación y recordatorio de consentimiento del paciente (`AI-O04`).
+- [ ] La captura híbrida de consulta en `ClinicalConsultationWorkspace` ofrece dictado post-consulta (default) y escucha ambiental incremental con VAD (opt-in por consulta), combinando apuntes rápidos del médico con la transcripción local, mostrando indicador persistente de grabación, recordatorio de consentimiento del paciente (`AI-O04`) y pausa automática ante silencio prolongado (`AI-O05`).
 - [ ] Funciona completamente offline sin requerir ningún proveedor LLM configurado.
 
 **Verification:**
@@ -919,7 +920,7 @@
 
 **Status:** Todo
 
-**Description:** Construir la UI unificada de Tarjeta de Borrador Revisable para notas de consulta estilo Granola (atención + mediciones detectadas + diagnósticos CIE-10 mencionados opcionalmente por el médico, nunca autónomos + borrador de récipe/orden + borrador de cita de control), briefing pre-consulta de 10 segundos y comandos en lenguaje natural desde `CommandPalette`. Integrarla en `ClinicalConsultationWorkspace.tsx`, `ClinicalVisitModals.tsx` y `CommandPalette.tsx`, proponiendo únicamente un borrador de **adenda** cuando la atención esté cerrada (`clinicalLockStatus === "closed"`, `D62`), y ejecutando las escrituras solo tras confirmación explícita del usuario.
+**Description:** Construir la UI unificada de Tarjeta de Borrador Revisable para notas de consulta híbridas estilo Granola/Anarlog (fusionando los apuntes rápidos del médico como verdad ancla + la transcripción local de `whisper.cpp`/VAD: atención + mediciones detectadas + diagnósticos CIE-10 mencionados opcionalmente por el médico, nunca autónomos + borrador de récipe/orden + borrador de cita de control), briefing pre-consulta de 10 segundos y comandos en lenguaje natural desde `CommandPalette`. Integrarla en `ClinicalConsultationWorkspace.tsx`, `ClinicalVisitModals.tsx` y `CommandPalette.tsx`, proponiendo únicamente un borrador de **adenda** cuando la atención esté cerrada (`clinicalLockStatus === "closed"`, `D62`), y ejecutando las escrituras solo tras confirmación explícita del usuario.
 
 **Acceptance criteria:**
 - [ ] Ninguna acción del agente modifica SQLite ni crea citas/récipes/diagnósticos sin confirmación explícita de casillas en la Tarjeta de Borrador Revisable (`A02`).

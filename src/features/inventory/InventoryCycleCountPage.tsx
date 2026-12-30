@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useBlocker } from "react-router-dom";
 import {
   ArrowLeft,
   CheckCircle,
@@ -10,6 +10,9 @@ import {
   PlusCircle,
   WarningCircle,
 } from "@phosphor-icons/react";
+import Modal from "../../components/primitives/Modal";
+import Select from "../../components/primitives/Select";
+import { getAccountView } from "../../shared/api/account";
 import {
   getInventoryAccess,
   listInventoryItems,
@@ -19,6 +22,8 @@ import {
   type InventoryItemView,
   type InventoryLocationView,
 } from "../../shared/api/inventory";
+import InventoryQuickRestockModal from "./InventoryQuickRestockModal";
+import { isCanonicalUuidV7 } from "./inventory-helpers";
 import {
   buildCycleCountRows,
   extractChangedCycleEntries,
@@ -26,22 +31,26 @@ import {
   summarizeCycleCount,
 } from "./cycle-count-helpers";
 import { COUNTING_UNIT_LABELS, inventoryErrorMessage } from "./presentation";
-import Select from "../../components/primitives/Select";
 
 export default function InventoryCycleCountPage() {
   const [access, setAccess] = useState<InventoryAccessView | null>(null);
   const [items, setItems] = useState<InventoryItemView[]>([]);
   const [locations, setLocations] = useState<InventoryLocationView[]>([]);
+  const [timeZone, setTimeZone] = useState<string | undefined>(undefined);
   const [phase, setPhase] = useState<"loading" | "ready" | "denied" | "error">("loading");
   const [locationFilter, setLocationFilter] = useState("all");
   const [reason, setReason] = useState("Conteo semanal");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [surplusTarget, setSurplusTarget] = useState<{ item: InventoryItemView; qty: number } | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   const generation = useRef(0);
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const stayButtonRef = useRef<HTMLButtonElement>(null);
 
   const load = useCallback(async () => {
     const req = ++generation.current;
@@ -53,11 +62,15 @@ export default function InventoryCycleCountPage() {
         setPhase("denied");
         return;
       }
-      const [allItems, locs] = await Promise.all([
+      const [allItems, locs, accountScreen] = await Promise.all([
         listInventoryItems(),
         listInventoryLocations(),
+        getAccountView().catch(() => null),
       ]);
       if (req !== generation.current) return;
+      if (accountScreen?.account?.timeZone) {
+        setTimeZone(accountScreen.account.timeZone);
+      }
       setItems(allItems);
       setLocations(locs);
       setPhase("ready");
@@ -85,6 +98,22 @@ export default function InventoryCycleCountPage() {
   }, [rows.length]);
 
   const summary = useMemo(() => summarizeCycleCount(rows), [rows]);
+  const hasUnsavedDrafts = useMemo(
+    () => Object.values(drafts).some((v) => v.trim() !== ""),
+    [drafts],
+  );
+
+  const blocker = useBlocker(() => hasUnsavedDrafts && !saving);
+
+  useEffect(() => {
+    if (!hasUnsavedDrafts) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedDrafts]);
 
   function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>, index: number) {
     if (event.key !== "Enter") return;
@@ -117,7 +146,9 @@ export default function InventoryCycleCountPage() {
         }
         return next;
       });
-      setNotice(`Conteo guardado: ${entries.length} ${entries.length === 1 ? "artículo ajustado" : "artículos ajustados"}.`);
+      setNotice(
+        `Conteo guardado: ${entries.length} ${entries.length === 1 ? "artículo ajustado" : "artículos ajustados"}.`,
+      );
       await load();
     } catch (err: unknown) {
       setError(inventoryErrorMessage(err));
@@ -268,6 +299,11 @@ export default function InventoryCycleCountPage() {
             <tbody>
               {rows.map((row, idx) => {
                 const unitLabel = COUNTING_UNIT_LABELS[row.item.countingUnit].plural;
+                const canRegisterSurplusBatch =
+                  access.canManage &&
+                  row.item.itemKind === "expirable_consumable" &&
+                  row.delta > 0 &&
+                  isCanonicalUuidV7(row.item.id);
                 return (
                   <tr key={row.item.id}>
                     <th scope="row">
@@ -308,27 +344,38 @@ export default function InventoryCycleCountPage() {
                       />
                     </td>
                     <td className="num" data-label="Diferencia">
-                      {row.isInvalid ? (
-                        <span className="badge" data-tone="red">
-                          <WarningCircle size={14} aria-hidden="true" />
-                          <span>{row.invalidReason ?? "Entero >= 0"}</span>
-                        </span>
-                      ) : !row.hasChange ? (
-                        <span className="badge" data-tone="neutral">
-                          <CheckCircle size={14} aria-hidden="true" />
-                          <span>Sin cambio</span>
-                        </span>
-                      ) : row.delta > 0 ? (
-                        <span className="badge" data-tone="green">
-                          <PlusCircle size={14} aria-hidden="true" />
-                          <span>+{row.delta}</span>
-                        </span>
-                      ) : (
-                        <span className="badge" data-tone="amber">
-                          <MinusCircle size={14} aria-hidden="true" />
-                          <span>{row.delta}</span>
-                        </span>
-                      )}
+                      <div className="inv-cycle-diff-stack">
+                        {row.isInvalid ? (
+                          <span className="badge" data-tone="red">
+                            <WarningCircle size={14} aria-hidden="true" />
+                            <span>{row.invalidReason ?? "Entero >= 0"}</span>
+                          </span>
+                        ) : !row.hasChange ? (
+                          <span className="badge" data-tone="neutral">
+                            <CheckCircle size={14} aria-hidden="true" />
+                            <span>Sin cambio</span>
+                          </span>
+                        ) : row.delta > 0 ? (
+                          <span className="badge" data-tone="green">
+                            <PlusCircle size={14} aria-hidden="true" />
+                            <span>+{row.delta}</span>
+                          </span>
+                        ) : (
+                          <span className="badge" data-tone="amber">
+                            <MinusCircle size={14} aria-hidden="true" />
+                            <span>{row.delta}</span>
+                          </span>
+                        )}
+                        {canRegisterSurplusBatch && (
+                          <button
+                            type="button"
+                            className="btn small-button"
+                            onClick={() => setSurplusTarget({ item: row.item, qty: row.delta })}
+                          >
+                            Registrar lote sobrante (+{row.delta})
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -337,6 +384,58 @@ export default function InventoryCycleCountPage() {
           </table>
         </div>
       )}
+
+      <InventoryQuickRestockModal
+        open={surplusTarget !== null}
+        item={surplusTarget?.item ?? null}
+        defaultQty={String(surplusTarget?.qty ?? 1)}
+        timeZone={timeZone}
+        onClose={() => setSurplusTarget(null)}
+        onSaved={(msg) => {
+          const clearedId = surplusTarget?.item.id;
+          if (clearedId) {
+            setDrafts((prev) => {
+              const next = { ...prev };
+              delete next[clearedId];
+              return next;
+            });
+          }
+          setNotice(msg);
+          void listInventoryItems()
+            .then((fresh) => setItems(fresh))
+            .catch(() => void load());
+        }}
+      />
+
+      <Modal
+        open={blocker.state === "blocked"}
+        title="Cambios sin guardar"
+        alert
+        initialFocusRef={stayButtonRef}
+        maxWidth={440}
+        onClose={() => blocker.reset?.()}
+      >
+        <p className="muted">
+          Tienes cantidades capturadas en el conteo rápido que aún no se han guardado.
+        </p>
+        <div className="dialog-actions">
+          <button
+            ref={stayButtonRef}
+            type="button"
+            className="btn"
+            onClick={() => blocker.reset?.()}
+          >
+            Seguir contando
+          </button>
+          <button
+            type="button"
+            className="btn btn--danger"
+            onClick={() => blocker.proceed?.()}
+          >
+            Salir sin guardar
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

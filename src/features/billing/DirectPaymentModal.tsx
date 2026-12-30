@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CircleNotch, Warning, WarningCircle } from "@phosphor-icons/react";
+import { CircleNotch, WarningCircle } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
 import { getAccountView } from "../../shared/api/account";
@@ -11,8 +11,10 @@ import {
   type ChargeView,
 } from "../../shared/api/billing";
 import { civilToday } from "../appointments/presentation";
+import BcvRatePreviewBanner from "./BcvRatePreviewBanner";
 import {
   billingErrorMessage,
+  convertUsdToVesExact,
   convertVesToUsdExact,
   formatMoney,
   generateUuidV7,
@@ -20,6 +22,20 @@ import {
   normalizeDecimalInput,
   todayIsoDate,
 } from "./presentation";
+
+const METHOD_PRESETS = [
+  "Efectivo",
+  "Pago Móvil",
+  "Transferencia",
+  "Zelle",
+  "Punto de venta",
+] as const;
+
+const NOTE_PRESETS = [
+  "Pago completo en consulta",
+  "Abono en consulta",
+  "Confirmado en taquilla",
+] as const;
 
 interface Props {
   open: boolean;
@@ -32,7 +48,7 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
   const [paidOn, setPaidOn] = useState(todayIsoDate());
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState<BillingCurrency>("USD");
-  const [method, setMethod] = useState("efectivo");
+  const [method, setMethod] = useState("Efectivo");
   const [referenceLast4, setReferenceLast4] = useState("");
   const [evidenceNote, setEvidenceNote] = useState("");
   const [rates, setRates] = useState<BillingRateView[]>([]);
@@ -43,6 +59,7 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
   const [error, setError] = useState<string | null>(null);
   const opRef = useRef<{ key: string; id: string } | null>(null);
   const userTouchedDateRef = useRef(false);
+  const userEditedAmountRef = useRef(false);
 
   // Initialize fields strictly when opening or switching charge (never when changing paidOn).
   useEffect(() => {
@@ -51,10 +68,11 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
       return;
     }
     userTouchedDateRef.current = false;
+    userEditedAmountRef.current = false;
     setPaidOn(todayIsoDate());
     setAmount(charge.balance.outstanding);
     setCurrency(charge.currency);
-    setMethod("efectivo");
+    setMethod("Efectivo");
     setReferenceLast4("");
     setEvidenceNote("");
     setRatesError(null);
@@ -88,6 +106,7 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
       return;
     }
     let cancelled = false;
+    setRates([]);
     setRatesLoading(true);
     setRatesError(null);
     listBillingExchangeRates({ shows: 100, until: paidOn })
@@ -116,6 +135,21 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
       ? rates.find((r) => r.rateDate <= paidOn) ?? null
       : null;
 
+  const suggestedVesBalance =
+    charge?.currency === "USD" && currency === "VES" && applicableRate
+      ? convertUsdToVesExact(charge.balance.outstanding, applicableRate.rateVesPerUsd)
+      : null;
+
+  useEffect(() => {
+    if (!open || !charge) return;
+    if (userEditedAmountRef.current) return;
+    if (charge.currency === "USD" && currency === "VES" && suggestedVesBalance) {
+      setAmount(suggestedVesBalance);
+    } else if (currency === charge.currency) {
+      setAmount(charge.balance.outstanding);
+    }
+  }, [open, charge?.chargeId, charge?.currency, charge?.balance.outstanding, currency, suggestedVesBalance]);
+
   const convertedPreview =
     applicableRate && isDecimalInputValid(amount, false, 2)
       ? convertVesToUsdExact(normalizeDecimalInput(amount, 2), applicableRate.rateVesPerUsd)
@@ -140,6 +174,10 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
     }
     if (!isDecimalInputValid(amount, false, 2)) {
       setError("Ingresa un monto válido mayor a cero (hasta 2 decimales).");
+      return;
+    }
+    if (charge.currency === "USD" && currency === "VES" && !applicableRate) {
+      setError("No hay tasa BCV disponible para esa fecha. Reintenta o cambia la fecha antes de registrar el pago.");
       return;
     }
     if (charge.currency === "USD" && currency === "VES" && roundsToZeroUsd) {
@@ -208,7 +246,7 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
       onClose={() => {
         if (!saving) onClose();
       }}
-      maxWidth={520}
+      maxWidth={560}
     >
       {charge && (
         <form className="billing-stack" noValidate onSubmit={(e) => void handleSubmit(e)}>
@@ -218,13 +256,25 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
               <span>{error}</span>
             </div>
           )}
-          <div className="billing-notice">
+          <div className="billing-notice billing-balance-hint">
             <span>
               Saldo pendiente del cargo:{" "}
               <strong className="tabular-nums">
                 {formatMoney(charge.balance.outstanding, charge.currency)}
               </strong>
             </span>
+            {suggestedVesBalance && amount !== suggestedVesBalance && (
+              <button
+                type="button"
+                className="btn btn--subtle"
+                onClick={() => {
+                  userEditedAmountRef.current = false;
+                  setAmount(suggestedVesBalance);
+                }}
+              >
+                Usar saldo (Bs. <span className="tabular-nums">{suggestedVesBalance}</span>)
+              </button>
+            )}
           </div>
 
           <div className="billing-form-grid">
@@ -249,7 +299,10 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
                 inputMode="decimal"
                 className="tabular-nums"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  userEditedAmountRef.current = true;
+                  setAmount(e.target.value);
+                }}
               />
             </div>
             <div className="field">
@@ -257,7 +310,16 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
               <Select
                 id="dp-currency"
                 value={currency}
-                onChange={(e) => setCurrency(e.target.value as BillingCurrency)}
+                onChange={(e) => {
+                  const next = e.target.value as BillingCurrency;
+                  userEditedAmountRef.current = false;
+                  setCurrency(next);
+                  if (next === charge.currency) {
+                    setAmount(charge.balance.outstanding);
+                  } else if (charge.currency === "USD" && next === "VES") {
+                    setAmount("");
+                  }
+                }}
               >
                 <option value="USD">USD</option>
                 <option value="VES">VES</option>
@@ -266,52 +328,18 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
           </div>
 
           {charge.currency === "USD" && currency === "VES" && (
-            <div className="billing-notice billing-notice--warn">
-              <Warning size={18} aria-hidden="true" />
-              {!validPaidOn ? (
-                <span>
-                  Indica una fecha de pago válida (AAAA-MM-DD) para consultar la tasa de cambio.
-                </span>
-              ) : ratesLoading ? (
-                <span role="status">
-                  <CircleNotch size={14} className="spin" aria-hidden="true" /> Consultando tasa de
-                  cambio aplicable…
-                </span>
-              ) : ratesError ? (
-                <span>
-                  No se pudo consultar la tasa de cambio aplicable: {ratesError}{" "}
-                  <button
-                    type="button"
-                    className="btn btn--subtle"
-                    onClick={() => setRatesReloadTick((t) => t + 1)}
-                  >
-                    Reintentar
-                  </button>
-                </span>
-              ) : !applicableRate ? (
-                <span>
-                  No se encontró tasa de cambio para <span className="tabular-nums">{paidOn}</span>.
-                  La tasa BCV se sincroniza automáticamente; reintenta en unos segundos.
-                </span>
-              ) : !convertedPreview ? (
-                <span>
-                  Tasa {applicableRate.source}{" "}
-                  <span className="tabular-nums">{applicableRate.rateDate}</span> (
-                  <span className="tabular-nums">{applicableRate.rateVesPerUsd}</span> VES/USD)
-                  disponible. Ingresa un monto válido en VES para ver la conversión.
-                </span>
-              ) : (
-                <span>
-                  Conversión exacta con tasa {applicableRate.source}{" "}
-                  <span className="tabular-nums">{applicableRate.rateDate}</span> (
-                  <span className="tabular-nums">{applicableRate.rateVesPerUsd}</span> VES/USD):{" "}
-                  <strong className="tabular-nums">${convertedPreview} USD</strong>.
-                  {roundsToZeroUsd
-                    ? " El monto es demasiado bajo y redondea a $0.00 USD."
-                    : " El monto definitivo lo confirma Nightingale API."}
-                </span>
-              )}
-            </div>
+            <BcvRatePreviewBanner
+              validDate={validPaidOn}
+              dateLabel="fecha de pago"
+              dateValue={paidOn}
+              ratesLoading={ratesLoading}
+              ratesError={ratesError}
+              applicableRate={applicableRate}
+              convertedPreview={convertedPreview}
+              roundsToZeroUsd={roundsToZeroUsd}
+              disclaimer="El monto definitivo lo confirma Nightingale API."
+              onRetry={() => setRatesReloadTick((t) => t + 1)}
+            />
           )}
 
           {charge.currency === "VES" && currency === "USD" && (
@@ -321,34 +349,59 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
             </div>
           )}
 
-          <div className="billing-form-grid">
-            <div className="field">
-              <label htmlFor="dp-method">Método de pago</label>
-              <input
-                id="dp-method"
-                type="text"
-                value={method}
-                placeholder="Ej. efectivo, pago móvil, transferencia"
-                onChange={(e) => setMethod(e.target.value)}
-              />
+          <div className="field">
+            <label htmlFor="dp-method">Método de pago</label>
+            <div className="billing-preset-row" role="group" aria-label="Métodos frecuentes">
+              {METHOD_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="billing-preset-pill"
+                  aria-pressed={method.trim().toLowerCase() === preset.toLowerCase()}
+                  onClick={() => setMethod(preset)}
+                >
+                  {preset}
+                </button>
+              ))}
             </div>
-            <div className="field">
-              <label htmlFor="dp-ref">Últimos 4 dígitos (opcional)</label>
-              <input
-                id="dp-ref"
-                type="text"
-                inputMode="numeric"
-                className="tabular-nums"
-                maxLength={4}
-                value={referenceLast4}
-                placeholder="0000"
-                onChange={(e) => setReferenceLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              />
-            </div>
+            <input
+              id="dp-method"
+              type="text"
+              value={method}
+              placeholder="Ej. Efectivo, Pago Móvil, Transferencia"
+              onChange={(e) => setMethod(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="dp-ref">Últimos 4 dígitos (opcional)</label>
+            <input
+              id="dp-ref"
+              type="text"
+              inputMode="numeric"
+              className="tabular-nums"
+              maxLength={4}
+              value={referenceLast4}
+              placeholder="0000"
+              onChange={(e) => setReferenceLast4(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            />
           </div>
 
           <div className="field">
             <label htmlFor="dp-note">Nota de soporte (obligatoria)</label>
+            <div className="billing-preset-row" role="group" aria-label="Notas frecuentes">
+              {NOTE_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="billing-preset-pill"
+                  aria-pressed={evidenceNote.trim() === preset}
+                  onClick={() => setEvidenceNote(preset)}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
             <input
               id="dp-note"
               type="text"
@@ -368,7 +421,9 @@ export default function DirectPaymentModal({ open, charge, onClose, onSaved }: P
               disabled={
                 saving ||
                 isUnsupportedConversion ||
-                (charge.currency === "USD" && currency === "VES" && (ratesLoading || roundsToZeroUsd))
+                (charge.currency === "USD" &&
+                  currency === "VES" &&
+                  (ratesLoading || !applicableRate || roundsToZeroUsd))
               }
             >
               {saving ? (

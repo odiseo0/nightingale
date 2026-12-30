@@ -3,8 +3,10 @@ import {
   CheckCircle,
   CircleNotch,
   Eye,
+  Money,
   PencilSimple,
   Plus,
+  Receipt,
   Trash,
   Warning,
   WarningCircle,
@@ -14,10 +16,11 @@ import { normalizeSearchText } from "../../components/primitives/picker-utils";
 import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import {
   discardLocalDraft,
-  issueBillingCharge,
+  getRemoteCharge,
   listLocalCharges,
   listLocalDrafts,
   listRemoteCharges,
+  syncAndIssueBillingCharge,
   type BillingAccessView,
   type BillingCurrency,
   type ChargeStatus,
@@ -37,6 +40,8 @@ import {
 } from "./presentation";
 import ChargeFormModal from "./ChargeFormModal";
 import ChargeDetailDrawer from "./ChargeDetailDrawer";
+import DirectPaymentModal from "./DirectPaymentModal";
+import ReceiptPreviewModal from "./ReceiptPreviewModal";
 
 const PAGE_SIZE = 50;
 
@@ -54,6 +59,7 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
   const [patientNames, setPatientNames] = useState<Record<string, string>>({});
   const [statusFilter, setStatusFilter] = useState<"" | ChargeStatus>("");
   const [currencyFilter, setCurrencyFilter] = useState<"" | BillingCurrency>("");
+  const [onlyWithBalance, setOnlyWithBalance] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [offlineFallback, setOfflineFallback] = useState(false);
@@ -63,6 +69,9 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
   const [editingDraft, setEditingDraft] = useState<LocalChargeDraftView | null>(null);
   const [editingCharge, setEditingCharge] = useState<ChargeView | null>(null);
   const [selectedCharge, setSelectedCharge] = useState<ChargeView | null>(null);
+  const [directPaymentTarget, setDirectPaymentTarget] = useState<ChargeView | null>(null);
+  const [receiptPaymentId, setReceiptPaymentId] = useState<string | null>(null);
+  const [loadingReceiptId, setLoadingReceiptId] = useState<string | null>(null);
   const [busyDraftId, setBusyDraftId] = useState<string | null>(null);
   const reqRef = useRef(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -84,10 +93,13 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
     setPage(1);
     setStatusFilter("");
     setCurrencyFilter("");
+    setOnlyWithBalance(false);
     setSearchQuery("");
     setNotice(null);
     setError(null);
     setSelectedCharge(null);
+    setDirectPaymentTarget(null);
+    setReceiptPaymentId(null);
   }, [patientId]);
 
   const load = useCallback(async () => {
@@ -174,7 +186,7 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
             missingIds.slice(0, PAGE_SIZE).map(async (id) => {
               const row = await getPatient(id).catch(() => null);
               const visible = row ? visibleOf(row) : null;
-              return visible?.fullName ? [id, visible.fullName] as const : null;
+              return visible?.fullName ? ([id, visible.fullName] as const) : null;
             }),
           );
           if (reqRef.current !== reqId) return;
@@ -203,8 +215,8 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
   }, [load]);
 
   async function handleIssueDraft(draft: LocalChargeDraftView) {
-    if (busyDraftId || draft.acceptedVersion === null || draft.acceptedVersion < 1) return;
-    const payloadKey = `${draft.chargeId}:${draft.acceptedVersion}`;
+    if (busyDraftId) return;
+    const payloadKey = `${draft.chargeId}:${draft.operationId}`;
     const existingOp = issueDraftOpRef.current[draft.chargeId];
     const opId = existingOp && existingOp.key === payloadKey ? existingOp.id : generateUuidV7();
     issueDraftOpRef.current[draft.chargeId] = { key: payloadKey, id: opId };
@@ -212,7 +224,11 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
     setError(null);
     setNotice(null);
     try {
-      const result = await issueBillingCharge(draft.chargeId, draft.acceptedVersion, opId);
+      const result = await syncAndIssueBillingCharge(
+        draft.chargeId,
+        draft.acceptedVersion !== null && draft.acceptedVersion >= 1 ? draft.acceptedVersion : null,
+        opId,
+      );
       if (result.status === "accepted") {
         delete issueDraftOpRef.current[draft.chargeId];
         setNotice("Cargo emitido correctamente.");
@@ -237,6 +253,32 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
       setError(billingErrorMessage(err));
     } finally {
       setBusyDraftId(null);
+    }
+  }
+
+  async function handleOpenReceipt(charge: ChargeView) {
+    if (loadingReceiptId) return;
+    setLoadingReceiptId(charge.chargeId);
+    setError(null);
+    try {
+      const detail = await getRemoteCharge(charge.chargeId);
+      const sorted = [...detail.payments].sort((a, b) => {
+        if (a.paidOn !== b.paidOn) return b.paidOn.localeCompare(a.paidOn);
+        const aTime = a.createdAt ?? "";
+        const bTime = b.createdAt ?? "";
+        if (aTime !== bTime) return bTime.localeCompare(aTime);
+        return b.paymentId.localeCompare(a.paymentId);
+      });
+      const latestActive = sorted.find((p) => p.status === "active");
+      if (!latestActive) {
+        setError("Este cargo no tiene pagos activos con recibo disponible.");
+        return;
+      }
+      setReceiptPaymentId(latestActive.paymentId);
+    } catch (err: unknown) {
+      setError(billingErrorMessage(err));
+    } finally {
+      setLoadingReceiptId(null);
     }
   }
 
@@ -274,7 +316,7 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
     ) {
       return false;
     }
-    if ((statusFilter === "issued" || statusFilter === "cancelled") && !isAttention) {
+    if ((statusFilter === "issued" || statusFilter === "cancelled" || onlyWithBalance) && !isAttention) {
       return false;
     }
     if (currencyFilter && d.currency && d.currency !== currencyFilter) {
@@ -294,20 +336,26 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
     }
     return true;
   });
-  const filteredCharges = needle
-    ? charges.filter((c) =>
-        normalizeSearchText(
-          [
-            patientNames[c.patientId] ?? "",
-            c.description,
-            c.amount,
-            c.currency,
-            CHARGE_STATUS_LABELS[c.status],
-            BALANCE_STATE_LABELS[c.balance.state],
-          ].join(" "),
-        ).includes(needle),
-      )
-    : charges;
+
+  const filteredCharges = charges.filter((c) => {
+    if (onlyWithBalance && (c.status !== "issued" || c.balance.state === "paid")) {
+      return false;
+    }
+    if (needle) {
+      const hay = normalizeSearchText(
+        [
+          patientNames[c.patientId] ?? "",
+          c.description,
+          c.amount,
+          c.currency,
+          CHARGE_STATUS_LABELS[c.status],
+          BALANCE_STATE_LABELS[c.balance.state],
+        ].join(" "),
+      );
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
@@ -395,6 +443,16 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
             <option value="VES">VES</option>
           </Select>
         </div>
+        {access.billingRead && (
+          <label className="billing-filter-check">
+            <input
+              type="checkbox"
+              checked={onlyWithBalance}
+              onChange={(e) => setOnlyWithBalance(e.target.checked)}
+            />
+            <span>Con saldo pendiente</span>
+          </label>
+        )}
         {access.billingCharges && (
           <div className="billing-actions-row">
             <button
@@ -458,7 +516,7 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
                               <button
                                 type="button"
                                 className="btn btn--subtle"
-                                disabled={busyDraftId === draft.chargeId}
+                                disabled={busyDraftId !== null || loadingReceiptId !== null}
                                 onClick={() => {
                                   setEditingCharge(null);
                                   setEditingDraft(draft);
@@ -468,23 +526,26 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
                                 <PencilSimple size={14} aria-hidden="true" /> Editar
                               </button>
                             )}
-                            {draft.syncStatus === "accepted" &&
-                              draft.acceptedVersion !== null &&
-                              draft.acceptedVersion >= 1 && (
-                                <button
-                                  type="button"
-                                  className="btn btn--subtle"
-                                  disabled={busyDraftId === draft.chargeId}
-                                  onClick={() => void handleIssueDraft(draft)}
-                                >
-                                  <CheckCircle size={14} aria-hidden="true" /> Emitir
-                                </button>
-                              )}
+                            {!attentionLabel && (
+                              <button
+                                type="button"
+                                className="btn btn--subtle"
+                                disabled={busyDraftId !== null || loadingReceiptId !== null}
+                                onClick={() => void handleIssueDraft(draft)}
+                              >
+                                {busyDraftId === draft.chargeId ? (
+                                  <CircleNotch size={14} className="spin" aria-hidden="true" />
+                                ) : (
+                                  <CheckCircle size={14} aria-hidden="true" />
+                                )}{" "}
+                                Emitir
+                              </button>
+                            )}
                             {attentionLabel && draft.syncStatus !== "pending" && (
                               <button
                                 type="button"
                                 className="btn btn--subtle"
-                                disabled={busyDraftId === draft.chargeId}
+                                disabled={busyDraftId !== null || loadingReceiptId !== null}
                                 onClick={() => void handleDiscardDraft(draft)}
                               >
                                 <Trash size={14} aria-hidden="true" /> Descartar
@@ -512,8 +573,8 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
         ) : null
       ) : filteredCharges.length === 0 ? (
         <p className="muted">
-          {needle
-            ? "No hay coincidencias en esta página. Prueba otro texto o cambia de página."
+          {needle || onlyWithBalance
+            ? "No hay coincidencias en esta página. Prueba otro filtro o cambia de página."
             : "No hay cargos para mostrar con los filtros seleccionados."}
         </p>
       ) : (
@@ -567,6 +628,35 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
                           <PencilSimple size={14} aria-hidden="true" /> Editar
                         </button>
                       )}
+                      {access.billingReview &&
+                        !offlineFallback &&
+                        charge.status === "issued" &&
+                        charge.balance.state !== "paid" && (
+                          <button
+                            type="button"
+                            className="btn btn--subtle"
+                            onClick={() => setDirectPaymentTarget(charge)}
+                          >
+                            <Money size={14} aria-hidden="true" /> Cobrar
+                          </button>
+                        )}
+                      {!offlineFallback &&
+                        charge.status === "issued" &&
+                        charge.balance.state !== "unpaid" && (
+                          <button
+                            type="button"
+                            className="btn btn--subtle"
+                            disabled={loadingReceiptId !== null || busyDraftId !== null}
+                            onClick={() => void handleOpenReceipt(charge)}
+                          >
+                            {loadingReceiptId === charge.chargeId ? (
+                              <CircleNotch size={14} className="spin" aria-hidden="true" />
+                            ) : (
+                              <Receipt size={14} aria-hidden="true" />
+                            )}{" "}
+                            Recibo
+                          </button>
+                        )}
                       <button
                         type="button"
                         className="btn btn--subtle"
@@ -633,6 +723,22 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
           setNotice(msg);
           void load();
         }}
+      />
+
+      <DirectPaymentModal
+        open={directPaymentTarget !== null}
+        charge={directPaymentTarget}
+        onClose={() => setDirectPaymentTarget(null)}
+        onSaved={(msg) => {
+          setNotice(msg);
+          void load();
+        }}
+      />
+
+      <ReceiptPreviewModal
+        open={receiptPaymentId !== null}
+        paymentId={receiptPaymentId}
+        onClose={() => setReceiptPaymentId(null)}
       />
     </div>
   );

@@ -256,7 +256,6 @@ test("pantallas de inventario respetan sync silencioso, aislamiento clínico y U
     "src/features/inventory/InventoryCatalogSettingsModal.tsx",
     "src/features/inventory/InventoryWasteModal.tsx",
     "src/features/inventory/InventoryStatusBadge.tsx",
-    "src/features/settings/TeamInventoryPermissionsSection.tsx",
   ];
   for (const rel of files) {
     const src = readFileSync(rel, "utf8");
@@ -264,6 +263,9 @@ test("pantallas de inventario respetan sync silencioso, aislamiento clínico y U
     assert.doesNotMatch(src, /clinical|CommandPalette|patient-search/, `Clinical/search coupling in ${rel}`);
     assert.doesNotMatch(src, /:\s*any\b|\bas\s+any\b|@ts-ignore|@ts-nocheck/, `Loose TS type in ${rel}`);
   }
+  const permModalSrc = readFileSync("src/features/settings/TeamMemberPermissionsModal.tsx", "utf8");
+  assert.doesNotMatch(permModalSrc, /isProvisional|syncStatus|Sincronizando|Pendiente de sync/);
+  assert.doesNotMatch(permModalSrc, /:\s*any\b|\bas\s+any\b|@ts-ignore|@ts-nocheck/);
 
   const page = readFileSync("src/features/inventory/InventoryPage.tsx", "utf8");
   assert.match(page, /from "@phosphor-icons\/react"/);
@@ -287,7 +289,7 @@ test("pantallas de inventario respetan sync silencioso, aislamiento clínico y U
     assert.doesNotMatch(text, /features\/inventory|shared\/api\/inventory/, `Clinical leak in ${entry}`);
   }
 
-  assert.equal(existsSync("src/features/settings/TeamInventoryPermissionsSection.tsx"), true);
+  assert.equal(existsSync("src/features/settings/TeamMemberPermissionsModal.tsx"), true);
 });
 
 test("conteo rápido, lista de reposición, WhatsApp, rutas SyncReview e impresión cumplen contrato", () => {
@@ -490,8 +492,8 @@ test("reglas de regresión: tray, in_sterilization, teléfonos, 2 decimales, TZ 
   assert.match(formatAccountLocalIsoDate(undefined, new Date("2026-12-17T12:00:00Z")), /^\d{4}-\d{2}-\d{2}$/);
   assert.match(formatAccountLocalIsoDate("Invalid/Zone", new Date("2026-12-17T12:00:00Z")), /^\d{4}-\d{2}-\d{2}$/);
 
-  const permSection = readFileSync("src/features/settings/TeamInventoryPermissionsSection.tsx", "utf8");
-  assert.match(permSection, /getMemberInventoryPermissions/);
+  const permSection = readFileSync("src/features/settings/TeamMemberPermissionsModal.tsx", "utf8");
+  assert.match(permSection, /getMemberPermissions/);
 
   const invDir = path.resolve("src/features/inventory");
   const hardcodedTzFiles = readdirSync(invDir)
@@ -512,4 +514,39 @@ test("reglas de regresión: tray, in_sterilization, teléfonos, 2 decimales, TZ 
   assert.match(detailPage, /<InventoryQuickRestockModal[\s\S]*?timeZone=\{timeZone\}[\s\S]*?\/>/);
   const restockPage = readFileSync(path.join(invDir, "InventoryRestockPage.tsx"), "utf8");
   assert.match(restockPage, /<InventoryReceiveOrderModal[\s\S]*?timeZone=\{timeZone\}[\s\S]*?\/>/);
+});
+
+test("T23 inventario incluye lote atómico ACL, -N/merma en fila, lote inicial, useBlocker y WhatsApp 1-clic", () => {
+  const libRs = readFileSync("src-tauri/src/lib.rs", "utf8");
+  const buildRs = readFileSync("src-tauri/build.rs", "utf8");
+  const caps = readFileSync("src-tauri/capabilities/default.json", "utf8");
+  assert.match(libRs, /inventory_apply_movements_batch/);
+  assert.match(buildRs, /"inventory_apply_movements_batch"/);
+  assert.match(caps, /"allow-inventory-apply-movements-batch"/);
+
+  const page = readFileSync("src/features/inventory/InventoryPage.tsx", "utf8");
+  assert.match(page, /refreshDynamic/);
+  assert.match(page, /InventoryWasteModal/);
+  assert.match(page, /applyInventoryMovementsBatch/);
+  assert.match(page, /Baja vencido/);
+
+  const itemModal = readFileSync("src/features/inventory/InventoryItemModal.tsx", "utf8");
+  assert.match(itemModal, /Registrar lote inicial ahora/);
+  assert.match(itemModal, /recordInventoryRestockIn/);
+
+  const cyclePage = readFileSync("src/features/inventory/InventoryCycleCountPage.tsx", "utf8");
+  assert.match(cyclePage, /useBlocker/);
+  assert.match(cyclePage, /beforeunload/);
+  assert.match(cyclePage, /InventoryQuickRestockModal/);
+  assert.match(cyclePage, /Registrar lote sobrante/);
+
+  const restockPage = readFileSync("src/features/inventory/InventoryRestockPage.tsx", "utf8");
+  assert.match(restockPage, /Crear orden y enviar por WhatsApp/);
+  assert.match(restockPage, /wa\.me/);
+
+  const catalogModal = readFileSync("src/features/inventory/InventoryCatalogSettingsModal.tsx", "utf8");
+  assert.match(catalogModal, /Ubicaciones \(<span className="tabular-nums">\{locations\.length\}<\/span>\)/);
+  assert.match(catalogModal, /Proveedores \(<span className="tabular-nums">\{suppliers\.length\}<\/span>\)/);
+  assert.match(catalogModal, /resetLocationForm\(\)/);
+  assert.match(catalogModal, /resetSupplierForm\(\)/);
 });

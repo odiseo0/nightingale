@@ -1341,3 +1341,443 @@ pub fn cancel_restock_order(
         clock,
     )
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InventoryBatchMovementOp {
+    Usage,
+    Waste,
+    RestockIn,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InventoryBatchMovementEntry {
+    pub op: InventoryBatchMovementOp,
+    pub item_id: String,
+    pub qty: i64,
+    #[serde(default)]
+    pub kind: Option<MovementKind>,
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    #[serde(default)]
+    pub batch_code: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    #[serde(default)]
+    pub unit_cost: Option<String>,
+    #[serde(default)]
+    pub cost_currency: Option<CostCurrency>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+pub fn apply_movements_batch(
+    repo: &mut SqliteInventoryRepository<'_>,
+    access: &AccountAccess,
+    entries: Vec<InventoryBatchMovementEntry>,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+) -> InventoryResult<Vec<InventoryMutationResult>> {
+    if entries.is_empty() || entries.len() > 50 {
+        return Err(InventoryError::validation(
+            "el lote de movimientos requiere entre 1 y 50 operaciones",
+        ));
+    }
+    for entry in &entries {
+        match entry.op {
+            InventoryBatchMovementOp::Usage => require_use(access)?,
+            InventoryBatchMovementOp::Waste | InventoryBatchMovementOp::RestockIn => {
+                require_manage(access)?
+            }
+        }
+    }
+
+    repo.run_atomic_batch(access, |tx, current| {
+        let (today, mut items_state) =
+            SqliteInventoryRepository::load_items_state_in_tx(tx, &current.context, clock)?;
+        let mut results = Vec::with_capacity(entries.len());
+
+        for entry in entries {
+            let item_id = validate_uuid_v7(&entry.item_id)?;
+            if entry.qty < 1 {
+                return Err(InventoryError::validation(
+                    "la cantidad debe ser al menos 1",
+                ));
+            }
+            let item_idx = items_state
+                .iter()
+                .position(|i| i.id == item_id)
+                .ok_or_else(|| InventoryError::not_found("artículo de inventario no encontrado"))?;
+            if items_state[item_idx].status != CatalogStatus::Active {
+                return Err(InventoryError::new(
+                    "ITEM_INACTIVE",
+                    "el artículo está inactivo",
+                ));
+            }
+
+            let action = match entry.op {
+                InventoryBatchMovementOp::Usage => {
+                    require_use(current)?;
+                    "RecordInventoryUsage"
+                }
+                InventoryBatchMovementOp::Waste => {
+                    require_manage(current)?;
+                    "RecordInventoryWaste"
+                }
+                InventoryBatchMovementOp::RestockIn => {
+                    require_manage(current)?;
+                    "RecordInventoryRestockIn"
+                }
+            };
+            if !current.allows_offline(action) {
+                return Err(InventoryError::denied(
+                    "no tiene permisos vigentes para esta acción de inventario",
+                ));
+            }
+
+            let payload = match entry.op {
+                InventoryBatchMovementOp::Usage => {
+                    let item = &mut items_state[item_idx];
+                    if item.item_kind == ItemKind::ReusableInstrument {
+                        return Err(InventoryError::validation(
+                            "el instrumental reutilizable usa estado operativo, no consumo descartable",
+                        ));
+                    }
+                    if item.current_qty < entry.qty {
+                        return Err(InventoryError::new(
+                            "INSUFFICIENT_STOCK",
+                            "stock insuficiente para descontar",
+                        ));
+                    }
+                    let validated_batch_id = entry
+                        .batch_id
+                        .as_deref()
+                        .map(validate_uuid_v7)
+                        .transpose()?;
+                    if item.item_kind != ItemKind::ExpirableConsumable
+                        && validated_batch_id.is_some()
+                    {
+                        return Err(InventoryError::new(
+                            "ITEM_KIND_MISMATCH",
+                            "solo los consumibles con caducidad admiten lote específico",
+                        ));
+                    }
+                    if item.item_kind == ItemKind::ExpirableConsumable
+                        && validated_batch_id.is_none()
+                    {
+                        let candidates: Vec<FefoCandidate> = item
+                            .batches
+                            .iter()
+                            .filter_map(|b| {
+                                Some(FefoCandidate {
+                                    batch_id: b.id.clone(),
+                                    expires_at: parse_iso_date(&b.expires_at).ok()?,
+                                    qty_remaining: b.qty_remaining,
+                                    status: b.status,
+                                })
+                            })
+                            .collect();
+                        let plan = plan_fefo_deduction(&candidates, entry.qty, today)?;
+                        for alloc in plan {
+                            if let Some(b) = item.batches.iter_mut().find(|b| b.id == alloc.batch_id) {
+                                b.qty_remaining -= alloc.qty_taken;
+                                if b.qty_remaining == 0 {
+                                    b.status = BatchStatus::Depleted;
+                                }
+                            }
+                        }
+                    } else if let Some(bid) = validated_batch_id.as_deref() {
+                        let b = item
+                            .batches
+                            .iter_mut()
+                            .find(|b| b.id == bid)
+                            .ok_or_else(|| InventoryError::not_found("lote no encontrado"))?;
+                        if parse_iso_date(&b.expires_at).is_ok_and(|d| d < today) {
+                            return Err(InventoryError::new(
+                                "BATCH_EXPIRED",
+                                "el lote especificado está vencido",
+                            ));
+                        }
+                        if b.status != BatchStatus::Active {
+                            return Err(InventoryError::new(
+                                "BATCH_UNAVAILABLE",
+                                "el lote no está disponible para uso",
+                            ));
+                        }
+                        if b.qty_remaining < entry.qty {
+                            return Err(InventoryError::new(
+                                "INSUFFICIENT_STOCK",
+                                "el lote no tiene stock suficiente",
+                            ));
+                        }
+                        b.qty_remaining -= entry.qty;
+                        if b.qty_remaining == 0 {
+                            b.status = BatchStatus::Depleted;
+                        }
+                    }
+                    item.current_qty -= entry.qty;
+
+                    let mut map = serde_json::Map::new();
+                    map.insert("qty".into(), json!(entry.qty));
+                    if let Some(bid) = validated_batch_id {
+                        map.insert("batchId".into(), json!(bid));
+                    }
+                    if let Some(r) = entry.reason.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    {
+                        map.insert("reason".into(), json!(r));
+                    }
+                    Value::Object(map)
+                }
+                InventoryBatchMovementOp::Waste => {
+                    let kind = entry
+                        .kind
+                        .ok_or_else(|| InventoryError::validation("tipo de merma inválido"))?;
+                    if !matches!(
+                        kind,
+                        MovementKind::WasteExpired | MovementKind::WasteDamaged
+                    ) {
+                        return Err(InventoryError::validation("tipo de merma inválido"));
+                    }
+                    let item = &mut items_state[item_idx];
+                    if item.item_kind == ItemKind::ReusableInstrument {
+                        return Err(InventoryError::new(
+                            "ITEM_KIND_MISMATCH",
+                            "el instrumental reutilizable no registra mermas descartables",
+                        ));
+                    }
+                    if item.current_qty < entry.qty {
+                        return Err(InventoryError::new(
+                            "INSUFFICIENT_STOCK",
+                            "stock insuficiente para registrar merma",
+                        ));
+                    }
+                    let validated_batch_id = entry
+                        .batch_id
+                        .as_deref()
+                        .map(validate_uuid_v7)
+                        .transpose()?;
+                    if item.item_kind != ItemKind::ExpirableConsumable
+                        && validated_batch_id.is_some()
+                    {
+                        return Err(InventoryError::new(
+                            "ITEM_KIND_MISMATCH",
+                            "solo los consumibles con caducidad admiten lote específico",
+                        ));
+                    }
+                    if item.item_kind == ItemKind::ExpirableConsumable {
+                        if let Some(bid) = validated_batch_id.as_deref() {
+                            let b = item
+                                .batches
+                                .iter_mut()
+                                .find(|b| b.id == bid)
+                                .ok_or_else(|| InventoryError::not_found("lote no encontrado"))?;
+                            if b.qty_remaining < entry.qty {
+                                return Err(InventoryError::new(
+                                    "INSUFFICIENT_STOCK",
+                                    "el lote no tiene stock suficiente",
+                                ));
+                            }
+                            b.qty_remaining -= entry.qty;
+                            if b.qty_remaining == 0 {
+                                b.status = BatchStatus::Depleted;
+                            }
+                        } else {
+                            // Keep ordering identical to intents.rs::deduct_waste_local_batches.
+                            let mut indices: Vec<usize> = item
+                                .batches
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, b)| {
+                                    if b.qty_remaining <= 0 {
+                                        return false;
+                                    }
+                                    if kind == MovementKind::WasteExpired {
+                                        parse_iso_date(&b.expires_at).is_ok_and(|d| d < today)
+                                    } else {
+                                        true
+                                    }
+                                })
+                                .map(|(idx, _)| idx)
+                                .collect();
+                            if kind == MovementKind::WasteExpired {
+                                let expired_qty = indices.iter().try_fold(0i64, |acc, &idx| {
+                                    acc.checked_add(item.batches[idx].qty_remaining).ok_or_else(
+                                        || InventoryError::validation("cantidad fuera de rango"),
+                                    )
+                                })?;
+                                if expired_qty < entry.qty {
+                                    return Err(InventoryError::new(
+                                        "INSUFFICIENT_STOCK",
+                                        "no hay suficiente stock vencido para esa merma",
+                                    ));
+                                }
+                            }
+                            indices.sort_by(|&a, &b| {
+                                let rank_a = if kind == MovementKind::WasteDamaged {
+                                    u8::from(item.batches[a].status != BatchStatus::Quarantined)
+                                } else {
+                                    u8::from(item.batches[a].status != BatchStatus::Active)
+                                };
+                                let rank_b = if kind == MovementKind::WasteDamaged {
+                                    u8::from(item.batches[b].status != BatchStatus::Quarantined)
+                                } else {
+                                    u8::from(item.batches[b].status != BatchStatus::Active)
+                                };
+                                rank_a
+                                    .cmp(&rank_b)
+                                    .then_with(|| {
+                                        item.batches[a]
+                                            .expires_at
+                                            .cmp(&item.batches[b].expires_at)
+                                    })
+                                    .then_with(|| item.batches[a].id.cmp(&item.batches[b].id))
+                            });
+                            let mut rem = entry.qty;
+                            for idx in indices {
+                                if rem == 0 {
+                                    break;
+                                }
+                                let b = &mut item.batches[idx];
+                                let take = rem.min(b.qty_remaining);
+                                b.qty_remaining -= take;
+                                rem -= take;
+                                if b.qty_remaining == 0 {
+                                    b.status = BatchStatus::Depleted;
+                                }
+                            }
+                        }
+                    }
+                    item.current_qty -= entry.qty;
+
+                    let mut map = serde_json::Map::new();
+                    map.insert("kind".into(), json!(kind));
+                    map.insert("qty".into(), json!(entry.qty));
+                    if let Some(bid) = validated_batch_id {
+                        map.insert("batchId".into(), json!(bid));
+                    }
+                    if let Some(r) = entry.reason.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    {
+                        map.insert("reason".into(), json!(r));
+                    }
+                    Value::Object(map)
+                }
+                InventoryBatchMovementOp::RestockIn => {
+                    let clean_code = entry
+                        .batch_code
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    let clean_exp = entry
+                        .expires_at
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    if clean_code.is_some() != clean_exp.is_some() {
+                        return Err(InventoryError::validation(
+                            "lote y fecha de vencimiento van en pareja",
+                        ));
+                    }
+                    let item = &mut items_state[item_idx];
+                    if item.item_kind == ItemKind::ReusableInstrument {
+                        return Err(InventoryError::new(
+                            "ITEM_KIND_MISMATCH",
+                            "el instrumental reutilizable no registra ingresos de stock consumible",
+                        ));
+                    }
+                    if item.item_kind != ItemKind::ExpirableConsumable && clean_code.is_some() {
+                        return Err(InventoryError::new(
+                            "ITEM_KIND_MISMATCH",
+                            "solo los consumibles con caducidad admiten código de lote y vencimiento",
+                        ));
+                    }
+                    if item.item_kind == ItemKind::ExpirableConsumable && clean_code.is_none() {
+                        return Err(InventoryError::validation(
+                            "los consumibles con caducidad requieren código de lote y vencimiento",
+                        ));
+                    }
+                    if let (Some(c), Some(e)) = (clean_code, clean_exp) {
+                        parse_iso_date(e)?;
+                        if item.batches.iter().any(|b| {
+                            b.batch_code == c
+                                && b.expires_at == e
+                                && b.status == BatchStatus::Quarantined
+                        }) {
+                            return Err(InventoryError::new(
+                                "BATCH_UNAVAILABLE",
+                                "ese lote está en cuarentena y no puede reingresarse",
+                            ));
+                        }
+                        if let Some(existing) = item
+                            .batches
+                            .iter_mut()
+                            .find(|b| b.batch_code == c && b.expires_at == e)
+                        {
+                            existing.qty_remaining = existing
+                                .qty_remaining
+                                .checked_add(entry.qty)
+                                .ok_or_else(|| InventoryError::validation("cantidad fuera de rango"))?;
+                            existing.status = BatchStatus::Active;
+                        } else {
+                            item.batches.push(super::views::InventoryBatchView {
+                                id: ids.new_id().to_string(),
+                                account_id: current.context.account_id.as_str().to_owned(),
+                                item_id: item.id.clone(),
+                                batch_code: c.to_owned(),
+                                expires_at: e.to_owned(),
+                                qty_remaining: entry.qty,
+                                status: BatchStatus::Active,
+                                expiry_band: super::domain::classify_expiry_band(
+                                    parse_iso_date(e)?,
+                                    today,
+                                ),
+                                quarantine_reason: None,
+                                created_at: None,
+                                updated_at: None,
+                                version: 1,
+                                is_provisional: true,
+                            });
+                        }
+                    }
+                    let clean_cost =
+                        validate_cost_pair(entry.unit_cost.as_deref(), entry.cost_currency)?;
+                    item.current_qty = item
+                        .current_qty
+                        .checked_add(entry.qty)
+                        .ok_or_else(|| InventoryError::validation("cantidad fuera de rango"))?;
+
+                    let mut map = serde_json::Map::new();
+                    map.insert("qty".into(), json!(entry.qty));
+                    if let (Some(c), Some(e)) = (clean_code, clean_exp) {
+                        map.insert("batchCode".into(), json!(c));
+                        map.insert("expiresAt".into(), json!(e));
+                    }
+                    if let (Some(cost), Some(cur)) = (clean_cost, entry.cost_currency) {
+                        map.insert("unitCost".into(), json!(cost));
+                        map.insert("costCurrency".into(), json!(cur));
+                    }
+                    if let Some(r) = entry.reason.as_deref().map(str::trim).filter(|s| !s.is_empty())
+                    {
+                        map.insert("reason".into(), json!(r));
+                    }
+                    Value::Object(map)
+                }
+            };
+
+            let res = SqliteInventoryRepository::queue_operation_in_tx(
+                tx,
+                current,
+                action,
+                "inventory_item",
+                &item_id,
+                0,
+                payload,
+                ids,
+                clock,
+            )?;
+            results.push(res);
+        }
+
+        Ok(results)
+    })
+}

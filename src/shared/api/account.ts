@@ -192,6 +192,28 @@ export interface MemberBillingPermissionsView {
   membershipVersion: number;
 }
 
+export interface MemberPermissionsBundleView {
+  userId: string;
+  clinicalPermissions: ClinicalPermissions;
+  clinicalDocumentPermissions: ClinicalDocumentPermissions;
+  inventoryPermissions: InventoryPermissions;
+  billingPermissions: BillingPermissions;
+  membershipVersion: number;
+}
+
+export interface MemberPermissionsBundlePatch {
+  clinicalPermissions?: ClinicalPermissions;
+  clinicalDocumentPermissions?: ClinicalDocumentPermissions;
+  inventoryPermissions?: InventoryPermissions;
+  billingPermissions?: BillingPermissions;
+}
+
+export interface InvitationCodeIssuedView {
+  invitation: AccountInvitation;
+  redeemCode: string | null;
+  duplicate: boolean;
+}
+
 export interface AccountInvitation {
   id: string;
   accountId: string;
@@ -243,6 +265,26 @@ export const getMemberInventoryPermissions = (userId: string) =>
 export const getMemberBillingPermissions = (userId: string) =>
   invoke<MemberBillingPermissionsView>("account_get_member_billing_permissions", {
     request: { userId },
+  });
+
+export const getMemberPermissions = (userId: string) =>
+  invoke<MemberPermissionsBundleView>("account_get_member_permissions", {
+    request: { userId },
+  });
+
+export const updateMemberPermissionsBundle = (
+  request: {
+    userId: string;
+    expectedMembershipVersion: number;
+  } & MemberPermissionsBundlePatch,
+) =>
+  invoke<AccountMutationResult>("account_update_member_permissions_bundle", {
+    request,
+  });
+
+export const createInvitationCode = (invitationId?: string) =>
+  invoke<InvitationCodeIssuedView>("account_create_invitation_code", {
+    request: invitationId ? { invitationId } : null,
   });
 
 export const listAccountInvitations = (request?: {

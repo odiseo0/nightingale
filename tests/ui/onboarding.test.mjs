@@ -73,7 +73,7 @@ test("catalog filtra tours y pasos del wizard según viewerRole, canManage y per
   assert.equal(isOwnerManager(ownerFull), true);
   assert.deepEqual(
     getWizardSteps(ownerFull).map((s) => s.id),
-    ["welcome", "workflow", "setup", "tours"],
+    ["welcome", "tours"],
   );
   const ownerTours = getAvailableTours(ownerFull);
   assert.deepEqual(
@@ -98,7 +98,7 @@ test("catalog filtra tours y pasos del wizard según viewerRole, canManage y per
   assert.equal(isOwnerManager(ownerReadOnly), false);
   assert.deepEqual(
     getWizardSteps(ownerReadOnly).map((s) => s.id),
-    ["welcome", "workflow", "tours"],
+    ["welcome", "tours"],
   );
 
   // Asistente puramente administrativo: sin clínica ni inventario
@@ -379,7 +379,7 @@ test("correspondencia 1:1 de anclas data-onboarding-target y guardas de accesibi
   const wizardSrc = readFileSync("src/features/onboarding/WelcomeWizardModal.tsx", "utf8");
   assert.match(wizardSrc, /initialFocusRef=/);
   assert.match(wizardSrc, /restoreFocus=\{/);
-  assert.match(wizardSrc, /wizardOpen && currentStep\.id === "setup"/);
+  assert.match(wizardSrc, /wizardOpen && ownerManager/);
   assert.doesNotMatch(wizardSrc, /\bautoFocus\b/);
 
   const spotlightSrc = readFileSync("src/features/onboarding/SpotlightTour.tsx", "utf8");
@@ -432,13 +432,11 @@ test("initial practice setup flow and calm no-account settings states", () => {
   const locationSrc = readFileSync("src/features/identity/wizard/StepPracticeLocation.tsx", "utf8");
   assert.match(locationSrc, /className="settings-fieldset"/);
   assert.match(locationSrc, /<Select/);
+  assert.match(locationSrc, /createPractice\(/);
+  assert.match(locationSrc, /className="specialty-modules-clusters"/);
 
-  const specialtiesSrc = readFileSync("src/features/identity/wizard/StepSpecialties.tsx", "utf8");
-  assert.match(specialtiesSrc, /createPractice\(/);
-  assert.match(specialtiesSrc, /className="specialty-modules-clusters"/);
-
-  const summarySrc = readFileSync("src/features/identity/wizard/StepSummary.tsx", "utf8");
-  assert.match(summarySrc, /welcomeStatus:\s*"completed"/);
+  const wizardSrc = readFileSync("src/features/identity/RegistrationWizard.tsx", "utf8");
+  assert.match(wizardSrc, /welcomeStatus:\s*"completed"/);
 
   const buildRs = readFileSync("src-tauri/build.rs", "utf8");
   assert.match(buildRs, /"identity_create_practice"/);
@@ -452,7 +450,6 @@ test("initial practice setup flow and calm no-account settings states", () => {
     "src/features/settings/AccountSettingsPage.tsx",
     "src/features/services/ServicesPage.tsx",
     "src/features/scheduling/ScheduleSettingsPage.tsx",
-    "src/features/settings/CommunicationsSettingsPage.tsx",
     "src/features/settings/TeamClinicalSettingsPage.tsx",
   ]) {
     const src = readFileSync(pagePath, "utf8");

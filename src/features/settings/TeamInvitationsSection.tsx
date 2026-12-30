@@ -1,11 +1,14 @@
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { Check, Copy, Ticket } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   createInvitation,
+  createInvitationCode,
   revokeInvitation,
   type AccountCommandError,
   type AccountInvitation,
 } from "../../shared/api/account";
+import { subscribeAccountChanges } from "../../shared/api/sync-events";
 import { clinicalErrorMessage } from "../clinical/presentation";
 
 const invitationStatusLabels: Record<AccountInvitation["status"], string> = {
@@ -23,7 +26,7 @@ interface Props {
   onError: (message: string, operationId?: string) => void;
 }
 
-/** T41 · Gestión online de invitaciones de asistentes (crear, revocar, volver a invitar). */
+/** T19/T41 · Gestión online de invitaciones de asistentes (código canjeable, UUID opcional, revocar). */
 export default function TeamInvitationsSection({
   invitations,
   loading,
@@ -33,9 +36,52 @@ export default function TeamInvitationsSection({
 }: Props) {
   const [inviteeUserId, setInviteeUserId] = useState("");
   const [sending, setSending] = useState(false);
+  const [generatingCode, setGeneratingCode] = useState(false);
+  const [issuedCode, setIssuedCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState<AccountInvitation | null>(null);
   const revokeCancelRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    return subscribeAccountChanges(() => {
+      setIssuedCode(null);
+      setCopiedCode(false);
+      setInviteeUserId("");
+      setConfirmRevoke(null);
+    });
+  }, []);
+
+  async function handleGenerateCode() {
+    if (generatingCode) return;
+    setGeneratingCode(true);
+    try {
+      const issued = await createInvitationCode();
+      if (issued.redeemCode) {
+        setIssuedCode({ code: issued.redeemCode, expiresAt: issued.invitation.expiresAt });
+        setCopiedCode(false);
+        onNotice("Código de invitación generado. Compártelo de forma segura con tu asistente.");
+      } else {
+        onNotice("Invitación por código registrada en Nightingale API.");
+      }
+      await onRefresh();
+    } catch (err: unknown) {
+      onError(clinicalErrorMessage(err), (err as AccountCommandError | null)?.operationId);
+    } finally {
+      setGeneratingCode(false);
+    }
+  }
+
+  async function handleCopyCode() {
+    if (!issuedCode) return;
+    try {
+      await navigator.clipboard.writeText(issuedCode.code);
+      setCopiedCode(true);
+      onNotice("Código de invitación copiado al portapapeles.");
+    } catch {
+      onError("No se pudo copiar automáticamente. Selecciona el código y cópialo.");
+    }
+  }
 
   async function submitInvitation(userId: string) {
     if (sending) return;
@@ -94,34 +140,72 @@ export default function TeamInvitationsSection({
         <div className="settings-block-head-copy">
           <h2>Invitaciones de asistentes</h2>
           <p>
-            Nightingale API identifica al usuario invitado mediante su UUID de identidad. Todas las acciones de invitación requieren conexión.
+            Genera un código de un solo uso para que tu asistente se una desde su pantalla de registro sin compartir identificadores técnicos. Requiere conexión.
           </p>
         </div>
+        <button
+          type="button"
+          className="btn btn--primary"
+          disabled={generatingCode}
+          onClick={() => void handleGenerateCode()}
+        >
+          <Ticket size={16} aria-hidden="true" />
+          {generatingCode ? "Generando..." : "Generar código de invitación"}
+        </button>
       </div>
 
-      <form className="settings-form" onSubmit={(e) => void handleFormSubmit(e)}>
-        <div className="settings-grid-2">
-          <div className="field">
-            <label htmlFor="team-invitee-user-id">UUID del usuario a invitar</label>
-            <input
-              id="team-invitee-user-id"
-              name="inviteeUserId"
-              value={inviteeUserId}
-              onChange={(e) => setInviteeUserId(e.target.value)}
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              required
-            />
+      {issuedCode && (
+        <div className="settings-inline-editor" role="status" aria-live="polite">
+          <div className="team-code-head">
+            <div>
+              <strong>Código generado (se muestra una sola vez)</strong>
+              <p className="small muted tabular-nums">
+                Vence el {issuedCode.expiresAt.slice(0, 10)}.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() => void handleCopyCode()}
+            >
+              {copiedCode ? (
+                <Check size={14} aria-hidden="true" />
+              ) : (
+                <Copy size={14} aria-hidden="true" />
+              )}
+              {copiedCode ? "Copiado" : "Copiar código"}
+            </button>
           </div>
+          <code className="auth-uuid-code tabular-nums">{issuedCode.code}</code>
         </div>
-        <div className="settings-form-footer">
-          <p className="muted">El invitado aceptará la invitación desde su propio acceso.</p>
-          <button type="submit" className="btn btn--primary" disabled={sending}>
-            {sending ? "Enviando..." : "Enviar invitación"}
-          </button>
-        </div>
-      </form>
+      )}
+
+      <details className="settings-disclosure">
+        <summary>Invitar por identificador de usuario (UUID)</summary>
+        <form className="settings-form" onSubmit={(e) => void handleFormSubmit(e)}>
+          <div className="settings-grid-2">
+            <div className="field">
+              <label htmlFor="team-invitee-user-id">UUID del usuario a invitar</label>
+              <input
+                id="team-invitee-user-id"
+                name="inviteeUserId"
+                value={inviteeUserId}
+                onChange={(e) => setInviteeUserId(e.target.value)}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+              />
+            </div>
+          </div>
+          <div className="settings-form-footer">
+            <p className="muted">El invitado aceptará la invitación desde su propio acceso.</p>
+            <button type="submit" className="btn" disabled={sending}>
+              {sending ? "Enviando..." : "Enviar invitación"}
+            </button>
+          </div>
+        </form>
+      </details>
 
       {loading ? (
         <p className="muted">Cargando invitaciones...</p>
@@ -132,10 +216,9 @@ export default function TeamInvitationsSection({
           <table className="data-table data-table--cards">
             <thead>
               <tr>
-                <th scope="col">Usuario invitado</th>
+                <th scope="col">Destinatario</th>
                 <th scope="col">Estado</th>
                 <th scope="col">Expira</th>
-                <th scope="col">Versión</th>
                 <th scope="col">Acciones</th>
               </tr>
             </thead>
@@ -168,8 +251,9 @@ export default function TeamInvitationsSection({
                         {invitationStatusLabels[inv.status]}
                       </span>
                     </td>
-                    <td className="num" data-label="Expira">{inv.expiresAt.slice(0, 10)}</td>
-                    <td className="num" data-label="Versión">{inv.version}</td>
+                    <td className="num tabular-nums" data-label="Expira">
+                      {inv.expiresAt.slice(0, 10)}
+                    </td>
                     <td data-label="Acciones">
                       {inv.status === "pending" ? (
                         <button
@@ -180,7 +264,8 @@ export default function TeamInvitationsSection({
                         >
                           Revocar
                         </button>
-                      ) : (inv.status === "revoked" || inv.status === "expired") && directedInvitee != null ? (
+                      ) : (inv.status === "revoked" || inv.status === "expired") &&
+                        directedInvitee != null ? (
                         <button
                           type="button"
                           className="btn small-button"
@@ -205,7 +290,9 @@ export default function TeamInvitationsSection({
       <Modal
         open={confirmRevoke !== null}
         title="Revocar invitación"
-        onClose={() => { if (!revoking) setConfirmRevoke(null); }}
+        onClose={() => {
+          if (!revoking) setConfirmRevoke(null);
+        }}
         alert
         initialFocusRef={revokeCancelRef}
         maxWidth={460}

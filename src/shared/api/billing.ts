@@ -348,6 +348,30 @@ export const issueBillingCharge = (
   invoke<ChargeMutationResult>("billing_issue_charge", {
     request: { chargeId, expectedVersion, operationId: operationId ?? null },
   });
+export const syncAndIssueBillingCharge = (
+  chargeId: string,
+  expectedVersion?: number | null,
+  operationId?: string | null,
+) =>
+  invoke<ChargeMutationResult>("billing_sync_and_issue_charge", {
+    request: {
+      chargeId,
+      expectedVersion: expectedVersion ?? null,
+      operationId: operationId ?? null,
+    },
+  });
+export const createAndIssueBillingCharge = (request: {
+  operationId?: string | null;
+  chargeId?: string | null;
+  patientId: string;
+  appointmentId?: string | null;
+  encounterId?: string | null;
+  serviceId?: string | null;
+  description?: string | null;
+  amount?: string | null;
+  currency?: BillingCurrency | null;
+  adjustReason?: string | null;
+}) => invoke<ChargeMutationResult>("billing_create_and_issue_charge", { request });
 export const cancelBillingCharge = (
   chargeId: string,
   expectedVersion: number,

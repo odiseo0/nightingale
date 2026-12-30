@@ -1,6 +1,16 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { ArrowRight, SignOut, Warning } from "@phosphor-icons/react";
+import { CheckCircle, CircleNotch, PlusCircle, SignOut, Warning } from "@phosphor-icons/react";
 import Select from "../../../components/primitives/Select";
+import type { SpecialtyModule } from "../../../shared/api/account";
+import {
+  activateAccount,
+  createPractice,
+  extractIdentityErrorMessage,
+  isSyncCycleComplete,
+  syncNow,
+  type AccountChoice,
+} from "../../../shared/api/identity";
+import { SPECIALTY_CLUSTERS, toggleSpecialtyModule } from "../../clinical/record-helpers";
 import {
   COUNTRY_OPTIONS,
   TIME_ZONE_SUGGESTIONS,
@@ -10,7 +20,11 @@ import {
 interface StepPracticeLocationProps {
   draft: PracticeLocationDraft;
   onChange: (next: PracticeLocationDraft) => void;
-  onNext: () => void;
+  modules: SpecialtyModule[];
+  onModulesChange: (next: SpecialtyModule[]) => void;
+  createdAccount: AccountChoice | null;
+  onAccountCreated: (account: AccountChoice) => void;
+  onCompleted: (result: { account: AccountChoice; syncOk: boolean }) => Promise<void>;
   onSwitchToAssistant?: () => void;
   onLogout?: () => Promise<void>;
 }
@@ -31,12 +45,17 @@ const FIELD_ORDER: { key: RequiredField; label: string }[] = [
 export default function StepPracticeLocation({
   draft,
   onChange,
-  onNext,
+  modules,
+  onModulesChange,
+  createdAccount,
+  onAccountCreated,
+  onCompleted,
   onSwitchToAssistant,
   onLogout,
 }: StepPracticeLocationProps) {
   const baseId = useId();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const displayNameRef = useRef<HTMLInputElement>(null);
@@ -47,6 +66,7 @@ export default function StepPracticeLocation({
   const locationCityRef = useRef<HTMLInputElement>(null);
   const locationStateRef = useRef<HTMLInputElement>(null);
   const locationCountryRef = useRef<HTMLSelectElement>(null);
+  const submittingRef = useRef(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -89,21 +109,79 @@ export default function StepPracticeLocation({
     onChange({ ...draft, [key]: value });
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    for (const item of FIELD_ORDER) {
-      if (!draft[item.key].trim()) {
-        setErrorMessage(`Completa el campo ${item.label}.`);
-        window.requestAnimationFrame(() => focusField(item.key));
-        return;
+    if (submittingRef.current) return;
+    if (!createdAccount) {
+      for (const item of FIELD_ORDER) {
+        if (!draft[item.key].trim()) {
+          setErrorMessage(`Completa el campo ${item.label}.`);
+          window.requestAnimationFrame(() => focusField(item.key));
+          return;
+        }
       }
     }
+
+    submittingRef.current = true;
+    setSubmitting(true);
     setErrorMessage(null);
-    onNext();
+    let account = createdAccount;
+    try {
+      if (!account) {
+        account = await createPractice({
+          displayName: draft.displayName.trim(),
+          professionalName: draft.professionalName.trim(),
+          timeZone: draft.timeZone.trim(),
+          locationName: draft.locationName.trim(),
+          locationAddress: draft.locationAddress.trim(),
+          locationCountry: draft.locationCountry.trim().toUpperCase(),
+          locationState: draft.locationState.trim(),
+          locationCity: draft.locationCity.trim(),
+          enabledSpecialtyModules: modules,
+        });
+        onAccountCreated(account);
+      }
+
+      try {
+        await activateAccount(account.id);
+      } catch (error: unknown) {
+        if (mountedRef.current) {
+          setErrorMessage(
+            extractIdentityErrorMessage(
+              error,
+              "La consulta se creó, pero no se pudo activar en este equipo. Pulsa Reintentar activación para continuar.",
+            ),
+          );
+        }
+        return;
+      }
+
+      let syncOk = false;
+      try {
+        const report = await syncNow();
+        syncOk = isSyncCycleComplete(report);
+      } catch {
+        syncOk = false;
+      }
+
+      await onCompleted({ account, syncOk });
+    } catch (error: unknown) {
+      if (mountedRef.current) {
+        setErrorMessage(
+          extractIdentityErrorMessage(
+            error,
+            "No se pudo crear la consulta. Revisa los datos e inténtalo de nuevo.",
+          ),
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+      if (mountedRef.current) setSubmitting(false);
+    }
   }
 
   async function handleLogout() {
-    if (!onLogout || loggingOut) return;
+    if (!onLogout || loggingOut || submitting) return;
     setLoggingOut(true);
     try {
       await onLogout();
@@ -112,18 +190,16 @@ export default function StepPracticeLocation({
     }
   }
 
+  const locked = submitting || loggingOut || Boolean(createdAccount);
+
   return (
-    <form
-      className="auth-wizard-step"
-      onSubmit={handleSubmit}
-      noValidate
-    >
+    <form className="auth-wizard-step" onSubmit={(event) => void handleSubmit(event)} noValidate>
       <div className="auth-card__head">
         <h1 id="registro-titulo" className="auth-card__title" tabIndex={-1}>
-          Tu consulta y ubicación
+          Tu consulta y especialidades
         </h1>
         <p className="auth-card__subtitle">
-          Estos datos identifican tu consultorio en la agenda y en la información de atención.
+          Define los datos básicos de tu consultorio y activa los módulos clínicos que utilizas. Podrás editarlos después en Configuración.
         </p>
       </div>
 
@@ -134,7 +210,16 @@ export default function StepPracticeLocation({
         </div>
       )}
 
-      <fieldset className="settings-fieldset-root" disabled={loggingOut}>
+      {createdAccount && !submitting && (
+        <div className="notice" role="status">
+          <CheckCircle size={18} aria-hidden="true" />
+          <p>
+            Tu consulta <strong>{createdAccount.displayName}</strong> ya fue creada. Solo falta activarla en este equipo.
+          </p>
+        </div>
+      )}
+
+      <fieldset className="settings-fieldset-root" disabled={locked}>
         <fieldset className="settings-fieldset">
           <legend className="settings-fieldset-legend">Identidad de la consulta</legend>
           <div className="settings-grid-2">
@@ -172,7 +257,7 @@ export default function StepPracticeLocation({
         </fieldset>
 
         <fieldset className="settings-fieldset">
-          <legend className="settings-fieldset-legend">Ubicación y horario</legend>
+          <legend className="settings-fieldset-legend">Ubicación y zona horaria</legend>
           <div className="settings-grid-2">
             <div className="field">
               <label htmlFor={`${baseId}-location-name`}>Nombre del lugar</label>
@@ -265,19 +350,89 @@ export default function StepPracticeLocation({
               value={draft.locationCountry}
               onChange={(event) => updateField("locationCountry", event.target.value)}
               options={COUNTRY_OPTIONS}
-              disabled={loggingOut}
+              disabled={locked}
             />
+          </div>
+        </fieldset>
+
+        <div className="auth-included-module">
+          <CheckCircle size={18} aria-hidden="true" />
+          <div className="auth-included-module__copy">
+            <strong>Medicina general · Incluida por defecto</strong>
+            <span className="small">Historia clínica base, alergias, condiciones, signos vitales y notas.</span>
+          </div>
+        </div>
+
+        <fieldset
+          className="specialty-modules-group"
+          disabled={locked}
+          aria-describedby={`${baseId}-modules-hint`}
+        >
+          <legend>Especialidades adicionales (opcional)</legend>
+          <p id={`${baseId}-modules-hint`} className="muted specialty-modules-hint">
+            Marca solo los módulos que necesitas habilitar en la historia clínica.
+          </p>
+          <div className="specialty-modules-clusters">
+            {SPECIALTY_CLUSTERS.map((cluster, clusterIdx) => (
+              <div
+                key={clusterIdx}
+                className={`specialty-module-cluster${cluster.length === 1 ? " specialty-module-cluster--wide" : ""}`}
+              >
+                {cluster.map((item) => {
+                  const parentMissing = item.parent !== null && !modules.includes(item.parent);
+                  const inputId = `${baseId}-module-${item.id}`;
+                  const depId = `${baseId}-module-dep-${item.id}`;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`specialty-module-row${item.parent ? " specialty-module-row--child" : ""}`}
+                      data-disabled={parentMissing ? "true" : undefined}
+                    >
+                      <input
+                        id={inputId}
+                        name={`specialtyModule_${item.id}`}
+                        type="checkbox"
+                        checked={modules.includes(item.id)}
+                        disabled={parentMissing || locked}
+                        aria-describedby={parentMissing ? depId : undefined}
+                        onChange={(event) =>
+                          onModulesChange(
+                            toggleSpecialtyModule(modules, item.id, event.target.checked),
+                          )
+                        }
+                      />
+                      <label htmlFor={inputId}>{item.label}</label>
+                      {parentMissing && item.parentLabel && (
+                        <span id={depId} className="specialty-module-dep">
+                          Requiere {item.parentLabel}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </fieldset>
       </fieldset>
 
       <div className="auth-wizard__actions">
         <span className="small muted auth-wizard__actions-hint">
-          Podrás editar estos datos luego en Configuración.
+          En el último paso podrás crear tu primer servicio y horario.
         </span>
-        <button type="submit" className="btn btn--primary" disabled={loggingOut}>
-          Continuar a especialidades
-          <ArrowRight size={16} aria-hidden="true" />
+        <button type="submit" className="btn btn--primary" disabled={submitting || loggingOut}>
+          {submitting ? (
+            <CircleNotch size={16} className="spin" aria-hidden="true" />
+          ) : (
+            <PlusCircle size={16} aria-hidden="true" />
+          )}
+          {submitting
+            ? createdAccount
+              ? "Activando consulta…"
+              : "Creando consulta…"
+            : createdAccount
+              ? "Reintentar activación"
+              : "Crear consulta y continuar"}
         </button>
       </div>
 
@@ -287,10 +442,10 @@ export default function StepPracticeLocation({
             <button
               type="button"
               className="btn btn--subtle"
-              disabled={loggingOut}
+              disabled={submitting || loggingOut}
               onClick={onSwitchToAssistant}
             >
-              ¿Eres asistente y esperas una invitación?
+              ¿Eres asistente y tienes un código?
             </button>
           ) : (
             <span />
@@ -299,7 +454,7 @@ export default function StepPracticeLocation({
             <button
               type="button"
               className="btn btn--subtle"
-              disabled={loggingOut}
+              disabled={submitting || loggingOut}
               onClick={() => void handleLogout()}
             >
               <SignOut size={16} aria-hidden="true" />

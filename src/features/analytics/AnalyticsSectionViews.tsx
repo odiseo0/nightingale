@@ -119,7 +119,9 @@ export function AnalyticsOverviewSection({
       <div className="analytics-kpi-grid">
         <article className="analytics-kpi-card">
           <div className="analytics-kpi-head">
-            <span>Citas del periodo</span>
+            <Link to="/agenda" className="analytics-kpi-link">
+              Citas del periodo
+            </Link>
             <CalendarBlank size={16} aria-hidden="true" />
           </div>
           {appointmentsError ? (
@@ -139,7 +141,9 @@ export function AnalyticsOverviewSection({
 
         <article className="analytics-kpi-card">
           <div className="analytics-kpi-head">
-            <span>Pacientes activos</span>
+            <Link to="/pacientes" className="analytics-kpi-link">
+              Pacientes activos
+            </Link>
             <Users size={16} aria-hidden="true" />
           </div>
           {patientsError ? (
@@ -160,7 +164,9 @@ export function AnalyticsOverviewSection({
         {canReadBilling && (
           <article className="analytics-kpi-card">
             <div className="analytics-kpi-head">
-              <span>Recaudado del periodo</span>
+              <Link to="/facturacion" className="analytics-kpi-link">
+                Recaudado del periodo
+              </Link>
               <Receipt size={16} aria-hidden="true" />
             </div>
             {billingError ? (
@@ -184,7 +190,9 @@ export function AnalyticsOverviewSection({
         {canReadInventory && (
           <article className="analytics-kpi-card">
             <div className="analytics-kpi-head">
-              <span>Inventario activo</span>
+              <Link to="/inventario" className="analytics-kpi-link">
+                Inventario activo
+              </Link>
               <Package size={16} aria-hidden="true" />
             </div>
             {inventoryError ? (

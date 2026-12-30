@@ -816,6 +816,28 @@ pub(crate) async fn accept_invitation_flow(
         .map(|response| response.value)
 }
 
+pub(crate) async fn redeem_invitation_flow(
+    http: &APITransport,
+    credential: &DeviceCredential,
+    code: String,
+    ids: &impl IdGenerator,
+) -> Result<InvitationAcceptanceResult> {
+    let trimmed = code.trim();
+    let len = trimmed.chars().count();
+    if len == 0 || len > 128 || super::api::has_control_chars(trimmed) {
+        return Err(NightingaleError::validation(
+            "Ingresa un código de invitación válido.",
+        ));
+    }
+    let operation_id = OperationId::try_from(ids.new_id().to_string())?;
+
+    IdentityAPI(http)
+        .redeem_invitation(&credential.token, trimmed, &operation_id)
+        .await
+        .map_err(|error| map_invitation_failure(&error, true))
+        .map(|response| response.value)
+}
+
 #[tauri::command]
 pub async fn identity_login_with_credentials(
     app: AppHandle,
@@ -965,6 +987,248 @@ pub async fn identity_accept_invitation(
 
     let http = state.transport(&config)?;
     accept_invitation_flow(&http, &cred, invitation_id, &UuidV7Generator).await
+}
+
+#[tauri::command]
+pub async fn identity_redeem_invitation(
+    app: AppHandle,
+    code: String,
+) -> Result<InvitationAcceptanceResult> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+    let config = APIConfig::from_environment()?;
+    let c = app.state::<Mutex<Connection>>();
+    let cred = credential(&config, &c)?;
+
+    let http = state.transport(&config)?;
+    redeem_invitation_flow(&http, &cred, code, &UuidV7Generator).await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnDevicesResult {
+    pub current_device_id: DeviceId,
+    pub items: Vec<super::api::OwnDeviceSummary>,
+    pub total: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceRevokeResult {
+    pub revoked_device_id: DeviceId,
+    pub revoked_current_device: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceTokenRotatedResult {
+    pub device_id: DeviceId,
+    pub token_id: OperationId,
+    pub issued_at: String,
+}
+
+#[tauri::command]
+pub async fn identity_list_own_devices(app: AppHandle) -> Result<OwnDevicesResult> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.read().await;
+    let config = APIConfig::from_environment()?;
+    let c = app.state::<Mutex<Connection>>();
+    let cred = credential(&config, &c)?;
+    let http = state.transport(&config)?;
+    let api = IdentityAPI(&http);
+    const MAX_PAGES: u64 = 100;
+    let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut page = 1u64;
+    let total = loop {
+        let res = api
+            .list_own_devices(&cred.token, page, 100)
+            .await
+            .map_err(failed)?
+            .value;
+        let count = res.items.len();
+        let mut added = 0usize;
+        for item in res.items {
+            if seen.insert(item.id.as_str().to_owned()) {
+                items.push(item);
+                added += 1;
+            }
+        }
+        if items.len() as u64 >= res.total
+            || count == 0
+            || added == 0
+            || count < 100
+            || page >= MAX_PAGES
+        {
+            break res.total;
+        }
+        page += 1;
+    };
+    Ok(OwnDevicesResult {
+        current_device_id: cred.device_id,
+        items,
+        total,
+    })
+}
+
+async fn clear_local_session_locked(app: &AppHandle, state: &DesktopSession) -> Result<()> {
+    stop_watch_join(app).await?;
+    invalidate_credential_cache();
+    state.pending_mfa.lock().map_err(|_| locked())?.take();
+    let c = app.state::<Mutex<Connection>>();
+    let context = SqliteAccessStore.context(&*c.lock().map_err(|_| locked())?)?;
+    let identity = context
+        .as_ref()
+        .map(|ctx| (ctx.issuer.clone(), ctx.subject.clone()))
+        .or_else(|| state.pending_identity.lock().ok().and_then(|c| c.clone()));
+
+    if let Some((issuer, subject)) = identity
+        && let Ok(config) = APIConfig::from_environment()
+    {
+        let _ = DeviceCredentials {
+            config: &config,
+            profile: PROFILE,
+            identity: (&issuer, &subject),
+            secrets: &NativeSecretStore,
+        }
+        .forget();
+        for kind in [CredentialKind::OidcAccess, CredentialKind::OidcRefresh] {
+            if let Ok(key) =
+                CredentialKey::new(&config, PROFILE, (&issuer, &subject), None, None, kind)
+            {
+                let _ = NativeSecretStore.delete(&key);
+            }
+        }
+    }
+
+    if let Some(ctx) = context.as_ref() {
+        let now_millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let mut conn = c.lock().map_err(|_| locked())?;
+        let tx = conn.transaction().map_err(failed)?;
+        SqliteAccessStore.deactivate_user_cached_access(&tx, &ctx.user_id, now_millis)?;
+        SqliteAccessStore.clear_context(&tx)?;
+        tx.commit().map_err(failed)?;
+        if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(app) {
+            let _ = crate::components::storage::blobs::purge_blobs_for_user(
+                &mut conn,
+                &blobs_root,
+                ctx.user_id.as_str(),
+            );
+        }
+    } else if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(app) {
+        crate::components::storage::blobs::purge_directory_tree(&blobs_root);
+    }
+    crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
+
+    *state.last.lock().map_err(|_| locked())? = None;
+    state.last_success.lock().map_err(|_| locked())?.take();
+    state.pending_identity.lock().map_err(|_| locked())?.take();
+    let _ = tokio::time::timeout(std::time::Duration::ZERO, state.outbox_notify.notified()).await;
+    let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn identity_revoke_own_device(
+    app: AppHandle,
+    device_id: String,
+) -> Result<DeviceRevokeResult> {
+    let target_id = DeviceId::try_from(device_id.trim().to_owned())
+        .map_err(|_| NightingaleError::validation("Identificador de dispositivo inválido."))?;
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+    let config = APIConfig::from_environment()?;
+    let c = app.state::<Mutex<Connection>>();
+    let cred = credential(&config, &c)?;
+    let http = state.transport(&config)?;
+    IdentityAPI(&http)
+        .revoke_own_device(&cred.token, &target_id)
+        .await
+        .map_err(failed)?;
+    let revoked_current_device = target_id == cred.device_id;
+    if revoked_current_device {
+        clear_local_session_locked(&app, &state).await?;
+    }
+    Ok(DeviceRevokeResult {
+        revoked_device_id: target_id,
+        revoked_current_device,
+    })
+}
+
+#[tauri::command]
+pub async fn identity_rotate_own_device_token(
+    app: AppHandle,
+    device_id: String,
+) -> Result<DeviceTokenRotatedResult> {
+    let target_id = DeviceId::try_from(device_id.trim().to_owned())
+        .map_err(|_| NightingaleError::validation("Identificador de dispositivo inválido."))?;
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+    let config = APIConfig::from_environment()?;
+    let c = app.state::<Mutex<Connection>>();
+    let cred = credential(&config, &c)?;
+    if target_id != cred.device_id {
+        return Err(NightingaleError::validation(
+            "Solo puedes rotar la credencial del equipo actual.",
+        ));
+    }
+    let context = SqliteAccessStore
+        .context(&*c.lock().map_err(|_| locked())?)?
+        .ok_or_else(|| NightingaleError::validation("Inicia sesión para continuar."))?;
+    let http = state.transport(&config)?;
+    let issued = IdentityAPI(&http)
+        .rotate_own_device_token(&cred.token, &target_id)
+        .await
+        .map_err(failed)?
+        .value;
+    if issued.device_id != cred.device_id || issued.user_id != cred.user_id {
+        return Err(NightingaleError::temporary(
+            "La respuesta de rotación no coincide con el equipo actual.",
+        ));
+    }
+    let token_id = issued.token_id.clone();
+    let issued_at = issued.issued_at.clone();
+    let rotated_device_id = issued.device_id.clone();
+    let saved_cred = match (DeviceCredentials {
+        config: &config,
+        profile: PROFILE,
+        identity: (&context.issuer, &context.subject),
+        secrets: &NativeSecretStore,
+    })
+    .save_issued(issued)
+    {
+        Ok(saved) => saved,
+        Err(err) => {
+            invalidate_credential_cache();
+            let _ = stop_watch_join(&app).await;
+            return Err(failed(err));
+        }
+    };
+    invalidate_credential_cache();
+    let _ = cache_credential(
+        config.base_url().as_str(),
+        &context.issuer,
+        &context.subject,
+        &saved_cred,
+    );
+    drop(saved_cred);
+    let _ = stop_watch_join(&app).await;
+    let should_watch = c
+        .lock()
+        .ok()
+        .and_then(|conn| SqliteAccessStore.selected_access(&conn).ok().flatten())
+        .is_some_and(|current| current.status == AccessStatus::Active);
+    if should_watch {
+        let _ = start_watch(app.clone());
+    }
+    Ok(DeviceTokenRotatedResult {
+        device_id: rotated_device_id,
+        token_id,
+        issued_at,
+    })
 }
 
 async fn accounts(
@@ -1328,64 +1592,7 @@ pub async fn identity_switch_account(
 pub async fn identity_logout(app: AppHandle) -> Result<()> {
     let state = app.state::<DesktopSession>();
     let _gate = state.gate.write().await;
-    stop_watch_join(&app).await?;
-    invalidate_credential_cache();
-    state.pending_mfa.lock().map_err(|_| locked())?.take();
-    let c = app.state::<Mutex<Connection>>();
-    let context = SqliteAccessStore.context(&*c.lock().map_err(|_| locked())?)?;
-    let identity = context
-        .as_ref()
-        .map(|ctx| (ctx.issuer.clone(), ctx.subject.clone()))
-        .or_else(|| state.pending_identity.lock().ok().and_then(|c| c.clone()));
-
-    if let Some((issuer, subject)) = identity
-        && let Ok(config) = APIConfig::from_environment()
-    {
-        let _ = DeviceCredentials {
-            config: &config,
-            profile: PROFILE,
-            identity: (&issuer, &subject),
-            secrets: &NativeSecretStore,
-        }
-        .forget();
-        for kind in [CredentialKind::OidcAccess, CredentialKind::OidcRefresh] {
-            if let Ok(key) =
-                CredentialKey::new(&config, PROFILE, (&issuer, &subject), None, None, kind)
-            {
-                let _ = NativeSecretStore.delete(&key);
-            }
-        }
-    }
-
-    if let Some(ctx) = context.as_ref() {
-        let now_millis = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0);
-        let mut conn = c.lock().map_err(|_| locked())?;
-        let tx = conn.transaction().map_err(failed)?;
-        SqliteAccessStore.deactivate_user_cached_access(&tx, &ctx.user_id, now_millis)?;
-        SqliteAccessStore.clear_context(&tx)?;
-        tx.commit().map_err(failed)?;
-        if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(&app) {
-            let _ = crate::components::storage::blobs::purge_blobs_for_user(
-                &mut conn,
-                &blobs_root,
-                ctx.user_id.as_str(),
-            );
-        }
-    } else if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(&app) {
-        crate::components::storage::blobs::purge_directory_tree(&blobs_root);
-    }
-    crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
-
-    *state.last.lock().map_err(|_| locked())? = None;
-    state.last_success.lock().map_err(|_| locked())?.take();
-    state.pending_identity.lock().map_err(|_| locked())?.take();
-    let _ = tokio::time::timeout(std::time::Duration::ZERO, state.outbox_notify.notified()).await;
-    let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
-
-    Ok(())
+    clear_local_session_locked(&app, &state).await
 }
 
 #[tauri::command]

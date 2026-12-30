@@ -91,6 +91,7 @@ export default function ClinicalPeriodontogramPanel({
   const [currentCompareId, setCurrentCompareId] = useState<string>("");
   const [comparison, setComparison] = useState<DentalPeriodontalComparison | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
   const loadGenRef = useRef(0);
   const compareGenRef = useRef(0);
   const activePatientIdRef = useRef(patientId);
@@ -107,6 +108,7 @@ export default function ClinicalPeriodontogramPanel({
     setCurrentCompareId("");
     setComparison(null);
     setCompareError(null);
+    setComparing(false);
     setSaveMessage(null);
     setError(null);
     setInvalidatingId(null);
@@ -452,6 +454,7 @@ export default function ClinicalPeriodontogramPanel({
   }
 
   async function handleCompare() {
+    if (comparing) return;
     const targetPatient = patientId;
     const gen = ++compareGenRef.current;
     setCompareError(null);
@@ -460,6 +463,7 @@ export default function ClinicalPeriodontogramPanel({
       setCompareError("Seleccione dos sesiones distintas para comparar.");
       return;
     }
+    setComparing(true);
     try {
       const result = await compareDentalPeriodontalCharts(
         targetPatient,
@@ -471,6 +475,10 @@ export default function ClinicalPeriodontogramPanel({
     } catch (err: unknown) {
       if (gen !== compareGenRef.current || activePatientIdRef.current !== targetPatient) return;
       setCompareError(clinicalErrorMessage(err));
+    } finally {
+      if (gen === compareGenRef.current && activePatientIdRef.current === targetPatient) {
+        setComparing(false);
+      }
     }
   }
 
@@ -941,6 +949,7 @@ export default function ClinicalPeriodontogramPanel({
           currentCompareId={currentCompareId}
           comparison={comparison}
           compareError={compareError}
+          comparing={comparing}
           onChangeBaselineId={setBaselineId}
           onChangeCurrentCompareId={setCurrentCompareId}
           onCompare={() => void handleCompare()}

@@ -25,10 +25,10 @@ const ClinicalConsultationWorkspace = lazy(() => import("./features/clinical/Cli
 const ClinicalEditorPage = lazy(() => import("./features/clinical/ClinicalEditorPage"));
 const TeamClinicalSettingsPage = lazy(() => import("./features/settings/TeamClinicalSettingsPage"));
 const ClinicalTemplateSettingsPage = lazy(() => import("./features/settings/ClinicalTemplateSettingsPage"));
-const CommunicationsSettingsPage = lazy(() => import("./features/settings/CommunicationsSettingsPage"));
 const DevicesSettingsPage = lazy(() => import("./features/settings/DevicesSettingsPage"));
 const ExportSettingsPage = lazy(() => import("./features/settings/ExportSettingsPage"));
 const AuditLogSettingsPage = lazy(() => import("./features/settings/AuditLogSettingsPage"));
+const SubscriptionSettingsPage = lazy(() => import("./features/settings/SubscriptionSettingsPage"));
 const VademecumMonographPage = lazy(() => import("./features/vademecum/VademecumMonographPage"));
 const VademecumPage = lazy(() => import("./features/vademecum/VademecumPage"));
 const VademecumProductPage = lazy(() => import("./features/vademecum/VademecumProductPage"));
@@ -88,12 +88,13 @@ const router = createHashRouter([
               { path: "cuenta", element: <AccountSettingsPage /> },
               { path: "servicios", element: <ServicesPage /> },
               { path: "horarios", element: <ScheduleSettingsPage /> },
-              { path: "comunicaciones", element: <CommunicationsSettingsPage /> },
+              { path: "comunicaciones", element: <Navigate to="/configuracion/cuenta#comunicaciones" replace /> },
               { path: "permisos-clinicos", element: <TeamClinicalSettingsPage /> },
               { path: "dispositivos", element: <DevicesSettingsPage /> },
               { path: "plantillas", element: <ClinicalTemplateSettingsPage /> },
               { path: "exportacion", element: <ExportSettingsPage /> },
               { path: "auditoria", element: <AuditLogSettingsPage /> },
+              { path: "suscripcion", element: <SubscriptionSettingsPage /> },
             ],
           },
           ...(DevelopmentPage

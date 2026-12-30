@@ -18,6 +18,7 @@ import {
   cancelInventoryRestockOrder,
   createInventoryRestockOrder,
   getInventoryAccess,
+  getRestockOrder,
   listInventoryItems,
   listInventorySuppliers,
   listRestockOrders,
@@ -174,6 +175,93 @@ export default function InventoryRestockPage() {
     }
   }
 
+  async function handleCreateAndSendWhatsApp(group: SupplierRestockGroup) {
+    if (busy) return;
+    const lines = group.items
+      .map((item) => ({
+        itemId: item.itemId,
+        name: item.name,
+        qty: effectiveQty(item),
+        countingUnit: item.countingUnit,
+        packSizeNote: item.packSizeNote,
+      }))
+      .filter((l) => l.qty >= 1);
+    if (lines.length === 0) {
+      setError("Indica al menos 1 unidad para crear y enviar la orden.");
+      return;
+    }
+    const todayIso = formatAccountLocalIsoDate(timeZone);
+    const text = formatWhatsAppRestockMessage({
+      practiceName,
+      supplierName: group.supplierName,
+      dateLabel: formatDisplayDate(todayIso) || todayIso,
+      lines,
+    });
+    setBusy(true);
+    setError("");
+    let createdOrderId: string | null = null;
+    let markedSent = false;
+    try {
+      const created = await createInventoryRestockOrder({
+        supplierId: group.supplierId,
+        lines: lines.map((l) => ({ itemId: l.itemId, requestedQty: l.qty })),
+      });
+      createdOrderId = created.entityKey;
+      const order = await getRestockOrder(created.entityKey);
+      await markInventoryRestockOrderSent({
+        orderId: order.id,
+        expectedVersion: order.version,
+      });
+      markedSent = true;
+      const digits = (group.phoneDisplay ?? "").replace(/\D/g, "");
+      if (digits.length >= 7) {
+        const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+        // Per WHATWG HTML spec, noopener always returns null even when WhatsApp opens.
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+          }
+        } catch {
+          // Silent best-effort copy fallback; WhatsApp tab was already opened.
+        }
+        setNotice(`Orden creada, marcada como enviada y abierta en WhatsApp para ${group.supplierName}.`);
+      } else {
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+            setNotice(
+              `Orden creada y marcada como enviada. Pedido para ${group.supplierName} copiado para WhatsApp.`,
+            );
+          } else {
+            setCopyFallbackText(text);
+            setNotice(`Orden creada y marcada como enviada para ${group.supplierName}.`);
+          }
+        } catch {
+          setCopyFallbackText(text);
+          setNotice(`Orden creada y marcada como enviada para ${group.supplierName}.`);
+        }
+      }
+      await load();
+    } catch (err: unknown) {
+      if (markedSent) {
+        setError(
+          `La orden se creó y se marcó como enviada, pero ocurrió un error al abrir WhatsApp: ${inventoryErrorMessage(err)}.`,
+        );
+        await load();
+      } else if (createdOrderId) {
+        setError(
+          `La orden se creó en borrador, pero no se pudo marcar como enviada: ${inventoryErrorMessage(err)}. Úsala desde la tabla de órdenes abajo para evitar duplicados.`,
+        );
+        await load();
+      } else {
+        setError(inventoryErrorMessage(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleMarkSent(order: RestockOrderView) {
     if (busy) return;
     setBusy(true);
@@ -304,15 +392,26 @@ export default function InventoryRestockPage() {
                     <span>Copiar para WhatsApp</span>
                   </button>
                   {access.canManage && (
-                    <button
-                      type="button"
-                      className="btn btn--primary small-button"
-                      disabled={busy}
-                      onClick={() => void handleCreateOrder(group)}
-                    >
-                      <Plus size={14} aria-hidden="true" />
-                      <span>Crear orden</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn small-button"
+                        disabled={busy}
+                        onClick={() => void handleCreateOrder(group)}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>Crear orden</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--primary small-button"
+                        disabled={busy}
+                        onClick={() => void handleCreateAndSendWhatsApp(group)}
+                      >
+                        <PaperPlaneTilt size={14} aria-hidden="true" />
+                        <span>Crear orden y enviar por WhatsApp</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>

@@ -293,8 +293,90 @@
   flex-wrap: wrap;
 }
 
+.billing-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.billing-preset-pill {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-secondary);
+  color: var(--color-text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  font-weight: 500;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.billing-preset-pill:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+
+.billing-preset-pill[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-on-accent-soft);
+  font-weight: 600;
+}
+
+.billing-balance-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.review-modal-split {
+  display: grid;
+  grid-template-columns: minmax(min(100%, 300px), 1fr) minmax(min(100%, 320px), 1.05fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.review-modal-evidence {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-modal-evidence .billing-preview-frame,
+.review-modal-evidence .billing-preview-image {
+  max-height: min(62vh, 520px);
+}
+
+.billing-filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 40px;
+  font-size: var(--type-small);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+@media (max-width: 56rem) {
+  .review-modal-split {
+    grid-template-columns: 1fr;
+  }
+
+  .review-modal-evidence {
+    position: static;
+  }
+}
+
 @media (max-width: 44rem), (pointer: coarse) {
-  .billing-checkbox-item {
+  .billing-checkbox-item,
+  .billing-preset-pill,
+  .billing-filter-check {
     min-block-size: 44px;
     display: inline-flex;
     align-items: center;

@@ -225,6 +225,23 @@ impl OnlineBilling<'_> {
         Ok(response.value)
     }
 
+    pub async fn create_and_issue_charge(
+        &self,
+        charge_id: &str,
+        payload: Value,
+        operation_id: OperationId,
+    ) -> Result<ChargeMutationResult> {
+        self.send_charge_op_inner(
+            "CreateAndIssuePatientCharge",
+            charge_id,
+            0,
+            payload,
+            operation_id,
+            true,
+        )
+        .await
+    }
+
     pub async fn send_charge_op(
         &self,
         action: &str,
@@ -233,8 +250,27 @@ impl OnlineBilling<'_> {
         payload: Value,
         operation_id: OperationId,
     ) -> Result<ChargeMutationResult> {
+        self.send_charge_op_inner(action, charge_id, expected_version, payload, operation_id, false)
+            .await
+    }
+
+    async fn send_charge_op_inner(
+        &self,
+        action: &str,
+        charge_id: &str,
+        expected_version: i64,
+        payload: Value,
+        operation_id: OperationId,
+        allow_zero_version: bool,
+    ) -> Result<ChargeMutationResult> {
         let c_id = validate_uuid(charge_id, "Cargo")?;
-        if expected_version < 1 {
+        if allow_zero_version {
+            if expected_version != 0 {
+                return Err(BillingError::validation(
+                    "CreateAndIssuePatientCharge requiere expectedVersion == 0.",
+                ));
+            }
+        } else if expected_version < 1 {
             return Err(BillingError::validation(
                 "Se requiere una versión aceptada mayor o igual a 1.",
             ));

@@ -3,6 +3,7 @@ import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import {
   createInventoryItem,
+  recordInventoryRestockIn,
   updateInventoryItem,
   type CostCurrency,
   type CountingUnit,
@@ -54,16 +55,27 @@ export default function InventoryItemModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [addInitialBatch, setAddInitialBatch] = useState(false);
+  const [batchQty, setBatchQty] = useState("");
+  const [batchCode, setBatchCode] = useState("");
+  const [batchExpiresAt, setBatchExpiresAt] = useState("");
+  const [createdItemId, setCreatedItemId] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const defaultLocIdRef = useRef<string>("");
+  defaultLocIdRef.current = locations.find((l) => l.status === "active")?.id ?? "";
 
   useEffect(() => {
     if (!open) return;
-    const defaultLocId = locations.find((l) => l.status === "active")?.id ?? "";
-    setValues(item ? formValuesFromItem(item) : createEmptyItemForm(defaultLocId));
+    setValues(item ? formValuesFromItem(item) : createEmptyItemForm(defaultLocIdRef.current));
+    setAddInitialBatch(false);
+    setBatchQty("");
+    setBatchCode("");
+    setBatchExpiresAt("");
+    setCreatedItemId(null);
     setErrors({});
     setSubmitError("");
     setSaving(false);
-  }, [open, item, locations]);
+  }, [open, item?.id]);
 
   function setField<K extends keyof ItemFormValues>(key: K, value: ItemFormValues[K]) {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -77,7 +89,22 @@ export default function InventoryItemModal({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const validation = validateItemForm(values, mode);
+    const validation = createdItemId ? {} : validateItemForm(values, mode);
+    const wantsInitialBatch =
+      Boolean(createdItemId) ||
+      (mode === "create" && values.itemKind === "expirable_consumable" && addInitialBatch);
+    if (wantsInitialBatch) {
+      const parsedBatchQty = Number(batchQty.trim());
+      if (!Number.isInteger(parsedBatchQty) || parsedBatchQty < 1) {
+        validation.batchQty = "Indica una cantidad entera >= 1 para el lote inicial.";
+      }
+      if (!batchCode.trim()) {
+        validation.batchCode = "Indica el código del lote inicial.";
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(batchExpiresAt.trim())) {
+        validation.batchExpiresAt = "Indica la fecha de vencimiento (AAAA-MM-DD).";
+      }
+    }
     if (Object.keys(validation).length > 0) {
       setErrors(validation);
       return;
@@ -92,8 +119,22 @@ export default function InventoryItemModal({
           patch: buildItemUpdatePatch(item, values),
         });
         onSaved(`Artículo «${values.name.trim()}» actualizado.`);
+      } else if (createdItemId) {
+        await recordInventoryRestockIn({
+          itemId: createdItemId,
+          qty: Number(batchQty.trim()),
+          batchCode: batchCode.trim(),
+          expiresAt: batchExpiresAt.trim(),
+          unitCost: values.lastUnitCost.trim() || null,
+          costCurrency: values.costCurrency || null,
+          reason: "Lote inicial",
+        });
+        setCreatedItemId(null);
+        onSaved(
+          `Lote inicial ${batchCode.trim()} (+${Number(batchQty.trim())}) registrado para «${values.name.trim()}».`,
+        );
       } else {
-        await createInventoryItem({
+        const created = await createInventoryItem({
           name: values.name.trim(),
           sku: values.sku.trim() || null,
           itemKind: values.itemKind,
@@ -119,7 +160,32 @@ export default function InventoryItemModal({
           costCurrency: values.costCurrency || null,
           notes: values.notes.trim() || null,
         });
-        onSaved(`Artículo «${values.name.trim()}» creado.`);
+        if (wantsInitialBatch) {
+          setCreatedItemId(created.entityKey);
+          try {
+            await recordInventoryRestockIn({
+              itemId: created.entityKey,
+              qty: Number(batchQty.trim()),
+              batchCode: batchCode.trim(),
+              expiresAt: batchExpiresAt.trim(),
+              unitCost: values.lastUnitCost.trim() || null,
+              costCurrency: values.costCurrency || null,
+              reason: "Lote inicial",
+            });
+            setCreatedItemId(null);
+            onSaved(
+              `Artículo «${values.name.trim()}» creado con lote inicial ${batchCode.trim()} (+${Number(batchQty.trim())}).`,
+            );
+          } catch (batchErr: unknown) {
+            onSaved(`Artículo «${values.name.trim()}» creado sin lote inicial.`);
+            setSubmitError(
+              `El artículo se creó, pero no se pudo registrar el lote inicial: ${inventoryErrorMessage(batchErr)}. Reintenta para registrar solo el lote inicial.`,
+            );
+            return;
+          }
+        } else {
+          onSaved(`Artículo «${values.name.trim()}» creado.`);
+        }
       }
       onClose();
     } catch (err: unknown) {
@@ -156,6 +222,7 @@ export default function InventoryItemModal({
               id="inv-item-name"
               required
               value={values.name}
+              disabled={Boolean(createdItemId)}
               aria-invalid={Boolean(errors.name)}
               aria-describedby={errors.name ? "inv-item-name-err" : undefined}
               placeholder="Ej. Guantes de nitrilo M"
@@ -173,7 +240,7 @@ export default function InventoryItemModal({
             <Select
               id="inv-item-kind"
               value={values.itemKind}
-              disabled={mode === "edit"}
+              disabled={mode === "edit" || Boolean(createdItemId)}
               onChange={(e) => {
                 const nextKind = e.target.value as ItemKind;
                 setField("itemKind", nextKind);
@@ -192,15 +259,82 @@ export default function InventoryItemModal({
         </div>
 
         {values.itemKind === "expirable_consumable" && (
-          <p className="small muted">
-            Los lotes y fechas de vencimiento se registran al ingresar stock para descontar primero
-            lo próximo a vencer (FEFO).
-          </p>
+          <div className="fields">
+            <p className="small muted">
+              Los lotes y fechas de vencimiento se registran al ingresar stock para descontar
+              primero lo próximo a vencer (FEFO).
+            </p>
+            {createdItemId && (
+              <p className="notice" role="status">
+                El artículo ya fue guardado. Completa y reintenta únicamente el lote inicial, o cierra con Cancelar para conservarlo sin lote.
+              </p>
+            )}
+            {mode === "create" && (
+              <>
+                <label className="group small">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(createdItemId) || addInitialBatch}
+                    disabled={Boolean(createdItemId)}
+                    onChange={(e) => setAddInitialBatch(e.target.checked)}
+                  />
+                  <span>Registrar lote inicial ahora</span>
+                </label>
+                {(Boolean(createdItemId) || addInitialBatch) && (
+                  <div className="inv-three-col">
+                    <div className="field">
+                      <label htmlFor="inv-item-batch-qty">Cantidad inicial</label>
+                      <input
+                        id="inv-item-batch-qty"
+                        type="number"
+                        min={1}
+                        step={1}
+                        className="tabular-nums num"
+                        value={batchQty}
+                        aria-invalid={Boolean(errors.batchQty)}
+                        onChange={(e) => setBatchQty(e.target.value)}
+                      />
+                      {errors.batchQty && (
+                        <small className="field-error">{errors.batchQty}</small>
+                      )}
+                    </div>
+                    <div className="field">
+                      <label htmlFor="inv-item-batch-code">Código de lote</label>
+                      <input
+                        id="inv-item-batch-code"
+                        value={batchCode}
+                        placeholder="Ej. L-2026-01"
+                        aria-invalid={Boolean(errors.batchCode)}
+                        onChange={(e) => setBatchCode(e.target.value)}
+                      />
+                      {errors.batchCode && (
+                        <small className="field-error">{errors.batchCode}</small>
+                      )}
+                    </div>
+                    <div className="field">
+                      <label htmlFor="inv-item-batch-exp">Vencimiento</label>
+                      <DatePicker
+                        id="inv-item-batch-exp"
+                        timeZone={timeZone}
+                        value={batchExpiresAt}
+                        aria-invalid={Boolean(errors.batchExpiresAt)}
+                        onChange={(val) => setBatchExpiresAt(val)}
+                      />
+                      {errors.batchExpiresAt && (
+                        <small className="field-error">{errors.batchExpiresAt}</small>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         )}
 
-        <div className="inv-two-col">
-          <div className="field">
-            <label htmlFor="inv-item-category">Categoría</label>
+        <fieldset className="settings-fieldset-root" disabled={Boolean(createdItemId)}>
+          <div className="inv-two-col">
+            <div className="field">
+              <label htmlFor="inv-item-category">Categoría</label>
             <Select
               id="inv-item-category"
               value={values.category}
@@ -450,13 +584,20 @@ export default function InventoryItemModal({
             onChange={(e) => setField("notes", e.target.value)}
           />
         </div>
+        </fieldset>
 
         <div className="dialog-actions">
           <button type="button" className="btn" disabled={saving} onClick={onClose}>
             Cancelar
           </button>
           <button type="submit" className="btn btn--primary" disabled={saving}>
-            {saving ? "Guardando..." : item ? "Guardar cambios" : "Crear artículo"}
+            {saving
+              ? "Guardando..."
+              : createdItemId
+                ? "Reintentar lote inicial"
+                : item
+                  ? "Guardar cambios"
+                  : "Crear artículo"}
           </button>
         </div>
       </form>

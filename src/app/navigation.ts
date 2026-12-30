@@ -100,6 +100,9 @@ export function breadcrumbFor(pathname: string): Breadcrumb {
   if (/^\/configuracion\/auditoria(\/|$)/.test(pathname)) {
     return { parent: { label: "Configuración", to: "/configuracion" }, current: "Auditoría" };
   }
+  if (/^\/configuracion\/suscripcion(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Suscripción" };
+  }
   if (/^\/configuracion(\/|$)/.test(pathname)) return { current: "Configuración" };
   if (/^\/cambios(\/|$)/.test(pathname)) return { current: "Por revisar" };
   if (/^\/acceso(\/|$)/.test(pathname)) return { current: "Acceso y preparación" };

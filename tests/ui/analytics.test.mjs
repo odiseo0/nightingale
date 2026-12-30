@@ -248,9 +248,16 @@ test("presetStartOffset, parseDecimalToCents half-up rounding, and AnalyticsPage
   assert.equal(parseDecimalToCents("1,234.56"), null);
 
   const page = read("src/features/analytics/AnalyticsPage.tsx");
+  const views = read("src/features/analytics/AnalyticsSectionViews.tsx");
   const metricsTab = read("src/features/billing/MetricsTab.tsx");
   assert.match(page, /NoActiveAccountState/);
   assert.match(page, /externalState=/);
   assert.match(page, /truncationNotices/);
+  assert.match(page, /loadReferenceData/);
+  assert.match(page, /loadPeriodData/);
+  assert.match(page, /Este mes/);
+  assert.match(page, /Mes anterior/);
+  assert.match(page, /getBookingContext/);
+  assert.match(views, /analytics-kpi-link/);
   assert.match(metricsTab, /externalState/);
 });

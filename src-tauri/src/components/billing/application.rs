@@ -101,20 +101,19 @@ pub fn require_read_or_review(access: &AccountAccess) -> Result<()> {
     Ok(())
 }
 
-pub fn create_charge_draft(
-    repo: &mut impl BillingRepository,
-    access: &AccountAccess,
-    input: CreateChargeDraftInput,
-    ids: &impl IdGenerator,
-    clock: &impl Clock,
-) -> Result<LocalDraftSaved> {
-    require_charges(access)?;
-    if !access.allows_offline("CreatePatientCharge") {
-        return Err(BillingError::permission_denied(
-            "No tienes autorización vigente para crear borradores de cargo.",
-        ));
-    }
+pub struct ValidatedCreateCharge {
+    pub patient_id: String,
+    pub appointment_id: Option<String>,
+    pub encounter_id: Option<String>,
+    pub service_id: Option<String>,
+    pub description: Option<String>,
+    pub amount: Option<String>,
+    pub currency: Option<String>,
+    pub adjust_reason: Option<String>,
+    pub payload: Value,
+}
 
+pub fn validate_create_charge(input: &CreateChargeDraftInput) -> Result<ValidatedCreateCharge> {
     let patient_id = validate_uuid(&input.patient_id, "Paciente")?;
     let appointment_id = input
         .appointment_id
@@ -207,21 +206,92 @@ pub fn create_charge_draft(
         payload.insert("adjustReason".into(), Value::String(v.clone()));
     }
 
+    Ok(ValidatedCreateCharge {
+        patient_id,
+        appointment_id,
+        encounter_id,
+        service_id,
+        description,
+        amount,
+        currency,
+        adjust_reason,
+        payload: Value::Object(payload),
+    })
+}
+
+pub fn resolve_sync_and_issue_version(
+    draft: Option<&super::domain::LocalChargeDraftView>,
+    requested_version: Option<i64>,
+) -> Result<i64> {
+    if let Some(draft) = draft {
+        match draft.sync_status.as_str() {
+            "conflict" | "rejected" | "review_required" => {
+                let code = draft
+                    .review_code
+                    .clone()
+                    .unwrap_or_else(|| draft.sync_status.to_ascii_uppercase());
+                return Err(BillingError::new(
+                    code,
+                    "El borrador requiere revisión antes de emitirse. Revísalo en la lista de borradores.",
+                ));
+            }
+            "accepted" => {
+                if let Some(v) = draft.accepted_version.filter(|v| *v >= 1) {
+                    return Ok(v);
+                }
+                if let Some(v) = requested_version.filter(|v| *v >= 1) {
+                    return Ok(v);
+                }
+                return Err(BillingError::service_unavailable(
+                    "El borrador aún no tiene una versión confirmada por Nightingale API. Sigue guardado localmente.",
+                ));
+            }
+            _ => {
+                return Err(BillingError::service_unavailable(
+                    "El borrador aún no pudo sincronizarse con el servidor. Verifica tu conexión; sigue guardado localmente.",
+                ));
+            }
+        }
+    }
+    requested_version
+        .filter(|v| *v >= 1)
+        .ok_or_else(|| {
+            BillingError::validation(
+                "Se requiere una versión aceptada mayor o igual a 1 para emitir el cargo.",
+            )
+        })
+}
+
+pub fn create_charge_draft(
+    repo: &mut impl BillingRepository,
+    access: &AccountAccess,
+    input: CreateChargeDraftInput,
+    ids: &impl IdGenerator,
+    clock: &impl Clock,
+) -> Result<LocalDraftSaved> {
+    require_charges(access)?;
+    if !access.allows_offline("CreatePatientCharge") {
+        return Err(BillingError::permission_denied(
+            "No tienes autorización vigente para crear borradores de cargo.",
+        ));
+    }
+
+    let validated = validate_create_charge(&input)?;
     let charge_id = ids.new_id().to_string();
     let op_id = repo.record_draft_operation(
         &access.context,
         &charge_id,
-        &patient_id,
-        appointment_id.as_deref(),
-        encounter_id.as_deref(),
-        service_id.as_deref(),
-        description.as_deref(),
-        amount.as_deref(),
-        currency.as_deref(),
-        adjust_reason.as_deref(),
+        &validated.patient_id,
+        validated.appointment_id.as_deref(),
+        validated.encounter_id.as_deref(),
+        validated.service_id.as_deref(),
+        validated.description.as_deref(),
+        validated.amount.as_deref(),
+        validated.currency.as_deref(),
+        validated.adjust_reason.as_deref(),
         0,
         "CreatePatientCharge",
-        Value::Object(payload),
+        validated.payload,
         ids,
         clock,
     )?;

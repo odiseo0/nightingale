@@ -4,11 +4,6 @@ import { getDiagnostics, type Diagnostics } from "../shared/api/diagnostics";
 import { getStorageStatus, type StorageStatus } from "../shared/api/storage";
 import { getPendingOperations, type PendingOperations } from "../shared/api/sync";
 import { useOptionalAuthGate } from "../features/identity/AuthGate";
-import CorePanel from "../CorePanel";
-import SettingsPanel from "../features/settings/SettingsPanel";
-import ServicesPanel from "../features/services/ServicesPanel";
-import SchedulingPanel from "../features/scheduling/SchedulingPanel";
-import AppointmentsPanel from "../features/appointments/AppointmentsPanel";
 
 type DiagnosticState =
   | { status: "idle" | "loading" }
@@ -20,8 +15,7 @@ type DiagnosticState =
     }
   | { status: "error" };
 
-/** Esqueleto técnico original: acceso, sincronización y diagnóstico.
- *  Se conserva completo en /desarrollo fuera del trabajo diario. */
+/** Utilidad técnica de desarrollo fuera del uso diario (solo import.meta.env.DEV). */
 export default function DevelopmentPage() {
   const authGate = useOptionalAuthGate();
   const hasActiveAccount = Boolean(authGate?.core?.signedIn && authGate.core.accountId);
@@ -56,6 +50,7 @@ export default function DevelopmentPage() {
         <p>Comprueba la comunicación entre esta interfaz y el proceso Rust.</p>
         <button
           type="button"
+          className="btn btn--primary"
           onClick={loadDiagnostics}
           disabled={diagnostic.status === "loading"}
         >
@@ -78,42 +73,30 @@ export default function DevelopmentPage() {
           <dl className="grid gap-4 sm:grid-cols-3">
             <div>
               <dt className="small muted">Versión de la app</dt>
-              <dd className="tabular">{diagnostic.data.appVersion}</dd>
+              <dd className="tabular-nums">{diagnostic.data.appVersion}</dd>
             </div>
             <div>
               <dt className="small muted">Sistema operativo</dt>
-              <dd className="tabular">{diagnostic.data.platform}</dd>
+              <dd className="tabular-nums">{diagnostic.data.platform}</dd>
             </div>
             <div>
               <dt className="small muted">Arquitectura</dt>
-              <dd className="tabular">{diagnostic.data.architecture}</dd>
+              <dd className="tabular-nums">{diagnostic.data.architecture}</dd>
             </div>
             <div>
               <dt className="small muted">Versión del esquema local</dt>
-              <dd className="tabular">{diagnostic.storage.schemaVersion}</dd>
+              <dd className="tabular-nums">{diagnostic.storage.schemaVersion}</dd>
             </div>
             <div>
               <dt className="small muted">Identificador de aplicación</dt>
-              <dd className="tabular">{diagnostic.storage.applicationId}</dd>
+              <dd className="tabular-nums">{diagnostic.storage.applicationId}</dd>
             </div>
             <div>
               <dt className="small muted">Operaciones pendientes de sincronizar</dt>
-              <dd className="tabular">{diagnostic.pending.total}</dd>
+              <dd className="tabular-nums">{diagnostic.pending.total}</dd>
             </div>
           </dl>
         )}
-      </section>
-
-      <CorePanel />
-      <SettingsPanel />
-      <ServicesPanel />
-      <SchedulingPanel />
-      <AppointmentsPanel />
-      <section aria-labelledby="scope-heading" className="space-y-2">
-        <h2 id="scope-heading" className="section-heading">
-          Funciones pendientes
-        </h2>
-        <p>La gestión de pacientes tendrá su propio plan adicional.</p>
       </section>
     </div>
   );

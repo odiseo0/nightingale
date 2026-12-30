@@ -37,6 +37,7 @@ test("all 9 settings routes exist and App.css keeps zero pure white", () => {
     "plantillas",
     "exportacion",
     "auditoria",
+    "suscripcion",
   ]) {
     assert.match(appTsx, new RegExp(`path:\\s*"${route}"`));
   }

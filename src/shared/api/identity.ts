@@ -107,6 +107,45 @@ export const listOwnInvitations = () =>
   invoke<OwnInvitation[]>("identity_list_own_invitations");
 export const acceptInvitation = (invitationId: string) =>
   invoke<InvitationAcceptanceResult>("identity_accept_invitation", { invitationId });
+export const redeemInvitation = (code: string) =>
+  invoke<InvitationAcceptanceResult>("identity_redeem_invitation", { code });
+
+export interface OwnDeviceSummary {
+  id: string;
+  userId: string;
+  displayName: string;
+  status: "active" | "revoked" | string;
+  clientVersion: string;
+  localSchemaVersion: number;
+  lastSeenAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  version: number;
+}
+
+export interface OwnDevicesResult {
+  currentDeviceId: string;
+  items: OwnDeviceSummary[];
+  total: number;
+}
+
+export interface DeviceRevokeResult {
+  revokedDeviceId: string;
+  revokedCurrentDevice: boolean;
+}
+
+export interface DeviceTokenRotatedResult {
+  deviceId: string;
+  tokenId: string;
+  issuedAt: string;
+}
+
+export const listOwnDevices = () =>
+  invoke<OwnDevicesResult>("identity_list_own_devices");
+export const revokeOwnDevice = (deviceId: string) =>
+  invoke<DeviceRevokeResult>("identity_revoke_own_device", { deviceId });
+export const rotateOwnDeviceToken = (deviceId: string) =>
+  invoke<DeviceTokenRotatedResult>("identity_rotate_own_device_token", { deviceId });
 export interface LocalAccountSummary {
   accountId: string;
   displayName: string | null;

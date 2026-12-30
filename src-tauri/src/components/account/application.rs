@@ -178,6 +178,10 @@ pub enum AccountChange {
         user_id: UserId,
         permissions: BillingPermissions,
     },
+    MemberPermissionsBundle {
+        user_id: UserId,
+        patch: MemberPermissionsBundlePatch,
+    },
     CreateInvitation {
         invitation_id: OperationId,
         invitee_user_id: UserId,
@@ -210,6 +214,7 @@ impl AccountChange {
             }
             Self::MemberInventoryPermissions { .. } => "SetMemberInventoryPermissions",
             Self::MemberBillingPermissions { .. } => "SetMemberBillingPermissions",
+            Self::MemberPermissionsBundle { .. } => "SetMemberPermissions",
             Self::CreateInvitation { .. } => "CreateInvitation",
             Self::RevokeInvitation { .. } => "RevokeInvitation",
             Self::SetMembershipStatus { .. } => "SetMembershipStatus",
@@ -239,6 +244,9 @@ impl AccountChange {
             Self::MemberBillingPermissions { permissions, .. } => {
                 serde_json::json!({"billingPermissions": permissions})
             }
+            Self::MemberPermissionsBundle { patch, .. } => {
+                serde_json::to_value(patch).unwrap_or_else(|_| serde_json::json!({}))
+            }
             Self::CreateInvitation {
                 invitee_user_id, ..
             } => serde_json::json!({"inviteeUserId": invitee_user_id}),
@@ -257,6 +265,7 @@ impl AccountChange {
             | Self::MemberClinicalDocumentPermissions { user_id, .. }
             | Self::MemberInventoryPermissions { user_id, .. }
             | Self::MemberBillingPermissions { user_id, .. }
+            | Self::MemberPermissionsBundle { user_id, .. }
             | Self::SetMembershipStatus { user_id, .. } => serde_json::json!(user_id),
             Self::CreateInvitation { invitation_id, .. }
             | Self::RevokeInvitation { invitation_id } => serde_json::json!(invitation_id),
@@ -302,6 +311,49 @@ pub struct MemberBillingPermissionsView {
     pub user_id: String,
     pub billing_permissions: BillingPermissions,
     pub membership_version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberPermissionsBundleView {
+    pub user_id: String,
+    pub clinical_permissions: ClinicalPermissions,
+    pub clinical_document_permissions: ClinicalDocumentPermissions,
+    pub inventory_permissions: InventoryPermissions,
+    pub billing_permissions: BillingPermissions,
+    pub membership_version: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemberPermissionsBundlePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clinical_permissions: Option<ClinicalPermissions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clinical_document_permissions: Option<ClinicalDocumentPermissions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inventory_permissions: Option<InventoryPermissions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_permissions: Option<BillingPermissions>,
+}
+
+impl MemberPermissionsBundlePatch {
+    pub fn is_empty(&self) -> bool {
+        self.clinical_permissions.is_none()
+            && self.clinical_document_permissions.is_none()
+            && self.inventory_permissions.is_none()
+            && self.billing_permissions.is_none()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationCodeIssuedView {
+    pub invitation: AccountInvitationView,
+    #[serde(default)]
+    pub redeem_code: Option<String>,
+    #[serde(default)]
+    pub duplicate: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -825,6 +877,30 @@ pub async fn set_member_clinical_permissions(
             user_id,
             permissions,
         },
+        ids,
+    )
+    .await
+}
+
+pub async fn set_member_permissions_bundle(
+    remote: &impl AccountOnlinePort,
+    access: &AccountAccess,
+    user_id: UserId,
+    expected_membership_version: i64,
+    patch: MemberPermissionsBundlePatch,
+    ids: &impl IdGenerator,
+) -> Result<AccountMutationResult> {
+    if patch.is_empty() {
+        return Err(AccountError::new(
+            "VALIDATION_ERROR",
+            "seleccione al menos un grupo de permisos para actualizar",
+        ));
+    }
+    change_account(
+        remote,
+        access,
+        expected_membership_version,
+        AccountChange::MemberPermissionsBundle { user_id, patch },
         ids,
     )
     .await

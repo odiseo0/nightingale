@@ -41,7 +41,6 @@ interface OnboardingContextValue {
   busy: boolean;
   showAgendaBanner: boolean;
   openWizard: () => void;
-  requestWelcomeWizard: () => void;
   closeWizard: (markDismissed?: boolean) => Promise<void>;
   completeWizard: () => Promise<void>;
   dismissBanner: () => Promise<void>;
@@ -95,7 +94,6 @@ export function OnboardingProvider({
   const [activeTourId, setActiveTourId] = useState<OnboardingTourId | null>(null);
   const [activeTourStepIndex, setActiveTourStepIndex] = useState(0);
   const [busy, setBusy] = useState(false);
-  const pendingAutoWizardRef = useRef(false);
   const tourRouteStateRef = useRef<{
     tourId: OnboardingTourId;
     route: string;
@@ -179,27 +177,10 @@ export function OnboardingProvider({
 
   const openWizard = useCallback(() => {
     if (!isEligible) return;
-    pendingAutoWizardRef.current = false;
     setActiveTourId(null);
     setActiveTourStepIndex(0);
     setWizardOpen(true);
   }, [isEligible]);
-
-  const requestWelcomeWizard = useCallback(() => {
-    pendingAutoWizardRef.current = true;
-  }, []);
-
-  useEffect(() => {
-    if (!pendingAutoWizardRef.current || !isEligible) return;
-    if (onboardingState.welcomeStatus === "pending") {
-      pendingAutoWizardRef.current = false;
-      setActiveTourId(null);
-      setActiveTourStepIndex(0);
-      setWizardOpen(true);
-    } else {
-      pendingAutoWizardRef.current = false;
-    }
-  }, [isEligible, onboardingState.welcomeStatus]);
 
   const closeWizard = useCallback(
     async (markDismissed = false) => {
@@ -415,7 +396,6 @@ export function OnboardingProvider({
       busy,
       showAgendaBanner,
       openWizard,
-      requestWelcomeWizard,
       closeWizard,
       completeWizard,
       dismissBanner,
@@ -439,7 +419,6 @@ export function OnboardingProvider({
       busy,
       showAgendaBanner,
       openWizard,
-      requestWelcomeWizard,
       closeWizard,
       completeWizard,
       dismissBanner,

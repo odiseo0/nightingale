@@ -7,6 +7,7 @@ import {
   billingErrorCode,
   billingErrorMessage,
   CHARGE_HISTORY_ACTION_LABELS,
+  convertUsdToVesExact,
   convertVesToUsdExact,
   formatIsoDate,
   formatIsoDateTime,
@@ -56,12 +57,12 @@ test("billing navigation and routes are permission-gated, mobile-ready, and vali
 });
 
 test("billing uses exact 3-permission model and strictly isolates clinical and search modules", () => {
-  const settings = read("src/features/settings/TeamBillingPermissionsSection.tsx");
+  const settings = read("src/features/settings/TeamMemberPermissionsModal.tsx");
   assert.match(settings, /billingRead/);
   assert.match(settings, /billingCharges/);
   assert.match(settings, /billingReview/);
-  assert.match(settings, /getMemberBillingPermissions/);
-  assert.match(settings, /setMemberBillingPermissions/);
+  assert.match(settings, /getMemberPermissions/);
+  assert.match(settings, /updateMemberPermissionsBundle/);
   assert.match(settings, /NO_CHANGES/);
 
   const page = read("src/features/billing/BillingPage.tsx");
@@ -178,8 +179,8 @@ test("billing modals enforce idempotent operationId, clean blob state, and separ
   assert.match(reviewsTab, /access: BillingAccessView/);
   assert.match(reviewsTab, /missingIds\.slice\(0, PAGE_SIZE\)/);
 
-  const teamBilling = read("src/features/settings/TeamBillingPermissionsSection.tsx");
-  assert.match(teamBilling, /userId: string; version: number/);
+  const teamBilling = read("src/features/settings/TeamMemberPermissionsModal.tsx");
+  assert.match(teamBilling, /member:\s*AccountMember\s*\|\s*null/);
 
   const receiptModal = read("src/features/billing/ReceiptPreviewModal.tsx");
   assert.match(receiptModal, /URL\.revokeObjectURL/);
@@ -195,13 +196,23 @@ test("billing modals enforce idempotent operationId, clean blob state, and separ
   assert.match(reviewModal, /ratesLoading/);
   assert.match(reviewModal, /ratesError/);
   assert.match(reviewModal, /detail\.status !== "pending" \|\|[\s\S]*?!access\.billingReview/);
-  assert.match(reviewModal, /\(ratesLoading \|\| roundsToZeroUsd\)/);
-  assert.match(reviewModal, /applicableRate\.source/);
+  assert.match(reviewModal, /\(ratesLoading \|\| !applicableRate \|\| roundsToZeroUsd\)/);
+  assert.match(reviewModal, /BcvRatePreviewBanner/);
+  assert.match(reviewModal, /review-modal-split/);
+  assert.match(reviewModal, /Aprobar y siguiente/);
 
   const directRates = read("src/features/billing/DirectPaymentModal.tsx");
   assert.match(directRates, /ratesLoading/);
-  assert.match(directRates, /\(ratesLoading \|\| roundsToZeroUsd\)/);
-  assert.match(directRates, /applicableRate\.source/);
+  assert.match(directRates, /\(ratesLoading \|\| !applicableRate \|\| roundsToZeroUsd\)/);
+  assert.match(directRates, /BcvRatePreviewBanner/);
+  assert.match(directRates, /convertUsdToVesExact/);
+  assert.match(directRates, /METHOD_PRESETS/);
+  assert.match(directRates, /NOTE_PRESETS/);
+
+  const rateBanner = read("src/features/billing/BcvRatePreviewBanner.tsx");
+  assert.match(rateBanner, /applicableRate\.source/);
+  assert.match(rateBanner, /ratesLoading/);
+  assert.match(rateBanner, /roundsToZeroUsd/);
 
   const grantModal = read("src/features/billing/BillingGrantModal.tsx");
   assert.match(grantModal, /confirmRevokeId/);
@@ -240,6 +251,10 @@ test("billing presentation helpers handle exact math, UUIDv7, errors, history la
   assert.equal(convertVesToUsdExact("0.01", "500.000000"), "0.00");
   assert.equal(convertVesToUsdExact("1.00", "0.000000"), null);
   assert.equal(convertVesToUsdExact("abc", "40.000000"), null);
+  assert.equal(convertUsdToVesExact("10.00", "40.250000"), "402.50");
+  assert.equal(convertUsdToVesExact("1.00", "40.125000"), "40.13");
+  assert.equal(convertUsdToVesExact("0.00", "40.000000"), "0.00");
+  assert.equal(convertUsdToVesExact("1.00", "0.000000"), null);
 
   assert.equal(CHARGE_HISTORY_ACTION_LABELS.draft_updated, "Borrador actualizado");
   assert.equal(CHARGE_HISTORY_ACTION_LABELS.amount_adjusted, "Monto ajustado manualmente");
@@ -331,4 +346,30 @@ test("civilMidnightUtc handles midnight DST spring-forward transitions accuratel
   assert.equal(`${havanaParts.year}-${havanaParts.month}-${havanaParts.day}`, "2026-03-08");
   assert.equal(havanaParts.hour, "01");
   assert.equal(havanaParts.minute, "00");
+});
+
+test("T22 billing online create+issue, sync+issue, and row actions have symmetric ACLs", () => {
+  const form = read("src/features/billing/ChargeFormModal.tsx");
+  assert.match(form, /createAndIssueBillingCharge/);
+  assert.match(form, /Crear y emitir ahora/);
+  assert.match(form, /Guardar borrador/);
+
+  const chargesTab = read("src/features/billing/ChargesTab.tsx");
+  assert.match(chargesTab, /syncAndIssueBillingCharge/);
+  assert.match(chargesTab, /onlyWithBalance/);
+  assert.match(chargesTab, /Con saldo pendiente/);
+  assert.match(chargesTab, /Cobrar/);
+  assert.match(chargesTab, /Recibo/);
+
+  const libRs = read("src-tauri/src/lib.rs");
+  const buildRs = read("src-tauri/build.rs");
+  const caps = read("src-tauri/capabilities/default.json");
+  for (const [cmd, perm] of [
+    ["billing_sync_and_issue_charge", "allow-billing-sync-and-issue-charge"],
+    ["billing_create_and_issue_charge", "allow-billing-create-and-issue-charge"],
+  ]) {
+    assert.match(libRs, new RegExp(cmd));
+    assert.match(buildRs, new RegExp(`"${cmd}"`));
+    assert.match(caps, new RegExp(`"${perm}"`));
+  }
 });

@@ -13,5 +13,6 @@ pub(crate) mod projector;
 pub mod scheduling;
 pub mod services;
 pub mod storage;
+pub mod subscriptions;
 pub mod sync;
 pub mod vademecum;

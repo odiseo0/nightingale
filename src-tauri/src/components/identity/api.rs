@@ -125,6 +125,13 @@ struct InvitationAcceptWire<'a> {
     operation_id: &'a OperationId,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InvitationRedeemWire<'a> {
+    operation_id: &'a OperationId,
+    code: &'a str,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InvitationAcceptanceStatus {
@@ -510,6 +517,33 @@ impl IdentityAPI<'_> {
             .await
     }
 
+    pub async fn redeem_invitation(
+        &self,
+        token: &Secret,
+        code: &str,
+        operation_id: &OperationId,
+    ) -> APIResult<APIResponse<InvitationAcceptanceResult>> {
+        let trimmed = code.trim();
+        let len = trimmed.chars().count();
+        if len == 0 || len > 128 || has_control_chars(trimmed) {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+        let body = serde_json::to_vec(&InvitationRedeemWire {
+            operation_id,
+            code: trimmed,
+        })
+        .map_err(|_| APIFailure::local(APICode::ValidationError))?;
+
+        self.0
+            .request(
+                Method::POST,
+                "v1/me/invitations/redeem",
+                Some(token),
+                Some(body),
+            )
+            .await
+    }
+
     pub async fn me(&self, token: &Secret) -> APIResult<APIResponse<Me>> {
         self.0
             .request(Method::GET, "v1/me", Some(token), None)
@@ -575,4 +609,74 @@ impl IdentityAPI<'_> {
             .request(Method::POST, "v1/accounts", Some(token), Some(body))
             .await
     }
+
+    pub async fn list_own_devices(
+        &self,
+        token: &Secret,
+        page: u64,
+        shows: u16,
+    ) -> APIResult<APIResponse<Page<OwnDeviceSummary>>> {
+        if page == 0 || !(1..=500).contains(&shows) {
+            return Err(APIFailure::local(APICode::ValidationError));
+        }
+        let page_s = page.to_string();
+        let shows_s = shows.to_string();
+        self.0
+            .request_with_query(
+                Method::GET,
+                "v1/me/devices",
+                Some(token),
+                None,
+                &[("page", page_s.as_str()), ("shows", shows_s.as_str())],
+            )
+            .await
+    }
+
+    pub async fn revoke_own_device(
+        &self,
+        token: &Secret,
+        device_id: &DeviceId,
+    ) -> APIResult<Option<OperationId>> {
+        self.0
+            .request_empty(
+                Method::POST,
+                &format!("v1/me/devices/{}/revoke", device_id.as_str()),
+                Some(token),
+                None,
+            )
+            .await
+    }
+
+    pub async fn rotate_own_device_token(
+        &self,
+        token: &Secret,
+        device_id: &DeviceId,
+    ) -> APIResult<APIResponse<DeviceTokenIssued>> {
+        self.0
+            .request(
+                Method::POST,
+                &format!("v1/me/devices/{}/rotate-token", device_id.as_str()),
+                Some(token),
+                Some(b"{}".to_vec()),
+            )
+            .await
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnDeviceSummary {
+    pub id: DeviceId,
+    pub user_id: UserId,
+    pub display_name: String,
+    pub status: String,
+    pub client_version: String,
+    pub local_schema_version: i64,
+    #[serde(default)]
+    pub last_seen_at: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    pub version: i64,
 }

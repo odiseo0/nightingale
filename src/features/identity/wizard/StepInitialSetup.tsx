@@ -25,7 +25,6 @@ interface StepInitialSetupProps {
   timeZone: string;
   initialSyncOk: boolean;
   onComplete: (summary: InitialSetupSummary) => void;
-  onSkipToSummary: () => void;
   onSkipToAgenda: () => Promise<void>;
 }
 
@@ -38,7 +37,6 @@ export default function StepInitialSetup({
   timeZone,
   initialSyncOk,
   onComplete,
-  onSkipToSummary,
   onSkipToAgenda,
 }: StepInitialSetupProps) {
   const baseId = useId();
@@ -231,7 +229,7 @@ export default function StepInitialSetup({
 
   function handleSecondaryAction() {
     if (!partialLocked) {
-      onSkipToSummary();
+      void onSkipToAgenda();
       return;
     }
     const createdDays = [...createdWeekdaysRef.current].sort((a, b) => a - b);
@@ -326,17 +324,6 @@ export default function StepInitialSetup({
               <ArrowRight size={16} aria-hidden="true" />
             )}
             Omitir por ahora e ir a la agenda
-          </button>
-        </div>
-
-        <div className="auth-wizard__secondary-links">
-          <button
-            type="button"
-            className="btn btn--subtle"
-            disabled={retryingSync || skippingAgenda}
-            onClick={onSkipToSummary}
-          >
-            Ver resumen de mi consulta
           </button>
         </div>
       </div>
@@ -465,7 +452,7 @@ export default function StepInitialSetup({
           disabled={saving}
           onClick={handleSecondaryAction}
         >
-          {partialLocked ? "Continuar al resumen" : "Omitir por ahora"}
+          {partialLocked ? "Ir a la agenda" : "Omitir e ir a la agenda"}
         </button>
         <button
           type="submit"
@@ -481,7 +468,7 @@ export default function StepInitialSetup({
             ? "Guardando configuración…"
             : partialLocked
               ? "Reintentar guardado"
-              : "Guardar y continuar"}
+              : "Guardar y abrir agenda"}
         </button>
       </div>
     </form>

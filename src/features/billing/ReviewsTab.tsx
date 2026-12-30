@@ -36,6 +36,11 @@ export default function ReviewsTab({ access }: Props) {
   const reqRef = useRef(0);
   const namesCacheRef = useRef<Record<string, string>>({});
 
+  const pendingIds = items.filter((i) => i.status === "pending").map((i) => i.reportId);
+  const nextPendingReportId = selectedId
+    ? pendingIds.find((id) => id !== selectedId) ?? null
+    : null;
+
   const load = useCallback(async () => {
     const reqId = ++reqRef.current;
     setLoading(true);
@@ -213,9 +218,19 @@ export default function ReviewsTab({ access }: Props) {
         open={selectedId !== null}
         reportId={selectedId}
         access={access}
+        nextPendingReportId={nextPendingReportId}
         onClose={() => setSelectedId(null)}
         onDecided={(msg) => {
           setNotice(msg);
+          void load();
+        }}
+        onApprovedAndNext={(msg, nextId) => {
+          const approvedId = selectedId;
+          if (approvedId) {
+            setItems((prev) => prev.filter((item) => item.reportId !== approvedId));
+          }
+          setNotice(msg);
+          setSelectedId(nextId);
           void load();
         }}
       />

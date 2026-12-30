@@ -326,7 +326,10 @@ test("UI/UX upgrades: custom TimePicker, non-resizable booking textarea, fixed-f
   assert.match(patientForm, /confirmLeaveOrphan/);
   assert.match(patientForm, /isMinorOnCivilDate/);
 
-  const schedulePage = readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8");
+  const schedulePage =
+    readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8") +
+    "\n" +
+    readFileSync("src/features/scheduling/ScheduleEditorModals.tsx", "utf8");
   assert.match(schedulePage, /parseTimeValue/);
   assert.match(schedulePage, /<TimePicker[\s\S]*required/);
 

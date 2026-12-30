@@ -15,9 +15,14 @@ import {
 import {
   getCoreStatus,
   isSyncCycleComplete,
+  listOwnDevices,
   logout,
+  revokeOwnDevice,
+  rotateOwnDeviceToken,
   syncNow,
   type CoreStatus,
+  type OwnDeviceSummary,
+  type OwnDevicesResult,
 } from "../../shared/api/identity";
 import { getPendingOperations, type PendingOperations } from "../../shared/api/sync";
 import { subscribeAccountChanges } from "../../shared/api/sync-events";
@@ -38,13 +43,16 @@ export default function DevicesSettingsPage() {
   const [status, setStatus] = useState<CoreStatus | null>(null);
   const [screen, setScreen] = useState<AccountScreen | null>(null);
   const [pending, setPending] = useState<PendingOperations | null>(null);
+  const [ownDevices, setOwnDevices] = useState<OwnDevicesResult | null>(null);
   const [devicesPage, setDevicesPage] = useState<AccountDevicesPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<AccountDevice | null>(null);
+  const [ownRevokeTarget, setOwnRevokeTarget] = useState<OwnDeviceSummary | null>(null);
   const [deviceBusyId, setDeviceBusyId] = useState<string | null>(null);
+  const [rotatingToken, setRotatingToken] = useState(false);
   const [pendingCheck, setPendingCheck] = useState<{ operationId: string; label: string } | null>(
     null,
   );
@@ -53,6 +61,7 @@ export default function DevicesSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const logoutCancelRef = useRef<HTMLButtonElement>(null);
   const revokeCancelRef = useRef<HTMLButtonElement>(null);
+  const ownRevokeCancelRef = useRef<HTMLButtonElement>(null);
   const generationRef = useRef(0);
   const actionGenRef = useRef(0);
   const mountedRef = useRef(true);
@@ -64,15 +73,17 @@ export default function DevicesSettingsPage() {
       setError(null);
     }
     try {
-      const [core, acc, ops] = await Promise.all([
+      const [core, acc, ops, mine] = await Promise.all([
         getCoreStatus(),
         getAccountView().catch(() => null),
         getPendingOperations().catch(() => null),
+        listOwnDevices().catch(() => null),
       ]);
       if (request !== generationRef.current || !mountedRef.current) return "stale";
       setStatus(core);
       setScreen(acc);
       setPending(ops);
+      setOwnDevices(core.signedIn ? mine : null);
       if (acc?.viewerRole === "owner") {
         const devices = await listAccountDevices().catch(() => null);
         if (request !== generationRef.current || !mountedRef.current) return "stale";
@@ -102,9 +113,11 @@ export default function DevicesSettingsPage() {
       actionGenRef.current += 1;
       setLogoutOpen(false);
       setRevokeTarget(null);
+      setOwnRevokeTarget(null);
       setPendingCheck(null);
       setLoggingOut(false);
       setDeviceBusyId(null);
+      setRotatingToken(false);
       setCheckingOp(false);
       setChecking(false);
       setNotice(null);
@@ -119,7 +132,62 @@ export default function DevicesSettingsPage() {
     };
   }, [load]);
 
-  const anyBusy = checking || loggingOut || deviceBusyId !== null || checkingOp;
+  const anyBusy = checking || loggingOut || deviceBusyId !== null || rotatingToken || checkingOp;
+
+  async function handleRotateOwnToken(device: OwnDeviceSummary) {
+    if (anyBusy) return;
+    const actionGen = actionGenRef.current;
+    setRotatingToken(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await rotateOwnDeviceToken(device.id);
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
+      setNotice("Credencial de este equipo rotada correctamente.");
+      await load();
+    } catch (err: unknown) {
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setError(clinicalErrorMessage(err));
+      }
+    } finally {
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setRotatingToken(false);
+      }
+    }
+  }
+
+  async function handleRevokeOwnDevice() {
+    if (!ownRevokeTarget || anyBusy) return;
+    const actionGen = actionGenRef.current;
+    const target = ownRevokeTarget;
+    setDeviceBusyId(target.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await revokeOwnDevice(target.id);
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
+      setOwnRevokeTarget(null);
+      if (result.revokedCurrentDevice) {
+        clearWizardRole();
+        await authGate?.refreshCore();
+        if (mountedRef.current && actionGen === actionGenRef.current) {
+          setNotice("Acceso revocado y sesión cerrada en este equipo.");
+        }
+      } else {
+        setNotice(`Acceso revocado para "${target.displayName}".`);
+        await load();
+      }
+    } catch (err: unknown) {
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setOwnRevokeTarget(null);
+        setError(clinicalErrorMessage(err));
+      }
+    } finally {
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setDeviceBusyId(null);
+      }
+    }
+  }
 
   async function handleCheckState() {
     if (anyBusy) return;
@@ -174,6 +242,8 @@ export default function DevicesSettingsPage() {
       setStatus(null);
       setScreen(null);
       setPending(null);
+      setOwnDevices(null);
+      setOwnRevokeTarget(null);
       setDevicesPage(null);
       setPendingCheck(null);
       setRevokeTarget(null);
@@ -401,6 +471,97 @@ export default function DevicesSettingsPage() {
             </dl>
           </section>
 
+          {status?.signedIn && (
+            <section className="settings-panel" aria-label="Mis dispositivos">
+              <div className="settings-block-head">
+                <div className="settings-block-head-copy">
+                  <h2>Mis dispositivos</h2>
+                  <p>Equipos personales vinculados a tu usuario en Nightingale.</p>
+                </div>
+              </div>
+              {ownDevices === null ? (
+                <p className="muted">
+                  No se pudo consultar tu lista de dispositivos en línea en este momento.
+                </p>
+              ) : ownDevices.items.length === 0 ? (
+                <p className="muted">No hay dispositivos registrados para tu usuario.</p>
+              ) : (
+                <div
+                  className="table-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Lista de mis dispositivos"
+                >
+                  <table className="data-table data-table--cards">
+                    <thead>
+                      <tr>
+                        <th scope="col">Dispositivo</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Versión</th>
+                        <th scope="col">Última actividad</th>
+                        <th scope="col">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {ownDevices.items.map((device) => {
+                        const isCurrent = device.id === ownDevices.currentDeviceId;
+                        return (
+                          <tr key={device.id}>
+                            <th scope="row">
+                              {device.displayName}
+                              {isCurrent && " (Este equipo)"}
+                            </th>
+                            <td data-label="Estado">
+                              <span
+                                className="badge"
+                                data-tone={device.status === "active" ? "green" : "red"}
+                              >
+                                {device.status === "active" ? "Activo" : "Revocado"}
+                              </span>
+                            </td>
+                            <td className="tabular-nums" data-label="Versión">
+                              {device.clientVersion}
+                            </td>
+                            <td className="tabular-nums" data-label="Última actividad">
+                              {device.lastSeenAt
+                                ? new Date(device.lastSeenAt).toLocaleString("es")
+                                : "Sin registro"}
+                            </td>
+                            <td data-label="Acciones">
+                              {device.status === "active" ? (
+                                isCurrent ? (
+                                  <button
+                                    type="button"
+                                    className="btn small-button"
+                                    disabled={anyBusy}
+                                    onClick={() => void handleRotateOwnToken(device)}
+                                  >
+                                    {rotatingToken ? "Rotando…" : "Rotar credencial"}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn small-button"
+                                    disabled={anyBusy}
+                                    onClick={() => setOwnRevokeTarget(device)}
+                                  >
+                                    Revocar acceso
+                                  </button>
+                                )
+                              ) : (
+                                <span className="muted">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
           {screen?.viewerRole === "owner" && (
             <section className="settings-panel" aria-label="Dispositivos de la cuenta">
               <div className="settings-block-head">
@@ -545,6 +706,39 @@ export default function DevicesSettingsPage() {
             className="btn btn--danger"
             disabled={deviceBusyId !== null}
             onClick={() => void handleRevokeDevice()}
+          >
+            {deviceBusyId !== null ? "Revocando..." : "Confirmar revocación"}
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={ownRevokeTarget !== null}
+        title="Revocar dispositivo personal"
+        onClose={() => { if (deviceBusyId === null) setOwnRevokeTarget(null); }}
+        alert
+        initialFocusRef={ownRevokeCancelRef}
+        maxWidth={480}
+      >
+        <p className="muted">
+          El equipo “{ownRevokeTarget?.displayName}” perderá su credencial y deberá iniciar sesión
+          de nuevo.
+        </p>
+        <div className="dialog-actions">
+          <button
+            ref={ownRevokeCancelRef}
+            type="button"
+            className="btn"
+            disabled={deviceBusyId !== null}
+            onClick={() => setOwnRevokeTarget(null)}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="btn btn--danger"
+            disabled={deviceBusyId !== null}
+            onClick={() => void handleRevokeOwnDevice()}
           >
             {deviceBusyId !== null ? "Revocando..." : "Confirmar revocación"}
           </button>

@@ -13,21 +13,17 @@ import {
   type AccountChoice,
   type CoreStatus,
 } from "../../shared/api/identity";
-import { SPECIALTY_CLUSTERS } from "../clinical/record-helpers";
 import { DEFAULT_ONBOARDING_STATE } from "../onboarding/catalog";
 import { useOptionalAuthGate } from "./AuthGate";
 import AssistantInvitationsStep from "./wizard/AssistantInvitationsStep";
 import StepInitialSetup from "./wizard/StepInitialSetup";
 import StepPracticeLocation from "./wizard/StepPracticeLocation";
 import StepRoleAndAccount from "./wizard/StepRoleAndAccount";
-import StepSpecialties from "./wizard/StepSpecialties";
-import StepSummary from "./wizard/StepSummary";
 import {
   clearWizardRole,
   createDefaultPracticeDraft,
   loadSavedWizardRole,
   saveWizardRole,
-  type InitialSetupSummary,
   type PracticeLocationDraft,
   type WizardRole,
 } from "./wizard/types";
@@ -40,9 +36,7 @@ type WizardStep =
   | "role_account"
   | "assistant_invitations"
   | "practice_location"
-  | "specialties"
-  | "initial_setup"
-  | "summary";
+  | "initial_setup";
 
 interface RegistrationLocationState {
   displayName?: string;
@@ -55,35 +49,23 @@ const PROGRESS_META: Partial<
   role_account: {
     label: "Rol y cuenta",
     current: 1,
-    total: 5,
-    fillClass: "auth-wizard__bar-fill--1-5",
+    total: 3,
+    fillClass: "auth-wizard__bar-fill--1-3",
   },
   practice_location: {
-    label: "Consulta y ubicación",
+    label: "Consulta y especialidades",
     current: 2,
-    total: 5,
-    fillClass: "auth-wizard__bar-fill--2-5",
-  },
-  specialties: {
-    label: "Especialidades clínicas",
-    current: 3,
-    total: 5,
-    fillClass: "auth-wizard__bar-fill--3-5",
+    total: 3,
+    fillClass: "auth-wizard__bar-fill--2-3",
   },
   initial_setup: {
     label: "Primer servicio y horario",
-    current: 4,
-    total: 5,
-    fillClass: "auth-wizard__bar-fill--4-5",
-  },
-  summary: {
-    label: "Resumen final",
-    current: 5,
-    total: 5,
-    fillClass: "auth-wizard__bar-fill--5-5",
+    current: 3,
+    total: 3,
+    fillClass: "auth-wizard__bar-fill--3-3",
   },
   assistant_invitations: {
-    label: "Invitaciones pendientes",
+    label: "Unirse a una consulta",
     current: 2,
     total: 2,
     fillClass: "auth-wizard__bar-fill--2-2",
@@ -107,7 +89,6 @@ export default function RegistrationWizard() {
   const [modules, setModules] = useState<SpecialtyModule[]>([]);
   const [createdAccount, setCreatedAccount] = useState<AccountChoice | null>(null);
   const [initialSyncOk, setInitialSyncOk] = useState(true);
-  const [setupSummary, setSetupSummary] = useState<InitialSetupSummary>({ skipped: true });
   const [existingAccountsCount, setExistingAccountsCount] = useState(0);
 
   const initialRouteStateRef = useRef(routeState);
@@ -191,15 +172,11 @@ export default function RegistrationWizard() {
   }, []);
 
   const finishToAgenda = useCallback(async () => {
+    await markWelcomeCompletedBestEffort();
     clearWizardRole();
     await authGate?.refreshCore();
     navigate("/agenda", { replace: true });
-  }, [authGate, navigate]);
-
-  const handleSkipToAgenda = useCallback(async () => {
-    await markWelcomeCompletedBestEffort();
-    await finishToAgenda();
-  }, [finishToAgenda, markWelcomeCompletedBestEffort]);
+  }, [authGate, markWelcomeCompletedBestEffort, navigate]);
 
   const handleLogout = useCallback(async () => {
     try {
@@ -208,7 +185,6 @@ export default function RegistrationWizard() {
       clearWizardRole();
       setCreatedAccount(null);
       setModules([]);
-      setSetupSummary({ skipped: true });
       setInitialSyncOk(true);
       setPracticeDraft(createDefaultPracticeDraft(""));
       setExistingAccountsCount(0);
@@ -219,13 +195,6 @@ export default function RegistrationWizard() {
       }
     }
   }, [authGate]);
-
-  const specialtyLabels = useMemo(() => {
-    const allItems = SPECIALTY_CLUSTERS.flat();
-    return allItems
-      .filter((item) => modules.includes(item.id))
-      .map((item) => item.label);
-  }, [modules]);
 
   const progress = useMemo(() => {
     if (step === "role_account" && role === "assistant") {
@@ -238,10 +207,6 @@ export default function RegistrationWizard() {
     }
     return PROGRESS_META[step] ?? null;
   }, [role, step]);
-
-  const locationSummary = [practiceDraft.locationCity.trim(), practiceDraft.locationState.trim()]
-    .filter(Boolean)
-    .join(", ");
 
   if (step === "loading") {
     return (
@@ -417,24 +382,10 @@ export default function RegistrationWizard() {
           <StepPracticeLocation
             draft={practiceDraft}
             onChange={setPracticeDraft}
-            onNext={() => setStep("specialties")}
-            onSwitchToAssistant={() => {
-              saveWizardRole("assistant", core?.userId);
-              setRole("assistant");
-              setStep("assistant_invitations");
-            }}
-            onLogout={handleLogout}
-          />
-        )}
-
-        {step === "specialties" && (
-          <StepSpecialties
-            practiceDraft={practiceDraft}
             modules={modules}
             onModulesChange={setModules}
             createdAccount={createdAccount}
             onAccountCreated={setCreatedAccount}
-            onBack={() => setStep("practice_location")}
             onCompleted={async ({ account, syncOk }) => {
               setCreatedAccount(account);
               setInitialSyncOk(syncOk);
@@ -445,6 +396,12 @@ export default function RegistrationWizard() {
               if (refreshed) setCore(refreshed);
               setStep("initial_setup");
             }}
+            onSwitchToAssistant={() => {
+              saveWizardRole("assistant", core?.userId);
+              setRole("assistant");
+              setStep("assistant_invitations");
+            }}
+            onLogout={handleLogout}
           />
         )}
 
@@ -452,27 +409,10 @@ export default function RegistrationWizard() {
           <StepInitialSetup
             timeZone={practiceDraft.timeZone}
             initialSyncOk={initialSyncOk}
-            onComplete={(summary) => {
-              setSetupSummary(summary);
-              setStep("summary");
+            onComplete={() => {
+              void finishToAgenda();
             }}
-            onSkipToSummary={() => {
-              setSetupSummary({ skipped: true });
-              setStep("summary");
-            }}
-            onSkipToAgenda={handleSkipToAgenda}
-          />
-        )}
-
-        {step === "summary" && (
-          <StepSummary
-            practiceName={createdAccount?.displayName ?? practiceDraft.displayName}
-            professionalName={practiceDraft.professionalName}
-            locationSummary={locationSummary}
-            timeZone={practiceDraft.timeZone}
-            specialtyLabels={specialtyLabels}
-            setupSummary={setupSummary}
-            onFinish={finishToAgenda}
+            onSkipToAgenda={finishToAgenda}
           />
         )}
       </div>

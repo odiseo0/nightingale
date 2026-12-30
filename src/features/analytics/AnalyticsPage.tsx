@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { CircleNotch, Info, WarningCircle } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
+import Select from "../../components/primitives/Select";
 import { getAccountView } from "../../shared/api/account";
-import { listAppointments, visibleOf as visibleAppt, type AppointmentState } from "../../shared/api/appointments";
+import {
+  getBookingContext,
+  listAppointments,
+  visibleOf as visibleAppt,
+  type AppointmentState,
+} from "../../shared/api/appointments";
 import {
   getBillingAccess,
   getBillingMetrics,
@@ -19,6 +25,7 @@ import {
   type InventorySummaryView,
 } from "../../shared/api/inventory";
 import { listPatients, visibleOf as visiblePatient, type ProfileState } from "../../shared/api/patients";
+import { subscribeAccountChanges } from "../../shared/api/sync-events";
 import { civilMidnightUtc, civilToday, shiftCivil } from "../appointments/presentation";
 import MetricsTab from "../billing/MetricsTab";
 import { billingErrorMessage } from "../billing/presentation";
@@ -37,6 +44,7 @@ import {
 } from "./AnalyticsSectionViews";
 
 type AnalyticsTabId = "overview" | "appointments" | "patients" | "billing" | "inventory";
+type PresetKey = 7 | 30 | 90 | "this_month" | "prev_month" | null;
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PAGE_SIZE = 200;
@@ -45,6 +53,20 @@ const MAX_PAGES = 5;
 function civilStartIso(zone: string, dateStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number);
   return new Date(civilMidnightUtc(zone, y, m, d)).toISOString();
+}
+
+function monthRange(zone: string, kind: "this_month" | "prev_month"): { from: string; until: string } {
+  const today = civilToday(zone);
+  const [y, m] = today.split("-").map(Number);
+  if (kind === "this_month") {
+    const start = `${y}-${String(m).padStart(2, "0")}-01`;
+    return { from: start, until: today };
+  }
+  const prevY = m === 1 ? y - 1 : y;
+  const prevM = m === 1 ? 12 : m - 1;
+  const start = `${prevY}-${String(prevM).padStart(2, "0")}-01`;
+  const thisMonthStart = `${y}-${String(m).padStart(2, "0")}-01`;
+  return { from: start, until: shiftCivil(zone, thisMonthStart, -1) };
 }
 
 interface PaginatedFetchResult<T> {
@@ -64,12 +86,19 @@ function sourceErrorMessage(reason: unknown, fallback: string): string {
 async function fetchAppointmentsWindow(
   fromIso: string,
   untilIso: string,
+  professionalId?: string,
 ): Promise<PaginatedFetchResult<AppointmentState>> {
   const collected: AppointmentState[] = [];
   let total = 0;
   let lastPageCount = 0;
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const res = await listAppointments({ from: fromIso, until: untilIso, page, shows: PAGE_SIZE });
+    const res = await listAppointments({
+      from: fromIso,
+      until: untilIso,
+      page,
+      shows: PAGE_SIZE,
+      ...(professionalId ? { professionalId } : {}),
+    });
     total = res.total;
     lastPageCount = res.items.length;
     for (const row of res.items) {
@@ -119,7 +148,9 @@ export default function AnalyticsPage() {
   const [timeZone, setTimeZone] = useState<string>("");
   const [fromDate, setFromDate] = useState("");
   const [untilDate, setUntilDate] = useState("");
-  const [presetDays, setPresetDays] = useState<7 | 30 | 90 | null>(30);
+  const [preset, setPreset] = useState<PresetKey>(30);
+  const [professionals, setProfessionals] = useState<Array<{ id: string; displayName: string }>>([]);
+  const [professionalId, setProfessionalId] = useState<string>("");
   const [ready, setReady] = useState(false);
 
   const [tab, setTab] = useState<AnalyticsTabId>("overview");
@@ -138,143 +169,77 @@ export default function AnalyticsPage() {
   const [inventoryItems, setInventoryItems] = useState<InventoryItemView[]>([]);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [restockCount, setRestockCount] = useState(0);
-  const [truncationNotices, setTruncationNotices] = useState<string[]>([]);
+  const [refTruncations, setRefTruncations] = useState<string[]>([]);
+  const [periodTruncations, setPeriodTruncations] = useState<string[]>([]);
 
-  const [loading, setLoading] = useState(true);
+  const [loadingRefData, setLoadingRefData] = useState(true);
+  const [loadingPeriodData, setLoadingPeriodData] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const reqRef = useRef(0);
+  const refReqRef = useRef(0);
+  const periodReqRef = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
+  // Date-independent bootstrap: account, accesses, professionals, patients directory, inventory.
+  const loadReferenceData = useCallback(async () => {
+    const reqId = ++refReqRef.current;
+    setLoadingRefData(true);
+    setPatientsError(null);
+    setInventoryError(null);
+    setRefTruncations([]);
     const fallbackZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-    void Promise.allSettled([
+    const [accRes, billAccRes, invAccRes, bookingRes, patsRes] = await Promise.allSettled([
       getAccountView(),
       getBillingAccess(),
       getInventoryAccess(),
-    ]).then(([accRes, billRes, invRes]) => {
-      if (cancelled) return;
-      if (
-        (accRes.status === "rejected" && isNoActiveAccountError(accRes.reason)) ||
-        (accRes.status === "fulfilled" && !accRes.value.account)
-      ) {
-        setNoSession(true);
-        setLoading(false);
-        return;
-      }
-      const zone =
-        accRes.status === "fulfilled" && accRes.value.account?.timeZone
-          ? accRes.value.account.timeZone
-          : fallbackZone;
-      const today = civilToday(zone);
-      setTimeZone(zone);
-      setFromDate(shiftCivil(zone, today, presetStartOffset(30)));
-      setUntilDate(today);
-      setBillingAccess(billRes.status === "fulfilled" ? billRes.value : null);
-      setInventoryAccess(invRes.status === "fulfilled" ? invRes.value : null);
-      setReady(true);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const canReadBilling = Boolean(billingAccess?.billingRead);
-  const canReadInventory = Boolean(inventoryAccess?.canRead);
-
-  const loadAnalytics = useCallback(async () => {
-    if (!ready) return;
-    if (!ISO_DATE_RE.test(fromDate) || !ISO_DATE_RE.test(untilDate)) {
-      reqRef.current += 1;
-      setAppointments([]);
-      setPatients([]);
-      setBillingMetrics(null);
-      setInventorySummary(null);
-      setInventoryItems([]);
-      setRestockCount(0);
-      setAppointmentsError(null);
-      setPatientsError(null);
-      setBillingError(null);
-      setInventoryError(null);
-      setTruncationNotices([]);
-      setError("Indica fechas válidas en formato AAAA-MM-DD.");
-      setLoading(false);
-      return;
-    }
-    if (fromDate > untilDate) {
-      reqRef.current += 1;
-      setAppointments([]);
-      setPatients([]);
-      setBillingMetrics(null);
-      setInventorySummary(null);
-      setInventoryItems([]);
-      setRestockCount(0);
-      setAppointmentsError(null);
-      setPatientsError(null);
-      setBillingError(null);
-      setInventoryError(null);
-      setTruncationNotices([]);
-      setError("La fecha inicial no puede ser posterior a la fecha final.");
-      setLoading(false);
-      return;
-    }
-
-    const reqId = ++reqRef.current;
-    setLoading(true);
-    setError(null);
-    setAppointmentsError(null);
-    setPatientsError(null);
-    setBillingError(null);
-    setInventoryError(null);
-    setTruncationNotices([]);
-
-    const activeZone = timeZone || (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-    const fromIso = civilStartIso(activeZone, fromDate);
-    const untilIso = civilStartIso(activeZone, shiftCivil(activeZone, untilDate, 1));
-
-    const [apptsRes, patsRes, billRes, invSumRes, invItemsRes, restockRes] =
-      await Promise.allSettled([
-        fetchAppointmentsWindow(fromIso, untilIso),
-        fetchPatientsDirectory(),
-        canReadBilling ? getBillingMetrics({ from: fromIso, until: untilIso }) : Promise.resolve(null),
-        canReadInventory ? getInventorySummary() : Promise.resolve(null),
-        canReadInventory ? listInventoryItems() : Promise.resolve([]),
-        canReadInventory ? listRestockSuggestions() : Promise.resolve([]),
-      ]);
-
-    if (reqRef.current !== reqId) return;
+      getBookingContext(),
+      fetchPatientsDirectory(),
+    ]);
+    if (refReqRef.current !== reqId) return;
 
     if (
-      (apptsRes.status === "rejected" && isNoActiveAccountError(apptsRes.reason)) ||
+      (accRes.status === "rejected" && isNoActiveAccountError(accRes.reason)) ||
+      (accRes.status === "fulfilled" && !accRes.value.account) ||
       (patsRes.status === "rejected" && isNoActiveAccountError(patsRes.reason))
     ) {
       setNoSession(true);
-      setLoading(false);
+      setLoadingRefData(false);
+      setLoadingPeriodData(false);
       return;
     }
 
-    const nextTruncations: string[] = [];
-    if (apptsRes.status === "fulfilled") {
-      setAppointments(apptsRes.value.items);
-      if (apptsRes.value.truncated) {
-        nextTruncations.push(
-          `Citas: se muestran los primeros ${apptsRes.value.items.length} de ${apptsRes.value.total} registros del periodo.`,
-        );
-      }
+    const zone =
+      accRes.status === "fulfilled" && accRes.value.account?.timeZone
+        ? accRes.value.account.timeZone
+        : fallbackZone;
+    const invAcc = invAccRes.status === "fulfilled" ? invAccRes.value : null;
+
+    setTimeZone(zone);
+    setFromDate((prev) => prev || shiftCivil(zone, civilToday(zone), presetStartOffset(30)));
+    setUntilDate((prev) => prev || civilToday(zone));
+    setBillingAccess(billAccRes.status === "fulfilled" ? billAccRes.value : null);
+    setInventoryAccess(invAcc);
+    if (bookingRes.status === "fulfilled") {
+      const mapped = (bookingRes.value.professionals ?? [])
+        .filter((row) => (row.accepted?.status ?? "active") === "active")
+        .map((row) => {
+          const id = row.provisional?.professionalId ?? row.accepted?.professionalId ?? "";
+          const displayName = row.provisional?.publicName ?? row.accepted?.publicName ?? "";
+          return id && displayName ? { id, displayName } : null;
+        })
+        .filter((x): x is { id: string; displayName: string } => x !== null);
+      setProfessionals(mapped);
+      setProfessionalId((prev) => (prev && mapped.some((p) => p.id === prev) ? prev : ""));
     } else {
-      setAppointments([]);
-      setAppointmentsError(
-        sourceErrorMessage(apptsRes.reason, "No se pudieron cargar las citas del periodo."),
-      );
+      setProfessionals([]);
+      setProfessionalId("");
     }
 
     if (patsRes.status === "fulfilled") {
       setPatients(patsRes.value.items);
       if (patsRes.value.truncated) {
-        nextTruncations.push(
+        setRefTruncations([
           `Pacientes: se muestran los primeros ${patsRes.value.items.length} de ${patsRes.value.total} registros del directorio.`,
-        );
+        ]);
       }
     } else {
       setPatients([]);
@@ -282,10 +247,141 @@ export default function AnalyticsPage() {
         sourceErrorMessage(patsRes.reason, "No se pudo cargar el directorio de pacientes."),
       );
     }
-    setTruncationNotices(nextTruncations);
 
-    if (apptsRes.status === "rejected" && patsRes.status === "rejected") {
-      setError("No se pudieron cargar los datos de analítica.");
+    if (invAcc?.canRead) {
+      const [invSumRes, invItemsRes, restockRes] = await Promise.allSettled([
+        getInventorySummary(),
+        listInventoryItems(),
+        listRestockSuggestions(),
+      ]);
+      if (refReqRef.current !== reqId) return;
+      if (invSumRes.status === "fulfilled" && invItemsRes.status === "fulfilled") {
+        setInventorySummary(invSumRes.value);
+        setInventoryItems(invItemsRes.value);
+        setRestockCount(restockRes.status === "fulfilled" ? restockRes.value.length : 0);
+      } else {
+        setInventorySummary(null);
+        setInventoryItems([]);
+        setRestockCount(0);
+        const invReason =
+          invSumRes.status === "rejected"
+            ? invSumRes.reason
+            : (invItemsRes as PromiseRejectedResult).reason;
+        setInventoryError(
+          sourceErrorMessage(invReason, "No se pudo cargar el resumen de inventario."),
+        );
+      }
+    } else {
+      setInventorySummary(null);
+      setInventoryItems([]);
+      setRestockCount(0);
+    }
+
+    setReady(true);
+    setLoadingRefData(false);
+  }, []);
+
+  useEffect(() => {
+    void loadReferenceData();
+    const offAccount = subscribeAccountChanges(() => {
+      periodReqRef.current += 1;
+      setReady(false);
+      setNoSession(false);
+      setPatients([]);
+      setAppointments([]);
+      setBillingMetrics(null);
+      setInventorySummary(null);
+      setInventoryItems([]);
+      setRestockCount(0);
+      setProfessionals([]);
+      setProfessionalId("");
+      setTimeZone("");
+      setFromDate("");
+      setUntilDate("");
+      setError(null);
+      setRefTruncations([]);
+      setPeriodTruncations([]);
+      void loadReferenceData();
+    });
+    return () => {
+      refReqRef.current += 1;
+      periodReqRef.current += 1;
+      offAccount();
+    };
+  }, [loadReferenceData]);
+
+  const canReadBilling = Boolean(billingAccess?.billingRead);
+  const canReadInventory = Boolean(inventoryAccess?.canRead);
+
+  // Date- and professional-dependent data ONLY (never re-fetches patients or inventory).
+  const loadPeriodData = useCallback(async () => {
+    if (!ready) return;
+    if (!ISO_DATE_RE.test(fromDate) || !ISO_DATE_RE.test(untilDate)) {
+      periodReqRef.current += 1;
+      setAppointments([]);
+      setBillingMetrics(null);
+      setAppointmentsError(null);
+      setBillingError(null);
+      setPeriodTruncations([]);
+      setError("Indica fechas válidas en formato AAAA-MM-DD.");
+      setLoadingPeriodData(false);
+      return;
+    }
+    if (fromDate > untilDate) {
+      periodReqRef.current += 1;
+      setAppointments([]);
+      setBillingMetrics(null);
+      setAppointmentsError(null);
+      setBillingError(null);
+      setPeriodTruncations([]);
+      setError("La fecha inicial no puede ser posterior a la fecha final.");
+      setLoadingPeriodData(false);
+      return;
+    }
+
+    const reqId = ++periodReqRef.current;
+    setLoadingPeriodData(true);
+    setError(null);
+    setAppointmentsError(null);
+    setBillingError(null);
+    setPeriodTruncations([]);
+
+    const activeZone = timeZone || (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    const fromIso = civilStartIso(activeZone, fromDate);
+    const untilIso = civilStartIso(activeZone, shiftCivil(activeZone, untilDate, 1));
+    const profFilter = professionalId || undefined;
+
+    const [apptsRes, billRes] = await Promise.allSettled([
+      fetchAppointmentsWindow(fromIso, untilIso, profFilter),
+      canReadBilling
+        ? getBillingMetrics({
+            from: fromIso,
+            until: untilIso,
+            professionalId: profFilter ?? null,
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (periodReqRef.current !== reqId) return;
+
+    if (apptsRes.status === "rejected" && isNoActiveAccountError(apptsRes.reason)) {
+      setNoSession(true);
+      setLoadingPeriodData(false);
+      return;
+    }
+
+    if (apptsRes.status === "fulfilled") {
+      setAppointments(apptsRes.value.items);
+      if (apptsRes.value.truncated) {
+        setPeriodTruncations([
+          `Citas: se muestran los primeros ${apptsRes.value.items.length} de ${apptsRes.value.total} registros del periodo.`,
+        ]);
+      }
+    } else {
+      setAppointments([]);
+      setAppointmentsError(
+        sourceErrorMessage(apptsRes.reason, "No se pudieron cargar las citas del periodo."),
+      );
     }
 
     if (canReadBilling) {
@@ -297,39 +393,28 @@ export default function AnalyticsPage() {
       }
     }
 
-    if (canReadInventory) {
-      if (invSumRes.status === "fulfilled" && invItemsRes.status === "fulfilled") {
-        setInventorySummary(invSumRes.value);
-        setInventoryItems(invItemsRes.value);
-        setRestockCount(restockRes.status === "fulfilled" ? restockRes.value.length : 0);
-      } else {
-        setInventorySummary(null);
-        setInventoryItems([]);
-        setRestockCount(0);
-        const invReason =
-          invSumRes.status === "rejected" ? invSumRes.reason : (invItemsRes as PromiseRejectedResult).reason;
-        setInventoryError(
-          sourceErrorMessage(invReason, "No se pudo cargar el resumen de inventario."),
-        );
-      }
-    }
-
-    setLoading(false);
-  }, [ready, fromDate, untilDate, timeZone, canReadBilling, canReadInventory]);
+    setLoadingPeriodData(false);
+  }, [ready, fromDate, untilDate, timeZone, canReadBilling, professionalId]);
 
   useEffect(() => {
     if (!ready) return;
-    void loadAnalytics();
+    void loadPeriodData();
     return () => {
-      reqRef.current += 1;
+      periodReqRef.current += 1;
     };
-  }, [ready, loadAnalytics]);
+  }, [ready, loadPeriodData]);
 
-  function applyPreset(days: 7 | 30 | 90) {
+  function applyPreset(next: Exclude<PresetKey, null>) {
     const activeZone = timeZone || (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    setPreset(next);
+    if (next === "this_month" || next === "prev_month") {
+      const range = monthRange(activeZone, next);
+      setFromDate(range.from);
+      setUntilDate(range.until);
+      return;
+    }
     const today = civilToday(activeZone);
-    setPresetDays(days);
-    setFromDate(shiftCivil(activeZone, today, presetStartOffset(days)));
+    setFromDate(shiftCivil(activeZone, today, presetStartOffset(next)));
     setUntilDate(today);
   }
 
@@ -386,6 +471,9 @@ export default function AnalyticsPage() {
     [canReadInventory, inventoryItems],
   );
 
+  const loading = loadingRefData || loadingPeriodData;
+  const truncationNotices = [...refTruncations, ...periodTruncations];
+
   if (noSession) {
     return <NoActiveAccountState />;
   }
@@ -404,15 +492,48 @@ export default function AnalyticsPage() {
                 key={days}
                 type="button"
                 className="btn small-button"
-                aria-pressed={presetDays === days}
+                aria-pressed={preset === days}
                 onClick={() => applyPreset(days)}
               >
                 {days} días
               </button>
             ))}
+            <button
+              type="button"
+              className="btn small-button"
+              aria-pressed={preset === "this_month"}
+              onClick={() => applyPreset("this_month")}
+            >
+              Este mes
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              aria-pressed={preset === "prev_month"}
+              onClick={() => applyPreset("prev_month")}
+            >
+              Mes anterior
+            </button>
           </div>
 
           <div className="analytics-date-inputs">
+            {professionals.length > 1 && (
+              <div className="field">
+                <label htmlFor={`${formId}-prof`}>Profesional</label>
+                <Select
+                  id={`${formId}-prof`}
+                  value={professionalId}
+                  onChange={(e) => setProfessionalId(e.target.value)}
+                >
+                  <option value="">Todos</option>
+                  {professionals.map((prof) => (
+                    <option key={prof.id} value={prof.id}>
+                      {prof.displayName}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
             <div className="field">
               <label htmlFor={`${formId}-from`}>Desde</label>
               <DatePicker
@@ -420,7 +541,7 @@ export default function AnalyticsPage() {
                 timeZone={activeZone}
                 value={fromDate}
                 onChange={(next) => {
-                  setPresetDays(null);
+                  setPreset(null);
                   setFromDate(next);
                 }}
               />
@@ -432,7 +553,7 @@ export default function AnalyticsPage() {
                 timeZone={activeZone}
                 value={untilDate}
                 onChange={(next) => {
-                  setPresetDays(null);
+                  setPreset(null);
                   setUntilDate(next);
                 }}
               />
@@ -442,7 +563,8 @@ export default function AnalyticsPage() {
                 type="button"
                 className="btn"
                 onClick={() => {
-                  void loadAnalytics();
+                  void loadPeriodData();
+                  void loadReferenceData();
                 }}
               >
                 Actualizar
@@ -535,7 +657,7 @@ export default function AnalyticsPage() {
                 <MetricsTab
                   externalState={{
                     metrics: billingMetrics,
-                    loading,
+                    loading: loadingPeriodData,
                     error: billingError,
                     timeZone: activeZone,
                   }}

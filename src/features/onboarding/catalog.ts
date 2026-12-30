@@ -103,7 +103,7 @@ export interface OnboardingTourDefinition {
   steps: OnboardingStep[];
 }
 
-export type WizardStepKind = "welcome" | "workflow" | "setup" | "tours";
+export type WizardStepKind = "welcome" | "tours";
 
 export interface WizardStepDefinition {
   id: WizardStepKind;
@@ -173,41 +173,26 @@ export function getWizardSteps(
   capabilities: OnboardingCapabilities,
 ): WizardStepDefinition[] {
   const ownerManager = isOwnerManager(capabilities);
-  const steps: WizardStepDefinition[] = [
+  return [
     {
       id: "welcome",
       title: ownerManager
-        ? "Bienvenido a tu consulta en Nightingale"
-        : "Bienvenido al espacio de trabajo",
+        ? "Tu espacio de trabajo y guardado local"
+        : "Tu espacio de trabajo en Nightingale",
       subtitle: ownerManager
-        ? "Una vista rápida para organizar tu consulta y recorrer las áreas principales."
-        : "Conoce cómo moverte por la agenda y los módulos autorizados para tu rol.",
+        ? "Todo se guarda al instante en este equipo y se sincroniza en silencio cuando hay conexión."
+        : "Conoce las áreas autorizadas, el guardado local inmediato y la búsqueda rápida.",
     },
     {
-      id: "workflow",
-      title: "Trabajo rápido en este equipo",
-      subtitle:
-        "Todo se guarda al instante en tu equipo; el sistema sincroniza en segundo plano.",
+      id: "tours",
+      title: ownerManager
+        ? "Primeros pasos y recorridos guiados"
+        : "Recorridos guiados por módulo",
+      subtitle: ownerManager
+        ? "Comprueba la puesta en marcha de tu consulta o inicia una guía interactiva."
+        : "Inicia un recorrido corto sobre la pantalla real ahora o retómalo desde Ayuda.",
     },
   ];
-
-  if (ownerManager) {
-    steps.push({
-      id: "setup",
-      title: "Puesta en marcha de la consulta",
-      subtitle:
-        "Comprueba los datos esenciales de cuenta, servicios y horarios desde la configuración real.",
-    });
-  }
-
-  steps.push({
-    id: "tours",
-    title: "Guías interactivas por módulo",
-    subtitle:
-      "Puedes iniciar un recorrido corto sobre la pantalla real ahora o retomarlo luego desde Ayuda.",
-  });
-
-  return steps;
 }
 
 function formatSpecialtyList(modules: readonly SpecialtyModule[]): string {

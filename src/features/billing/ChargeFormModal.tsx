@@ -3,6 +3,7 @@ import { CircleNotch, WarningCircle } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
 import {
+  createAndIssueBillingCharge,
   createChargeDraft,
   resolveBillingPrice,
   updateChargeDraft,
@@ -16,7 +17,9 @@ import {
   billingErrorCode,
   billingErrorMessage,
   formatMoney,
+  generateUuidV7,
   isDecimalInputValid,
+  isOfflineConnectivityError,
   normalizeDecimalInput,
   PRICE_SOURCE_LABELS,
 } from "./presentation";
@@ -81,9 +84,13 @@ export default function ChargeFormModal({
   const [inactiveServiceNote, setInactiveServiceNote] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingMode, setSavingMode] = useState<"draft" | "issue" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const userTouchedManualRef = useRef(false);
   const selectedPatientRef = useRef<{ id: string; label: string } | null>(null);
+  const createIssueOpRef = useRef<{ key: string; chargeId: string; operationId: string } | null>(
+    null,
+  );
 
   const isEditing = editingDraft !== null || editingCharge !== null;
   const activePatientId = editingDraft?.patientId ?? editingCharge?.patientId ?? initialPatientId;
@@ -98,6 +105,8 @@ export default function ChargeFormModal({
     setPatientSearch("");
     userTouchedManualRef.current = false;
     selectedPatientRef.current = null;
+    createIssueOpRef.current = null;
+    setSavingMode(null);
     if (editingDraft) {
       setPatientId(editingDraft.patientId);
       setServiceId(editingDraft.serviceId ?? "");
@@ -292,38 +301,50 @@ export default function ChargeFormModal({
 
   const showAmountFields = isEditing ? changeAmount : manualPrice || !serviceId;
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-    setError(null);
-
+  function validateChargeInputs(): {
+    trimmedDescription: string;
+    normalizedAmount: string | null;
+  } | null {
     if (!isEditing && !patientId) {
       setError("Selecciona un paciente.");
-      return;
+      return null;
     }
     const trimmedDescription = description.trim();
     if (!isEditing && !serviceId && !trimmedDescription) {
       setError("Selecciona un servicio o escribe la descripción del cargo.");
-      return;
+      return null;
     }
     if (isEditing && !trimmedDescription && !changeAmount) {
       setError("Actualiza la descripción o marca la opción para ajustar el monto.");
-      return;
+      return null;
     }
     if (showAmountFields) {
       if (!isDecimalInputValid(amount, true, 2)) {
         setError("Ingresa un monto válido (0.00 o mayor, hasta 2 decimales).");
-        return;
+        return null;
       }
       if (!adjustReason.trim()) {
         setError("Indica el motivo del ajuste manual.");
-        return;
+        return null;
       }
     }
+    return {
+      trimmedDescription,
+      normalizedAmount: showAmountFields ? normalizeDecimalInput(amount, 2) : null,
+    };
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    setError(null);
+    const validated = validateChargeInputs();
+    if (!validated) return;
+    const { trimmedDescription, normalizedAmount } = validated;
 
     setSaving(true);
+    setSavingMode("draft");
     try {
-      const normalizedAmount = showAmountFields ? normalizeDecimalInput(amount, 2) : null;
       if (editingDraft) {
         await updateChargeDraft({
           chargeId: editingDraft.chargeId,
@@ -363,6 +384,68 @@ export default function ChargeFormModal({
       setError(billingErrorMessage(err));
     } finally {
       setSaving(false);
+      setSavingMode(null);
+    }
+  }
+
+  async function handleCreateAndIssue() {
+    if (saving || isEditing) return;
+    setError(null);
+    const validated = validateChargeInputs();
+    if (!validated) return;
+    const { trimmedDescription, normalizedAmount } = validated;
+    const payload = {
+      patientId,
+      appointmentId: initialAppointmentId ?? null,
+      serviceId: serviceId || null,
+      description: trimmedDescription || null,
+      amount: normalizedAmount,
+      currency: normalizedAmount ? currency : null,
+      adjustReason: normalizedAmount ? adjustReason.trim() : null,
+    };
+    const key = JSON.stringify(payload);
+    if (!createIssueOpRef.current || createIssueOpRef.current.key !== key) {
+      createIssueOpRef.current = {
+        key,
+        chargeId: generateUuidV7(),
+        operationId: generateUuidV7(),
+      };
+    }
+
+    setSaving(true);
+    setSavingMode("issue");
+    try {
+      const result = await createAndIssueBillingCharge({
+        ...payload,
+        chargeId: createIssueOpRef.current.chargeId,
+        operationId: createIssueOpRef.current.operationId,
+      });
+      if (result.status === "accepted") {
+        createIssueOpRef.current = null;
+        onSaved("Cargo creado y emitido correctamente.");
+        onClose();
+      } else {
+        if (result.status !== "retryable_failure") {
+          createIssueOpRef.current = null;
+        }
+        setError(
+          result.status === "retryable_failure"
+            ? "No se pudo confirmar si la emisión quedó aceptada. Verifica el listado de cargos antes de crear un nuevo borrador."
+            : result.code === "SUBSCRIPTION_SUSPENDED"
+              ? "La cuenta se encuentra suspendida comercialmente. Regulariza la suscripción para continuar."
+              : "No se pudo crear y emitir el cargo. Puedes guardarlo como borrador local.",
+        );
+      }
+    } catch (err: unknown) {
+      const baseMsg = billingErrorMessage(err);
+      setError(
+        isOfflineConnectivityError(err)
+          ? `${baseMsg} Puedes usar «Guardar borrador» para conservarlo localmente sin perder los datos.`
+          : baseMsg,
+      );
+    } finally {
+      setSaving(false);
+      setSavingMode(null);
     }
   }
 
@@ -404,7 +487,18 @@ export default function ChargeFormModal({
       }}
       maxWidth={540}
     >
-      <form className="billing-stack" noValidate onSubmit={(e) => void handleSubmit(e)}>
+      <form
+        className="billing-stack"
+        noValidate
+        onSubmit={(e) => {
+          if (!isEditing) {
+            e.preventDefault();
+            void handleCreateAndIssue();
+          } else {
+            void handleSubmit(e);
+          }
+        }}
+      >
         {error && (
           <div className="billing-notice billing-notice--error" role="alert">
             <WarningCircle size={18} aria-hidden="true" />
@@ -567,17 +661,43 @@ export default function ChargeFormModal({
           <button type="button" className="btn" disabled={saving} onClick={onClose}>
             Cancelar
           </button>
-          <button type="submit" className="btn btn--primary" disabled={saving}>
-            {saving ? (
-              <>
-                <CircleNotch size={16} className="spin" aria-hidden="true" /> Guardando…
-              </>
-            ) : isEditing ? (
-              "Guardar cambios"
-            ) : (
-              "Guardar borrador"
-            )}
-          </button>
+          {isEditing ? (
+            <button type="submit" className="btn btn--primary" disabled={saving}>
+              {saving && savingMode === "draft" ? (
+                <>
+                  <CircleNotch size={16} className="spin" aria-hidden="true" /> Guardando…
+                </>
+              ) : (
+                "Guardar cambios"
+              )}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={saving}
+                onClick={(e) => void handleSubmit(e as unknown as FormEvent)}
+              >
+                {saving && savingMode === "draft" ? (
+                  <>
+                    <CircleNotch size={16} className="spin" aria-hidden="true" /> Guardando…
+                  </>
+                ) : (
+                  "Guardar borrador"
+                )}
+              </button>
+              <button type="submit" className="btn btn--primary" disabled={saving}>
+                {saving && savingMode === "issue" ? (
+                  <>
+                    <CircleNotch size={16} className="spin" aria-hidden="true" /> Emitiendo…
+                  </>
+                ) : (
+                  "Crear y emitir ahora"
+                )}
+              </button>
+            </>
+          )}
         </div>
       </form>
     </Modal>

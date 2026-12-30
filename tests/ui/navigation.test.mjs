@@ -262,7 +262,6 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const growthPanel = readFileSync("src/features/clinical/ClinicalGrowthPanel.tsx", "utf8");
   const syncReview = readFileSync("src/features/sync/SyncReviewPage.tsx", "utf8");
   const accessPage = readFileSync("src/features/identity/AccessPage.tsx", "utf8");
-  const corePanel = readFileSync("src/CorePanel.tsx", "utf8");
   const identityApi = readFileSync("src/shared/api/identity.ts", "utf8");
   const diagnosticsPage = readFileSync("src/features/diagnostics/DiagnosticsPage.tsx", "utf8");
   const clinicalVisitModals = readFileSync("src/features/clinical/ClinicalVisitModals.tsx", "utf8");
@@ -272,7 +271,10 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const inventoryTemplatesModal = readFileSync("src/features/inventory/InventoryTemplatesModal.tsx", "utf8");
   const vademecumCatalogBanner = readFileSync("src/features/vademecum/VademecumCatalogBanner.tsx", "utf8");
   const vademecumPage = readFileSync("src/features/vademecum/VademecumPage.tsx", "utf8");
-  const vademecumMonographPage = readFileSync("src/features/vademecum/VademecumMonographPage.tsx", "utf8");
+  const vademecumMonographPage =
+    readFileSync("src/features/vademecum/VademecumMonographPage.tsx", "utf8") +
+    "\n" +
+    readFileSync("src/features/vademecum/VademecumMonographSections.tsx", "utf8");
   const vademecumProductPage = readFileSync("src/features/vademecum/VademecumProductPage.tsx", "utf8");
   const vademecumSafetyPanel = readFileSync("src/features/vademecum/VademecumSafetyPanel.tsx", "utf8");
   const devicesPage = readFileSync("src/features/settings/DevicesSettingsPage.tsx", "utf8");
@@ -361,10 +363,8 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   for (const iconName of ["Eye", "EyeSlash", "ShieldCheck"]) {
     assert.match(accessPage, new RegExp(`\\b${iconName}\\b`));
   }
-  for (const source of [accessPage, corePanel]) {
-    assert.doesNotMatch(source, /navegador externo/i);
-    assert.doesNotMatch(source, /\bKeycloak\b/i);
-  }
+  assert.doesNotMatch(accessPage, /navegador externo/i);
+  assert.doesNotMatch(accessPage, /\bKeycloak\b/i);
   assert.match(css, /\.access-otp-input\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(devicesPage, /data-table--cards/);
   assert.match(scheduleSettings, /data-table--cards/);
@@ -560,4 +560,27 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   );
   assert.doesNotMatch(css, /font-size:\s*(11|13|14|15)px/);
   assert.doesNotMatch(css, /#fff\b|#ffffff\b/i);
+});
+
+test("T21 · los 10 paneles legacy de /desarrollo y requestWelcomeWizard fueron eliminados", async () => {
+  const { existsSync } = await import("node:fs");
+  const removed = [
+    "src/CorePanel.tsx",
+    "src/features/settings/SettingsPanel.tsx",
+    "src/features/services/ServicesPanel.tsx",
+    "src/features/scheduling/SchedulingPanel.tsx",
+    "src/features/scheduling/AgendaEditor.tsx",
+    "src/features/scheduling/AvailabilityPanel.tsx",
+    "src/features/appointments/AppointmentsPanel.tsx",
+    "src/features/appointments/AgendaPanel.tsx",
+    "src/features/appointments/BookingPanel.tsx",
+    "src/features/appointments/AppointmentActions.tsx",
+  ];
+  for (const rel of removed) {
+    assert.equal(existsSync(rel), false, `${rel} debe estar eliminado`);
+  }
+  const onboarding = readFileSync("src/features/onboarding/OnboardingContext.tsx", "utf8");
+  assert.doesNotMatch(onboarding, /requestWelcomeWizard|pendingAutoWizardRef/);
+  const devPage = readFileSync("src/app/DevelopmentPage.tsx", "utf8");
+  assert.doesNotMatch(devPage, /CorePanel|SettingsPanel|ServicesPanel|SchedulingPanel|AppointmentsPanel/);
 });

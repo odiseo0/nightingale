@@ -3161,3 +3161,120 @@
     min-block-size: 44px;
   }
 }
+
+/* Voz local offline — «Modo consulta» extensible y captura híbrida */
+.consultation-voice-card {
+  display: grid;
+  gap: 12px;
+}
+
+.consultation-voice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.consultation-voice-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-live-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-accent-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-tint);
+  color: var(--color-text-primary);
+}
+
+.voice-live-banner.is-paused {
+  border-color: var(--color-status-amber-border);
+  background: var(--color-status-amber-tint);
+}
+
+.voice-live-banner__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-inline-size: 0;
+}
+
+.voice-live-banner__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-on-accent-soft);
+  font-weight: 600;
+}
+
+.voice-live-banner.is-paused .voice-live-banner__status {
+  color: var(--color-status-amber);
+}
+
+.voice-live-banner__clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.voice-live-banner__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-alert-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.voice-hybrid-panel {
+  display: grid;
+  gap: 12px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.voice-hybrid-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.voice-hybrid-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.voice-consent-modal {
+  display: grid;
+  gap: 12px;
+}
+
+@media (pointer: coarse) {
+  .voice-live-banner__controls .btn,
+  .consultation-voice-head__actions .btn,
+  .voice-hybrid-actions .btn,
+  .voice-alert-row .btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}

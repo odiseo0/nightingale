@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useBlocker, useLocation } from "react-router-dom";
-import { CircleNotch } from "@phosphor-icons/react";
+import { CircleNotch, SlidersHorizontal } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import {
@@ -18,6 +18,8 @@ import {
 } from "../../shared/api/sync-events";
 import { showToast } from "../../shared/ui/toast";
 import Select from "../../components/primitives/Select";
+import { getVoiceStatus, type VoiceStatusView } from "../../shared/api/voice";
+import VoiceSetupModal from "../voice/VoiceSetupModal";
 import AccountCommunicationsSection from "./AccountCommunicationsSection";
 import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
 
@@ -39,6 +41,8 @@ export default function AccountSettingsPage() {
     professionalSubtitle: "",
   });
   const [hourFormat, setHourFormat] = useState<HourFormat>("24");
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatusView | null>(null);
+  const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
   const [commDirty, setCommDirty] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const savingRef = useRef(false);
@@ -50,6 +54,18 @@ export default function AccountSettingsPage() {
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const baseId = useId();
+
+  useEffect(() => {
+    let active = true;
+    void getVoiceStatus()
+      .then((view) => {
+        if (active) setVoiceStatus(view);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const load = useCallback(async (options?: { preserveAccountForm?: boolean; preserveProfForm?: boolean }) => {
     const request = ++generationRef.current;
@@ -728,8 +744,46 @@ export default function AccountSettingsPage() {
               <option value="12">12 horas</option>
             </Select>
           </div>
+
+          <div className="voice-engine-section">
+            <div className="voice-model-card__head">
+              <div>
+                <h3 className="voice-engine-section__title">Voz local offline</h3>
+                <p className="small muted">
+                  {voiceStatus?.ready
+                    ? `Motor activo: ${voiceStatus.activeEngine === "tiny_asr" ? "TinyASR Español (en RAM)" : "whisper.cpp"}`
+                    : "Configura TinyASR Español (de fábrica / ~33 MB) o whisper.cpp como alternativa opcional."}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn--subtle small-button"
+                onClick={() => setVoiceSetupOpen(true)}
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" />
+                Configurar voz local
+              </button>
+            </div>
+          </div>
         </section>
       </div>
+
+      {voiceSetupOpen && (
+        <VoiceSetupModal
+          open
+          onClose={() => {
+            setVoiceSetupOpen(false);
+            void getVoiceStatus()
+              .then((view) => setVoiceStatus(view))
+              .catch(() => {});
+          }}
+          onReady={(updated) => {
+            setVoiceStatus(updated);
+            setVoiceSetupOpen(false);
+            showToast("Motor de voz local listo.", { tone: "success" });
+          }}
+        />
+      )}
 
       <Modal
         open={blocker.state === "blocked"}

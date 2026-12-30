@@ -5,6 +5,7 @@ import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import Modal from "../../components/primitives/Modal";
 import { listPatientsDirectory } from "../../shared/api/patients";
 import { civilToday, errorMessage } from "../appointments/presentation";
+import { VoiceFieldHeader } from "../voice/VoiceDictationButton";
 import {
   filterQuickActions,
   nextSearchIndex,
@@ -380,8 +381,18 @@ export default function CommandPalette({
       restoreFocus={!navigating}
     >
       <div onKeyDown={onPaletteKeyDown} className="palette-shell">
-        <label className="field-label" htmlFor={inputId}>
-          <span>Nombre, teléfono, documento o acción</span>
+        <div className="field-label">
+          <VoiceFieldHeader
+            htmlFor={inputId}
+            label="Nombre, teléfono, documento o acción"
+            targetId="command-palette-search"
+            targetKind="command_palette"
+            fieldLabel="Búsqueda rápida"
+            value={query}
+            onChangeValue={setQuery}
+            inputRef={inputRef}
+            disabled={!canSearch || !open}
+          />
           <input
             id={inputId}
             ref={inputRef}
@@ -393,7 +404,7 @@ export default function CommandPalette({
             disabled={!canSearch}
             onChange={(event) => setQuery(event.target.value)}
           />
-        </label>
+        </div>
         <div
           ref={listRef}
           className="callback-list palette-list"

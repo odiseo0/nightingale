@@ -451,11 +451,13 @@ export default function ClinicalGeneralConsultationModal({
                   />
                 )}
                 <ConsultationSoapCard
+                  patientId={patientId}
+                  encounterId={c.activeEncounterId}
                   isEditing={isEditing}
                   zone={c.zone}
                   accountDisplayName={c.account?.displayName ?? null}
                   gpMode={c.gpMode}
-                  disabled={!c.canWriteEncounters || c.saving}
+                  disabled={!open || stepIndex !== 0 || !c.canWriteEncounters || c.saving}
                   level2HasSavedData={c.level2HasSavedData}
                   reason={c.reason}
                   hpi={c.hpi}

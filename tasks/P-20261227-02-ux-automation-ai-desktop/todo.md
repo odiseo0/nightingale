@@ -759,30 +759,29 @@
 
 ## T25: Implementar `SpeechToTextPort`, captura nativa `cpal`, VAD local y `WhisperSidecarAdapter` en Rust (`whisper.cpp` offline)
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Crear el componente `src-tauri/src/components/voice/` con el puerto hexagonal `SpeechToTextPort`, captura nativa de audio en Rust (`cpal`, PCM/WAV 16 kHz mono, evitando buffers crudos por IPC del WebView), **VAD local** (`src-tauri/src/components/voice/vad.rs` con `Silero VAD` / `earshot`, 100% offline para descartar silencios/ruido, evitar alucinaciones de Whisper en silencio, disparar pausa automática ante silencio prolongado `AI-O05` y segmentar el habla en bloques de ~15–30 s transcritos incrementalmente en segundo plano durante la consulta) y su adaptador `WhisperSidecarAdapter` vía `tauri-plugin-shell` + `bundle.externalBin` en `tauri.conf.json` y `capabilities/default.json` (el binario ligero `whisper-cli` va empaquetado en todos los equipos mientras los pesos cuantizados se descargan y configuran en **1 clic** la primera vez, persistiendo en `app_data_dir` entre actualizaciones y verificados por SHA-256). **Exigencia de idioma español:** usar exclusivamente modelos multilingües (`ggml-small-q5_1.bin` ~190 MB para *Ligero* y `ggml-large-v3-turbo-q5_0.bin` ~574 MB para *Preciso*, recomendado en ≥8 GB RAM para terminología médica), **prohibidas variantes solo-inglés (`*.en`)**, invocando siempre `whisper-cli` con `-l es` y un `--prompt` inicial clínico en español, y borrando de inmediato cada segmento temporal de audio tras transcribirlo.
+**Description:** Crear el componente `src-tauri/src/components/voice/` con el puerto hexagonal `SpeechToTextPort`, captura nativa de audio en Rust (`cpal`, PCM/WAV 16 kHz mono, evitando buffers crudos por IPC del WebView), **VAD local** (`src-tauri/src/components/voice/vad.rs` con `earshot 2.1.0`, 100% offline para descartar silencios/ruido, evitar alucinaciones de Whisper en silencio, disparar pausa automática ante silencio prolongado `AI-O05` y segmentar el habla en bloques de ~15–25 s transcritos incrementalmente en segundo plano durante la consulta) y su adaptador `WhisperSidecarAdapter` vía `tauri-plugin-shell 2.6.0` (solo en Rust, cero `shell:*` en JS) + `src-tauri/tauri.bundle.whisper.conf.json` y `scripts/fetch-whisper-sidecar.ps1` (manteniendo `tauri.conf.json` base sin `externalBin` obligatorio para no romper `cargo test --workspace --locked`, con instalación guiada en **1 clic** verificada por SHA-256). **Exigencia de idioma español:** exclusivamente modelos multilingües (`ggml-small-q5_1.bin` ~190 MB y `ggml-large-v3-turbo-q5_0.bin` ~574 MB), **prohibidas variantes solo-inglés (`*.en`)**, invocando siempre `whisper-cli` con `-l es` y `--prompt` clínico en español, y borrando de inmediato cada segmento temporal de audio tras transcribirlo.
 
 **Acceptance criteria:**
-- [ ] `cpal` captura audio 16 kHz mono en Rust, **VAD local** filtra silencios/ruido, detecta silencio prolongado (`AI-O05`) y corta bloques de ~15–30 s que `WhisperSidecarAdapter` transcribe incrementalmente en español (`-l es` + `--prompt` clínico en español) 100% offline sin persistir audio crudo en SQLite ni en `sync_outbox`.
-- [ ] El catálogo y el instalador guiado de 1 clic admiten únicamente pesos multilingües verificados por SHA-256 (`ggml-small-q5_1.bin` ~190 MB y `ggml-large-v3-turbo-q5_0.bin` ~574 MB), rechazando explícitamente cualquier variante `*.en` y conservando el modelo entre actualizaciones de Nightingale.
-- [ ] Cada segmento temporal de audio se elimina inmediatamente al finalizar su transcripción o al cancelar la sesión.
+- [x] `cpal 0.18.2` captura audio 16 kHz mono en Rust, **VAD local** (`earshot 2.1.0`) comprime/descarta silencios conservando *pre-roll* (240 ms) y *hangover* (288 ms), detecta silencio prolongado (`AI-O05`: 5 min en «Modo consulta», 30 s en *push-to-talk*) y corta bloques de ~15–25 s que `WhisperSidecarAdapter` transcribe incrementalmente en español (`-l es` + `--prompt` clínico en español) 100% offline sin persistir audio en SQLite ni `sync_outbox`.
+- [x] El catálogo y el instalador guiado de 1 clic admiten únicamente pesos multilingües verificados por SHA-256 (`ggml-small-q5_1.bin`: `ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb`; `ggml-large-v3-turbo-q5_0.bin`: `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`; `whisper-bin-x64.zip` `b5907`: `ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b`), rechazando explícitamente cualquier variante `*.en` y extrayendo en staging atómico anti Zip-Slip.
+- [x] Cada segmento temporal de audio se elimina inmediatamente vía guard RAII `EphemeralWavGuard` (sobreescritura con ceros + borrado con reintento en Windows y sin seguir symlinks), más purga en arranque, `stop`, `identity_logout`, `identity_switch_account`, `identity_activate_account`, revocación SSE/sync, `clinical_close_encounter`, `clinical_invalidate_encounter` y `RunEvent::Exit`.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked voice'`
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
+- [x] Focused tests: `src-tauri/src/tests/components/voice/mod.rs` (`8` tests deterministas incluidos en `nightingale_lib`: silencio puro → 0 invocaciones y 0 WAVs, compresión habla+pausas largas, `earshot::Detector`, temporizador 60 min + `+15 min` hasta 180 min + pausa silencio 5 min, catálogo multilingüe/`*.en`/`-l es`, SHA-256 + Zip-Slip, aislamiento `scope`/resampler/WAV/huérfanos, simetría ACL sin `shell:*`, y `authorize_voice_scope_conn` *fail-closed* `D52`/`D62`/`entered-in-error`).
+- [x] Build or broader check: `cmd /c 'set NIGHTINGALE_DEV_CA_CERT=& call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked && cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets --locked'` → `nightingale_lib`: `701 passed; 0 failed; 9 ignored`; `nightingale` bin: `0/0/0`; `core_persistence`: `5 passed; 0 failed`; doc-tests: `1 passed; 0 failed`; `clippy`: exit `0`, **`0` warnings en `voice/*`** (`7` lib / `9` lib test preexistentes).
 - [ ] Manual check: Activar dictado en 1 clic descargando `ggml-small-q5_1.bin` (o `ggml-large-v3-turbo-q5_0.bin`), grabar 10 s de dictado médico con pausas en español sin internet y verificar filtrado de silencios por VAD, texto limpio y ausencia de archivos de audio residuales.
 
 **Dependencies:** C02
 
 **Files likely touched:**
 - `src-tauri/Cargo.toml`
-- `src-tauri/tauri.conf.json`
+- `src-tauri/tauri.bundle.whisper.conf.json` (nuevo)
+- `scripts/fetch-whisper-sidecar.ps1` (nuevo)
 - `src-tauri/capabilities/default.json`
-- `src-tauri/src/components/voice/mod.rs` (nuevo)
-- `src-tauri/src/components/voice/vad.rs` (nuevo)
-- `src-tauri/src/components/voice/whisper_sidecar.rs` (nuevo)
-- `src-tauri/src/lib.rs`
+- `src-tauri/src/components/voice/{mod,domain,ephemeral,vad,capture,installer,whisper_sidecar,manager,ipc}.rs` (nuevos)
+- `src-tauri/src/lib.rs`, `src-tauri/build.rs`, `src-tauri/src/components/identity/desktop.rs`, `src-tauri/src/components/clinical_records/adapters/inbound.rs`
 
 **Estimated scope:** M
 
@@ -790,29 +789,74 @@
 
 ## T26: Implementar dictado *push-to-talk* (Wispr Flow) y captura híbrida con VAD y consentimiento visible
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Añadir el control de dictado por micrófono (*push-to-talk* y atajo configurable) en campos narrativos clínicos (incluyendo `ClinicalConsultationWorkspace.tsx`) y `CommandPalette`, más la barra de captura híbrida estilo Granola/Anarlog en `ClinicalConsultationWorkspace` (apuntes rápidos del médico + dictado post-consulta por defecto **o** escucha ambiental incremental opt-in impulsada por VAD local) con indicador visual persistente de grabación, aviso de consentimiento del paciente (`AI-O04`) y pausa automática por silencio prolongado (`AI-O05`).
+**Description:** Añadir el control de dictado por micrófono (*push-to-talk* y atajo `Alt+Shift+M`) en campos narrativos clínicos (incluyendo `ClinicalConsultationWorkspace.tsx`, `ConsultationSoapCard.tsx`, `EncounterAddendaPanel.tsx`, `ClinicalNoteModal.tsx`, `ClinicalVisitModals.tsx`) y `CommandPalette`, más la barra de captura híbrida estilo Granola/Anarlog en `ClinicalConsultationWorkspace` (apuntes rápidos del médico + dictado post-consulta por defecto **o** **«Modo consulta»** opt-in de **60 min base + `+15 min` por clic hasta 180 min**, aviso suave a `-5 min`, indicador visual persistente sin spam `aria-live`, recordatorio de consentimiento del paciente `AI-O04` y pausa automática tras 5 min de silencio continuo `AI-O05`).
 
 **Acceptance criteria:**
-- [ ] Cualquier campo narrativo de atención/nota/motivo (incluido `ClinicalConsultationWorkspace`) permite dictar con micrófono e insertar el texto transcrito localmente en el cursor.
-- [ ] La captura híbrida de consulta en `ClinicalConsultationWorkspace` ofrece dictado post-consulta (default) y escucha ambiental incremental con VAD (opt-in por consulta), combinando apuntes rápidos del médico con la transcripción local, mostrando indicador persistente de grabación, recordatorio de consentimiento del paciente (`AI-O04`) y pausa automática ante silencio prolongado (`AI-O05`).
-- [ ] Funciona completamente offline sin requerir ningún proveedor LLM configurado.
+- [x] Los campos narrativos de atención/nota/motivo/adenda (`ConsultationSoapCard`, `ClinicalVisitModals` `<1000` líneas, `ClinicalNoteModal` excluyendo `closed`, `EncounterAddendaPanel` solo `targetKind="addendum"` en `closed`) y `CommandPalette` permiten dictar en español offline e insertar el texto en el cursor (`A02`/`R17`/`D62`).
+- [x] `ConsultationCaptureBar` en `ClinicalConsultationWorkspace` ofrece apuntes rápidos + «Modo consulta» (60 min base + `+15 min` hasta 180 min, aviso suave `-5 min` en `role="status"`, pausa limpia al tope con «Añadir +15 min y continuar», pausa automática tras 5 min de silencio continuo con «Reanudar Modo consulta», señalización persistente icono + texto + cronómetro `tabular-nums`, `AI-O04`, aviso `D52`, preservación en promoción `/consulta/nueva` → `savedEncounterId`, y protección `useBlocker`/`beforeunload`).
+- [x] Funciona completamente offline sin proveedor LLM configurado, cero `fetch()`, cero `setInterval()` nuevos (`DailyQueuePanel.tsx:104` sigue siendo el único en `src/`), y `src/App.css` mantiene intactos los 19 `@import` locales.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Dictar en español dentro de `ClinicalConsultationWorkspace`, una nota clínica y `Ctrl+K` con la red desconectada.
+- [x] Focused tests: `pnpm test:ui` → `316/316` pass (`0` fail), incluyendo `tests/ui/voice-local.test.mjs` (`4/4`: ACL simétrica sin `shell:*` + `tauri.bundle.whisper.conf.json` + *fail-closed* `ipc.rs`, cero `fetch`/`setInterval`/`style={{}}`/`#fff`, «Modo consulta»/ARIA/`D62`/`useBlocker`/CSS tokens, y helpers puros de reloj/cursor/`scope`).
+- [x] Build or broader check: `pnpm build` → `tsc && vite build`, exit `0` (`4834 modules transformed`); `git -c core.whitespace=cr-at-eol diff --check` exit `0`.
+- [ ] Manual check: Dictar en español dentro de `ClinicalConsultationWorkspace`, una nota clínica, una adenda de consulta cerrada y `Ctrl+K` con la red desconectada.
 
 **Dependencies:** T11, T25
 
 **Files likely touched:**
+- `src/features/voice/VoiceSetupModal.tsx` (nuevo)
 - `src/features/voice/VoiceDictationButton.tsx` (nuevo)
 - `src/features/voice/ConsultationCaptureBar.tsx` (nuevo)
 - `src/features/clinical/ClinicalConsultationWorkspace.tsx`
+- `src/features/clinical/ConsultationSoapCard.tsx`
+- `src/features/clinical/EncounterAddendaPanel.tsx`
+- `src/features/clinical/ClinicalNoteModal.tsx`
 - `src/features/clinical/ClinicalVisitModals.tsx`
 - `src/features/search/CommandPalette.tsx`
 - `src/shared/api/voice.ts` (nuevo)
+- `src/styles/controls.css`, `src/styles/clinical-core.css`
+
+**Estimated scope:** M
+
+---
+
+## T26b: Integrar `TinyAsrAdapter` (`tinyasr`) como motor primario / de fábrica manteniendo `whisper.cpp` como alternativa opcional
+
+**Status:** Todo
+
+**Description:** Incorporar el crate Rust puro **`tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }`** (`dkaraush/tinyasr`, `edition = "2024"`, `#![deny(unsafe_code)]`, 0 dependencias externas; fijado a ese commit exacto por compatibilidad técnica con `ContextGraph`/`set_context`, `Models::load_file` y el formato v10 de los modelos actuales de `TelegramMessenger/TinyASR`) como motor de voz **primario / de fábrica** detrás de `SpeechToTextPort`, manteniendo `WhisperSidecarAdapter` (`whisper.cpp`: `ggml-small-q5_1.bin` / `ggml-large-v3-turbo-q5_0.bin`) como **alternativa opcional** seleccionable en `VoiceSetupModal`. Añadir `VoiceEngine::{TinyAsr, WhisperCpp}` (`"tiny_asr" | "whisper_cpp"`), `VoiceModelId::TinyAsrEs` (`"tinyasr_es"`, primero en `VOICE_MODEL_CATALOG`), y los campos `engine: VoiceEngine` + `bundled: boolean` en `VoiceModelInfo` (Rust + `src/shared/api/voice.ts`), ocultando «Eliminar» y rechazando el borrado en `remove_model_file` cuando `bundled === true`. Artefactos oficiales verificados en `TelegramMessenger/TinyASR` (`34,138,702` B / ~`32.56 MiB` total comprimido): `en-es-it-pt.tzf.gz` (`32,201,841` B, SHA-256 `7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20`) y `silero_vad.onnx.gz` (`1,936,861` B, SHA-256 `4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13`). En `installer.rs`, separar los artefactos `.gz` descargados (tamaño exacto + SHA-256) de la validación en disco de los archivos descomprimidos (`en-es-it-pt.tzf` y `silero_vad.onnx`), usando `flate2` (ya presente en `Cargo.lock`) en staging atómico con topes explícitos anti-bomba de descompresión (`128 MiB` para `.tzf`, `16 MiB` para `.onnx`) y validación de carga antes del swap. Resolución híbrida: (1) recursos empaquetados de fábrica en `resource_dir/voice/tinyasr/` vía `src-tauri/tauri.bundle.tinyasr.conf.json` (`bundle.resources` mapeando `"resources/voice/tinyasr/*": "voice/tinyasr/"`) + `scripts/fetch-tinyasr-models.ps1` (sin commitear binarios en Git); (2) descarga guiada en 1 clic verificada por SHA-256 en `app_data_dir/voice/models/tinyasr/`. Preservar retrocompatibilidad de `config.json` (instalaciones previas con `small_q5_1`/`large_v3_turbo_q5_0` conservan su selección; instalaciones nuevas sin `config.json` priorizan `tinyasr_es`). Filtrar `engine == VoiceEngine::WhisperCpp` dentro de `build_whisper_cli_args` para impedir pasar archivos `.tzf` a `whisper-cli`. Implementar `TinyAsrAdapter` en `src-tauri/src/components/voice/tinyasr_adapter.rs` (100% en memoria RAM, **0 archivos `.wav` en disco**, `Arc<tinyasr::Models>` cacheado, `Models::set_threads((available_parallelism / 2).clamp(1, 4))`, `Transcription::new(&models, "es", tinyasr::DEFAULT_BEAM)` + `set_context` clínico, `audio_f32.fill(0.0)` antes de liberar como higiene PHI en RAM y chequeo de `cancel_flag` entre piezas del iterador). `VoiceStatusView.ready` no debe exigir `whisper-cli` cuando TinyASR esté activo. En UI, `VoiceSetupModal.tsx` debe mostrar TinyASR primero (badge «De fábrica» / «Recomendado», `~33 MiB` y 0 archivos temporales), mostrar el aviso de `whisper-cli` faltante únicamente cuando el modelo activo/seleccionado sea `whisper_cpp`, y agrupar `whisper.cpp` bajo una sección de motores alternativos; además añadir un disparador visible pero discreto para abrir `VoiceSetupModal` aun con `status.ready === true` (p. ej. botón «Motor de voz» en `ConsultationCaptureBar.tsx` y/o sección «Voz local offline» en `AccountSettingsPage.tsx`). *(Evolución futura fuera del alcance de `T26b`: `ContextGraph` dinámico desde especialidad/Vademécum y eventual fine-tuning clínico en español sobre checkpoints de `TelegramMessenger/TinyASR`.)*
+
+**Acceptance criteria:**
+- [ ] `tinyasr` queda fijado al commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84` en `Cargo.toml` y compila limpio en Windows MSVC (`x86_64-pc-windows-msvc`); `VoiceEngine::{TinyAsr, WhisperCpp}`, `VoiceModelId::TinyAsrEs` (`"tinyasr_es"`, primero en `VOICE_MODEL_CATALOG`) y `VoiceModelInfo.{engine, bundled}` quedan alineados en Rust y `src/shared/api/voice.ts`, y `VoiceStatusView.ready` es `true` con TinyASR activo aunque no exista `whisper-cli`.
+- [ ] `build_whisper_cli_args` rechaza explícitamente cualquier modelo cuyo motor no sea `VoiceEngine::WhisperCpp` (no acepta `.tzf`); `remove_model_file` rechaza eliminar modelos con `bundled === true`; `config.json` conserva selecciones previas de `whisper.cpp` y prioriza `tinyasr_es` en instalaciones nuevas.
+- [ ] `TinyAsrAdapter` implementa `SpeechToTextPort` 100% en RAM (0 archivos `.wav` creados en `voice/tmp/`), usa `Arc<tinyasr::Models>` cacheado con `Models::set_threads((available_parallelism / 2).clamp(1, 4))`, fija idioma `"es"` con `DEFAULT_BEAM`, aplica `set_context` clínico inicial, limpia el buffer (`audio_f32.fill(0.0)`) antes de liberar, comprueba `cancel_flag` entre piezas, libera el modelo al eliminar o cambiar a `whisper.cpp`, y cuenta con prueba de utterances cortos (`<1 s` en *push-to-talk*, p. ej. `"120/80"`).
+- [ ] `installer.rs` separa la verificación exacta SHA-256/tamaño de los `.gz` descargados (`34,138,702` B / ~`32.56 MiB`) de la verificación local en disco de los archivos descomprimidos (`en-es-it-pt.tzf` y `silero_vad.onnx`, ambos presentes en `is_model_installed`), usando staging atómico, topes anti-bomba (`128 MiB` `.tzf` / `16 MiB` `.onnx`) vía `flate2` y validación de carga antes del swap. La resolución híbrida prioriza recursos de fábrica (`resource_dir/voice/tinyasr/` vía `src-tauri/tauri.bundle.tinyasr.conf.json` con `bundle.resources` mapeando `"resources/voice/tinyasr/*": "voice/tinyasr/"` + `scripts/fetch-tinyasr-models.ps1`, sin binarios en Git) sobre descarga 1-clic en `app_data_dir/voice/models/tinyasr/`.
+- [ ] `VoiceSetupModal.tsx` muestra TinyASR primero (badge «De fábrica» / «Recomendado», `~33 MiB`, 0 archivos temporales), oculta «Eliminar» si `bundled === true`, muestra el aviso de `whisper-cli` únicamente cuando el modelo activo/seleccionado sea `whisper_cpp`, y agrupa `whisper.cpp` (`Small` / `Large v3 Turbo`) como alternativa opcional. Existe un botón/acceso explícito para abrir `VoiceSetupModal` aun cuando `status.ready === true` (en `ConsultationCaptureBar.tsx` y/o `AccountSettingsPage.tsx`).
+
+**Verification:**
+- [ ] Focused tests: `cmd /c 'set NIGHTINGALE_DEV_CA_CERT=& call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked voice'`
+- [ ] Build or broader check: `cmd /c 'set NIGHTINGALE_DEV_CA_CERT=& call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked && cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets --locked'` + `pnpm build && pnpm test:ui`
+- [ ] Manual check: Dictar en español médico (fármacos, dosis, vitales y frases cortas `<1 s` como `"120/80"`) sin internet usando TinyASR verificando 0 archivos `.wav` en `app_data_dir/voice/tmp/`, y abrir «Motor de voz» con `ready === true` para alternar a `whisper.cpp` (`Large v3 Turbo`) desde `VoiceSetupModal`.
+
+**Dependencies:** T25, T26
+
+**Files likely touched:**
+- `src-tauri/Cargo.toml`
+- `src-tauri/tauri.bundle.tinyasr.conf.json` (nuevo)
+- `scripts/fetch-tinyasr-models.ps1` (nuevo)
+- `src-tauri/src/components/voice/tinyasr_adapter.rs` (nuevo)
+- `src-tauri/src/components/voice/mod.rs`
+- `src-tauri/src/components/voice/domain.rs`
+- `src-tauri/src/components/voice/installer.rs`
+- `src-tauri/src/components/voice/manager.rs`
+- `src/shared/api/voice.ts`
+- `src/features/voice/VoiceSetupModal.tsx`
+- `src/features/voice/ConsultationCaptureBar.tsx`
+- `src/features/settings/AccountSettingsPage.tsx` (opcional si se añade la sección «Voz local offline»)
+- `src-tauri/src/tests/components/voice/mod.rs`
+- `tests/ui/voice-local.test.mjs`
 
 **Estimated scope:** M
 
@@ -820,8 +864,10 @@
 
 ## C05: Checkpoint Fase 5 — Voz Local Offline
 
-- [ ] Focused and full tests pass (`pnpm test:ui`, `cargo test --workspace --locked`)
-- [ ] The application builds (`pnpm build`)
+- [x] Focused and full tests pass (`pnpm test:ui`: `317/317` pass, `0` fail; `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked`: `nightingale_lib` `704 passed / 0 failed / 9 ignored`, `nightingale` bin `0/0/0`, `core_persistence` `5/5`, doc-tests `1/1`; `cargo clippy --manifest-path src-tauri/Cargo.toml --workspace --all-targets --locked`: exit `0`, `0` warnings en `voice/*`, `7` lib / `9` lib test preexistentes)
+- [x] The application builds (`pnpm build`: `tsc && vite build`, exit `0`, `4834 modules transformed`; `git -c core.whitespace=cr-at-eol diff --check` exit `0`; único `setInterval` en `src/` = `DailyQueuePanel.tsx:104`; `ClinicalVisitModals.tsx` = `911` líneas; `d:\Github\nightingale-api` sin cambios)
+- [x] Auditoría independiente paralela de 2 ejes (**Eje 1:** Rust/audio/VAD/seguridad; **Eje 2:** Spec/UI/clínica/a11y/tests) + revisión exhaustiva adicional (`15` hallazgos corregidos: `2 Critical / 5 High / 5 Medium / 3 Low`) + auditoría extra independiente de cierre (`H1`, `M1–M3`, `L1–L6` corregidos y re-verificados → **`Critical: 0 / High: 0 / Medium: 0 / Low: 2`** no bloqueantes)
+- [ ] T26b completado: TinyASR activo como motor primario / de fábrica y `whisper.cpp` operativo como alternativa opcional
 - [ ] Dictado local offline y borrado inmediato de audio verificados manualmente
 - [ ] User review is complete
 

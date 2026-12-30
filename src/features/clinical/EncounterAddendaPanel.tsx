@@ -9,6 +9,7 @@ import {
   type EntityView,
 } from "../../shared/api/clinical";
 import { showToast } from "../../shared/ui/toast";
+import { VoiceFieldHeader } from "../voice/VoiceDictationButton";
 import {
   compareEncounterAddenda,
   resolveEncounterAuthorLabel,
@@ -51,6 +52,7 @@ export default function EncounterAddendaPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
   const fieldId = useId();
   const Heading = headingLevel;
@@ -165,10 +167,23 @@ export default function EncounterAddendaPanel({
 
       {canAddAddendum && (
         <form className="encounter-addenda-form" onSubmit={(e) => void handleSubmit(e)}>
-          <label className="field" htmlFor={fieldId}>
-            <span>Añadir adenda</span>
+          <div className="field">
+            <VoiceFieldHeader
+              htmlFor={fieldId}
+              label="Añadir adenda"
+              targetId={`addendum-${encounter.encounterId}`}
+              targetKind="addendum"
+              fieldLabel="Añadir adenda"
+              value={body}
+              onChangeValue={setBody}
+              inputRef={bodyRef}
+              patientId={encounter.patientId}
+              encounterId={encounter.encounterId}
+              disabled={saving || !canAddAddendum}
+            />
             <textarea
               id={fieldId}
+              ref={bodyRef}
               rows={3}
               maxLength={MAX_ADDENDUM_LENGTH}
               value={body}
@@ -176,7 +191,7 @@ export default function EncounterAddendaPanel({
               placeholder="Aclaratoria o evolución posterior al cierre (queda registrada como inmutable)…"
               onChange={(e) => setBody(e.target.value)}
             />
-          </label>
+          </div>
           <div className="encounter-addenda-form__footer">
             <span className="small muted tabular">
               {body.length} / {MAX_ADDENDUM_LENGTH} caracteres

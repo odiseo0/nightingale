@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/whisper-cli"],
+    "resources": {
+      "binaries/*.dll": ""
+    }
+  }
+}

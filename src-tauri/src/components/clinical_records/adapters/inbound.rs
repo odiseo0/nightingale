@@ -302,7 +302,41 @@ update!(
 );
 invalidate!(clinical_invalidate_condition, invalidate_condition);
 invalidate!(clinical_invalidate_allergy, invalidate_allergy);
-invalidate!(clinical_invalidate_encounter, invalidate_encounter);
+
+#[tauri::command]
+pub fn clinical_invalidate_encounter(
+    app: tauri::AppHandle,
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let (outcome, account_id, patient_id) = with(&connection, |records| {
+        let outcome = records.invalidate_encounter(
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )?;
+        let account_id = records.access.context.account_id.as_str().to_owned();
+        let patient_id = records
+            .read(Section::Encounters, &request.entity_id)
+            .ok()
+            .and_then(|view| {
+                view.visible()
+                    .and_then(|state| state["patientId"].as_str().map(str::to_owned))
+            });
+        Ok((outcome, account_id, patient_id))
+    })?;
+    crate::components::voice::stop_session_for_encounter(
+        &app,
+        &account_id,
+        patient_id.as_deref(),
+        &request.entity_id,
+        true,
+    );
+    Ok(outcome)
+}
+
 invalidate!(clinical_invalidate_note, invalidate_note);
 invalidate!(clinical_invalidate_antecedent, invalidate_antecedent);
 invalidate!(clinical_invalidate_measurement, invalidate_measurement);
@@ -1065,17 +1099,35 @@ pub struct CloseEncounterRequest {
 
 #[tauri::command]
 pub fn clinical_close_encounter(
+    app: tauri::AppHandle,
     connection: State<Mutex<Connection>>,
     request: CloseEncounterRequest,
 ) -> std::result::Result<MutationOutcome, ClinicalError> {
-    with(&connection, |records| {
-        records.close_encounter(
+    let (outcome, account_id, patient_id) = with(&connection, |records| {
+        let outcome = records.close_encounter(
             &request.entity_id,
             request.base.base()?,
             &UuidV7Generator,
             &SystemClock,
-        )
-    })
+        )?;
+        let account_id = records.access.context.account_id.as_str().to_owned();
+        let patient_id = records
+            .read(Section::Encounters, &request.entity_id)
+            .ok()
+            .and_then(|view| {
+                view.visible()
+                    .and_then(|state| state["patientId"].as_str().map(str::to_owned))
+            });
+        Ok((outcome, account_id, patient_id))
+    })?;
+    crate::components::voice::stop_session_for_encounter(
+        &app,
+        &account_id,
+        patient_id.as_deref(),
+        &request.entity_id,
+        false,
+    );
+    Ok(outcome)
 }
 
 #[tauri::command]

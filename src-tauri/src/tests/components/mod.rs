@@ -12,3 +12,4 @@ pub(crate) mod services;
 pub(crate) mod subscriptions;
 pub(crate) mod sync;
 pub(crate) mod vademecum;
+pub(crate) mod voice;

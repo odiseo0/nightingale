@@ -443,6 +443,15 @@
     "allow-subscriptions-change-plan",
     "allow-subscriptions-cancel",
     "allow-exports-patients-csv",
-    "allow-exports-patient-clinical-json"
+    "allow-exports-patient-clinical-json",
+    "allow-voice-get-status",
+    "allow-voice-install-model",
+    "allow-voice-select-model",
+    "allow-voice-remove-model",
+    "allow-voice-start-session",
+    "allow-voice-pause-session",
+    "allow-voice-resume-session",
+    "allow-voice-extend-session",
+    "allow-voice-stop-session"
 ]
 }

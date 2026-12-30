@@ -31,3 +31,9 @@ chrono = { version = "=0.4.45", default-features = false, features = ["clock", "
 jiff = { version = "=0.2.38", features = ["tzdb-bundle-always"] }
 tokio = { version = "1", features = ["sync", "time"] }
 lopdf = { version = "0.48.0", default-features = false }
+cpal = "0.18.2"
+earshot = "2.1.0"
+tauri-plugin-shell = "2.6.0"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1.1.10"
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }

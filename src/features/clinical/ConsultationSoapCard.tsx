@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CaretRight } from "@phosphor-icons/react";
 import Select from "../../components/primitives/Select";
 import type { AppointmentState } from "../../shared/api/appointments";
 import type { SourceType, SpecialtyTemplateState } from "../../shared/api/clinical";
+import { VoiceFieldHeader } from "../voice/VoiceDictationButton";
 import { formatClinicalKnownDate } from "./record-helpers";
 
 interface ProgressiveDisclosureProps {
@@ -43,6 +44,8 @@ export function ProgressiveDisclosure({
 }
 
 interface ConsultationSoapCardProps {
+  patientId?: string;
+  encounterId?: string | null;
   isEditing: boolean;
   zone: string;
   accountDisplayName?: string | null;
@@ -87,6 +90,8 @@ interface ConsultationSoapCardProps {
 
 /** Tarjeta SOAP de la consulta unificada con Nivel 1 visible y Nivel 2 auto-expandible. */
 export default function ConsultationSoapCard({
+  patientId = "",
+  encounterId = null,
   isEditing,
   zone,
   accountDisplayName,
@@ -128,6 +133,10 @@ export default function ConsultationSoapCard({
   onTemplateValueChange,
 }: ConsultationSoapCardProps) {
   const baseId = useId();
+  const reasonRef = useRef<HTMLInputElement>(null);
+  const hpiRef = useRef<HTMLTextAreaElement>(null);
+  const assessmentRef = useRef<HTMLTextAreaElement>(null);
+  const indicationsRef = useRef<HTMLTextAreaElement>(null);
   return (
     <section id="consulta-soap" className="consultation-card" aria-labelledby={`${baseId}-soap-title`}>
       <div className="consultation-card__header">
@@ -140,10 +149,24 @@ export default function ConsultationSoapCard({
       </div>
 
       <div className="field">
-        <label htmlFor={`${baseId}-reason`}>Motivo de consulta</label>
+        <VoiceFieldHeader
+          htmlFor={`${baseId}-reason`}
+          label="Motivo de consulta"
+          targetId="soap-reason"
+          targetKind="consultation"
+          fieldLabel="Motivo de consulta"
+          value={reason}
+          onChangeValue={onReasonChange}
+          inputRef={reasonRef}
+          patientId={patientId || null}
+          encounterId={encounterId}
+          disabled={disabled}
+        />
         <input
           id={`${baseId}-reason`}
+          ref={reasonRef}
           type="text"
+          maxLength={3000}
           disabled={disabled}
           placeholder="Ej. Control de hipertensión arterial"
           value={reason}
@@ -152,10 +175,24 @@ export default function ConsultationSoapCard({
       </div>
 
       <div className="field">
-        <label htmlFor={`${baseId}-hpi`}>Enfermedad actual</label>
+        <VoiceFieldHeader
+          htmlFor={`${baseId}-hpi`}
+          label="Enfermedad actual"
+          targetId="soap-hpi"
+          targetKind="consultation"
+          fieldLabel="Enfermedad actual"
+          value={hpi}
+          onChangeValue={onHpiChange}
+          inputRef={hpiRef}
+          patientId={patientId || null}
+          encounterId={encounterId}
+          disabled={disabled}
+        />
         <textarea
           id={`${baseId}-hpi`}
+          ref={hpiRef}
           rows={3}
+          maxLength={4000}
           disabled={disabled}
           placeholder="Evolución, síntomas asociados y contexto…"
           value={hpi}
@@ -164,10 +201,24 @@ export default function ConsultationSoapCard({
       </div>
 
       <div className="field">
-        <label htmlFor={`${baseId}-assessment`}>Valoración clínica</label>
+        <VoiceFieldHeader
+          htmlFor={`${baseId}-assessment`}
+          label="Valoración clínica"
+          targetId="soap-assessment"
+          targetKind="consultation"
+          fieldLabel="Valoración clínica"
+          value={assessment}
+          onChangeValue={onAssessmentChange}
+          inputRef={assessmentRef}
+          patientId={patientId || null}
+          encounterId={encounterId}
+          disabled={disabled}
+        />
         <textarea
           id={`${baseId}-assessment`}
+          ref={assessmentRef}
           rows={2}
+          maxLength={4000}
           disabled={disabled}
           placeholder="Análisis e impresión clínica…"
           value={assessment}
@@ -176,10 +227,24 @@ export default function ConsultationSoapCard({
       </div>
 
       <div className="field">
-        <label htmlFor={`${baseId}-indications`}>Plan e indicaciones</label>
+        <VoiceFieldHeader
+          htmlFor={`${baseId}-indications`}
+          label="Plan e indicaciones"
+          targetId="soap-indications"
+          targetKind="consultation"
+          fieldLabel="Plan e indicaciones"
+          value={indications}
+          onChangeValue={onIndicationsChange}
+          inputRef={indicationsRef}
+          patientId={patientId || null}
+          encounterId={encounterId}
+          disabled={disabled}
+        />
         <textarea
           id={`${baseId}-indications`}
+          ref={indicationsRef}
           rows={2}
+          maxLength={4000}
           disabled={disabled}
           placeholder="Medidas generales, tratamiento y signos de alarma…"
           value={indications}

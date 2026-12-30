@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Lock } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
@@ -10,6 +10,7 @@ import {
   type EntityView,
   type NoteState,
 } from "../../shared/api/clinical";
+import { VoiceFieldHeader } from "../voice/VoiceDictationButton";
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
 import { buildCorrectionDiff, encounterLinkFromRow } from "./visit-helpers";
@@ -55,6 +56,7 @@ export function ClinicalNoteModal({
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
   const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const bodyFieldId = useId();
 
   const validEncounters = useMemo(
     () =>
@@ -64,11 +66,23 @@ export function ClinicalNoteModal({
           (item): item is { row: EntityView<EncounterState>; state: EncounterState } =>
             item.state !== null &&
             item.state.recordStatus !== "entered-in-error" &&
+            item.state.clinicalLockStatus !== "closed" &&
             (!item.state.isAdolescentConfidential || isAdolescentConfidential),
         )
         .sort((a, b) => b.state.occurredAt.localeCompare(a.state.occurredAt)),
     [encounters, isAdolescentConfidential],
   );
+
+  const isLinkedEncounterLocked = useMemo(() => {
+    if (!encounterId) return false;
+    const match = encounters
+      .map((row) => visibleClinical(row))
+      .find((state) => state?.encounterId === encounterId);
+    return (
+      match?.clinicalLockStatus === "closed" ||
+      match?.recordStatus === "entered-in-error"
+    );
+  }, [encounters, encounterId]);
 
   useEffect(() => {
     if (!open) return;
@@ -223,9 +237,22 @@ export function ClinicalNoteModal({
           </label>
         )}
 
-        <label className="field">
-          <span>Nota clínica</span>
+        <div className="field">
+          <VoiceFieldHeader
+            htmlFor={bodyFieldId}
+            label="Nota clínica"
+            targetId={`note-body-${editingNoteId ?? "new"}`}
+            targetKind="field"
+            fieldLabel="Nota clínica"
+            value={body}
+            onChangeValue={setBody}
+            inputRef={bodyTextareaRef}
+            patientId={patientId}
+            encounterId={encounterId || null}
+            disabled={saving || isLinkedEncounterLocked || !open}
+          />
           <textarea
+            id={bodyFieldId}
             ref={bodyTextareaRef}
             rows={5}
             maxLength={4000}
@@ -234,7 +261,7 @@ export function ClinicalNoteModal({
             placeholder="Escribe la evolución, observación o seguimiento clínico"
             required
           />
-        </label>
+        </div>
 
         {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
           <div className="notice small" role="status">

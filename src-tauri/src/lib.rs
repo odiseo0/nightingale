@@ -11,6 +11,7 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             let initialize = || -> Result<_, Box<dyn std::error::Error>> {
                 let directory = app.path().app_data_dir()?;
@@ -27,9 +28,11 @@ pub fn run() {
                 let _ = components::storage::blobs::sweep_orphaned_blobs(&mut connection, &blobs_root);
             }
             components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
+            components::voice::purge_orphaned_voice_temp_dir(app.handle());
             app.manage(std::sync::Mutex::new(connection));
             app.manage(components::sync::coordinator::SyncCoordinator::default());
             app.manage(components::identity::desktop::DesktopSession::default());
+            app.manage(components::voice::VoiceManager::default());
             components::identity::desktop::install_outbox_listener(app.handle().clone());
             let has_identity = {
                 let c = app.state::<std::sync::Mutex<rusqlite::Connection>>();
@@ -482,8 +485,17 @@ pub fn run() {
             components::subscriptions::inbound::subscriptions_cancel,
             components::exports::adapters::inbound::exports_patients_csv,
             components::exports::adapters::inbound::exports_patient_clinical_json,
+            components::voice::ipc::voice_get_status,
+            components::voice::ipc::voice_install_model,
+            components::voice::ipc::voice_select_model,
+            components::voice::ipc::voice_remove_model,
+            components::voice::ipc::voice_start_session,
+            components::voice::ipc::voice_pause_session,
+            components::voice::ipc::voice_resume_session,
+            components::voice::ipc::voice_extend_session,
+            components::voice::ipc::voice_stop_session,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app,event|{if matches!(event,tauri::RunEvent::Exit){components::identity::desktop::stop_watch(app);}});
+        .run(|app,event|{if matches!(event,tauri::RunEvent::Exit){components::voice::stop_and_purge_ephemeral_audio(app);components::identity::desktop::stop_watch(app);}});
 }

@@ -810,3 +810,149 @@ p[role="status"]:has(> svg.spin) > svg {
   text-align: center;
   max-inline-size: 14rem;
 }
+
+/* Voz local offline (push-to-talk y modal de configuración 1-clic) */
+.voice-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voice-field-head label {
+  margin: 0;
+}
+
+.field > .voice-field-head > label,
+.field > .voice-field-head > span {
+  font-size: var(--type-small);
+  line-height: 1.67;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.voice-dictate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  font-size: var(--type-small);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.voice-dictate-btn.is-active:not(:disabled),
+.voice-dictate-btn[aria-pressed="true"]:not(:disabled) {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent-soft);
+}
+
+.voice-dictate-btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.voice-setup-body {
+  display: grid;
+  gap: 12px;
+}
+
+.voice-setup-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-setup-progress {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-secondary);
+}
+
+.voice-setup-progress__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.voice-progress-bar {
+  inline-size: 100%;
+  block-size: 8px;
+  accent-color: var(--color-accent);
+}
+
+.voice-model-list {
+  display: grid;
+  gap: 10px;
+}
+
+.voice-engine-section {
+  display: grid;
+  gap: 8px;
+}
+
+.voice-engine-section__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--type-small);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.voice-model-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.voice-model-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+}
+
+.voice-model-card.is-active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-tint);
+}
+
+.voice-model-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.voice-model-card__title {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.voice-model-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (pointer: coarse) {
+  .voice-dictate-btn {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}

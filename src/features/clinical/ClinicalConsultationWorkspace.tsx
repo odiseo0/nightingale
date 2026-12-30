@@ -1,8 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CalendarPlus, CircleNotch, FloppyDisk, Lock } from "@phosphor-icons/react";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import Modal from "../../components/primitives/Modal";
+import { insertTextAtCursorWithLimit } from "../../shared/api/voice";
+import { showToast } from "../../shared/ui/toast";
 import { PatientRecordHeader } from "../patients/PatientRecordHeader";
+import ConsultationCaptureBar from "../voice/ConsultationCaptureBar";
 import { ClinicalSafetyStrip } from "./ClinicalSafetyStrip";
 import ConsultationDocumentsPanel from "./ConsultationDocumentsPanel";
 import ConsultationSoapCard, { ProgressiveDisclosure } from "./ConsultationSoapCard";
@@ -32,12 +36,17 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
   const initialCitaParam = searchParams.get("cita") ?? "";
   const navigate = useNavigate();
   const baseId = useId();
+  const sessionAccess = useOptionalSessionAccess();
+  const accountId = sessionAccess?.coreAccountId ?? "";
 
   const bypassBlockerOnceRef = useRef(false);
   const promotedEncounterIdRef = useRef<string | null>(null);
   const keepEditingRef = useRef<HTMLButtonElement | null>(null);
   const [closureOpen, setClosureOpen] = useState(false);
   const [closureError, setClosureError] = useState<string | null>(null);
+  const [voiceUnsaved, setVoiceUnsaved] = useState(false);
+  const voiceUnsavedRef = useRef(false);
+  voiceUnsavedRef.current = voiceUnsaved;
 
   const c = useGeneralConsultation({
     patientId,
@@ -68,7 +77,7 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
       bypassBlockerOnceRef.current = false;
       return false;
     }
-    return c.dirtyRef.current && !c.savedExitRef.current;
+    return (c.dirtyRef.current && !c.savedExitRef.current) || voiceUnsavedRef.current;
   });
 
   useEffect(() => {
@@ -77,11 +86,11 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
   }, [patientId, routeEncounterId]);
 
   useEffect(() => {
-    if (!(c.dirty || c.docsDirty) || c.savedExitRef.current) return;
+    if (!((c.dirty || c.docsDirty) && !c.savedExitRef.current) && !voiceUnsaved) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [c.dirty, c.docsDirty]);
+  }, [c.dirty, c.docsDirty, voiceUnsaved]);
 
   function scrollToAnchor(id: string) {
     const prefersReduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -156,7 +165,71 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
 
           {slots?.beforeSoap}
 
+          {!c.isEncounterClosed && !c.isEncounterInvalidated && c.canWriteEncounters && (
+            <ConsultationCaptureBar
+              accountId={accountId}
+              patientId={patientId}
+              encounterId={c.activeEncounterId}
+              isConfidentialEncounter={c.isConfidentialEncounter}
+              disabled={c.saving}
+              onUnsavedCaptureChange={setVoiceUnsaved}
+              onInsertHpi={(text) => {
+                const res = insertTextAtCursorWithLimit(c.hpi, text, null, null, 4000);
+                const changed = res.value !== c.hpi;
+                if (changed) {
+                  c.setHpi(res.value);
+                  c.markDirty();
+                }
+                if (res.truncated) {
+                  showToast(
+                    changed
+                      ? "Texto recortado al límite de 4000 caracteres en Enfermedad actual. Tu borrador de voz sigue visible."
+                      : "Enfermedad actual ya alcanzó el límite de 4000 caracteres. Tu borrador de voz sigue visible.",
+                    { tone: "info" },
+                  );
+                }
+                return { changed, truncated: res.truncated };
+              }}
+              onInsertAssessment={(text) => {
+                const res = insertTextAtCursorWithLimit(c.assessment, text, null, null, 4000);
+                const changed = res.value !== c.assessment;
+                if (changed) {
+                  c.setAssessment(res.value);
+                  c.markDirty();
+                }
+                if (res.truncated) {
+                  showToast(
+                    changed
+                      ? "Texto recortado al límite de 4000 caracteres en Valoración. Tu borrador de voz sigue visible."
+                      : "Valoración ya alcanzó el límite de 4000 caracteres. Tu borrador de voz sigue visible.",
+                    { tone: "info" },
+                  );
+                }
+                return { changed, truncated: res.truncated };
+              }}
+              onInsertIndications={(text) => {
+                const res = insertTextAtCursorWithLimit(c.indications, text, null, null, 4000);
+                const changed = res.value !== c.indications;
+                if (changed) {
+                  c.setIndications(res.value);
+                  c.markDirty();
+                }
+                if (res.truncated) {
+                  showToast(
+                    changed
+                      ? "Texto recortado al límite de 4000 caracteres en Plan e indicaciones. Tu borrador de voz sigue visible."
+                      : "Plan e indicaciones ya alcanzó el límite de 4000 caracteres. Tu borrador de voz sigue visible.",
+                    { tone: "info" },
+                  );
+                }
+                return { changed, truncated: res.truncated };
+              }}
+            />
+          )}
+
           <ConsultationSoapCard
+            patientId={patientId}
+            encounterId={c.activeEncounterId}
             isEditing={Boolean(c.activeEncounterId)}
             zone={c.zone}
             accountDisplayName={c.account?.displayName ?? null}
@@ -270,10 +343,62 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
               Al elegir un plazo, guardamos automáticamente esta consulta y abrimos el agendamiento del control.
             </p>
             <div className="consultation-followup-chips">
-              <button type="button" className="btn" disabled={c.saving} onClick={() => void c.handleFollowUp(7)}>En 7 días</button>
-              <button type="button" className="btn" disabled={c.saving} onClick={() => void c.handleFollowUp(15)}>En 15 días</button>
-              <button type="button" className="btn" disabled={c.saving} onClick={() => void c.handleFollowUp(30)}>En 30 días</button>
-              <button type="button" className="btn btn--subtle" disabled={c.saving} onClick={() => void c.handleFollowUp(null)}>Agendar fecha abierta</button>
+              <button
+                type="button"
+                className="btn"
+                disabled={c.saving}
+                onClick={() => {
+                  if (voiceUnsavedRef.current) {
+                    c.setSaveError("Detén «Modo consulta» o inserta/limpia tu borrador de voz antes de agendar el seguimiento.");
+                    return;
+                  }
+                  void c.handleFollowUp(7);
+                }}
+              >
+                En 7 días
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={c.saving}
+                onClick={() => {
+                  if (voiceUnsavedRef.current) {
+                    c.setSaveError("Detén «Modo consulta» o inserta/limpia tu borrador de voz antes de agendar el seguimiento.");
+                    return;
+                  }
+                  void c.handleFollowUp(15);
+                }}
+              >
+                En 15 días
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={c.saving}
+                onClick={() => {
+                  if (voiceUnsavedRef.current) {
+                    c.setSaveError("Detén «Modo consulta» o inserta/limpia tu borrador de voz antes de agendar el seguimiento.");
+                    return;
+                  }
+                  void c.handleFollowUp(30);
+                }}
+              >
+                En 30 días
+              </button>
+              <button
+                type="button"
+                className="btn btn--subtle"
+                disabled={c.saving}
+                onClick={() => {
+                  if (voiceUnsavedRef.current) {
+                    c.setSaveError("Detén «Modo consulta» o inserta/limpia tu borrador de voz antes de agendar el seguimiento.");
+                    return;
+                  }
+                  void c.handleFollowUp(null);
+                }}
+              >
+                Agendar fecha abierta
+              </button>
             </div>
           </section>
 
@@ -281,6 +406,10 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
             <div id={`${baseId}-footer-status`}>
               {c.saveError ? (
                 <span className="field-error" role="alert">{c.saveError}</span>
+              ) : voiceUnsaved ? (
+                <span className="small muted">
+                  Detén «Modo consulta» o inserta/limpia el borrador de voz antes de cerrar o salir.
+                </span>
               ) : c.dirty || c.docsDirty ? (
                 <span className="small muted">
                   {c.canCloseEncounter
@@ -297,7 +426,13 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
                   type="button"
                   className="btn"
                   disabled={c.saving}
-                  onClick={() => void c.finishAndNotifyReception()}
+                  onClick={() => {
+                    if (voiceUnsavedRef.current) {
+                      c.setSaveError("Detén «Modo consulta» o inserta/limpia tu borrador de voz antes de finalizar la consulta.");
+                      return;
+                    }
+                    void c.finishAndNotifyReception();
+                  }}
                 >
                   Finalizar y avisar a recepción
                 </button>
@@ -306,8 +441,8 @@ export default function ClinicalConsultationWorkspace({ slots }: { slots?: Consu
                 <button
                   type="button"
                   className="btn"
-                  disabled={c.saving || c.dirty || c.docsDirty}
-                  aria-describedby={c.dirty || c.docsDirty ? `${baseId}-footer-status` : undefined}
+                  disabled={c.saving || c.dirty || c.docsDirty || voiceUnsaved}
+                  aria-describedby={c.dirty || c.docsDirty || voiceUnsaved ? `${baseId}-footer-status` : undefined}
                   onClick={() => {
                     setClosureError(null);
                     setClosureOpen(true);

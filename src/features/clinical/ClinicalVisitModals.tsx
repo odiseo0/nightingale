@@ -17,6 +17,7 @@ import {
   type SourceType,
 } from "../../shared/api/clinical";
 import { parseEncounterIndications, serializeEncounterIndications } from "./care-helpers";
+import { VoiceFieldHeader } from "../voice/VoiceDictationButton";
 import ClinicalEncounterPediatricFields from "./ClinicalEncounterPediatricFields";
 import ClinicalVitalsBatchFieldset, {
   buildBatchVitalsInputs,
@@ -84,6 +85,7 @@ export function ClinicalEncounterModal({
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
   const isClosedEncounter = current?.clinicalLockStatus === "closed";
+  const isInvalidatedEncounter = current?.recordStatus === "entered-in-error";
   const editingEncounterId = current?.encounterId ?? null;
   const occurredLabelId = useId();
   const endedLabelId = useId();
@@ -124,6 +126,10 @@ export function ClinicalEncounterModal({
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
   const reasonInputRef = useRef<HTMLInputElement>(null);
+  const hpiRef = useRef<HTMLTextAreaElement>(null);
+  const findingsRef = useRef<HTMLTextAreaElement>(null);
+  const assessmentRef = useRef<HTMLTextAreaElement>(null);
+  const indicationsRef = useRef<HTMLTextAreaElement>(null);
   const currentRef = useRef(current);
   currentRef.current = current;
   const professionalsRef = useRef(professionals);
@@ -713,11 +719,10 @@ export function ClinicalEncounterModal({
 
         <fieldset className="clinical-editor-group">
           <legend>Registro de la atención</legend>
-          <label className="field">
-            <span>
-              Motivo <small>(opcional)</small>
-            </span>
+          <div className="field">
+            <VoiceFieldHeader htmlFor={`${occurredLabelId}-reason`} label={<>Motivo <small>(opcional)</small></>} targetId="enc-modal-reason" targetKind="consultation" fieldLabel="Motivo" value={reason} onChangeValue={setReason} inputRef={reasonInputRef} patientId={patientId} encounterId={editingEncounterId} disabled={saving || isClosedEncounter || isInvalidatedEncounter || !open} />
             <input
+              id={`${occurredLabelId}-reason`}
               ref={reasonInputRef}
               type="text"
               maxLength={3000}
@@ -725,58 +730,58 @@ export function ClinicalEncounterModal({
               onChange={(e) => setReason(e.target.value)}
               placeholder="Motivo principal de la consulta"
             />
-          </label>
+          </div>
 
-          <label className="field">
-            <span>
-              Historia actual <small>(opcional)</small>
-            </span>
+          <div className="field">
+            <VoiceFieldHeader htmlFor={`${occurredLabelId}-hpi`} label={<>Historia actual <small>(opcional)</small></>} targetId="enc-modal-hpi" targetKind="consultation" fieldLabel="Historia actual" value={historyPresentIllness} onChangeValue={setHistoryPresentIllness} inputRef={hpiRef} patientId={patientId} encounterId={editingEncounterId} disabled={saving || isClosedEncounter || isInvalidatedEncounter || !open} />
             <textarea
+              id={`${occurredLabelId}-hpi`}
+              ref={hpiRef}
               rows={3}
               maxLength={4000}
               value={historyPresentIllness}
               onChange={(e) => setHistoryPresentIllness(e.target.value)}
               placeholder="Relato cronológico de la enfermedad actual"
             />
-          </label>
+          </div>
 
           <div className="field-pair">
-            <label className="field">
-              <span>
-                Hallazgos <small>(opcional)</small>
-              </span>
+            <div className="field">
+              <VoiceFieldHeader htmlFor={`${occurredLabelId}-findings`} label={<>Hallazgos <small>(opcional)</small></>} targetId="enc-modal-findings" targetKind="consultation" fieldLabel="Hallazgos" value={findings} onChangeValue={setFindings} inputRef={findingsRef} patientId={patientId} encounterId={editingEncounterId} disabled={saving || isClosedEncounter || isInvalidatedEncounter || !open} />
               <textarea
+                id={`${occurredLabelId}-findings`}
+                ref={findingsRef}
                 rows={3}
                 maxLength={4000}
                 value={findings}
                 onChange={(e) => setFindings(e.target.value)}
               />
-            </label>
+            </div>
 
-            <label className="field">
-              <span>
-                Valoración <small>(opcional)</small>
-              </span>
+            <div className="field">
+              <VoiceFieldHeader htmlFor={`${occurredLabelId}-assessment`} label={<>Valoración <small>(opcional)</small></>} targetId="enc-modal-assessment" targetKind="consultation" fieldLabel="Valoración" value={assessment} onChangeValue={setAssessment} inputRef={assessmentRef} patientId={patientId} encounterId={editingEncounterId} disabled={saving || isClosedEncounter || isInvalidatedEncounter || !open} />
               <textarea
+                id={`${occurredLabelId}-assessment`}
+                ref={assessmentRef}
                 rows={3}
                 maxLength={4000}
                 value={assessment}
                 onChange={(e) => setAssessment(e.target.value)}
               />
-            </label>
+            </div>
           </div>
 
-          <label className="field">
-            <span>
-              Indicaciones <small>(opcional)</small>
-            </span>
+          <div className="field">
+            <VoiceFieldHeader htmlFor={`${occurredLabelId}-indications`} label={<>Indicaciones <small>(opcional)</small></>} targetId="enc-modal-indications" targetKind="consultation" fieldLabel="Indicaciones" value={generalIndications} onChangeValue={setGeneralIndications} inputRef={indicationsRef} patientId={patientId} encounterId={editingEncounterId} disabled={saving || isClosedEncounter || isInvalidatedEncounter || !open} />
             <textarea
+              id={`${occurredLabelId}-indications`}
+              ref={indicationsRef}
               rows={2}
               maxLength={4000}
               value={generalIndications}
               onChange={(e) => setGeneralIndications(e.target.value)}
             />
-          </label>
+          </div>
 
           {canDraftDocuments &&
             onCreateDocumentDraft &&

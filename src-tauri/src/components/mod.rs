@@ -16,3 +16,4 @@ pub mod storage;
 pub mod subscriptions;
 pub mod sync;
 pub mod vademecum;
+pub mod voice;

@@ -441,6 +441,15 @@ fn main() {
             "subscriptions_cancel",
             "exports_patients_csv",
             "exports_patient_clinical_json",
+            "voice_get_status",
+            "voice_install_model",
+            "voice_select_model",
+            "voice_remove_model",
+            "voice_start_session",
+            "voice_pause_session",
+            "voice_resume_session",
+            "voice_extend_session",
+            "voice_stop_session",
         ]),
     ))
     .expect("failed to build Tauri application")

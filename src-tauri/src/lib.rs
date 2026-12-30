@@ -26,6 +26,7 @@ pub fn run() {
             app.manage(std::sync::Mutex::new(connection));
             app.manage(components::sync::coordinator::SyncCoordinator::default());
             app.manage(components::identity::desktop::DesktopSession::default());
+            components::identity::desktop::install_outbox_listener(app.handle().clone());
             let has_identity = {
                 let c = app.state::<std::sync::Mutex<rusqlite::Connection>>();
                 let c = c.lock().map_err(|_|std::io::Error::other("estado local no disponible"))?;
@@ -49,6 +50,8 @@ pub fn run() {
             components::identity::desktop::identity_list_accounts,
             components::identity::desktop::identity_create_practice,
             components::identity::desktop::identity_activate_account,
+            components::identity::desktop::identity_list_local_accounts,
+            components::identity::desktop::identity_switch_account,
             components::identity::desktop::identity_logout,
             components::identity::desktop::sync_now,
             components::account::adapters::inbound::account_get_view,
@@ -76,6 +79,7 @@ pub fn run() {
             components::patients::adapters::inbound_profiles::patients_set_patient_profile_status,
             components::patients::adapters::inbound_profiles::patients_add_patient_identifier,
             components::patients::adapters::inbound_profiles::patients_list_patients,
+            components::patients::adapters::inbound_profiles::patients_list_directory,
             components::patients::adapters::inbound_profiles::patients_get_patient,
             components::patients::adapters::inbound_profiles::patients_list_patient_identifiers,
             components::patients::adapters::inbound_contacts::patients_create_contact_person,

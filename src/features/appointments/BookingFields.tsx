@@ -57,8 +57,8 @@ interface Props {
   onRegisterPatient: (currentQuery?: string) => void;
   patientQueryRef?: RefObject<HTMLInputElement | null>;
   serviceSelectRef?: RefObject<HTMLSelectElement | null>;
-  dateInputRef?: RefObject<HTMLButtonElement | null>;
-  endInputRef?: RefObject<HTMLButtonElement | null>;
+  dateInputRef?: RefObject<HTMLInputElement | null>;
+  endInputRef?: RefObject<HTMLInputElement | null>;
   patientError?: boolean;
   serviceError?: boolean;
   dateError?: boolean;

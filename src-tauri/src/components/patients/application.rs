@@ -199,6 +199,59 @@ pub struct PatientPage {
     pub total: usize,
 }
 
+#[derive(Debug, Clone)]
+pub struct PatientDirectoryFilter {
+    pub q: Option<String>,
+    pub status: Option<Status>,
+    pub completion_status: Option<CompletionStatus>,
+    pub upcoming_only: bool,
+    pub age_stage: Option<String>,
+    pub today_civil: String,
+    pub time_zone: String,
+    pub page: usize,
+    pub shows: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryResponsibleSummary {
+    pub contact_person_id: String,
+    pub full_name: String,
+    pub relationship_kind: String,
+    pub phone_code: Option<String>,
+    pub phone: Option<String>,
+}
+
+/// Administrative appointment summary for the directory list. Never exposes `bookingReason`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryAppointmentSummary {
+    pub appointment_id: String,
+    pub starts_at: String,
+    pub ends_at: String,
+    pub status: String,
+    pub service_name: String,
+    pub professional_name: String,
+    pub arrival_status: String,
+    pub time_zone: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatientDirectoryItem {
+    pub row: EntityRow<ProfileState>,
+    pub responsible: Option<DirectoryResponsibleSummary>,
+    pub next_upcoming: Option<DirectoryAppointmentSummary>,
+    pub latest_completed: Option<DirectoryAppointmentSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatientDirectoryPage {
+    pub items: Vec<PatientDirectoryItem>,
+    pub total: usize,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalMutationResult {
@@ -412,6 +465,11 @@ pub trait PatientRepository {
     ) -> Result<Vec<EntityRow<IdentifierState>>>;
 
     fn profiles(&mut self, access: &AccountAccess, filter: &PatientFilter) -> Result<PatientPage>;
+    fn directory(
+        &mut self,
+        access: &AccountAccess,
+        filter: &PatientDirectoryFilter,
+    ) -> Result<PatientDirectoryPage>;
     fn contacts(&mut self, access: &AccountAccess, filter: &ContactFilter) -> Result<ContactPage>;
     fn contact(
         &mut self,
@@ -646,6 +704,22 @@ impl<R: PatientRepository, I: IdGenerator, C: Clock> PatientUseCases<'_, R, I, C
         require_read(self.access)?;
         self.repository
             .patient_contacts(self.access, patient, status)
+    }
+
+    pub fn list_directory(
+        &mut self,
+        filter: &PatientDirectoryFilter,
+    ) -> Result<PatientDirectoryPage> {
+        require_read(self.access)?;
+
+        if filter.page == 0
+            || !(1..=100).contains(&filter.shows)
+            || (filter.page - 1).checked_mul(filter.shows).is_none()
+        {
+            return Err(PatientsError::new("VALIDATION_ERROR", "página inválida"));
+        }
+
+        self.repository.directory(self.access, filter)
     }
 
     pub fn list_contact_patients(

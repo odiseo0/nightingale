@@ -1,34 +1,115 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CircleNotch } from "@phosphor-icons/react";
+import { CircleNotch, ArrowRight, UserPlus } from "@phosphor-icons/react";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import Modal from "../../components/primitives/Modal";
+import { listPatientsDirectory } from "../../shared/api/patients";
+import { civilToday, errorMessage } from "../appointments/presentation";
 import {
-  listPatientContacts,
-  listPatients,
-  visibleOf,
-  type EntityRow,
-  type ProfileState,
-} from "../../shared/api/patients";
-import { errorMessage } from "../appointments/presentation";
-import {
-  formatPhone,
+  filterQuickActions,
   nextSearchIndex,
-  toPatientSearchItem,
+  toDirectorySearchItem,
+  type PaletteQuickAction,
   type PatientSearchItem,
 } from "./patient-search";
+
+const MAX_RECENT_PATIENTS = 5;
+const RECENTS_PREFIX = "nightingale:palette:recents:";
+
+function recentsStorageKey(userId: string | null, accountId: string | null): string | null {
+  if (!userId || !accountId) return null;
+  return `${RECENTS_PREFIX}${userId}:${accountId}`;
+}
+
+function clearAllRecentPatients(): void {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(RECENTS_PREFIX)) {
+        sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    /* sessionStorage no disponible */
+  }
+}
+
+function readRecentPatients(userId: string | null, accountId: string | null): PatientSearchItem[] {
+  const key = recentsStorageKey(userId, accountId);
+  if (!key) return [];
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (entry): entry is PatientSearchItem =>
+          Boolean(entry) &&
+          typeof entry === "object" &&
+          typeof (entry as PatientSearchItem).patientId === "string" &&
+          typeof (entry as PatientSearchItem).fullName === "string" &&
+          typeof (entry as PatientSearchItem).to === "string" &&
+          (entry as PatientSearchItem).to.startsWith("/paciente/"),
+      )
+      .slice(0, MAX_RECENT_PATIENTS);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentPatient(
+  userId: string | null,
+  accountId: string | null,
+  item: PatientSearchItem,
+): PatientSearchItem[] {
+  const key = recentsStorageKey(userId, accountId);
+  if (!key) return [];
+  const current = readRecentPatients(userId, accountId);
+  const next = [item, ...current.filter((entry) => entry.patientId !== item.patientId)].slice(
+    0,
+    MAX_RECENT_PATIENTS,
+  );
+  try {
+    sessionStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    /* sessionStorage lleno o no disponible */
+  }
+  return next;
+}
+
+type PaletteEntry =
+  | { kind: "action"; key: string; action: PaletteQuickAction }
+  | { kind: "patient"; key: string; patient: PatientSearchItem; isRecent: boolean }
+  | { kind: "create-cta"; key: string; label: string; to: string };
 
 interface Props {
   open: boolean;
   onClose: () => void;
   canSearch?: boolean;
+  canCreate?: boolean;
+  quickActions?: readonly PaletteQuickAction[];
 }
 
-/** Buscar paciente: consulta únicamente el directorio local permitido
- * (nombre, teléfono o documento) sin mezclar citas ni datos clínicos. */
-export default function CommandPalette({ open, onClose, canSearch = true }: Props) {
+/** Buscar paciente: consulta únicamente el directorio local permitido y
+ * acciones administrativas rápidas, sin mezclar citas ni datos restringidos. */
+export default function CommandPalette({
+  open,
+  onClose,
+  canSearch = true,
+  canCreate = false,
+  quickActions = [],
+}: Props) {
   const navigate = useNavigate();
+  const session = useOptionalSessionAccess();
+  const signedIn = session?.signedIn ?? false;
+  const userId = session?.coreStatus?.userId ?? null;
+  const accountId = session?.coreAccountId ?? null;
+  const timeZone = session?.accountScreen?.account?.timeZone ?? "UTC";
+
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PatientSearchItem[] | null>(null);
+  const [recents, setRecents] = useState<PatientSearchItem[]>([]);
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -38,125 +119,256 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
+  const trimmedQuery = query.trim();
+
+  const matchingActions = useMemo(
+    () => (canSearch ? filterQuickActions(quickActions, trimmedQuery) : []),
+    [canSearch, quickActions, trimmedQuery],
+  );
+
+  const entries = useMemo<PaletteEntry[]>(() => {
+    if (!canSearch) return [];
+    const list: PaletteEntry[] = [];
+    if (!trimmedQuery) {
+      for (const action of matchingActions) {
+        list.push({ kind: "action", key: `action:${action.id}`, action });
+      }
+      for (const patient of recents) {
+        list.push({ kind: "patient", key: `recent:${patient.patientId}`, patient, isRecent: true });
+      }
+      return list;
+    }
+
+    // For non-empty queries, surface patient matches ahead of quick actions.
+    if (results) {
+      for (const patient of results) {
+        list.push({ kind: "patient", key: `patient:${patient.patientId}`, patient, isRecent: false });
+      }
+    }
+    if (state === "ready" && results !== null && results.length === 0 && canCreate) {
+      list.push({
+        kind: "create-cta",
+        key: "create-patient-cta",
+        label: `Registrar paciente «${trimmedQuery}»`,
+        to: `/pacientes?registrar=1&nombre=${encodeURIComponent(trimmedQuery)}`,
+      });
+    }
+    for (const action of matchingActions) {
+      list.push({ kind: "action", key: `action:${action.id}`, action });
+    }
+    return list;
+  }, [canSearch, trimmedQuery, matchingActions, recents, results, state, canCreate]);
+
+  useEffect(() => {
+    if (!signedIn) {
+      clearAllRecentPatients();
+      setRecents([]);
+      setResults(null);
+    }
+  }, [signedIn]);
+
   useEffect(() => {
     if (open) {
       setQuery("");
       setResults(null);
+      setRecents(readRecentPatients(userId, accountId));
       setState("idle");
       setError(null);
-      setActiveIndex(-1);
       setNavigating(false);
     }
-  }, [open]);
+  }, [open, userId, accountId]);
 
-  const search = useCallback(async (q: string) => {
-    const request = ++generation.current;
-    setState("loading");
-    setError(null);
-    try {
-      const trimmed = q.trim();
-      const page = await listPatients({ q: trimmed, shows: 8 });
-      if (request !== generation.current) return;
+  useEffect(() => {
+    if (!open) return;
+    setActiveIndex(entries.length > 0 ? 0 : -1);
+  }, [open, trimmedQuery, state, results, recents, matchingActions, entries.length]);
 
-      const rows = page.items as EntityRow<ProfileState>[];
-      const missingPhoneIds = rows
-        .map((row) => visibleOf(row))
-        .filter((profile): profile is ProfileState => Boolean(profile && !profile.phone?.trim()))
-        .map((profile) => profile.patientId);
-
-      const responsiblePhones = new Map<string, string>();
-      if (missingPhoneIds.length > 0) {
-        const contactLookups = await Promise.allSettled(
-          missingPhoneIds.map(async (patientId) => {
-            const rels = await listPatientContacts({ patientId, status: "active" });
-            for (const rel of rels) {
-              const view = visibleOf(rel);
-              if (!view) continue;
-              const phone = formatPhone(view.contactPhoneCode, view.contactPhone);
-              if (phone && view.relationship.isResponsibleContact) {
-                return { patientId, phone };
-              }
-            }
-            for (const rel of rels) {
-              const view = visibleOf(rel);
-              const phone = view ? formatPhone(view.contactPhoneCode, view.contactPhone) : null;
-              if (phone) return { patientId, phone };
-            }
-            return { patientId, phone: null };
-          }),
-        );
+  const search = useCallback(
+    async (q: string) => {
+      const request = ++generation.current;
+      try {
+        const page = await listPatientsDirectory({
+          q: q.trim(),
+          todayCivil: civilToday(timeZone),
+          timeZone,
+          shows: 8,
+        });
         if (request !== generation.current) return;
-        for (const outcome of contactLookups) {
-          if (outcome.status === "fulfilled" && outcome.value.phone) {
-            responsiblePhones.set(outcome.value.patientId, outcome.value.phone);
-          }
+        const found: PatientSearchItem[] = [];
+        for (const row of page.items) {
+          const item = toDirectorySearchItem(row);
+          if (item) found.push(item);
         }
+        setResults(found);
+        setState("ready");
+      } catch (searchError: unknown) {
+        if (request !== generation.current) return;
+        setState("error");
+        setError(errorMessage(searchError));
       }
-
-      const found: PatientSearchItem[] = [];
-      for (const row of rows) {
-        const profile = visibleOf(row);
-        const item = toPatientSearchItem(
-          row,
-          profile ? responsiblePhones.get(profile.patientId) : null,
-        );
-        if (item) found.push(item);
-      }
-
-      setResults(found);
-      setState("ready");
-      setActiveIndex(-1);
-    } catch (searchError: unknown) {
-      if (request !== generation.current) return;
-      setState("error");
-      setError(errorMessage(searchError));
-    }
-  }, []);
+    },
+    [timeZone],
+  );
 
   useEffect(() => {
     if (!open || !canSearch) return;
-    if (!query.trim()) {
+    if (!trimmedQuery) {
       generation.current += 1;
       setResults(null);
       setState("idle");
-      setActiveIndex(-1);
+      setError(null);
       return;
     }
-    const timer = window.setTimeout(() => void search(query), 180);
+    // Clear stale results immediately before the 180 ms debounce so Enter never opens old rows.
+    generation.current += 1;
+    setResults(null);
+    setError(null);
+    setState("loading");
+    const timer = window.setTimeout(() => void search(trimmedQuery), 180);
     return () => {
       generation.current += 1;
       window.clearTimeout(timer);
     };
-  }, [query, open, canSearch, search]);
+  }, [trimmedQuery, open, canSearch, search]);
 
-  function openResult(to: string) {
+  function openEntry(entry: PaletteEntry) {
     setNavigating(true);
+    if (entry.kind === "patient") {
+      setRecents(saveRecentPatient(userId, accountId, entry.patient));
+      onClose();
+      navigate(entry.patient.to);
+      return;
+    }
     onClose();
-    navigate(to);
+    if (entry.kind === "action") {
+      navigate(entry.action.to);
+    } else {
+      navigate(entry.to);
+    }
   }
 
   function onPaletteKeyDown(event: React.KeyboardEvent) {
-    const items = results ?? [];
-    if (event.key === "Enter" && event.target === inputRef.current && items.length > 0) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key === "Enter" && event.target === inputRef.current) {
+      if (trimmedQuery && state === "loading") return;
+      if (entries.length === 0 || activeIndex < 0 || activeIndex >= entries.length) return;
       event.preventDefault();
-      openResult(items[Math.max(0, activeIndex)].to);
+      openEntry(entries[activeIndex]);
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    if (!items.length) return;
+    if (entries.length === 0) return;
     event.preventDefault();
     const buttons = listRef.current?.querySelectorAll("button") ?? [];
-    if (!buttons.length) return;
+    if (buttons.length === 0) return;
     const active = document.activeElement;
-    const current = active instanceof HTMLButtonElement ? [...buttons].indexOf(active) : -1;
-    const nextIndex = nextSearchIndex(current, items.length, event.key);
-    setActiveIndex(nextIndex);
-    if (nextIndex < 0) {
-      inputRef.current?.focus();
-    } else {
-      (buttons[nextIndex] as HTMLButtonElement).focus();
+    const current =
+      active instanceof HTMLButtonElement
+        ? [...buttons].indexOf(active)
+        : -1;
+    const rawNext = nextSearchIndex(current, entries.length, event.key);
+    if (rawNext < 0) {
+      setActiveIndex(0);
+      inputRef.current?.focus({ preventScroll: true });
+      return;
     }
+    setActiveIndex(rawNext);
+    const btn = buttons[rawNext] as HTMLButtonElement | undefined;
+    btn?.focus();
+    btn?.scrollIntoView?.({ block: "nearest" });
   }
+
+  const actionEntries = entries.filter((entry) => entry.kind === "action");
+  const patientEntries = entries.filter((entry) => entry.kind === "patient");
+  const ctaEntry = entries.find((entry) => entry.kind === "create-cta") ?? null;
+
+  let renderIdx = 0;
+
+  const renderPatientSection = () =>
+    patientEntries.length > 0 ? (
+      <>
+        <p className="palette-section-title">
+          {trimmedQuery ? "Pacientes" : "Pacientes recientes"}
+        </p>
+        {patientEntries.map((entry) => {
+          const idx = renderIdx++;
+          const isActive = idx === activeIndex;
+          const result = entry.patient;
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              className={`btn btn--subtle palette-item${isActive ? " is-active" : ""}`}
+              data-active={isActive ? "true" : undefined}
+              onClick={() => openEntry(entry)}
+              onFocus={() => setActiveIndex(idx)}
+            >
+              <span className="avatar" data-tone={result.avatarTone} aria-hidden="true">
+                {result.initials}
+              </span>
+              <span className="palette-item-copy">
+                <strong>{result.fullName}</strong>
+                <span className="small muted block-text num">
+                  {result.contactText}
+                </span>
+              </span>
+              {result.incomplete && <span className="badge">Por completar</span>}
+            </button>
+          );
+        })}
+      </>
+    ) : null;
+
+  const renderActionSection = () =>
+    actionEntries.length > 0 ? (
+      <>
+        <p className="palette-section-title">Acciones rápidas</p>
+        {actionEntries.map((entry) => {
+          const idx = renderIdx++;
+          const isActive = idx === activeIndex;
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              className={`btn btn--subtle palette-item${isActive ? " is-active" : ""}`}
+              data-active={isActive ? "true" : undefined}
+              onClick={() => openEntry(entry)}
+              onFocus={() => setActiveIndex(idx)}
+            >
+              <span className="palette-item-copy">
+                <strong>{entry.action.label}</strong>
+                <span className="small muted block-text">{entry.action.description}</span>
+              </span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          );
+        })}
+      </>
+    ) : null;
+
+  const renderCtaSection = () =>
+    trimmedQuery && state === "ready" && results !== null && results.length === 0 ? (
+      <>
+        <p className="muted">No hay coincidencias en los datos locales de este equipo.</p>
+        {ctaEntry && (() => {
+          const idx = renderIdx++;
+          const isActive = idx === activeIndex;
+          return (
+            <button
+              key={ctaEntry.key}
+              type="button"
+              className={`btn btn--primary palette-item${isActive ? " is-active" : ""}`}
+              data-active={isActive ? "true" : undefined}
+              onClick={() => openEntry(ctaEntry)}
+              onFocus={() => setActiveIndex(idx)}
+            >
+              <UserPlus size={16} aria-hidden="true" />
+              <span className="palette-item-copy">{ctaEntry.label}</span>
+            </button>
+          );
+        })()}
+      </>
+    ) : null;
 
   return (
     <Modal
@@ -169,14 +381,14 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
     >
       <div onKeyDown={onPaletteKeyDown} className="palette-shell">
         <label className="field-label" htmlFor={inputId}>
-          <span>Nombre, teléfono o documento</span>
+          <span>Nombre, teléfono, documento o acción</span>
           <input
             id={inputId}
             ref={inputRef}
             type="search"
             className="input-text"
             autoComplete="off"
-            placeholder="Nombre, teléfono o documento"
+            placeholder="Nombre, teléfono, documento o acción"
             value={query}
             disabled={!canSearch}
             onChange={(event) => setQuery(event.target.value)}
@@ -190,9 +402,6 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
           {!canSearch && (
             <p className="muted">Inicia sesión con una cuenta activa para buscar pacientes.</p>
           )}
-          {canSearch && state === "idle" && (
-            <p className="muted">Escribe para buscar en el directorio local de la consulta.</p>
-          )}
           {canSearch && state === "loading" && (
             <p className="muted" role="status">
               <CircleNotch size={16} className="spin" aria-hidden="true" /> Buscando…
@@ -203,30 +412,20 @@ export default function CommandPalette({ open, onClose, canSearch = true }: Prop
               No se pudo buscar. {error}
             </p>
           )}
-          {canSearch && state === "ready" && results !== null && results.length === 0 && (
-            <p className="muted">No hay coincidencias en los datos locales de este equipo.</p>
+
+          {canSearch && !trimmedQuery && (
+            <>
+              {renderActionSection()}
+              {renderPatientSection()}
+            </>
           )}
-          {canSearch &&
-            results?.map((result, index) => (
-              <button
-                key={result.patientId}
-                type="button"
-                className="btn btn--subtle palette-item"
-                onClick={() => openResult(result.to)}
-                onFocus={() => setActiveIndex(index)}
-              >
-                <span className="avatar" data-tone={result.avatarTone} aria-hidden="true">
-                  {result.initials}
-                </span>
-                <span className="palette-item-copy">
-                  <strong>{result.fullName}</strong>
-                  <span className="small muted block-text num">
-                    {result.contactText}
-                  </span>
-                </span>
-                {result.incomplete && <span className="badge">Por completar</span>}
-              </button>
-            ))}
+          {canSearch && Boolean(trimmedQuery) && (
+            <>
+              {renderPatientSection()}
+              {renderCtaSection()}
+              {renderActionSection()}
+            </>
+          )}
         </div>
       </div>
     </Modal>

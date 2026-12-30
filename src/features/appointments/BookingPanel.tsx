@@ -5,6 +5,11 @@ import {
   type AppointmentState, type BookingContext, type EditBase, type EntityRow,
   type LocalMutationResult, visibleOf,
 } from "../../shared/api/appointments";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import Select from "../../components/primitives/Select";
 
 export const statusLabel: Record<string, string> = {
@@ -77,8 +82,18 @@ export default function BookingPanel() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 4000);
-    return () => { ++generation.current; window.clearInterval(timer); };
+    const onChange = () => {
+      void refresh();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      ++generation.current;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, []);
 
   async function act(work: () => Promise<LocalMutationResult>, success = "Cambio guardado en este dispositivo; pendiente de aceptación.") {
@@ -233,18 +248,32 @@ export default function BookingPanel() {
 function AppointmentsQuickList() {
   const [rows, setRows] = useState<EntityRow<AppointmentState>[]>([]);
   useEffect(() => {
+    let active = true;
+    let gen = 0;
     const load = async () => {
+      const req = ++gen;
       const now = new Date();
       const from = new Date(now.getTime() - 7 * 86_400_000).toISOString();
       const until = new Date(now.getTime() + 31 * 86_400_000).toISOString();
       try {
         const page = await listAppointments({ from, until, shows: 5, page: 1 });
-        setRows(page.items);
+        if (active && req === gen) setRows(page.items);
       } catch { /* session not ready */ }
     };
     void load();
-    const timer = window.setInterval(() => void load(), 4000);
-    return () => window.clearInterval(timer);
+    const onChange = () => {
+      void load();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      active = false;
+      gen += 1;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, []);
   if (!rows.length) return <span>Sin citas recientes.</span>;
   return (

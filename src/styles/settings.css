@@ -429,6 +429,16 @@
 
 /* ---- Notificaciones (Toast) ---- */
 
+.ng-toast-region {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 0;
+  block-size: 0;
+  margin: 0;
+  padding: 0;
+}
+
 .ng-toast-stack {
   position: fixed;
   inset: auto 20px 20px auto;

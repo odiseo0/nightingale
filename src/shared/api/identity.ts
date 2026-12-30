@@ -1,4 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  clearSensitiveSessionStorage,
+  clearTransientUiSessionStorage,
+} from "../ui/session-storage";
 import type { ReviewSummary } from "./sync";
 
 export interface AccountChoice { id: string; displayName: string; role: string; status: string }
@@ -103,11 +107,34 @@ export const listOwnInvitations = () =>
   invoke<OwnInvitation[]>("identity_list_own_invitations");
 export const acceptInvitation = (invitationId: string) =>
   invoke<InvitationAcceptanceResult>("identity_accept_invitation", { invitationId });
+export interface LocalAccountSummary {
+  accountId: string;
+  displayName: string | null;
+  role: "owner" | "assistant";
+  accessStatus: "active" | "inactive" | "revoked" | "registration_required";
+  accountStatus: string | null;
+  isSelected: boolean;
+  checkedAtMillis: number;
+}
+
 export const listAccounts = () => invoke<AccountChoice[]>("identity_list_accounts");
+export const listLocalAccounts = () =>
+  invoke<LocalAccountSummary[]>("identity_list_local_accounts");
+export const switchAccount = async (accountId: string) => {
+  const result = await invoke<LocalAccountSummary>("identity_switch_account", { accountId });
+  clearTransientUiSessionStorage();
+  return result;
+};
 export const createPractice = (request: CreatePracticeInput) =>
   invoke<AccountChoice>("identity_create_practice", { request });
 export const activateAccount = (accountId: string) => invoke<void>("identity_activate_account", { accountId });
-export const logout = () => invoke<void>("identity_logout");
+export const logout = async () => {
+  try {
+    await invoke<void>("identity_logout");
+  } finally {
+    clearSensitiveSessionStorage();
+  }
+};
 export interface SyncCycleReport {
   outcome?: CoreStatus["outcome"];
 }

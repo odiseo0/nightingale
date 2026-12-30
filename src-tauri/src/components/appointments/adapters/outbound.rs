@@ -340,6 +340,29 @@ pub fn save_appointment(
     Ok(())
 }
 
+fn appointment_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AppointmentRecord> {
+    Ok(AppointmentRecord {
+        appointment_id: row.get(0)?,
+        patient_id: row.get(1)?,
+        professional_id: row.get(2)?,
+        service_id: row.get(3)?,
+        responsible_contact_id: row.get(4)?,
+        starts_at: row.get(5)?,
+        ends_at: row.get(6)?,
+        status: row.get(7)?,
+        confirmed_at: row.get(8)?,
+        arrival_status: row.get(9)?,
+        arrived_at: row.get(10)?,
+        consultation_started_at: row.get(11)?,
+        checked_out_at: row.get(12)?,
+        snapshots: snapshots_from(row, 13)?,
+        booking_reason: row.get(22)?,
+        created_at: row.get(23)?,
+        updated_at: row.get(24)?,
+        version: row.get(25)?,
+    })
+}
+
 pub fn read_appointments(
     connection: &Connection,
     scope: &OperationContext,
@@ -358,30 +381,34 @@ pub fn read_appointments(
                 scope.user_id.as_str(),
                 scope.device_id.as_str()
             ],
-            |row| {
-                Ok(AppointmentRecord {
-                    appointment_id: row.get(0)?,
-                    patient_id: row.get(1)?,
-                    professional_id: row.get(2)?,
-                    service_id: row.get(3)?,
-                    responsible_contact_id: row.get(4)?,
-                    starts_at: row.get(5)?,
-                    ends_at: row.get(6)?,
-                    status: row.get(7)?,
-                    confirmed_at: row.get(8)?,
-                    arrival_status: row.get(9)?,
-                    arrived_at: row.get(10)?,
-                    consultation_started_at: row.get(11)?,
-                    checked_out_at: row.get(12)?,
-                    snapshots: snapshots_from(row, 13)?,
-                    booking_reason: row.get(22)?,
-                    created_at: row.get(23)?,
-                    updated_at: row.get(24)?,
-                    version: row.get(25)?,
-                })
-            },
+            appointment_record_from_row,
         )?
         .collect()
+}
+
+pub fn read_appointment_by_id(
+    connection: &Connection,
+    scope: &OperationContext,
+    appointment_id: &str,
+) -> rusqlite::Result<Option<AppointmentRecord>> {
+    use rusqlite::OptionalExtension as _;
+
+    connection
+        .query_row(
+            "SELECT a.appointment_id,a.patient_id,a.professional_id,a.service_id,a.responsible_contact_id,a.starts_at,a.ends_at,a.status,a.confirmed_at,a.arrival_status,a.arrived_at,a.consultation_started_at,a.checked_out_at,a.service_name_snapshot,a.offered_duration_minutes_snapshot,a.professional_name_snapshot,a.location_name_snapshot,a.location_address_snapshot,a.location_country_snapshot,a.location_state_snapshot,a.location_city_snapshot,a.time_zone_snapshot,r.booking_reason,a.created_at,a.updated_at,a.version \
+             FROM appointment_view a \
+             LEFT JOIN appointment_booking_reason_view r \
+               ON r.account_id=a.account_id AND r.user_id=a.user_id AND r.device_id=a.device_id AND r.appointment_id=a.appointment_id \
+             WHERE a.account_id=?1 AND a.user_id=?2 AND a.device_id=?3 AND a.appointment_id=?4",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                appointment_id
+            ],
+            appointment_record_from_row,
+        )
+        .optional()
 }
 
 pub fn save_history_entry(
@@ -491,6 +518,20 @@ pub fn insert_local_change(
     Ok(())
 }
 
+fn local_change_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LocalChange> {
+    Ok(LocalChange {
+        operation_id: row.get(0)?,
+        appointment_id: row.get(1)?,
+        action: row.get(2)?,
+        expected_version: row.get(3)?,
+        base_operation_id: row.get(4)?,
+        depends_on: row.get(5)?,
+        payload: row.get(6)?,
+        draft: row.get(7)?,
+        created_at: row.get(8)?,
+    })
+}
+
 pub fn read_local_changes(
     connection: &Connection,
     scope: &OperationContext,
@@ -505,19 +546,28 @@ pub fn read_local_changes(
                 scope.user_id.as_str(),
                 scope.device_id.as_str()
             ],
-            |row| {
-                Ok(LocalChange {
-                    operation_id: row.get(0)?,
-                    appointment_id: row.get(1)?,
-                    action: row.get(2)?,
-                    expected_version: row.get(3)?,
-                    base_operation_id: row.get(4)?,
-                    depends_on: row.get(5)?,
-                    payload: row.get(6)?,
-                    draft: row.get(7)?,
-                    created_at: row.get(8)?,
-                })
-            },
+            local_change_from_row,
+        )?
+        .collect()
+}
+
+pub fn read_local_changes_for_appointment(
+    connection: &Connection,
+    scope: &OperationContext,
+    appointment_id: &str,
+) -> rusqlite::Result<Vec<LocalChange>> {
+    let mut query = connection.prepare(
+        "SELECT operation_id,appointment_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at FROM appointment_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND appointment_id=?4 ORDER BY expected_version,operation_id",
+    )?;
+    query
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                appointment_id
+            ],
+            local_change_from_row,
         )?
         .collect()
 }
@@ -669,6 +719,51 @@ pub fn appointment_rows(
     Ok(rows.into_values().collect())
 }
 
+/// Indexed single-appointment merge avoiding a full scan of the account scope.
+pub fn appointment_row_by_id(
+    connection: &Connection,
+    scope: &OperationContext,
+    appointment_id: &str,
+) -> super::super::application::AppResult<Option<EntityRow<AppointmentState>>> {
+    let accepted = read_appointment_by_id(connection, scope, appointment_id)
+        .map_err(storage_error)?
+        .map(|record| {
+            let version = record.version;
+            Accepted {
+                state: state_of(&record),
+                version,
+            }
+        });
+    let accepted_version = accepted.as_ref().map(|a| a.version);
+    let locals = read_local_changes_for_appointment(connection, scope, appointment_id)
+        .map_err(storage_error)?;
+
+    if accepted.is_none() && locals.is_empty() {
+        return Ok(None);
+    }
+
+    let mut row = EntityRow {
+        accepted,
+        provisional: None,
+        operations: vec![],
+    };
+    for local in locals {
+        let state: AppointmentState = serde_json::from_str(&local.draft)
+            .map_err(|_| NightingaleError::internal("borrador de cita inválido"))?;
+        row.operations
+            .push(operation_view(connection, scope, &local)?);
+        if !intents::confirmed(connection, scope, accepted_version, &local)? {
+            row.provisional = Some(Provisional {
+                state,
+                operation_id: local.operation_id,
+                expected_version: local.expected_version,
+            });
+        }
+    }
+
+    Ok(Some(row))
+}
+
 fn current_access(
     connection: &Connection,
     access: &AccountAccess,
@@ -733,18 +828,14 @@ impl AppointmentRepository for SqliteAppointmentRepository<'_> {
         appointment: &super::super::domain::AppointmentId,
     ) -> super::super::application::AppResult<EntityRow<AppointmentState>> {
         current_access(self.connection, access)?;
-        appointment_rows(self.connection, &access.context)?
-            .into_iter()
-            .find(|row| {
-                row.visible()
-                    .is_some_and(|v| v.appointment_id == appointment.as_str())
-            })
-            .ok_or_else(|| {
+        appointment_row_by_id(self.connection, &access.context, appointment.as_str())?.ok_or_else(
+            || {
                 super::super::domain::AppointmentsError::new(
                     "NOT_FOUND",
                     "cita no disponible en este ámbito",
                 )
-            })
+            },
+        )
     }
 
     fn persist(
@@ -1571,6 +1662,7 @@ fn delete_local_operations(
             ],
         )
         .map_err(storage_error)?;
+        crate::components::sync::adapters::outbound::mark_outbox_pending_commit();
     }
 
     Ok(())

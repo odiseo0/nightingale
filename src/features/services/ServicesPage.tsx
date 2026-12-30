@@ -9,7 +9,14 @@ import {
 } from "../../shared/api/services";
 import { getPreferences, setPreference } from "../../shared/api/account";
 import { mutationErrorMessage } from "../appointments/presentation";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import Select from "../../components/primitives/Select";
+import { normalizeSearchText } from "../../components/primitives/picker-utils";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import NoActiveAccountState, { isNoActiveAccountError } from "../settings/NoActiveAccountState";
 
 type Editor =
@@ -69,6 +76,7 @@ export default function ServicesPage() {
   const [screen, setScreen] = useState<CatalogScreen | null>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "no-session" | "error">("loading");
   const [showInactive, setShowInactive] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [editor, setEditor] = useState<Editor>({ kind: "none" });
   const [newName, setNewName] = useState("");
   const [newDuration, setNewDuration] = useState("30");
@@ -78,8 +86,16 @@ export default function ServicesPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const savingRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const baseId = useId();
+
+  useKeyboardShortcuts([
+    {
+      key: "/",
+      handler: () => searchInputRef.current?.focus(),
+    },
+  ]);
 
   const load = useCallback(async () => {
     const request = ++generation.current;
@@ -98,8 +114,18 @@ export default function ServicesPage() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 10_000);
-    return () => { generation.current += 1; window.clearInterval(timer); };
+    const onChange = () => {
+      void load();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      generation.current += 1;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, [load]);
 
   async function run(work: () => Promise<unknown>, success = "Cambios guardados.") {
@@ -283,11 +309,25 @@ export default function ServicesPage() {
   const canManagePrices = screen.canManagePrices;
   const professional = screen.professionals[0]?.accepted ?? null;
 
-  const visibleServices = screen.services.filter((row) =>
-    showInactive || (row.accepted?.status ?? "active") === "active");
+  const searchNeedle = normalizeSearchText(searchQuery);
+  const visibleServices = screen.services.filter((row) => {
+    const activeMatch = showInactive || (row.accepted?.status ?? "active") === "active";
+    if (!activeMatch) return false;
+    if (!searchNeedle) return true;
+    const name = row.accepted?.name ?? row.provisional?.name ?? "";
+    return normalizeSearchText(name).includes(searchNeedle);
+  });
 
-  const visibleOffers = screen.offers.filter((row) =>
-    showInactive || ((row.accepted?.status ?? "active") === "active" && (row.accepted?.serviceStatus ?? "active") === "active"));
+  const visibleOffers = screen.offers.filter((row) => {
+    const activeMatch =
+      showInactive ||
+      ((row.accepted?.status ?? "active") === "active" &&
+        (row.accepted?.serviceStatus ?? "active") === "active");
+    if (!activeMatch) return false;
+    if (!searchNeedle) return true;
+    const name = row.accepted?.name ?? row.provisional?.serviceId ?? "";
+    return normalizeSearchText(name).includes(searchNeedle);
+  });
 
   const priceByService = new Map(
     screen.prices.map((row) => [
@@ -388,8 +428,22 @@ export default function ServicesPage() {
             )}
           </div>
 
+          <div className="field">
+            <label htmlFor={`${baseId}-service-search`}>Buscar servicio</label>
+            <input
+              ref={searchInputRef}
+              id={`${baseId}-service-search`}
+              type="search"
+              className="input-text"
+              placeholder="Nombre del servicio"
+              autoComplete="off"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
           {visibleServices.length === 0 ? (
-            !canManage && visibleOffers.length > 0 ? (
+            !canManage && screen.services.length === 0 && visibleOffers.length > 0 ? (
               <div className="table-scroll" tabIndex={0} role="region" aria-label="Ofertas de servicios">
                 <table className="data-table data-table--cards">
                   <thead>
@@ -462,7 +516,11 @@ export default function ServicesPage() {
                 </table>
               </div>
             ) : (
-              <p className="muted">Sin servicios en los datos disponibles.</p>
+              <p className="muted">
+                {searchNeedle
+                  ? `No hay servicios que coincidan con «${searchQuery.trim()}».`
+                  : "Sin servicios en los datos disponibles."}
+              </p>
             )
           ) : (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="Catálogo de servicios">

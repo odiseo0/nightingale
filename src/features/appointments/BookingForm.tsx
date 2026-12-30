@@ -9,6 +9,7 @@ import {
   visibleOf,
 } from "../../shared/api/appointments";
 import { getAccountView } from "../../shared/api/account";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import { getLocalAvailability, type AvailabilityEvaluation } from "../../shared/api/scheduling";
 import {
   getPatient,
@@ -73,6 +74,10 @@ export default function BookingForm({
   onTitleChange,
   onSaved,
 }: Props) {
+  const sessionAccess = useOptionalSessionAccess();
+  const agendaStateKey = sessionAccess?.coreAccountId
+    ? `${AGENDA_STATE_KEY}:${sessionAccess.coreAccountId}`
+    : AGENDA_STATE_KEY;
   const [phase, setPhase] = useState<Phase>("loading");
   const [context, setContext] = useState<BookingContext | null>(null);
   const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
@@ -114,8 +119,8 @@ export default function BookingForm({
   const errorRef = useRef<HTMLParagraphElement>(null);
   const patientQueryRef = useRef<HTMLInputElement>(null);
   const serviceSelectRef = useRef<HTMLSelectElement>(null);
-  const dateInputRef = useRef<HTMLButtonElement>(null);
-  const endInputRef = useRef<HTMLButtonElement>(null);
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  const endInputRef = useRef<HTMLInputElement>(null);
   const discardSafeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -481,10 +486,10 @@ export default function BookingForm({
       setInlineDirty(false);
       onDirtyChange?.(false);
       try {
-        const raw = sessionStorage.getItem(AGENDA_STATE_KEY);
+        const raw = sessionStorage.getItem(agendaStateKey);
         const state = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
         sessionStorage.setItem(
-          AGENDA_STATE_KEY,
+          agendaStateKey,
           JSON.stringify({
             ...state,
             civil,

@@ -85,6 +85,12 @@
     overflow-y: auto;
   }
 
+  .ng-combobox-popover {
+    inline-size: min(22rem, calc(100vw - 16px));
+    max-block-size: min(16rem, calc(100dvh - 96px));
+    overflow-y: auto;
+  }
+
   .field .ng-date-popover select.ng-select.ng-date-select,
   .od-field .ng-date-popover select.ng-select.ng-date-select,
   .ng-date-popover select.ng-select.ng-date-select {
@@ -96,8 +102,12 @@
     background: var(--color-overlay);
   }
 
-  .ng-date-trigger {
+  .ng-date-hybrid {
     min-inline-size: 0;
+  }
+
+  .billing-filters > .field:first-child {
+    grid-column: 1 / -1;
   }
 
   /* Agenda móvil */
@@ -683,7 +693,8 @@
   .directory-more.btn,
   .directory-pager .btn,
   .agenda-period .icon-btn,
-  .ng-toast-close {
+  .ng-toast-close,
+  .ng-date-cal-btn {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
@@ -693,7 +704,10 @@
   .input-text,
   .ng-select,
   .agenda-filter .select,
-  .ng-date-trigger,
+  .ng-date-hybrid,
+  .ng-date-hybrid > .ng-date-input,
+  .ng-combobox-option,
+  .shell-popover-item,
   .field input:not([type="checkbox"]):not([type="radio"]),
   .field select,
   .od-field input:not([type="checkbox"]):not([type="radio"]),

@@ -37,6 +37,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const PROFILE: &str = "desktop";
 const SYNC_UPDATED_EVENT: &str = "nightingale:sync-updated";
+const OUTBOX_CHANGED_EVENT: &str = "nightingale:outbox-changed";
+const ACCOUNT_CHANGED_EVENT: &str = "nightingale:account-changed";
+const OUTBOX_DEBOUNCE_MS: u64 = 400;
+const OUTBOX_MAX_WAIT_MS: u64 = 800;
 
 pub(crate) struct PendingMfa {
     pub(crate) challenge_id: String,
@@ -47,6 +51,7 @@ type Stop = Arc<(Mutex<bool>, Condvar)>;
 struct Watch {
     stop: Stop,
     task: Option<tauri::async_runtime::JoinHandle<()>>,
+    outbox_task: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
 impl Drop for Watch {
@@ -59,6 +64,9 @@ impl Drop for Watch {
         if let Some(task) = &self.task {
             task.abort();
         }
+        if let Some(task) = &self.outbox_task {
+            task.abort();
+        }
     }
 }
 
@@ -68,9 +76,30 @@ pub struct DesktopSession {
     pending_mfa: Mutex<Option<PendingMfa>>,
     pending_identity: Mutex<Option<(String, String)>>,
     watch: Mutex<Option<Watch>>,
+    outbox_notify: Arc<tokio::sync::Notify>,
+    outbox_event_notify: Arc<tokio::sync::Notify>,
     last: Mutex<Option<CycleReport>>,
     last_success: Mutex<Option<(crate::shared_kernel::id::OperationContext, u64)>>,
     http_pool: Mutex<Option<(String, Arc<APITransport>)>>,
+}
+
+/// Hooks `sync_outbox` commits to wake both the dedicated sync wakeup task and
+/// a lock-free async event emitter (never invoking `app.emit` under the DB mutex).
+pub fn install_outbox_listener(app: AppHandle) {
+    let session = app.state::<DesktopSession>();
+    let notify = session.outbox_notify.clone();
+    let event_notify = session.outbox_event_notify.clone();
+    let emitter_notify = event_notify.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            emitter_notify.notified().await;
+            let _ = app.emit(OUTBOX_CHANGED_EVENT, ());
+        }
+    });
+    crate::components::sync::adapters::outbound::set_outbox_listener(Some(Arc::new(move || {
+        notify.notify_one();
+        event_notify.notify_one();
+    })));
 }
 
 impl DesktopSession {
@@ -414,6 +443,7 @@ pub(crate) struct LoginFlowSuccess {
 async fn finalize_authenticated_login<S: SecretStore>(
     ctx: &LoginFlowContext<'_, S>,
     auth: NativeLoginAuthenticated,
+    require_accounts: bool,
 ) -> Result<(LoginCommandResult, DeviceCredential, (String, String))> {
     let credentials = DeviceCredentials {
         config: ctx.config,
@@ -456,8 +486,18 @@ async fn finalize_authenticated_login<S: SecretStore>(
     }
 
     {
+        let now_millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
         let mut conn = ctx.database.lock().map_err(|_| locked())?;
         let tx = conn.transaction().map_err(failed)?;
+        SqliteAccessStore.deactivate_other_devices_cached_access(
+            &tx,
+            &saved.user_id,
+            &saved.device_id,
+            now_millis,
+        )?;
         SqliteAccessStore.save_context(
             &tx,
             &IdentityContext {
@@ -476,7 +516,11 @@ async fn finalize_authenticated_login<S: SecretStore>(
     } else {
         me.display_name
     };
-    let accounts = accounts(ctx.http, &saved).await.unwrap_or_default();
+    let accounts = if require_accounts {
+        accounts(ctx.http, &saved).await?
+    } else {
+        accounts(ctx.http, &saved).await.unwrap_or_default()
+    };
 
     Ok((
         LoginCommandResult::Authenticated {
@@ -559,6 +603,7 @@ pub(crate) async fn login_with_credentials_flow<S: SecretStore>(
                     display_name,
                     credential,
                 },
+                true,
             )
             .await?;
             Ok(LoginFlowSuccess {
@@ -615,7 +660,7 @@ pub(crate) async fn complete_mfa_flow<S: SecretStore>(
         }
     };
 
-    let (result, saved, identity) = finalize_authenticated_login(ctx, auth).await?;
+    let (result, saved, identity) = finalize_authenticated_login(ctx, auth, true).await?;
 
     Ok(LoginFlowSuccess {
         result,
@@ -701,7 +746,7 @@ pub(crate) async fn register_with_credentials_flow<S: SecretStore>(
         .map_err(|error| map_auth_failure(&error, AuthFailureKind::Register))?
         .value;
 
-    let (result, saved, identity) = finalize_authenticated_login(ctx, auth).await?;
+    let (result, saved, identity) = finalize_authenticated_login(ctx, auth, false).await?;
 
     Ok(LoginFlowSuccess {
         result,
@@ -786,10 +831,29 @@ pub async fn identity_login_with_credentials(
         pending_mfa: &state.pending_mfa,
         pending_identity: &state.pending_identity,
     };
-    let success = login_with_credentials_flow(&ctx, identifier, password).await?;
+    let had_context = c
+        .lock()
+        .ok()
+        .and_then(|conn| SqliteAccessStore.context(&conn).ok().flatten())
+        .is_some();
+    let success = match login_with_credentials_flow(&ctx, identifier, password).await {
+        Ok(success) => success,
+        Err(error) => {
+            if !had_context
+                && c.lock()
+                    .ok()
+                    .and_then(|conn| SqliteAccessStore.context(&conn).ok().flatten())
+                    .is_some()
+            {
+                let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+            }
+            return Err(error);
+        }
+    };
 
     if let Some((saved, (issuer, subject))) = success.authenticated {
         let _ = cache_credential(config.base_url().as_str(), &issuer, &subject, &saved);
+        let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     }
 
     Ok(success.result)
@@ -812,10 +876,29 @@ pub async fn identity_complete_mfa(app: AppHandle, code: String) -> Result<Login
         pending_mfa: &state.pending_mfa,
         pending_identity: &state.pending_identity,
     };
-    let success = complete_mfa_flow(&ctx, code).await?;
+    let had_context = c
+        .lock()
+        .ok()
+        .and_then(|conn| SqliteAccessStore.context(&conn).ok().flatten())
+        .is_some();
+    let success = match complete_mfa_flow(&ctx, code).await {
+        Ok(success) => success,
+        Err(error) => {
+            if !had_context
+                && c.lock()
+                    .ok()
+                    .and_then(|conn| SqliteAccessStore.context(&conn).ok().flatten())
+                    .is_some()
+            {
+                let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+            }
+            return Err(error);
+        }
+    };
 
     if let Some((saved, (issuer, subject))) = success.authenticated {
         let _ = cache_credential(config.base_url().as_str(), &issuer, &subject, &saved);
+        let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     }
 
     Ok(success.result)
@@ -845,6 +928,7 @@ pub async fn identity_register_with_credentials(
 
     if let Some((saved, (issuer, subject))) = success.authenticated {
         let _ = cache_credential(config.base_url().as_str(), &issuer, &subject, &saved);
+        let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     }
 
     Ok(success.result)
@@ -1020,7 +1104,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
         secrets: &NativeSecretStore,
         database: &c,
     };
-    let access = if context.selected_account_id.is_none() {
+    let activation_result = if context.selected_account_id.is_none() {
         activation
             .activate_verified(
                 (&context.issuer, &context.subject),
@@ -1038,19 +1122,158 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
                 &SystemClock,
             )
             .await
-    }
-    .map_err(|error| map_activation_failure(&error))?;
+    };
+    let access = match activation_result {
+        Ok(access) => access,
+        Err(error) => {
+            let was_denied = matches!(
+                &error,
+                ActivationFailure::AccountUnavailable
+                    | ActivationFailure::Credential(CredentialFailure::RecoveryRequired)
+            ) || matches!(
+                &error,
+                ActivationFailure::Remote(err)
+                    | ActivationFailure::Credential(CredentialFailure::Remote(err))
+                    if matches!(err.status, Some(401 | 403))
+            );
+            let still_active = c
+                .lock()
+                .ok()
+                .and_then(|conn| SqliteAccessStore.selected_access(&conn).ok().flatten())
+                .is_some_and(|current| current.status == AccessStatus::Active);
+            if was_denied || !still_active {
+                let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+            }
+            if still_active && APIConfig::from_environment().is_ok() {
+                let _ = start_watch(app.clone());
+            }
+            return Err(map_activation_failure(&error));
+        }
+    };
+
+    *state.last.lock().map_err(|_| locked())? = None;
+    *state.last_success.lock().map_err(|_| locked())? = None;
 
     if access.status != AccessStatus::Active {
+        let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
         return Err(NightingaleError::validation(
             "cuenta o instalación sin acceso",
         ));
     }
 
     invalidate_credential_cache();
+    let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     start_watch(app.clone())?;
 
     Ok(())
+}
+
+/// Resolves the active device ID without populating global `CREDENTIAL_CACHE`.
+/// Callers must hold `state.gate` (read or write) to prevent logout/switch races.
+fn active_device_id_no_cache(c: &Mutex<Connection>) -> Option<DeviceId> {
+    let context = {
+        let conn = c.lock().ok()?;
+        let context = SqliteAccessStore.context(&conn).ok()??;
+        if let Ok(config) = APIConfig::from_environment()
+            && let Ok(Some(cached)) = cached_credential(
+                config.base_url().as_str(),
+                &context.issuer,
+                &context.subject,
+                &context.user_id,
+            )
+        {
+            return Some(cached.device_id);
+        }
+        context
+    };
+    if let Ok(config) = APIConfig::from_environment() {
+        let loaded = DeviceCredentials {
+            config: &config,
+            profile: PROFILE,
+            identity: (&context.issuer, &context.subject),
+            secrets: &NativeSecretStore,
+        }
+        .load()
+        .ok()
+        .flatten()?;
+        if loaded.user_id != context.user_id {
+            return None;
+        }
+        return Some(loaded.device_id);
+    }
+    let conn = c.lock().ok()?;
+    SqliteAccessStore
+        .selected_access(&conn)
+        .ok()
+        .flatten()
+        .map(|access| access.context.device_id)
+}
+
+#[tauri::command]
+pub async fn identity_list_local_accounts(
+    app: AppHandle,
+) -> Result<Vec<super::repository::LocalAccountSummary>> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.read().await;
+    let c = app.state::<Mutex<Connection>>();
+    let Some(device) = active_device_id_no_cache(&c) else {
+        return Ok(Vec::new());
+    };
+    let conn = c.lock().map_err(|_| locked())?;
+    SqliteAccessStore.list_local_accounts_for_device(&conn, Some(&device))
+}
+
+#[tauri::command]
+pub async fn identity_switch_account(
+    app: AppHandle,
+    account_id: AccountId,
+) -> Result<super::repository::LocalAccountSummary> {
+    let state = app.state::<DesktopSession>();
+    let _gate = state.gate.write().await;
+
+    let c = app.state::<Mutex<Connection>>();
+    let device = active_device_id_no_cache(&c).ok_or_else(|| {
+        NightingaleError::validation("No se pudo confirmar el equipo activo en este momento.")
+    })?;
+    stop_watch_join(&app).await?;
+    let switch_result = {
+        let mut conn = c.lock().map_err(|_| locked())?;
+        let tx = conn.transaction().map_err(failed)?;
+        match SqliteAccessStore.switch_local_account_for_device(&tx, &account_id, Some(&device)) {
+            Ok(summary) => {
+                tx.commit().map_err(failed)?;
+                Ok(summary)
+            }
+            Err(err) => Err(err),
+        }
+    };
+    let selected = match switch_result {
+        Ok(summary) => summary,
+        Err(err) => {
+            let still_active = c
+                .lock()
+                .ok()
+                .and_then(|conn| SqliteAccessStore.selected_access(&conn).ok().flatten())
+                .is_some_and(|current| current.status == AccessStatus::Active);
+            if still_active && APIConfig::from_environment().is_ok() {
+                let _ = start_watch(app.clone());
+            }
+            return Err(err);
+        }
+    };
+
+    *state.last.lock().map_err(|_| locked())? = None;
+    *state.last_success.lock().map_err(|_| locked())? = None;
+    state.pending_mfa.lock().map_err(|_| locked())?.take();
+    state.pending_identity.lock().map_err(|_| locked())?.take();
+    let _ = tokio::time::timeout(std::time::Duration::ZERO, state.outbox_notify.notified()).await;
+    invalidate_credential_cache();
+    let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+    if APIConfig::from_environment().is_ok() {
+        let _ = start_watch(app.clone());
+    }
+
+    Ok(selected)
 }
 
 #[tauri::command]
@@ -1086,9 +1309,14 @@ pub async fn identity_logout(app: AppHandle) -> Result<()> {
         }
     }
 
-    if context.is_some() {
+    if let Some(ctx) = context.as_ref() {
+        let now_millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
         let mut conn = c.lock().map_err(|_| locked())?;
         let tx = conn.transaction().map_err(failed)?;
+        SqliteAccessStore.deactivate_user_cached_access(&tx, &ctx.user_id, now_millis)?;
         SqliteAccessStore.clear_context(&tx)?;
         tx.commit().map_err(failed)?;
     }
@@ -1096,6 +1324,8 @@ pub async fn identity_logout(app: AppHandle) -> Result<()> {
     *state.last.lock().map_err(|_| locked())? = None;
     state.last_success.lock().map_err(|_| locked())?.take();
     state.pending_identity.lock().map_err(|_| locked())?.take();
+    let _ = tokio::time::timeout(std::time::Duration::ZERO, state.outbox_notify.notified()).await;
+    let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
 
     Ok(())
 }
@@ -1156,14 +1386,25 @@ async fn run_cycle(app: &AppHandle, trigger: CycleTrigger) -> Result<CycleReport
             .last_success
             .lock()
             .map_err(|_| locked())? = Some((report.status.context.clone(), time));
-        let _ = app.emit(SYNC_UPDATED_EVENT, ());
     }
+    if report.outcome == CycleOutcome::AccessDenied {
+        let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+    }
+    let _ = app.emit(SYNC_UPDATED_EVENT, ());
 
     Ok(report)
 }
 
 pub fn stop_watch(app: &AppHandle) {
     if let Ok(mut watch) = app.state::<DesktopSession>().watch.lock() {
+        watch.take();
+    }
+}
+
+fn stop_watch_if(app: &AppHandle, stop: &Stop) {
+    if let Ok(mut watch) = app.state::<DesktopSession>().watch.lock()
+        && watch.as_ref().is_some_and(|w| Arc::ptr_eq(&w.stop, stop))
+    {
         watch.take();
     }
 }
@@ -1178,15 +1419,95 @@ async fn stop_watch_join(app: &AppHandle) -> Result<()> {
 
     if let Some(mut watch) = watch.take() {
         let task = watch.task.take();
+        let outbox_task = watch.outbox_task.take();
         drop(watch);
 
         if let Some(task) = task {
             task.abort();
             let _ = task.await;
         }
+        if let Some(task) = outbox_task {
+            task.abort();
+            let _ = task.await;
+        }
     }
 
     Ok(())
+}
+
+enum OutboxDispatchState {
+    Ready,
+    WaitUntil(i64),
+    Idle,
+}
+
+fn outbox_dispatch_state(app: &AppHandle) -> OutboxDispatchState {
+    let c = app.state::<Mutex<Connection>>();
+    let Ok(conn) = c.lock() else {
+        return OutboxDispatchState::Idle;
+    };
+    let Ok(Some(access)) = SqliteAccessStore.selected_access(&conn) else {
+        return OutboxDispatchState::Idle;
+    };
+    if access.status != AccessStatus::Active {
+        return OutboxDispatchState::Idle;
+    }
+    let now_millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let s = &access.context;
+    let has_due: bool = conn
+        .query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM sync_outbox
+                WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+                  AND permission_epoch = ?4
+                  AND action != 'RegisterAccountDevice'
+                  AND coalesce(last_error, '') NOT IN ('\"NOT_FOUND\"','\"RESULT_EXPIRED\"')
+                  AND (
+                      status = 'pending'
+                      OR (status IN ('retryable', 'unknown') AND (next_attempt_at IS NULL OR next_attempt_at <= ?5))
+                  )
+            )",
+            rusqlite::params![
+                s.account_id.as_str(),
+                s.user_id.as_str(),
+                s.device_id.as_str(),
+                s.permission_epoch,
+                now_millis,
+            ],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
+    if has_due {
+        return OutboxDispatchState::Ready;
+    }
+    let next_retry: Option<i64> = conn
+        .query_row(
+            "SELECT MIN(next_attempt_at) FROM sync_outbox
+             WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+               AND permission_epoch = ?4
+               AND action != 'RegisterAccountDevice'
+               AND coalesce(last_error, '') NOT IN ('\"NOT_FOUND\"','\"RESULT_EXPIRED\"')
+               AND status IN ('retryable', 'unknown')
+               AND next_attempt_at IS NOT NULL
+               AND next_attempt_at > ?5",
+            rusqlite::params![
+                s.account_id.as_str(),
+                s.user_id.as_str(),
+                s.device_id.as_str(),
+                s.permission_epoch,
+                now_millis,
+            ],
+            |row| row.get(0),
+        )
+        .ok()
+        .flatten();
+    match next_retry {
+        Some(ts) => OutboxDispatchState::WaitUntil(ts),
+        None => OutboxDispatchState::Idle,
+    }
 }
 
 pub fn start_watch(app: AppHandle) -> Result<()> {
@@ -1198,6 +1519,10 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
             .task
             .as_ref()
             .is_some_and(|task| !task.inner().is_finished())
+            && watch
+                .outbox_task
+                .as_ref()
+                .is_some_and(|task| !task.inner().is_finished())
     }) {
         return Ok(());
     }
@@ -1206,7 +1531,110 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
 
     let stop: Stop = Arc::new((Mutex::new(false), Condvar::new()));
     let signal = stop.clone();
+    let outbox_signal = stop.clone();
+    let outbox_notify = state.outbox_notify.clone();
+    let task_outbox_notify = state.outbox_notify.clone();
+    let outbox_app = app.clone();
     let app = app.clone();
+    let outbox_task = tauri::async_runtime::spawn(async move {
+        let debounce = std::time::Duration::from_millis(OUTBOX_DEBOUNCE_MS);
+        let max_wait = std::time::Duration::from_millis(OUTBOX_MAX_WAIT_MS);
+        let mut ready_retry_attempt: u32 = 0;
+
+        loop {
+            if *outbox_signal.0.lock().unwrap_or_else(|e| e.into_inner()) {
+                break;
+            }
+            let mut should_debounce = true;
+            match outbox_dispatch_state(&outbox_app) {
+                OutboxDispatchState::WaitUntil(ts) => {
+                    let now_millis = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0);
+                    let wait_ms = (ts - now_millis).clamp(200, 300_000) as u64;
+                    if tokio::time::timeout(
+                        std::time::Duration::from_millis(wait_ms),
+                        outbox_notify.notified(),
+                    )
+                    .await
+                    .is_err()
+                    {
+                        should_debounce = false;
+                    }
+                }
+                OutboxDispatchState::Ready if ready_retry_attempt > 0 => {
+                    let delay = reconnect_delay(
+                        i64::from(ready_retry_attempt),
+                        uuid::Uuid::now_v7().as_u128() as u64,
+                    )
+                    .min(60_000);
+                    if tokio::time::timeout(
+                        std::time::Duration::from_millis(delay),
+                        outbox_notify.notified(),
+                    )
+                    .await
+                    .is_err()
+                    {
+                        should_debounce = false;
+                    }
+                }
+                OutboxDispatchState::Ready | OutboxDispatchState::Idle => {
+                    ready_retry_attempt = 0;
+                    outbox_notify.notified().await;
+                }
+            }
+
+            if should_debounce {
+                let deadline = tokio::time::Instant::now() + max_wait;
+                loop {
+                    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    let wait = debounce.min(remaining);
+                    if tokio::time::timeout(wait, outbox_notify.notified())
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if *outbox_signal.0.lock().unwrap_or_else(|e| e.into_inner()) {
+                break;
+            }
+
+            let state = outbox_app.state::<DesktopSession>();
+            let _gate = state.gate.read().await;
+            if *outbox_signal.0.lock().unwrap_or_else(|e| e.into_inner()) {
+                break;
+            }
+
+            if !matches!(outbox_dispatch_state(&outbox_app), OutboxDispatchState::Ready) {
+                ready_retry_attempt = 0;
+                continue;
+            }
+
+            // Runs on SyncCoordinator's flight.gate without interrupting the live SSE stream.
+            match run_cycle(&outbox_app, CycleTrigger::Outbox).await {
+                Ok(report) if report.outcome == CycleOutcome::AccessDenied => {
+                    invalidate_credential_cache();
+                    *outbox_signal.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                    outbox_signal.1.notify_all();
+                    stop_watch_if(&outbox_app, &outbox_signal);
+                    break;
+                }
+                Ok(report) if report.outcome == CycleOutcome::Complete => {
+                    ready_retry_attempt = 0;
+                }
+                Ok(_) | Err(_) => {
+                    ready_retry_attempt = ready_retry_attempt.saturating_add(1);
+                }
+            }
+        }
+    });
     let task = tauri::async_runtime::spawn(async move {
         let mut attempt = 0;
 
@@ -1215,21 +1643,31 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
                 break;
             }
 
-            let result = run_cycle(
-                &app,
-                if attempt == 0 {
-                    CycleTrigger::Startup
-                } else {
-                    CycleTrigger::Reconnect
-                },
-            )
-            .await;
+            let result = {
+                let session = app.state::<DesktopSession>();
+                let _gate = session.gate.read().await;
+                if *signal.0.lock().unwrap_or_else(|e| e.into_inner()) {
+                    break;
+                }
+                run_cycle(
+                    &app,
+                    if attempt == 0 {
+                        CycleTrigger::Startup
+                    } else {
+                        CycleTrigger::Reconnect
+                    },
+                )
+                .await
+            };
 
             if matches!(
                 result.as_ref().map(|r| r.outcome),
                 Ok(CycleOutcome::AccessDenied)
             ) {
                 invalidate_credential_cache();
+                *signal.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                signal.1.notify_all();
+                task_outbox_notify.notify_one();
                 break;
             }
 
@@ -1257,6 +1695,11 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
 
             if matches!(connection, Ok(StreamOutcome::Revoked)) {
                 invalidate_credential_cache();
+                *signal.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                signal.1.notify_all();
+                task_outbox_notify.notify_one();
+                let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+                let _ = app.emit(SYNC_UPDATED_EVENT, ());
                 break;
             }
 
@@ -1287,6 +1730,7 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
     *current = Some(Watch {
         stop,
         task: Some(task),
+        outbox_task: Some(outbox_task),
     });
 
     Ok(())

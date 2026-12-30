@@ -36,6 +36,7 @@ pub enum CycleTrigger {
     Startup,
     Reconnect,
     Manual,
+    Outbox,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -85,13 +86,14 @@ struct FlightState {
     generation: u64,
     phase: SyncPhase,
     manual: bool,
+    outbox_dirty: bool,
     last: Option<CycleReport>,
 }
 
 #[derive(Default)]
 pub(crate) struct Flight {
     gate: AsyncMutex<()>,
-    events: AsyncMutex<()>,
+    pub(crate) events: AsyncMutex<()>,
     state: Mutex<FlightState>,
 }
 
@@ -175,6 +177,7 @@ impl SyncCoordinator {
         let generation = {
             let mut state = flight.state.lock().map_err(|_| unavailable())?;
             state.manual |= trigger == CycleTrigger::Manual;
+            state.outbox_dirty |= trigger == CycleTrigger::Outbox;
             state.generation
         };
 
@@ -193,20 +196,32 @@ impl SyncCoordinator {
         }
 
         let _running = Running(&flight);
+        let mut outbox_followup_used = false;
 
         loop {
             let manual = {
                 let mut state = flight.state.lock().map_err(|_| unavailable())?;
+                state.outbox_dirty = false;
                 std::mem::take(&mut state.manual)
             };
             let mut report = work(manual).await?;
             let mut state = flight.state.lock().map_err(|_| unavailable())?;
 
             // A manual request that joined during HTTP gets one more pass in
-            // this cycle. It cannot run beside the active pass or lose its retry.
-            if state.manual {
+            // this cycle. An outbox write reruns after Complete, or gets one
+            // bounded follow-up after RetryWaiting so a newly queued pending
+            // op is not dropped behind an older backed-off item.
+            let outbox_dirty = std::mem::take(&mut state.outbox_dirty);
+            let rerun_outbox = outbox_dirty
+                && (report.outcome == CycleOutcome::Complete
+                    || (!outbox_followup_used && report.outcome == CycleOutcome::RetryWaiting));
+            if rerun_outbox && report.outcome == CycleOutcome::RetryWaiting {
+                outbox_followup_used = true;
+            }
+            if state.manual || rerun_outbox {
                 continue;
             }
+            state.outbox_dirty = false;
 
             report.status.phase = SyncPhase::Idle;
             state.phase = SyncPhase::Idle;

@@ -121,6 +121,47 @@ pub(super) fn rows(
     Ok(rows.into_values().collect())
 }
 
+pub(super) fn row_by_id(
+    c: &Connection,
+    s: &OperationContext,
+    contact_person_id: &str,
+) -> app::Result<Option<app::EntityRow<app::ContactState>>> {
+    let accepted = read_contact_by_id(c, s, contact_person_id)
+        .map_err(storage_error)?
+        .map(|record| {
+            let version = record.version;
+            app::Accepted {
+                state: contact_state(record),
+                version,
+            }
+        });
+    let accepted_version = accepted.as_ref().map(|a| a.version);
+    let locals = read_local_changes_for_contact_entity(c, s, contact_person_id, "contact_person")?;
+    if accepted.is_none() && locals.is_empty() {
+        return Ok(None);
+    }
+
+    let mut row = app::EntityRow {
+        accepted,
+        provisional: None,
+        operations: vec![],
+    };
+    for local in locals {
+        let state: app::ContactState = serde_json::from_str(&local.draft)
+            .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
+        row.operations.push(operation_view(c, s, &local)?);
+        if !intents::confirmed(c, s, accepted_version, &local)? {
+            row.provisional = Some(app::Provisional {
+                state,
+                operation_id: local.operation_id,
+                expected_version: local.expected_version,
+            });
+        }
+    }
+
+    Ok(Some(row))
+}
+
 pub(super) fn prepare(
     c: &Connection,
     s: &OperationContext,

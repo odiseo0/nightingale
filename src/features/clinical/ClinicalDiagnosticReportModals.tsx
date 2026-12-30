@@ -93,8 +93,8 @@ export function DiagnosticReportEditorModal({
 
   const sourceNameRef = useRef<HTMLInputElement>(null);
   const teethFdiRef = useRef<HTMLInputElement>(null);
-  const sampleDateRef = useRef<HTMLButtonElement>(null);
-  const issuedDateRef = useRef<HTMLButtonElement>(null);
+  const sampleDateRef = useRef<HTMLInputElement>(null);
+  const issuedDateRef = useRef<HTMLInputElement>(null);
 
   const validEncounters = encounters
     .map((r) => visibleClinical(r))

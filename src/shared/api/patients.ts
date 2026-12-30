@@ -26,6 +26,49 @@ export const listPatients = (request: {
   shows?: number;
 }) => invoke<PatientPage>("patients_list_patients", { request });
 
+export interface DirectoryResponsibleSummary {
+  contactPersonId: string;
+  fullName: string;
+  relationshipKind: string;
+  phoneCode: string | null;
+  phone: string | null;
+}
+
+export interface DirectoryAppointmentSummary {
+  appointmentId: string;
+  startsAt: string;
+  endsAt: string;
+  status: string;
+  serviceName: string;
+  professionalName: string;
+  arrivalStatus: string;
+  timeZone: string;
+}
+
+export interface PatientDirectoryItem {
+  row: EntityRow<ProfileState>;
+  responsible: DirectoryResponsibleSummary | null;
+  nextUpcoming: DirectoryAppointmentSummary | null;
+  latestCompleted: DirectoryAppointmentSummary | null;
+}
+
+export interface PatientDirectoryPage {
+  items: PatientDirectoryItem[];
+  total: number;
+}
+
+export const listPatientsDirectory = (request: {
+  q?: string;
+  status?: string;
+  completionStatus?: string;
+  upcomingOnly?: boolean;
+  ageStage?: string;
+  todayCivil: string;
+  timeZone: string;
+  page?: number;
+  shows?: number;
+}) => invoke<PatientDirectoryPage>("patients_list_directory", { request });
+
 export const getPatient = (patientId: string) =>
   invoke<EntityRow<ProfileState>>("patients_get_patient", { request: { patientId } });
 

@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowsClockwise,
   CheckCircle,
   CircleNotch,
   Compass,
@@ -22,13 +23,21 @@ import {
   extractIdentityErrorMessage,
   getCoreStatus,
   listAccounts,
+  listLocalAccounts,
   loginWithCredentials,
   logout,
+  switchAccount,
   type AccountChoice,
   type CoreStatus,
+  type LocalAccountSummary,
 } from "../../shared/api/identity";
 import { getBookingContext, type BookingContext } from "../../shared/api/appointments";
 import { listRules } from "../../shared/api/scheduling";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import { useOptionalOnboarding } from "../onboarding/OnboardingContext";
 import { useOptionalAuthGate } from "./AuthGate";
 import { clearWizardRole } from "./wizard/types";
@@ -54,6 +63,7 @@ export default function AccessPage() {
   );
   const [core, setCore] = useState<CoreStatus | null>(() => authGate?.core ?? null);
   const [accounts, setAccounts] = useState<AccountChoice[]>([]);
+  const [localAccounts, setLocalAccounts] = useState<LocalAccountSummary[]>([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountLabel, setAccountLabel] = useState<string | null>(null);
   const [context, setContext] = useState<BookingContext | null>(null);
@@ -78,23 +88,46 @@ export default function AccessPage() {
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const otpInputRef = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
+  const prevAccountIdRef = useRef<string | null>(authGate?.core?.accountId ?? null);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
+  const pendingFocusRef = useRef<"password" | "otp" | null>(null);
+  const pendingRefreshRef = useRef(false);
 
-  const refresh = useCallback(async () => {
-    if (busyRef.current) return;
+  const refresh = useCallback(async (force = false) => {
+    if (busyRef.current && !force) return;
     const request = ++generation.current;
     try {
       const status = await getCoreStatus();
-      if (request !== generation.current) return;
+      if (request !== generation.current || !mountedRef.current) return;
       setCore(status);
-      if (status.signedIn && !status.accountId) {
-        const choices = await listAccounts().catch(() => null);
-        if (request === generation.current && choices) {
-          setAccounts(choices);
-          setAccountsLoaded(true);
+      if (status.signedIn) {
+        const [choices, locals] = await Promise.all([
+          !status.accountId ? listAccounts().catch(() => null) : Promise.resolve(null),
+          listLocalAccounts().catch(() => [] as LocalAccountSummary[]),
+        ]);
+        if (request !== generation.current || !mountedRef.current) return;
+        setLocalAccounts(locals);
+        if (!status.accountId) {
+          if (choices) {
+            setAccounts(choices);
+            setAccountsLoaded(true);
+          } else if (prevAccountIdRef.current !== null) {
+            setAccounts([]);
+            setAccountsLoaded(false);
+          }
+          prevAccountIdRef.current = null;
+        } else {
+          if (prevAccountIdRef.current !== status.accountId) {
+            setAccounts([]);
+            setAccountsLoaded(false);
+          }
+          prevAccountIdRef.current = status.accountId;
         }
       } else {
+        prevAccountIdRef.current = null;
+        setLocalAccounts([]);
+        setAccounts([]);
         setAccountsLoaded(false);
       }
       if (status.accountId) {
@@ -103,7 +136,7 @@ export default function AccessPage() {
           getBookingContext().catch(() => null),
           listRules().catch(() => null),
         ]);
-        if (request !== generation.current) return;
+        if (request !== generation.current || !mountedRef.current) return;
         setAccountLabel(screen?.account?.displayName ?? null);
         setContext(booking);
         setRuleCount(rules ? rules.length : null);
@@ -114,7 +147,7 @@ export default function AccessPage() {
       }
       setPhase("ready");
     } catch {
-      if (request === generation.current) setPhase("error");
+      if (request === generation.current && mountedRef.current) setPhase("error");
     }
   }, []);
 
@@ -130,25 +163,45 @@ export default function AccessPage() {
   useEffect(() => {
     mountedRef.current = true;
     void refresh();
-    const timer = window.setInterval(() => void refresh(), initialSyncing ? 1500 : 5000);
+    const onChange = () => {
+      if (busyRef.current) {
+        pendingRefreshRef.current = true;
+        return;
+      }
+      void refresh();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
     return () => {
       mountedRef.current = false;
       generation.current += 1;
-      window.clearInterval(timer);
+      offSync();
+      offOutbox();
+      offAccount();
     };
-  }, [refresh, initialSyncing]);
+  }, [refresh]);
 
   useEffect(() => {
-    if (mfaPending) {
-      otpInputRef.current?.focus();
-    }
-  }, [mfaPending]);
+    if (busy || !pendingFocusRef.current) return;
+    const target = pendingFocusRef.current;
+    pendingFocusRef.current = null;
+    window.requestAnimationFrame(() => {
+      if (target === "otp") {
+        otpInputRef.current?.focus();
+      } else {
+        passwordInputRef.current?.focus();
+      }
+    });
+  }, [busy, mfaPending]);
 
   async function activateAndSync(accountId: string) {
+    // Always verify device status, revocation, and permission_epoch online during login/activation.
     await activateAccount(accountId);
   }
 
   async function finishAuthentication(choices: AccountChoice[], displayName: string) {
+    if (!mountedRef.current) return;
     setMfaPending(null);
     setMfaCode("");
     setPassword("");
@@ -157,6 +210,7 @@ export default function AccessPage() {
     setAccountsLoaded(true);
     if (choices.length === 0) {
       await authGate?.refreshCore();
+      if (!mountedRef.current) return;
       navigate("/registro", {
         replace: true,
         state: { displayName },
@@ -172,35 +226,43 @@ export default function AccessPage() {
   async function runAction(
     name: string,
     work: () => Promise<void>,
-    options?: { success?: string; onError?: (err: unknown) => void },
+    options?: {
+      success?: string;
+      onError?: (err: unknown) => void;
+      skipRefresh?: boolean;
+    },
   ) {
     if (busyRef.current) return;
     busyRef.current = true;
+    generation.current += 1;
     setBusy(name);
     setMessage(null);
     setErrorMessage(null);
-    let caught: unknown = null;
-    let failed = false;
     try {
       await work();
-      if (options?.success) setMessage(options.success);
+      if (mountedRef.current && options?.success) setMessage(options.success);
     } catch (err) {
-      failed = true;
-      caught = err;
-      setErrorMessage(extractIdentityErrorMessage(err, DEFAULT_ACTION_ERROR));
+      if (mountedRef.current) {
+        setErrorMessage(extractIdentityErrorMessage(err, DEFAULT_ACTION_ERROR));
+        options?.onError?.(err);
+      }
     } finally {
-      busyRef.current = false;
-      if (mountedRef.current) setBusy(null);
-    }
-    if (authGate) {
-      await authGate.refreshCore();
-      if (!mountedRef.current) return;
-    }
-    await refresh();
-    if (!mountedRef.current) return;
-    onboarding?.refreshAccount();
-    if (failed) {
-      options?.onError?.(caught);
+      try {
+        const shouldRefresh = !options?.skipRefresh || pendingRefreshRef.current;
+        pendingRefreshRef.current = false;
+        if (shouldRefresh && authGate && mountedRef.current) {
+          await authGate.refreshCore();
+        }
+        if (shouldRefresh && mountedRef.current) {
+          await refresh(true);
+        }
+        if (shouldRefresh && mountedRef.current) {
+          onboarding?.refreshAccount();
+        }
+      } finally {
+        busyRef.current = false;
+        if (mountedRef.current) setBusy(null);
+      }
     }
   }
 
@@ -230,6 +292,7 @@ export default function AccessPage() {
         if (outcome.status === "mfa_required") {
           setMfaCode("");
           setMfaPending({ methods: outcome.methods, expiresAt: outcome.expiresAt });
+          pendingFocusRef.current = "otp";
           return;
         }
         setSignedInDisplayName(outcome.displayName);
@@ -238,7 +301,7 @@ export default function AccessPage() {
       {
         onError: (err) => {
           if (extractIdentityErrorCode(err) === "VALIDATION_ERROR") {
-            window.requestAnimationFrame(() => passwordInputRef.current?.focus());
+            pendingFocusRef.current = "password";
           }
         },
       },
@@ -270,9 +333,9 @@ export default function AccessPage() {
           setMfaCode("");
           if (extractIdentityErrorCode(err) === "VALIDATION_ERROR") {
             setMfaPending(null);
-            window.requestAnimationFrame(() => passwordInputRef.current?.focus());
+            pendingFocusRef.current = "password";
           } else {
-            window.requestAnimationFrame(() => otpInputRef.current?.focus());
+            pendingFocusRef.current = "otp";
           }
         },
       },
@@ -526,8 +589,13 @@ export default function AccessPage() {
           void runAction("logout", async () => {
             await logout();
             clearWizardRole();
+            if (!mountedRef.current) return;
+            prevAccountIdRef.current = null;
+            setLocalAccounts([]);
             setAccounts([]);
             setAccountsLoaded(false);
+            setAccountLabel(null);
+            setRuleCount(null);
             setContext(null);
             setMfaPending(null);
             setMfaCode("");
@@ -537,36 +605,207 @@ export default function AccessPage() {
           })
         }
       >
-        <SignOut size={16} aria-hidden="true" />
+        {busy === "logout"
+          ? <CircleNotch size={16} className="spin" aria-hidden="true" />
+          : <SignOut size={16} aria-hidden="true" />}
         {busy === "logout" ? "Cerrando sesión…" : "Cerrar sesión local"}
       </button>
     </div>
   );
 
-  const accountChoicesList = accounts.length > 0 && (
-    <ul className="stack-list stack-list--compact stack-list--mt">
-      {accounts.map((account) => (
-        <li key={account.id}>
-          <button
-            type="button"
-            className={core?.accountId ? "btn" : "btn btn--primary"}
-            disabled={!!busy || account.status !== "active"}
-            onClick={() =>
-              void runAction(
-                "activate",
-                () => activateAndSync(account.id),
-                { success: "Cuenta activada. Preparando los datos iniciales." },
-              )
-            }
-          >
-            {account.displayName}
-            {account.id === core?.accountId ? " · Actual" : ""}
-            {account.status !== "active" && " (inactiva)"}
-          </button>
-        </li>
-      ))}
-    </ul>
+  const AccountsHeading = isImmersive ? "h2" : "h3";
+  const activeLocalAccounts = localAccounts.filter((item) => item.accessStatus === "active");
+  const localDisplayedMap = new Map(activeLocalAccounts.map((item) => [item.accountId, item]));
+  const showLocalAccounts = Boolean(
+    core?.signedIn &&
+      activeLocalAccounts.length > 0 &&
+      (core.accountId || !accountsLoaded),
   );
+  const localActionableCount = activeLocalAccounts.filter(
+    (item) =>
+      !item.isSelected &&
+      item.accountStatus !== "inactive" &&
+      item.accountStatus !== "suspended",
+  ).length;
+
+  const localAccountsList = showLocalAccounts && (
+    <div className="stack-list--mt">
+      <AccountsHeading className="small text-strong">Cuentas en este equipo</AccountsHeading>
+      <ul className="stack-list stack-list--compact stack-list--mt">
+        {activeLocalAccounts.map((item) => {
+          const label = item.displayName?.trim() || "Consulta sin nombre";
+          const roleText = item.role === "owner" ? "Titular" : "Asistente";
+          const statusUnavailable =
+            item.accountStatus === "inactive" || item.accountStatus === "suspended";
+          const statusSuffix =
+            item.accountStatus === "inactive"
+              ? " · Inactiva"
+              : item.accountStatus === "suspended"
+                ? " · Suspendida"
+                : "";
+          const rowBusy = busy === `switch:${item.accountId}`;
+          const isPrimaryChoice =
+            !core?.accountId && localActionableCount === 1 && !item.isSelected && !statusUnavailable;
+          return (
+            <li key={item.accountId}>
+              <button
+                type="button"
+                className={isPrimaryChoice ? "btn btn--primary" : "btn"}
+                disabled={!!busy || item.isSelected || statusUnavailable}
+                aria-current={item.isSelected ? "true" : undefined}
+                onClick={() =>
+                  void runAction(
+                    `switch:${item.accountId}`,
+                    async () => {
+                      await switchAccount(item.accountId);
+                      if (!mountedRef.current) return;
+                      setAccounts([]);
+                      setAccountsLoaded(false);
+                    },
+                    { success: "Cuenta cambiada." },
+                  )
+                }
+              >
+                {rowBusy && <CircleNotch size={16} className="spin" aria-hidden="true" />}
+                {label} · {roleText}
+                {item.isSelected ? " · Actual" : ""}
+                {statusSuffix}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+
+  const serverAccountSearch = Boolean(core?.signedIn && core.accountId) && (
+    <div className="toolbar stack-list--mt">
+      <button
+        type="button"
+        className="btn"
+        disabled={!!busy}
+        onClick={() =>
+          void runAction("list-accounts", async () => {
+            const choices = await listAccounts();
+            if (!mountedRef.current) return;
+            setAccounts(choices);
+            setAccountsLoaded(true);
+          })
+        }
+      >
+        {busy === "list-accounts"
+          ? <CircleNotch size={16} className="spin" aria-hidden="true" />
+          : <ArrowsClockwise size={16} aria-hidden="true" />}
+        {busy === "list-accounts"
+          ? "Buscando cuentas…"
+          : "Buscar otras cuentas en el servidor"}
+      </button>
+    </div>
+  );
+
+  const retryServerAccounts = Boolean(core?.signedIn && !core.accountId && !accountsLoaded) && (
+    <div className="toolbar stack-list--mt">
+      <button
+        type="button"
+        className="btn"
+        disabled={!!busy}
+        onClick={() =>
+          void runAction(
+            "list-accounts",
+            async () => {
+              const choices = await listAccounts();
+              if (!mountedRef.current) return;
+              setAccounts(choices);
+              setAccountsLoaded(true);
+            },
+            { skipRefresh: true },
+          )
+        }
+      >
+        {busy === "list-accounts"
+          ? <CircleNotch size={16} className="spin" aria-hidden="true" />
+          : <ArrowsClockwise size={16} aria-hidden="true" />}
+        {busy === "list-accounts" ? "Cargando cuentas…" : "Reintentar carga de cuentas"}
+      </button>
+    </div>
+  );
+
+  const displayedServerAccounts = core?.accountId
+    ? accounts.filter((account) => {
+        const local = localDisplayedMap.get(account.id);
+        if (!local) return true;
+        if (account.id === core.accountId) return core.access !== "active";
+        // Surface locally stale inactive/suspended entries when the server reports active.
+        const localUnavailable =
+          local.accountStatus === "inactive" || local.accountStatus === "suspended";
+        return localUnavailable && account.status === "active";
+      })
+    : accounts;
+
+  const serverActionableCount = displayedServerAccounts.filter(
+    (account) =>
+      account.status === "active" &&
+      !(account.id === core?.accountId && core?.access === "active"),
+  ).length;
+
+  const accountChoicesList = displayedServerAccounts.length > 0 ? (
+    <div className="stack-list--mt">
+      <AccountsHeading className="small text-strong">Cuentas disponibles en el servidor</AccountsHeading>
+      <ul className="stack-list stack-list--compact stack-list--mt">
+        {displayedServerAccounts.map((account) => {
+          const isCurrent = account.id === core?.accountId;
+          const isDisabled =
+            !!busy ||
+            account.status !== "active" ||
+            (isCurrent && core?.access === "active");
+          const rowBusy = busy === `activate:${account.id}`;
+          const isPrimaryChoice =
+            !core?.accountId &&
+            serverActionableCount === 1 &&
+            account.status === "active" &&
+            !isCurrent;
+          const statusLabel =
+            account.status === "active"
+              ? ""
+              : account.status === "suspended"
+                ? " (suspendida)"
+                : " (inactiva)";
+          return (
+            <li key={account.id}>
+              <button
+                type="button"
+                className={isPrimaryChoice ? "btn btn--primary" : "btn"}
+                disabled={isDisabled}
+                aria-current={
+                  isCurrent && !localDisplayedMap.has(account.id) ? "true" : undefined
+                }
+                onClick={() =>
+                  void runAction(
+                    `activate:${account.id}`,
+                    () => activateAndSync(account.id),
+                    {
+                      success: "Cuenta activada. Preparando los datos iniciales.",
+                    },
+                  )
+                }
+              >
+                {rowBusy && <CircleNotch size={16} className="spin" aria-hidden="true" />}
+                {account.displayName}
+                {isCurrent ? " · Actual" : ""}
+                {statusLabel}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  ) : Boolean(core?.signedIn && core.accountId && accountsLoaded) ? (
+    <p className="small muted stack-list--mt" role="status">
+      {accounts.length > 0
+        ? "Todas tus cuentas del servidor ya están disponibles en este equipo."
+        : "No se encontraron cuentas disponibles en el servidor."}
+    </p>
+  ) : null;
 
   if (isImmersive) {
     return (
@@ -590,6 +829,8 @@ export default function AccessPage() {
           </div>
           {hasAccessNotices && <div className="auth-card__notice-stack">{accessNotices}</div>}
           {authForms}
+          {localAccountsList}
+          {retryServerAccounts}
           {accountChoicesList}
           {!core?.signedIn && !mfaPending && (
             <div className="auth-access-switch">
@@ -651,6 +892,8 @@ export default function AccessPage() {
       <section className="card card--padded" aria-labelledby="acceso-titulo">
         <h2 id="acceso-titulo" className="section-heading section-heading--spaced">Acceso</h2>
         {authForms}
+        {localAccountsList}
+        {serverAccountSearch}
         {accountChoicesList}
       </section>
 

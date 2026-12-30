@@ -14,15 +14,27 @@ import {
 } from "../../shared/api/account";
 import {
   getCoreStatus,
+  isSyncCycleComplete,
   logout,
   syncNow,
   type CoreStatus,
 } from "../../shared/api/identity";
 import { getPendingOperations, type PendingOperations } from "../../shared/api/sync";
+import { subscribeAccountChanges } from "../../shared/api/sync-events";
+import { useOptionalAuthGate } from "../identity/AuthGate";
+import { clearWizardRole } from "../identity/wizard/types";
 import { clinicalErrorMessage } from "../clinical/presentation";
+
+const ACCESS_STATUS_LABELS: Record<NonNullable<CoreStatus["access"]>, string> = {
+  active: "Activa",
+  inactive: "Inactiva",
+  revoked: "Revocada",
+  registration_required: "Registro pendiente",
+};
 
 /** T42 · Administración de dispositivos: equipo actual, lista de dispositivos de cuenta y revocación/restauración remota. */
 export default function DevicesSettingsPage() {
+  const authGate = useOptionalAuthGate();
   const [status, setStatus] = useState<CoreStatus | null>(null);
   const [screen, setScreen] = useState<AccountScreen | null>(null);
   const [pending, setPending] = useState<PendingOperations | null>(null);
@@ -41,106 +53,189 @@ export default function DevicesSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const logoutCancelRef = useRef<HTMLButtonElement>(null);
   const revokeCancelRef = useRef<HTMLButtonElement>(null);
+  const generationRef = useRef(0);
+  const actionGenRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (): Promise<"ok" | "error" | "stale"> => {
+    const request = ++generationRef.current;
+    if (mountedRef.current) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [core, acc, ops] = await Promise.all([
         getCoreStatus(),
         getAccountView().catch(() => null),
         getPendingOperations().catch(() => null),
       ]);
+      if (request !== generationRef.current || !mountedRef.current) return "stale";
       setStatus(core);
       setScreen(acc);
       setPending(ops);
       if (acc?.viewerRole === "owner") {
         const devices = await listAccountDevices().catch(() => null);
+        if (request !== generationRef.current || !mountedRef.current) return "stale";
         setDevicesPage(devices);
-      } else {
-        setDevicesPage(null);
+        return devices !== null ? "ok" : "error";
       }
+      setDevicesPage(null);
+      return "ok";
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (request === generationRef.current && mountedRef.current) {
+        setError(clinicalErrorMessage(err));
+        return "error";
+      }
+      return "stale";
     } finally {
-      setLoading(false);
+      if (request === generationRef.current && mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void load();
+    const offAccount = subscribeAccountChanges(() => {
+      if (!mountedRef.current) return;
+      actionGenRef.current += 1;
+      setLogoutOpen(false);
+      setRevokeTarget(null);
+      setPendingCheck(null);
+      setLoggingOut(false);
+      setDeviceBusyId(null);
+      setCheckingOp(false);
+      setChecking(false);
+      setNotice(null);
+      setError(null);
+      void load();
+    });
+    return () => {
+      mountedRef.current = false;
+      generationRef.current += 1;
+      actionGenRef.current += 1;
+      offAccount();
+    };
   }, [load]);
 
+  const anyBusy = checking || loggingOut || deviceBusyId !== null || checkingOp;
+
   async function handleCheckState() {
-    if (checking) return;
+    if (anyBusy) return;
+    const actionGen = actionGenRef.current;
     setChecking(true);
     setError(null);
     setNotice(null);
     try {
-      await syncNow();
-      await load();
-      setNotice(
-        "Estado comprobado con la API usando las operaciones registradas, sin repetir acciones previas.",
-      );
+      const report = await syncNow();
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
+      const loadStatus = await load();
+      if (!mountedRef.current || actionGen !== actionGenRef.current || loadStatus === "stale") return;
+      if (isSyncCycleComplete(report) && loadStatus === "ok") {
+        setNotice(
+          "Estado comprobado con la API usando las operaciones registradas, sin repetir acciones previas.",
+        );
+      } else if (report.outcome === "offline") {
+        setError("Sin conexión: se muestra el último estado local conocido.");
+      } else if (report.outcome === "access_denied") {
+        setError("Acceso denegado por Nightingale API. Revisa tu sesión y permisos.");
+      } else if (report.outcome === "recovery_required") {
+        setError("Se requiere recuperar la sincronización con conexión antes de confirmar el estado.");
+      } else if (!isSyncCycleComplete(report)) {
+        setError("La comprobación remota no se completó. Se muestra el estado local vigente.");
+      } else {
+        setError("No se pudo actualizar la lista completa de dispositivos.");
+      }
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setError(clinicalErrorMessage(err));
+      }
     } finally {
-      setChecking(false);
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setChecking(false);
+      }
     }
   }
 
   async function handleConfirmLogout() {
-    if (loggingOut) return;
+    if (anyBusy) return;
+    const actionGen = actionGenRef.current;
+    generationRef.current += 1;
     setLoggingOut(true);
     setError(null);
+    setNotice(null);
     try {
       await logout();
+      clearWizardRole();
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
       setLogoutOpen(false);
-      await load();
-      setNotice("Sesión cerrada en este equipo.");
+      setLoading(false);
+      setStatus(null);
+      setScreen(null);
+      setPending(null);
+      setDevicesPage(null);
+      setPendingCheck(null);
+      setRevokeTarget(null);
+      await authGate?.refreshCore();
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setNotice("Sesión cerrada en este equipo.");
+      }
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setLogoutOpen(false);
+        setLoading(false);
+        setError(clinicalErrorMessage(err));
+      }
     } finally {
-      setLoggingOut(false);
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setLoggingOut(false);
+      }
     }
   }
 
   async function handleRevokeDevice() {
-    if (!revokeTarget || deviceBusyId) return;
-    setDeviceBusyId(revokeTarget.deviceId);
+    if (!revokeTarget || anyBusy) return;
+    const actionGen = actionGenRef.current;
+    const target = revokeTarget;
+    setDeviceBusyId(target.deviceId);
     setError(null);
     setNotice(null);
     setPendingCheck(null);
     try {
       const result = await revokeAccountDevice({
-        deviceId: revokeTarget.deviceId,
-        expectedVersion: revokeTarget.version,
+        deviceId: target.deviceId,
+        expectedVersion: target.version,
       });
-      const name = revokeTarget.displayName;
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
       setRevokeTarget(null);
       if (result.status === "accepted") {
-        setNotice(`Dispositivo "${name}" revocado en la cuenta.`);
+        setNotice(`Dispositivo "${target.displayName}" revocado en la cuenta.`);
         await load();
       } else {
         setError("El dispositivo cambió en otro equipo. Recarga la lista.");
       }
     } catch (err: unknown) {
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
       const opId = (err as AccountCommandError | null)?.operationId;
       if (opId) {
         setPendingCheck({
           operationId: opId,
-          label: `Revocación de ${revokeTarget.displayName}`,
+          label: `Revocación de ${target.displayName}`,
         });
       }
       setRevokeTarget(null);
       setError(clinicalErrorMessage(err));
     } finally {
-      setDeviceBusyId(null);
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setDeviceBusyId(null);
+      }
     }
   }
 
   async function handleRestoreDevice(device: AccountDevice) {
-    if (deviceBusyId) return;
+    if (anyBusy) return;
+    const actionGen = actionGenRef.current;
     setDeviceBusyId(device.deviceId);
     setError(null);
     setNotice(null);
@@ -150,6 +245,7 @@ export default function DevicesSettingsPage() {
         deviceId: device.deviceId,
         expectedVersion: device.version,
       });
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
       if (result.status === "accepted") {
         setNotice(`Acceso restaurado para "${device.displayName}".`);
         await load();
@@ -157,6 +253,7 @@ export default function DevicesSettingsPage() {
         setError("No se pudo restaurar el dispositivo.");
       }
     } catch (err: unknown) {
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
       const opId = (err as AccountCommandError | null)?.operationId;
       if (opId) {
         setPendingCheck({
@@ -166,16 +263,22 @@ export default function DevicesSettingsPage() {
       }
       setError(clinicalErrorMessage(err));
     } finally {
-      setDeviceBusyId(null);
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setDeviceBusyId(null);
+      }
     }
   }
 
   async function handleCheckPendingOperation() {
-    if (!pendingCheck || checkingOp) return;
+    if (!pendingCheck || anyBusy) return;
+    const actionGen = actionGenRef.current;
+    const currentCheck = pendingCheck;
     setCheckingOp(true);
     setError(null);
+    setNotice(null);
     try {
-      const result = await checkAccountOperationResult(pendingCheck.operationId);
+      const result = await checkAccountOperationResult(currentCheck.operationId);
+      if (!mountedRef.current || actionGen !== actionGenRef.current) return;
       setPendingCheck(null);
       if (result.status === "accepted") {
         setNotice("La operación interrumpida fue aceptada por Nightingale API.");
@@ -184,9 +287,13 @@ export default function DevicesSettingsPage() {
         setError(`La operación terminó con estado: ${result.status}.`);
       }
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setError(clinicalErrorMessage(err));
+      }
     } finally {
-      setCheckingOp(false);
+      if (mountedRef.current && actionGen === actionGenRef.current) {
+        setCheckingOp(false);
+      }
     }
   }
 
@@ -206,7 +313,7 @@ export default function DevicesSettingsPage() {
           <button
             type="button"
             className="btn small-button"
-            disabled={checking}
+            disabled={anyBusy}
             onClick={() => void handleCheckState()}
           >
             <ArrowsClockwise size={14} aria-hidden="true" />
@@ -216,6 +323,7 @@ export default function DevicesSettingsPage() {
             <button
               type="button"
               className="btn small-button"
+              disabled={anyBusy}
               onClick={() => setLogoutOpen(true)}
             >
               <SignOut size={14} aria-hidden="true" />
@@ -228,16 +336,19 @@ export default function DevicesSettingsPage() {
       {error && (
         <div className="notice" role="alert">
           <p>{error}</p>
-          {pendingCheck && (
-            <button
-              type="button"
-              className="btn small-button"
-              disabled={checkingOp}
-              onClick={() => void handleCheckPendingOperation()}
-            >
-              {checkingOp ? "Comprobando..." : "Comprobar resultado sin repetir"}
-            </button>
-          )}
+        </div>
+      )}
+      {pendingCheck && (
+        <div className="notice" role="status" aria-live="polite">
+          <p>{pendingCheck.label}: resultado pendiente de comprobación.</p>
+          <button
+            type="button"
+            className="btn small-button"
+            disabled={anyBusy}
+            onClick={() => void handleCheckPendingOperation()}
+          >
+            {checkingOp ? "Comprobando..." : "Comprobar resultado sin repetir"}
+          </button>
         </div>
       )}
       {notice && (
@@ -267,7 +378,7 @@ export default function DevicesSettingsPage() {
               </div>
               <div>
                 <dt>Acceso de la cuenta</dt>
-                <dd>{status?.access ?? "No disponible"}</dd>
+                <dd>{status?.access ? ACCESS_STATUS_LABELS[status.access] : "No disponible"}</dd>
               </div>
               <div>
                 <dt>Cuenta seleccionada</dt>
@@ -348,7 +459,7 @@ export default function DevicesSettingsPage() {
                                 <button
                                   type="button"
                                   className="btn small-button"
-                                  disabled={deviceBusyId === device.deviceId}
+                                  disabled={anyBusy}
                                   onClick={() => setRevokeTarget(device)}
                                 >
                                   Revocar acceso
@@ -357,7 +468,7 @@ export default function DevicesSettingsPage() {
                                 <button
                                   type="button"
                                   className="btn small-button"
-                                  disabled={deviceBusyId === device.deviceId}
+                                  disabled={anyBusy}
                                   onClick={() => void handleRestoreDevice(device)}
                                 >
                                   Restaurar acceso

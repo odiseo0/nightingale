@@ -190,6 +190,185 @@ fn manual_join_requests_one_serial_pass_and_cancellation_allows_recovery() {
 }
 
 #[test]
+fn outbox_join_reruns_once_on_complete_without_touching_events_or_looping_offline() {
+    tauri::async_runtime::block_on(async {
+        let db = Database::new();
+        let coordinator = SyncCoordinator::default();
+        let s = scope();
+        let flight = coordinator.flight(&s).unwrap();
+        // Hold the SSE events mutex to prove CycleTrigger::Outbox never contends on it.
+        let _sse_guard = flight.events.try_lock().expect("events lock free");
+
+        // 1. Outbox trigger during an active complete cycle requests one follow-up pass.
+        let calls = AtomicUsize::new(0);
+        let (release_tx, release) = tauri::async_runtime::channel(1);
+        let release = Arc::new(AsyncMutex::new(release));
+        let mut first = Box::pin(coordinator.run_with(&s, CycleTrigger::Startup, |manual| {
+            let n = calls.fetch_add(1, Ordering::SeqCst);
+            assert!(!manual);
+            let release = release.clone();
+            let coordinator = &coordinator;
+            let data = &db.data;
+            async move {
+                if n == 0 {
+                    release.lock().await.recv().await.unwrap();
+                }
+                Ok(fake_report(coordinator, data))
+            }
+        }));
+        poll_pending(first.as_mut()).await;
+        let mut second = Box::pin(coordinator.run_with(&s, CycleTrigger::Outbox, |_| async {
+            panic!("outbox trigger must join active flight")
+        }));
+        poll_pending(second.as_mut()).await;
+        release_tx.send(()).await.unwrap();
+        let result = first.await.unwrap();
+        assert_eq!(second.await.unwrap(), result);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // 2. Outbox trigger during an offline cycle does NOT spin into a second pass.
+        let offline_calls = AtomicUsize::new(0);
+        let (release_tx2, release2) = tauri::async_runtime::channel(1);
+        let release2 = Arc::new(AsyncMutex::new(release2));
+        let mut offline_first = Box::pin(coordinator.run_with(&s, CycleTrigger::Outbox, |_| {
+            offline_calls.fetch_add(1, Ordering::SeqCst);
+            let release2 = release2.clone();
+            let coordinator = &coordinator;
+            let data = &db.data;
+            async move {
+                release2.lock().await.recv().await.unwrap();
+                Ok(CycleReport {
+                    outcome: CycleOutcome::Offline,
+                    status: coordinator.status(data, &scope()).unwrap(),
+                    remote_code: None,
+                    local_code: None,
+                })
+            }
+        }));
+        poll_pending(offline_first.as_mut()).await;
+        let mut offline_second =
+            Box::pin(coordinator.run_with(&s, CycleTrigger::Outbox, |_| async {
+                panic!("offline outbox trigger must join active flight")
+            }));
+        poll_pending(offline_second.as_mut()).await;
+        release_tx2.send(()).await.unwrap();
+        assert_eq!(offline_first.await.unwrap().outcome, CycleOutcome::Offline);
+        assert_eq!(offline_second.await.unwrap().outcome, CycleOutcome::Offline);
+        assert_eq!(offline_calls.load(Ordering::SeqCst), 1);
+
+        // 3. Outbox trigger during RetryWaiting reruns once, and a second join does not loop again.
+        let retry_calls = AtomicUsize::new(0);
+        let (release_tx3, release3) = tauri::async_runtime::channel(1);
+        let release3 = Arc::new(AsyncMutex::new(release3));
+        let (release_tx4, release4) = tauri::async_runtime::channel(1);
+        let release4 = Arc::new(AsyncMutex::new(release4));
+        let mut retry_first = Box::pin(coordinator.run_with(&s, CycleTrigger::Outbox, |_| {
+            let n = retry_calls.fetch_add(1, Ordering::SeqCst);
+            let release3 = release3.clone();
+            let release4 = release4.clone();
+            let coordinator = &coordinator;
+            let data = &db.data;
+            async move {
+                if n == 0 {
+                    release3.lock().await.recv().await.unwrap();
+                } else {
+                    release4.lock().await.recv().await.unwrap();
+                }
+                Ok(CycleReport {
+                    outcome: CycleOutcome::RetryWaiting,
+                    status: coordinator.status(data, &scope()).unwrap(),
+                    remote_code: None,
+                    local_code: None,
+                })
+            }
+        }));
+        poll_pending(retry_first.as_mut()).await;
+        let mut retry_join1 =
+            Box::pin(coordinator.run_with(&s, CycleTrigger::Outbox, |_| async {
+                panic!("retry outbox trigger must join active flight")
+            }));
+        poll_pending(retry_join1.as_mut()).await;
+        release_tx3.send(()).await.unwrap();
+        poll_pending(retry_first.as_mut()).await;
+        let mut retry_join2 =
+            Box::pin(coordinator.run_with(&s, CycleTrigger::Outbox, |_| async {
+                panic!("second retry outbox trigger must join active flight")
+            }));
+        poll_pending(retry_join2.as_mut()).await;
+        release_tx4.send(()).await.unwrap();
+        assert_eq!(retry_first.await.unwrap().outcome, CycleOutcome::RetryWaiting);
+        assert_eq!(retry_join1.await.unwrap().outcome, CycleOutcome::RetryWaiting);
+        assert_eq!(retry_join2.await.unwrap().outcome, CycleOutcome::RetryWaiting);
+        assert_eq!(retry_calls.load(Ordering::SeqCst), 2);
+    });
+}
+
+static OUTBOX_LISTENER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn outbox_listener_fires_on_commit_and_skips_rollback_and_idempotent_append() {
+    use crate::components::sync::adapters::outbound::set_outbox_listener;
+    use crate::shared_kernel::id::IdGenerator;
+    let _serial = OUTBOX_LISTENER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_clone = hits.clone();
+    let test_thread = std::thread::current().id();
+    set_outbox_listener(Some(Arc::new(move || {
+        if std::thread::current().id() == test_thread {
+            hits_clone.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    struct ResetListener;
+    impl Drop for ResetListener {
+        fn drop(&mut self) {
+            set_outbox_listener(None);
+        }
+    }
+    let _reset = ResetListener;
+
+    let db = Database::new();
+    let mut conn = db.data.lock().unwrap();
+    let op_id = UuidV7Generator.new_id();
+    let op = crate::components::sync::application::PendingOperation {
+        operation_id: op_id,
+        contract_version: 1,
+        context: Some(scope()),
+        depends_on: vec![],
+        semantic_fingerprint: None,
+        action: "RegisterPatient".into(),
+        entity_type: "patient_profile".into(),
+        entity_key: json!("019a1234-0000-7000-8000-000000000010"),
+        expected_version: 0,
+        payload: json!({"fullName":"Synthetic"}),
+        occurred_at_local: None,
+        created_at_millis: 1_000,
+    };
+    let mut op_with_fp = op;
+    op_with_fp.semantic_fingerprint =
+        Some(op_with_fp.envelope().unwrap().semantic_fingerprint().unwrap());
+
+    // Rolled-back transaction must never fire the listener.
+    let tx_rb = conn.transaction().unwrap();
+    SqliteOperationStore.append(&tx_rb, &op_with_fp).unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    tx_rb.rollback().unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+    // Committed transaction fires once.
+    let tx = conn.transaction().unwrap();
+    SqliteOperationStore.append(&tx, &op_with_fp).unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    tx.commit().unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+    // Idempotent duplicate append does not fire again.
+    let tx2 = conn.transaction().unwrap();
+    SqliteOperationStore.append(&tx2, &op_with_fp).unwrap();
+    tx2.commit().unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn native_cycle_recovers_unknown_then_sends_and_downloads_without_changing_ids() {
     tauri::async_runtime::block_on(async {
         let db = Database::new();

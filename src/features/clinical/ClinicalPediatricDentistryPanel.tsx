@@ -120,7 +120,7 @@ export default function ClinicalPediatricDentistryPanel({
   const cariesRiskRef = useRef<HTMLSelectElement>(null);
   const stageRef = useRef<HTMLSelectElement>(null);
   const fluorideProductRef = useRef<HTMLInputElement>(null);
-  const fluorideDueRef = useRef<HTMLButtonElement>(null);
+  const fluorideDueRef = useRef<HTMLInputElement>(null);
   const sealantsRef = useRef<HTMLInputElement>(null);
   const eruptingRef = useRef<HTMLInputElement>(null);
   const exfoliatingRef = useRef<HTMLInputElement>(null);

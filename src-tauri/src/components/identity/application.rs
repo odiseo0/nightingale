@@ -233,7 +233,8 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             user_id: credential.user_id.clone(),
             selected_account_id: Some(account.clone()),
         };
-        self.local(|connection| {
+        let previous_context = self.local(|connection| {
+            let previous_context = SqliteAccessStore.context(connection)?;
             let tx = connection
                 .transaction()
                 .map_err(|_| NightingaleError::internal("transacción de identidad fallida"))?;
@@ -250,9 +251,41 @@ impl<S: SecretStore> AccountActivation<'_, S> {
 
             SqliteAccessStore.save_context(&tx, &identity_context)?;
             tx.commit()
-                .map_err(|_| NightingaleError::internal("transacción de identidad fallida"))
+                .map_err(|_| NightingaleError::internal("transacción de identidad fallida"))?;
+            Ok(previous_context)
         })?;
-        let access = self.fetch_access(&credential, account, clock).await?;
+        match self
+            .complete_activation(&credential, account, ids, clock)
+            .await
+        {
+            Ok(access) => Ok(access),
+            Err(error) => {
+                if let Some(prev) = previous_context
+                    && prev.selected_account_id.as_ref() != Some(account)
+                {
+                    let _ = self.local(|connection| {
+                        let tx = connection.transaction().map_err(|_| {
+                            NightingaleError::internal("transacción de identidad fallida")
+                        })?;
+                        SqliteAccessStore.save_context(&tx, &prev)?;
+                        tx.commit().map_err(|_| {
+                            NightingaleError::internal("transacción de identidad fallida")
+                        })
+                    });
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn complete_activation(
+        &self,
+        credential: &DeviceCredential,
+        account: &AccountId,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> ActivationResult<AccountAccess> {
+        let access = self.fetch_access(credential, account, clock).await?;
 
         if access.status != AccessStatus::RegistrationRequired {
             return Ok(access);
@@ -335,7 +368,7 @@ impl<S: SecretStore> AccountActivation<'_, S> {
         let result = SyncAPI(self.http)
             .send_operations(&credential.token, account, &[envelope])
             .await
-            .map_err(|error| self.remote_error(error, &credential, account))?
+            .map_err(|error| self.remote_error(error, credential, account))?
             .value
             .results
             .remove(0);
@@ -405,7 +438,7 @@ impl<S: SecretStore> AccountActivation<'_, S> {
             });
         }
 
-        self.fetch_access(&credential, account, clock).await
+        self.fetch_access(credential, account, clock).await
     }
 
     async fn fetch_access(
@@ -511,9 +544,19 @@ impl<S: SecretStore> AccountActivation<'_, S> {
                 .transaction()
                 .map_err(|_| NightingaleError::internal("transacción de salida fallida"))?;
 
-            if SqliteAccessStore.context(&tx)?.is_some_and(|context| {
-                context.issuer == identity.0 && context.subject == identity.1
-            }) {
+            if let Some(context) = SqliteAccessStore.context(&tx)?
+                && context.issuer == identity.0
+                && context.subject == identity.1
+            {
+                let now_millis = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                SqliteAccessStore.deactivate_user_cached_access(
+                    &tx,
+                    &context.user_id,
+                    now_millis,
+                )?;
                 SqliteAccessStore.clear_context(&tx)?;
             }
 

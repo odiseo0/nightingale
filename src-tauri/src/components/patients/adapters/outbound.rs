@@ -44,6 +44,24 @@ pub struct ProfileRecord {
     pub version: i64,
 }
 
+fn profile_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProfileRecord> {
+    Ok(ProfileRecord {
+        patient_id: row.get(0)?,
+        full_name: row.get(1)?,
+        birth_date: row.get(2)?,
+        phone_code: row.get(3)?,
+        phone: row.get(4)?,
+        home_address: row.get(5)?,
+        medical_record_number: row.get(6)?,
+        identification_basis: row.get(7)?,
+        completion_status: row.get(8)?,
+        status: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+        version: row.get(12)?,
+    })
+}
+
 pub fn read_profiles(
     connection: &Connection,
     scope: &OperationContext,
@@ -56,25 +74,30 @@ pub fn read_profiles(
                 scope.user_id.as_str(),
                 scope.device_id.as_str()
             ],
-            |row| {
-                Ok(ProfileRecord {
-                    patient_id: row.get(0)?,
-                    full_name: row.get(1)?,
-                    birth_date: row.get(2)?,
-                    phone_code: row.get(3)?,
-                    phone: row.get(4)?,
-                    home_address: row.get(5)?,
-                    medical_record_number: row.get(6)?,
-                    identification_basis: row.get(7)?,
-                    completion_status: row.get(8)?,
-                    status: row.get(9)?,
-                    created_at: row.get(10)?,
-                    updated_at: row.get(11)?,
-                    version: row.get(12)?,
-                })
-            },
+            profile_record_from_row,
         )?
         .collect()
+}
+
+pub fn read_profile_by_id(
+    connection: &Connection,
+    scope: &OperationContext,
+    patient_id: &str,
+) -> rusqlite::Result<Option<ProfileRecord>> {
+    use rusqlite::OptionalExtension as _;
+
+    connection
+        .query_row(
+            "SELECT patient_id,full_name,birth_date,phone_code,phone,home_address,medical_record_number,identification_basis,completion_status,status,created_at,updated_at,version FROM patient_profile_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND patient_id=?4",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                patient_id
+            ],
+            profile_record_from_row,
+        )
+        .optional()
 }
 
 pub fn save_profiles(
@@ -339,6 +362,195 @@ pub struct LocalChange {
     pub created_at: i64,
 }
 
+pub fn read_identifiers_for_patient(
+    connection: &Connection,
+    scope: &OperationContext,
+    patient_id: &str,
+) -> rusqlite::Result<Vec<IdentifierRecord>> {
+    let mut query = connection.prepare("SELECT identifier_id,patient_id,issuing_country,document_type,document_number,verification_status,created_at,updated_at,version FROM patient_identifier_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND patient_id=?4 ORDER BY identifier_id")?;
+    query
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                patient_id
+            ],
+            |row| {
+                Ok(IdentifierRecord {
+                    identifier_id: row.get(0)?,
+                    patient_id: row.get(1)?,
+                    issuing_country: row.get(2)?,
+                    document_type: row.get(3)?,
+                    document_number: row.get(4)?,
+                    verification_status: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                    version: row.get(8)?,
+                })
+            },
+        )?
+        .collect()
+}
+
+pub fn read_contact_by_id(
+    connection: &Connection,
+    scope: &OperationContext,
+    contact_person_id: &str,
+) -> rusqlite::Result<Option<ContactRecord>> {
+    use rusqlite::OptionalExtension as _;
+
+    connection
+        .query_row(
+            "SELECT contact_person_id,full_name,phone_code,phone,issuing_country,document_type,document_number,status,created_at,updated_at,version FROM contact_person_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND contact_person_id=?4",
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                contact_person_id
+            ],
+            |row| {
+                Ok(ContactRecord {
+                    contact_person_id: row.get(0)?,
+                    full_name: row.get(1)?,
+                    phone_code: row.get(2)?,
+                    phone: row.get(3)?,
+                    issuing_country: row.get(4)?,
+                    document_type: row.get(5)?,
+                    document_number: row.get(6)?,
+                    status: row.get(7)?,
+                    created_at: row.get(8)?,
+                    updated_at: row.get(9)?,
+                    version: row.get(10)?,
+                })
+            },
+        )
+        .optional()
+}
+
+fn relationship_record_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RelationshipRecord> {
+    Ok(RelationshipRecord {
+        patient_id: row.get(0)?,
+        contact_person_id: row.get(1)?,
+        relationship_kind: row.get(2)?,
+        is_responsible_contact: row.get(3)?,
+        representation_status: row.get(4)?,
+        verified_at: row.get(5)?,
+        verified_by_user_id: row.get(6)?,
+        valid_from: row.get(7)?,
+        valid_until: row.get(8)?,
+        status: row.get(9)?,
+        created_at: row.get(10)?,
+        updated_at: row.get(11)?,
+        version: row.get(12)?,
+    })
+}
+
+pub fn read_relationships_for_patient(
+    connection: &Connection,
+    scope: &OperationContext,
+    patient_id: &str,
+) -> rusqlite::Result<Vec<RelationshipRecord>> {
+    let mut query = connection.prepare("SELECT patient_id,contact_person_id,relationship_kind,is_responsible_contact,representation_status,verified_at,verified_by_user_id,valid_from,valid_until,status,created_at,updated_at,version FROM patient_contact_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND patient_id=?4 ORDER BY contact_person_id")?;
+    query
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                patient_id
+            ],
+            relationship_record_from_row,
+        )?
+        .collect()
+}
+
+pub fn read_relationships_for_contact(
+    connection: &Connection,
+    scope: &OperationContext,
+    contact_person_id: &str,
+) -> rusqlite::Result<Vec<RelationshipRecord>> {
+    let mut query = connection.prepare("SELECT patient_id,contact_person_id,relationship_kind,is_responsible_contact,representation_status,verified_at,verified_by_user_id,valid_from,valid_until,status,created_at,updated_at,version FROM patient_contact_view WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND contact_person_id=?4 ORDER BY patient_id")?;
+    query
+        .query_map(
+            params![
+                scope.account_id.as_str(),
+                scope.user_id.as_str(),
+                scope.device_id.as_str(),
+                contact_person_id
+            ],
+            relationship_record_from_row,
+        )?
+        .collect()
+}
+
+fn local_change_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LocalChange> {
+    Ok(LocalChange {
+        operation_id: row.get(0)?,
+        entity_type: row.get(1)?,
+        patient_id: row.get(2)?,
+        identifier_id: row.get(3)?,
+        contact_person_id: row.get(4)?,
+        action: row.get(5)?,
+        expected_version: row.get(6)?,
+        base_operation_id: row.get(7)?,
+        depends_on: row.get(8)?,
+        payload: row.get(9)?,
+        draft: row.get(10)?,
+        created_at: row.get(11)?,
+    })
+}
+
+pub(super) fn read_local_changes_for_patient_entity(
+    c: &Connection,
+    s: &OperationContext,
+    patient_id: &str,
+    entity_type: &str,
+) -> app::Result<Vec<LocalChange>> {
+    let mut query = c
+        .prepare("SELECT operation_id,entity_type,patient_id,identifier_id,contact_person_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at FROM patient_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_type=?4 AND patient_id=?5 ORDER BY expected_version,operation_id")
+        .map_err(storage_error)?;
+    query
+        .query_map(
+            params![
+                s.account_id.as_str(),
+                s.user_id.as_str(),
+                s.device_id.as_str(),
+                entity_type,
+                patient_id
+            ],
+            local_change_from_row,
+        )
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)
+}
+
+pub(super) fn read_local_changes_for_contact_entity(
+    c: &Connection,
+    s: &OperationContext,
+    contact_person_id: &str,
+    entity_type: &str,
+) -> app::Result<Vec<LocalChange>> {
+    let mut query = c
+        .prepare("SELECT operation_id,entity_type,patient_id,identifier_id,contact_person_id,action,expected_version,base_operation_id,depends_on,payload,draft,created_at FROM patient_local WHERE account_id=?1 AND user_id=?2 AND device_id=?3 AND entity_type=?4 AND contact_person_id=?5 ORDER BY expected_version,operation_id")
+        .map_err(storage_error)?;
+    query
+        .query_map(
+            params![
+                s.account_id.as_str(),
+                s.user_id.as_str(),
+                s.device_id.as_str(),
+                entity_type,
+                contact_person_id
+            ],
+            local_change_from_row,
+        )
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)
+}
+
 pub fn read_local_changes(
     connection: &Connection,
     scope: &OperationContext,
@@ -556,6 +768,58 @@ fn profile_rows(
 
     Ok(rows.into_values().collect())
 }
+
+pub(super) fn profile_row_by_id(
+    c: &Connection,
+    s: &OperationContext,
+    patient_id: &str,
+) -> app::Result<Option<app::EntityRow<app::ProfileState>>> {
+    let accepted = read_profile_by_id(c, s, patient_id)
+        .map_err(storage_error)?
+        .map(|record| {
+            let version = record.version;
+            app::Accepted {
+                state: profile_state(record),
+                version,
+            }
+        });
+    let accepted_version = accepted.as_ref().map(|a| a.version);
+    let locals = read_local_changes_for_patient_entity(c, s, patient_id, "patient_profile")?;
+    if accepted.is_none() && locals.is_empty() {
+        return Ok(None);
+    }
+
+    let mut row = app::EntityRow {
+        accepted,
+        provisional: None,
+        operations: vec![],
+    };
+    for local in locals {
+        let mut state: app::ProfileState = serde_json::from_str(&local.draft)
+            .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
+        if state.medical_record_number.is_none()
+            && let Some(mrn) = row
+                .accepted
+                .as_ref()
+                .and_then(|a| a.state.medical_record_number.clone())
+        {
+            state.medical_record_number = Some(mrn);
+        }
+        row.operations.push(operation_view(c, s, &local)?);
+        if !intents::confirmed(c, s, accepted_version, &local)? {
+            row.provisional = Some(app::Provisional {
+                state,
+                operation_id: local.operation_id,
+                expected_version: local.expected_version,
+            });
+        }
+    }
+
+    Ok(Some(row))
+}
+
+#[path = "directory.rs"]
+mod directory;
 
 #[path = "intents.rs"]
 mod intents;
@@ -805,23 +1069,26 @@ impl app::PatientRepository for SqlitePatientRepository<'_> {
         let tx = self.connection.transaction().map_err(storage_error)?;
         current_access(&tx, access, None)?;
 
-        if !profile_rows(&tx, &access.context)?.iter().any(|r| {
-            r.visible()
-                .is_some_and(|v| v.patient_id == patient.as_str())
-        }) {
+        if profile_row_by_id(&tx, &access.context, patient.as_str())?.is_none() {
             return Err(missing());
         }
 
-        let rows = documents::rows(&tx, &access.context)?
-            .into_iter()
-            .filter(|r| {
-                r.visible()
-                    .is_some_and(|d| d.patient_id == patient.as_str())
-            })
-            .collect();
+        let rows = documents::rows_for_patient(&tx, &access.context, patient.as_str())?;
         tx.commit().map_err(storage_error)?;
 
         Ok(rows)
+    }
+
+    fn directory(
+        &mut self,
+        access: &AccountAccess,
+        filter: &app::PatientDirectoryFilter,
+    ) -> app::Result<app::PatientDirectoryPage> {
+        let tx = self.connection.transaction().map_err(storage_error)?;
+        current_access(&tx, access, None)?;
+        let page = directory::query_directory(&tx, &access.context, filter)?;
+        tx.commit().map_err(storage_error)?;
+        Ok(page)
     }
 
     fn profiles(
@@ -917,15 +1184,9 @@ impl app::PatientRepository for SqlitePatientRepository<'_> {
     ) -> app::Result<app::EntityRow<app::ContactState>> {
         let tx = self.connection.transaction().map_err(storage_error)?;
         current_access(&tx, access, None)?;
-        let row = contacts::rows(&tx, &access.context)?
-            .into_iter()
-            .find(|r| {
-                r.visible()
-                    .is_some_and(|v| v.contact_person_id == contact.as_str())
-            })
-            .ok_or_else(|| {
-                app::PatientsError::new("NOT_FOUND", "contacto no disponible en este ámbito")
-            })?;
+        let row = contacts::row_by_id(&tx, &access.context, contact.as_str())?.ok_or_else(|| {
+            app::PatientsError::new("NOT_FOUND", "contacto no disponible en este ámbito")
+        })?;
         tx.commit().map_err(storage_error)?;
 
         Ok(row)
@@ -939,15 +1200,7 @@ impl app::PatientRepository for SqlitePatientRepository<'_> {
     ) -> app::Result<Vec<app::EntityRow<app::RelationshipView>>> {
         let tx = self.connection.transaction().map_err(storage_error)?;
         current_access(&tx, access, None)?;
-        let views: Vec<_> = relationships::views(&tx, &access.context)?
-            .into_iter()
-            .filter(|r| {
-                r.visible().is_some_and(|v| {
-                    v.relationship.patient_id == patient.as_str()
-                        && status.is_none_or(|s| v.relationship.status == s.as_str())
-                })
-            })
-            .collect();
+        let views = relationships::views_for_patient(&tx, &access.context, patient.as_str(), status)?;
         tx.commit().map_err(storage_error)?;
 
         Ok(views)
@@ -961,15 +1214,7 @@ impl app::PatientRepository for SqlitePatientRepository<'_> {
     ) -> app::Result<Vec<app::EntityRow<app::RelationshipView>>> {
         let tx = self.connection.transaction().map_err(storage_error)?;
         current_access(&tx, access, None)?;
-        let views: Vec<_> = relationships::views(&tx, &access.context)?
-            .into_iter()
-            .filter(|r| {
-                r.visible().is_some_and(|v| {
-                    v.relationship.contact_person_id == contact.as_str()
-                        && status.is_none_or(|s| v.relationship.status == s.as_str())
-                })
-            })
-            .collect();
+        let views = relationships::views_for_contact(&tx, &access.context, contact.as_str(), status)?;
         tx.commit().map_err(storage_error)?;
 
         Ok(views)
@@ -982,13 +1227,7 @@ impl app::PatientRepository for SqlitePatientRepository<'_> {
     ) -> app::Result<app::EntityRow<app::ProfileState>> {
         let tx = self.connection.transaction().map_err(storage_error)?;
         current_access(&tx, access, None)?;
-        let row = profile_rows(&tx, &access.context)?
-            .into_iter()
-            .find(|r| {
-                r.visible()
-                    .is_some_and(|v| v.patient_id == patient.as_str())
-            })
-            .ok_or_else(missing)?;
+        let row = profile_row_by_id(&tx, &access.context, patient.as_str())?.ok_or_else(missing)?;
         tx.commit().map_err(storage_error)?;
 
         Ok(row)

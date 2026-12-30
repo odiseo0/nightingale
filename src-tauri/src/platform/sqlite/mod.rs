@@ -1,5 +1,36 @@
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior, functions::FunctionFlags};
 use std::{error::Error, io, path::Path};
+
+/// Lowercases via Unicode and folds Latin/Spanish diacritics for case- and
+/// accent-insensitive SQLite matching (`ng_fold`).
+pub fn fold_search_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars().flat_map(char::to_lowercase) {
+        if ('\u{0300}'..='\u{036F}').contains(&ch) {
+            continue;
+        }
+        let folded = match ch {
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' | 'ā' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'ē' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'ī' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' | 'ō' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'ū' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ñ' | 'ň' => 'n',
+            'ç' | 'č' | 'ć' => 'c',
+            'š' | 'ś' | 'ş' => 's',
+            'ž' | 'ź' | 'ż' => 'z',
+            'ł' => 'l',
+            'ř' => 'r',
+            'ť' => 't',
+            'ď' => 'd',
+            'ğ' => 'g',
+            other => other,
+        };
+        out.push(folded);
+    }
+    out
+}
 
 pub const APPLICATION_ID: i64 = 1_313_297_480;
 
@@ -235,6 +266,22 @@ pub fn open(path: &Path) -> Result<Connection> {
         "UPDATE sync_outbox SET status = 'unknown', lease_until = NULL WHERE status = 'in_flight'",
         [],
     )?;
+    connection.create_scalar_function(
+        "ng_fold",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let value: Option<String> = ctx.get(0)?;
+            Ok(value.as_deref().map(fold_search_text))
+        },
+    )?;
+    connection.commit_hook(Some(|| {
+        crate::components::sync::adapters::outbound::flush_outbox_commit();
+        false
+    }))?;
+    connection.rollback_hook(Some(|| {
+        crate::components::sync::adapters::outbound::clear_outbox_pending();
+    }))?;
 
     Ok(connection)
 }

@@ -103,6 +103,86 @@ pub(super) fn rows(
     Ok(rows.into_values().collect())
 }
 
+pub(super) fn rows_for_patient(
+    c: &Connection,
+    s: &OperationContext,
+    patient_id: &str,
+) -> app::Result<Vec<app::EntityRow<app::IdentifierState>>> {
+    let mut rows = BTreeMap::new();
+
+    for record in read_identifiers_for_patient(c, s, patient_id).map_err(storage_error)? {
+        let version = record.version;
+        let state = accepted_state(record);
+        rows.insert(
+            state.id.clone(),
+            app::EntityRow {
+                accepted: Some(app::Accepted { state, version }),
+                provisional: None,
+                operations: vec![],
+            },
+        );
+    }
+
+    let mut locals = read_local_changes_for_patient_entity(c, s, patient_id, "patient_identifier")?;
+    locals.extend(
+        read_local_changes_for_patient_entity(c, s, patient_id, "patient_profile")?
+            .into_iter()
+            .filter(|local| local.action == "RegisterPatient"),
+    );
+
+    for local in locals {
+        let states = if local.entity_type == "patient_identifier" {
+            vec![
+                serde_json::from_str::<app::IdentifierState>(&local.draft)
+                    .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?,
+            ]
+        } else {
+            let payload: Value = serde_json::from_str(&local.payload)
+                .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
+            let mut states = vec![];
+            if let Some(items) = payload.get("identifiers").and_then(Value::as_array) {
+                for item in items {
+                    let text = |key: &str| {
+                        item.get(key)
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| storage_error(rusqlite::Error::InvalidQuery))
+                    };
+                    let document = Document::new(
+                        text("issuingCountry")?.into(),
+                        text("documentType")?.try_into()?,
+                        text("documentNumber")?.into(),
+                    )?;
+                    states.push(declared(text("id")?.into(), patient_id.into(), &document));
+                }
+            }
+            states
+        };
+
+        for state in states {
+            let accepted_version = rows
+                .get(&state.id)
+                .and_then(|r| r.accepted.as_ref().map(|a| a.version));
+            let row = rows
+                .entry(state.id.clone())
+                .or_insert_with(|| app::EntityRow {
+                    accepted: None,
+                    provisional: None,
+                    operations: vec![],
+                });
+            row.operations.push(operation_view(c, s, &local)?);
+            if !intents::confirmed(c, s, accepted_version, &local)? {
+                row.provisional = Some(app::Provisional {
+                    state,
+                    operation_id: local.operation_id.clone(),
+                    expected_version: local.expected_version,
+                });
+            }
+        }
+    }
+
+    Ok(rows.into_values().collect())
+}
+
 pub(super) fn prepare_add(
     c: &Connection,
     s: &OperationContext,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useBlocker, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import {
   getAppointment,
   getBookingContext,
@@ -18,6 +19,10 @@ import RescheduleForm from "./RescheduleForm";
 export default function ReschedulePage() {
   const { appointmentId } = useParams<{ appointmentId: string }>();
   const navigate = useNavigate();
+  const sessionAccess = useOptionalSessionAccess();
+  const agendaStateKey = sessionAccess?.coreAccountId
+    ? `${AGENDA_STATE_KEY}:${sessionAccess.coreAccountId}`
+    : AGENDA_STATE_KEY;
   const [row, setRow] = useState<EntityRow<AppointmentState> | null>(null);
   const [context, setContext] = useState<BookingContext | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
@@ -149,10 +154,10 @@ export default function ReschedulePage() {
               savedRef.current = true;
               const targetId = newAppointmentId ?? state.appointmentId;
               try {
-                const raw = sessionStorage.getItem(AGENDA_STATE_KEY);
+                const raw = sessionStorage.getItem(agendaStateKey);
                 const stored = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
                 sessionStorage.setItem(
-                  AGENDA_STATE_KEY,
+                  agendaStateKey,
                   JSON.stringify({ ...stored, civil: newCivil, selectedId: targetId }),
                 );
                 sessionStorage.setItem(AGENDA_MESSAGE_KEY, "Reprogramación guardada.");

@@ -3,6 +3,11 @@ import {
   getAppointment, getBookingContext, getHistory, listAppointments,
   type AppointmentState, type EntityRow, type HistoryView, visibleOf,
 } from "../../shared/api/appointments";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import { errorMessage, statusLabel } from "./BookingPanel";
 import AppointmentActions from "./AppointmentActions";
 import { civilToday, dayRange, shiftCivil } from "./presentation";
@@ -14,15 +19,37 @@ export default function AgendaPanel() {
   const [total, setTotal] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [accountTick, setAccountTick] = useState(0);
   const generation = useRef(0);
+  const zoneGenRef = useRef(0);
 
   useEffect(() => {
-    void getBookingContext()
-      .then((context) => {
-        setZone(context.timeZone);
-        setCivil(civilToday(context.timeZone));
-      })
-      .catch(() => { /* session not ready */ });
+    let active = true;
+    const loadZone = () => {
+      const request = ++zoneGenRef.current;
+      void getBookingContext()
+        .then((context) => {
+          if (!active || request !== zoneGenRef.current) return;
+          setZone(context.timeZone);
+          setCivil(civilToday(context.timeZone));
+        })
+        .catch(() => { /* session not ready */ });
+    };
+    loadZone();
+    const offAccount = subscribeAccountChanges(() => {
+      generation.current += 1;
+      setSelected(null);
+      setRows([]);
+      setTotal(0);
+      setMessage("");
+      setAccountTick((n) => n + 1);
+      loadZone();
+    });
+    return () => {
+      active = false;
+      zoneGenRef.current += 1;
+      offAccount();
+    };
   }, []);
 
   async function load(day: string) {
@@ -38,10 +65,18 @@ export default function AgendaPanel() {
     }
   }
 
-  useEffect(() => { void load(civil); }, [zone, civil]);
+  useEffect(() => { void load(civil); }, [zone, civil, accountTick]);
   useEffect(() => {
-    const timer = window.setInterval(() => void load(civil), 4000);
-    return () => { ++generation.current; window.clearInterval(timer); };
+    const onChange = () => {
+      void load(civil);
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    return () => {
+      ++generation.current;
+      offSync();
+      offOutbox();
+    };
   }, [zone, civil]);
 
   const today = civilToday(zone);

@@ -3,6 +3,11 @@ import {
   getAccountView, setPreference, updateAccountDetails, updateAccountPolicy, setAccountStatus,
   type AccountDetailsPatch, type AccountMutationResult, type AccountScreen, type Theme,
 } from "../../shared/api/account";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import Select from "../../components/primitives/Select";
 
 const detailFields = [
@@ -43,8 +48,18 @@ export default function SettingsPanel() {
     };
 
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 2000);
-    return () => { ++generation.current; window.clearInterval(timer); };
+    const onChange = () => {
+      void refresh();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      ++generation.current;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, []);
 
   async function act(work: () => Promise<AccountMutationResult | void>) {

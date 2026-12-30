@@ -13,10 +13,16 @@ import { CalendarBlank, CaretLeft, CaretRight, Clock } from "@phosphor-icons/rea
 import { getDisplayHourFormat } from "../../features/appointments/presentation";
 import {
   formatDisplayDate,
-  formatDisplayDateTime,
   formatDisplayTime24or12,
 } from "../../shared/ui/format";
+import {
+  formatCivilToTypedDate,
+  isUnambiguousTypedDateTime,
+  parseTypedDateInput,
+} from "./picker-utils";
 import Select from "./Select";
+
+export { parseTypedDateInput } from "./picker-utils";
 
 export interface DatePickerProps {
   value: string;
@@ -130,20 +136,6 @@ function parseValidYmd(raw?: string): { ymd: string; year: number; month: number
   };
 }
 
-function formatPartialOrCivilDate(raw: string): string {
-  const full = formatDisplayDate(raw);
-  if (full) return full;
-  const trimmed = raw.trim();
-  const partial = /^([1-9]\d{3})(?:-(\d{2}))?$/.exec(trimmed);
-  if (!partial) return "";
-  if (partial[2]) {
-    const month1 = Number(partial[2]);
-    if (month1 < 1 || month1 > 12) return "";
-    return `${MONTH_OPTIONS[month1 - 1].label.slice(0, 3).toLowerCase()} ${partial[1]}`;
-  }
-  return partial[1];
-}
-
 function parseValueParts(value: string, mode: "date" | "datetime", nowParts: TodayParts) {
   const trimmed = value.trim();
   const validDate = parseValidYmd(trimmed);
@@ -171,11 +163,29 @@ function parseValueParts(value: string, mode: "date" | "datetime", nowParts: Tod
   return { ymd, year, month, hour, minute };
 }
 
+function shiftYmdDays(
+  ymd: string,
+  deltaDays: number,
+  fallback: { year: number; month: number },
+): { ymd: string; year: number; month: number } {
+  const parsed = parseValidYmd(ymd);
+  if (!parsed) return { ymd, year: fallback.year, month: fallback.month };
+  const dt = new Date(Date.UTC(parsed.year, parsed.month, parsed.day + deltaDays));
+  const year = dt.getUTCFullYear();
+  const month = dt.getUTCMonth();
+  const day = dt.getUTCDate();
+  return {
+    ymd: `${String(year).padStart(4, "0")}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    year,
+    month,
+  };
+}
+
 /**
- * Selector general de fecha y fecha/hora en capa superior (`popover="auto"` + CSS Anchor Positioning),
- * con cuadrícula lunes–domingo, navegación por mes/año y soporte de hora 24h/12h.
+ * Selector híbrido de fecha y fecha/hora: permite teclear directamente
+ * (`DD/MM/YYYY`, `YYYY-MM-DD`, `DDMMYYYY`) y abrir el calendario en capa superior.
  */
-const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DatePicker(
+const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function DatePicker(
   {
     value,
     onChange,
@@ -200,29 +210,84 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
   const popoverId = `ng-dp-pop-${uid}`;
   const anchorName = `--ng-dp-${uid}`;
   const popoverRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  const validityInputRef = useRef<HTMLInputElement>(null);
+  const pendingFocusYmdRef = useRef<string | null>(null);
+  const focusedRef = useRef(false);
 
+  const setInputRef = (node: HTMLInputElement | null) => {
+    inputRef.current = node;
+    if (typeof ref === "function") ref(node);
+    else if (ref) ref.current = node;
+  };
+
+  const hourFormat = getDisplayHourFormat();
   const today = todayPartsInZone(timeZone);
   const parsed = parseValueParts(value, mode, today);
   const [isOpen, setIsOpen] = useState(false);
   const [nativeInvalid, setNativeInvalid] = useState(false);
+  const [typedText, setTypedText] = useState<string>(() =>
+    formatCivilToTypedDate(value, mode, hourFormat),
+  );
+  const formattedRef = useRef("");
+  formattedRef.current = formatCivilToTypedDate(value, mode, hourFormat);
   const [viewYear, setViewYear] = useState<number>(parsed.year ?? today.year);
   const [viewMonth, setViewMonth] = useState<number>(parsed.month ?? today.month);
 
-  const hourFormat = getDisplayHourFormat();
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setNativeInvalid(false);
+      setTypedText(formatCivilToTypedDate(value, mode, hourFormat));
+      inputRef.current?.setCustomValidity("");
+      if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    } else if (value) {
+      setNativeInvalid(false);
+    }
+  }, [value, mode, hourFormat]);
 
   useEffect(() => {
-    if (value) setNativeInvalid(false);
-  }, [value]);
-
-  useEffect(() => {
-    const form = validityInputRef.current?.form;
+    const form = inputRef.current?.form;
     if (!form) return;
-    const handleReset = () => setNativeInvalid(false);
+    const handleReset = () => {
+      setNativeInvalid(false);
+      setTypedText(formattedRef.current);
+      inputRef.current?.setCustomValidity("");
+      if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    };
+    const handleSubmitGuard = (event: SubmitEvent) => {
+      const input = inputRef.current;
+      if (!input || input.disabled) return;
+      if (input.dataset.pendingCommit === "true") {
+        input.setCustomValidity("Confirma la fecha y hora con Enter antes de enviar");
+      }
+      if (input.validity.customError) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setNativeInvalid(true);
+        input.focus({ preventScroll: true });
+        input.reportValidity();
+      }
+    };
     form.addEventListener("reset", handleReset);
-    return () => form.removeEventListener("reset", handleReset);
-  }, [required]);
+    form.addEventListener("submit", handleSubmitGuard, true);
+    return () => {
+      form.removeEventListener("reset", handleReset);
+      form.removeEventListener("submit", handleSubmitGuard, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (disabled) {
+      popoverRef.current?.hidePopover?.();
+      focusedRef.current = false;
+      setNativeInvalid(false);
+      setTypedText(formattedRef.current);
+      if (inputRef.current) {
+        inputRef.current.setCustomValidity("");
+        delete inputRef.current.dataset.pendingCommit;
+      }
+    }
+  }, [disabled]);
 
   const syncViewFromValue = useCallback(() => {
     const now = todayPartsInZone(timeZone);
@@ -237,11 +302,26 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
     const handleToggle = (event: Event) => {
       const nextOpen = (event as ToggleEvent).newState === "open";
       setIsOpen(nextOpen);
-      if (nextOpen) syncViewFromValue();
+      if (nextOpen) {
+        syncViewFromValue();
+      } else if (document.activeElement === document.body) {
+        inputRef.current?.focus({ preventScroll: true });
+      }
     };
     el.addEventListener("toggle", handleToggle);
     return () => el.removeEventListener("toggle", handleToggle);
   }, [syncViewFromValue]);
+
+  useEffect(() => {
+    const targetYmd = pendingFocusYmdRef.current;
+    if (!targetYmd) return;
+    pendingFocusYmdRef.current = null;
+    window.requestAnimationFrame(() => {
+      gridRef.current
+        ?.querySelector<HTMLButtonElement>(`button[data-ymd="${targetYmd}"]`)
+        ?.focus({ preventScroll: true });
+    });
+  }, [viewYear, viewMonth]);
 
   const parsedMin = parseValidYmd(min);
   const parsedMax = parseValidYmd(max);
@@ -306,8 +386,18 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
     return cells;
   }, [viewYear, viewMonth, minYmd, maxYmd]);
 
-  function hidePopover() {
+  function showPopover() {
+    if (disabled) return;
+    popoverRef.current?.showPopover?.();
+  }
+
+  function hidePopover(restoreFocus = false) {
     popoverRef.current?.hidePopover?.();
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        inputRef.current?.focus({ preventScroll: true });
+      });
+    }
   }
 
   function shiftViewMonth(delta: number) {
@@ -316,22 +406,68 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
     setViewMonth(d.getUTCMonth());
   }
 
+  function setValidity(message: string) {
+    inputRef.current?.setCustomValidity(message);
+  }
+
   function emitDate(ymd: string, hour = parsed.hour, minute = parsed.minute) {
-    if (mode === "datetime") {
-      onChange(`${ymd}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`);
-      return;
+    if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    const next =
+      mode === "datetime"
+        ? `${ymd}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+        : ymd;
+    setValidity("");
+    setNativeInvalid(false);
+    onChange(next);
+    setTypedText(formatCivilToTypedDate(next, mode, hourFormat));
+  }
+
+  function commitTyped(raw: string): boolean {
+    if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setValidity("");
+      setNativeInvalid(false);
+      if (value) onChange("");
+      setTypedText("");
+      return true;
     }
-    onChange(ymd);
+    const parsedInput = parseTypedDateInput(
+      trimmed,
+      mode,
+      { hour: parsed.hour, minute: parsed.minute },
+      minYmd || undefined,
+      maxYmd || undefined,
+    );
+    if (parsedInput) {
+      setValidity("");
+      setNativeInvalid(false);
+      onChange(parsedInput);
+      const ymdParts = parseValidYmd(parsedInput);
+      if (ymdParts) {
+        setViewYear(ymdParts.year);
+        setViewMonth(ymdParts.month);
+      }
+      setTypedText(formatCivilToTypedDate(parsedInput, mode, hourFormat));
+      return true;
+    }
+    // Preserve invalid typed text with customValidity so users see what to fix
+    // and never silently submit a stale prior value.
+    setValidity("Fecha inválida");
+    setNativeInvalid(true);
+    return false;
   }
 
   function handleDayPick(ymd: string) {
+    if (disabled) return;
     emitDate(ymd);
     if (mode === "date") {
-      hidePopover();
+      hidePopover(true);
     }
   }
 
   function handleTodayPick() {
+    if (disabled) return;
     const now = todayPartsInZone(timeZone);
     if ((minYmd && now.ymd < minYmd) || (maxYmd && now.ymd > maxYmd)) return;
     setViewYear(now.year);
@@ -339,18 +475,17 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
     if (mode === "datetime") {
       emitDate(now.ymd, now.hour, now.minute);
     } else {
+      if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+      setValidity("");
+      setNativeInvalid(false);
       onChange(now.ymd);
-      hidePopover();
+      setTypedText(formatCivilToTypedDate(now.ymd, mode, hourFormat));
+      hidePopover(true);
     }
   }
 
-  const formattedValue =
-    mode === "datetime"
-      ? formatDisplayDateTime(value, hourFormat)
-      : formatPartialOrCivilDate(value);
-
   const fallbackPlaceholder =
-    placeholder ?? (mode === "datetime" ? "Seleccionar fecha y hora" : "Seleccionar fecha");
+    placeholder ?? (mode === "datetime" ? "DD/MM/AAAA HH:MM" : "DD/MM/AAAA");
 
   const monthYearHeading = `${MONTH_OPTIONS[viewMonth]?.label ?? ""} de ${viewYear}`;
   const todayDisabled =
@@ -370,7 +505,7 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
   const timeDisabled = disabled || !fallbackYmd;
 
   function emitTimeChange(nextHour: number, nextMinute: number) {
-    if (!fallbackYmd) return;
+    if (disabled || !fallbackYmd) return;
     if (!parsed.ymd) {
       const target = parseValidYmd(fallbackYmd);
       if (target) {
@@ -381,7 +516,32 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
     emitDate(fallbackYmd, nextHour, nextMinute);
   }
 
-  function handleGridKeyDown(event: KeyboardEvent<HTMLButtonElement>, idx: number) {
+  function handleInputKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key === "ArrowDown" && (event.altKey || !isOpen)) {
+      event.preventDefault();
+      showPopover();
+    } else if (event.key === "Enter") {
+      const hadPending = event.currentTarget.dataset.pendingCommit === "true";
+      if (isOpen) {
+        event.preventDefault();
+        if (commitTyped(typedText)) {
+          hidePopover(false);
+        } else {
+          inputRef.current?.reportValidity();
+        }
+      } else if (typedText.trim()) {
+        if (!commitTyped(typedText)) {
+          event.preventDefault();
+          inputRef.current?.reportValidity();
+        } else if (hadPending) {
+          event.preventDefault();
+        }
+      }
+    }
+  }
+
+  function handleGridKeyDown(event: KeyboardEvent<HTMLButtonElement>, cellYmd: string, idx: number) {
     let delta = 0;
     if (event.key === "ArrowLeft") delta = -1;
     else if (event.key === "ArrowRight") delta = 1;
@@ -389,8 +549,7 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
     else if (event.key === "ArrowDown") delta = 7;
     else if (event.key === "Home") {
       event.preventDefault();
-      const first = gridRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)");
-      first?.focus();
+      gridRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
       return;
     } else if (event.key === "End") {
       event.preventDefault();
@@ -408,51 +567,104 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
     }
     if (target >= 0 && target < buttons.length && !buttons[target]?.disabled) {
       buttons[target].focus();
-    } else if (delta < 0 && target < 0) {
-      shiftViewMonth(-1);
-    } else if (delta > 0 && target >= buttons.length) {
-      shiftViewMonth(1);
+      return;
     }
+    const next = shiftYmdDays(cellYmd, delta, today);
+    if ((minYmd && next.ymd < minYmd) || (maxYmd && next.ymd > maxYmd)) return;
+    if (next.year === viewYear && next.month === viewMonth) {
+      pendingFocusYmdRef.current = null;
+      return;
+    }
+    pendingFocusYmdRef.current = next.ymd;
+    setViewYear(next.year);
+    setViewMonth(next.month);
   }
 
+  const invalid = ariaInvalid ?? (nativeInvalid ? true : undefined);
+  const isInvalid = invalid === true || invalid === "true";
+
   return (
-    <div className={["ng-date-field", className].filter(Boolean).join(" ")}>
+    <div
+      className={["ng-date-field", className].filter(Boolean).join(" ")}
+      style={{ anchorName } as CSSProperties}
+    >
       {name && <input type="hidden" name={name} value={value} />}
-      <button
-        ref={ref}
-        id={id}
-        type="button"
-        className="ng-date-trigger"
-        disabled={disabled}
-        popoverTarget={popoverId}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        aria-required={required || undefined}
-        aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        aria-invalid={ariaInvalid ?? (nativeInvalid ? true : undefined)}
-        aria-describedby={ariaDescribedBy}
-        style={{ anchorName } as CSSProperties}
-      >
-        <span className={formattedValue ? "ng-date-value" : "ng-date-placeholder"}>
-          {formattedValue || fallbackPlaceholder}
-        </span>
-        <CalendarBlank size={16} aria-hidden="true" className="ng-date-icon" />
-      </button>
-      {required && (
+      <div className="ng-date-hybrid" data-invalid={isInvalid ? "true" : undefined} data-disabled={disabled ? "true" : undefined}>
         <input
-          ref={validityInputRef}
+          ref={setInputRef}
+          id={id}
           type="text"
-          className="ng-date-validity"
-          tabIndex={-1}
-          aria-hidden="true"
-          required
+          className="ng-date-input tabular"
+          inputMode={mode === "datetime" ? "text" : "numeric"}
+          autoComplete="off"
+          placeholder={fallbackPlaceholder}
           disabled={disabled}
-          value={value}
-          onChange={() => {}}
-          onInvalid={() => setNativeInvalid(true)}
+          required={required}
+          value={typedText}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-invalid={invalid}
+          aria-describedby={ariaDescribedBy}
+          onInvalid={() => {
+            setNativeInvalid(true);
+          }}
+          onFocus={() => {
+            focusedRef.current = true;
+          }}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setTypedText(raw);
+            if (!raw.trim()) {
+              delete event.currentTarget.dataset.pendingCommit;
+              setValidity("");
+              setNativeInvalid(false);
+              onChange("");
+              return;
+            }
+            const parsedInput = parseTypedDateInput(
+              raw,
+              mode,
+              { hour: parsed.hour, minute: parsed.minute },
+              minYmd || undefined,
+              maxYmd || undefined,
+            );
+            if (parsedInput) {
+              setValidity("");
+              setNativeInvalid(false);
+              if (mode === "datetime" && !isUnambiguousTypedDateTime(raw, hourFormat === "12")) {
+                event.currentTarget.dataset.pendingCommit = "true";
+              } else {
+                delete event.currentTarget.dataset.pendingCommit;
+                onChange(parsedInput);
+                const ymdParts = parseValidYmd(parsedInput);
+                if (ymdParts) {
+                  setViewYear(ymdParts.year);
+                  setViewMonth(ymdParts.month);
+                }
+              }
+            } else {
+              delete event.currentTarget.dataset.pendingCommit;
+              setValidity("Fecha inválida");
+            }
+          }}
+          onBlur={() => {
+            focusedRef.current = false;
+            commitTyped(typedText);
+          }}
+          onKeyDown={handleInputKeyDown}
         />
-      )}
+        <button
+          type="button"
+          className="ng-date-cal-btn"
+          disabled={disabled}
+          popoverTarget={popoverId}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          aria-label="Abrir calendario"
+        >
+          <CalendarBlank size={16} aria-hidden="true" className="ng-date-icon" />
+        </button>
+      </div>
 
       <div
         ref={popoverRef}
@@ -525,12 +737,13 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
               <button
                 key={cell.ymd}
                 type="button"
+                data-ymd={cell.ymd}
                 className={classes}
                 disabled={cell.disabled}
                 aria-label={formatDisplayDate(cell.ymd)}
                 aria-current={isToday ? "date" : undefined}
                 aria-pressed={isSelected}
-                onKeyDown={(e) => handleGridKeyDown(e, cellIdx)}
+                onKeyDown={(e) => handleGridKeyDown(e, cell.ymd, cellIdx)}
                 onClick={() => handleDayPick(cell.ymd)}
               >
                 {cell.dayNum}
@@ -581,9 +794,15 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
               <button
                 type="button"
                 className="btn btn--subtle small-button"
+                disabled={disabled}
                 onClick={() => {
+                  if (disabled) return;
+                  if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+                  setValidity("");
+                  setNativeInvalid(false);
                   onChange("");
-                  hidePopover();
+                  setTypedText("");
+                  hidePopover(true);
                 }}
               >
                 Limpiar
@@ -593,7 +812,7 @@ const DatePicker = forwardRef<HTMLButtonElement, DatePickerProps>(function DateP
               <button
                 type="button"
                 className="btn btn--primary small-button"
-                onClick={hidePopover}
+                onClick={() => hidePopover(true)}
               >
                 Listo
               </button>

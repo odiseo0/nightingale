@@ -31,6 +31,7 @@ import {
   monographDetailUrl,
   productDetailUrl,
 } from "./vademecum-helpers";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 
 type CatalogTab = "monografias" | "productos";
 const PAGE_SIZE = 24;
@@ -132,33 +133,12 @@ export default function VademecumPage() {
     return () => window.clearTimeout(timer);
   }, [draftQuery, query, updateParams]);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "/" ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        document.querySelector("dialog[open]")
-      ) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      searchInputRef.current?.focus();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  useKeyboardShortcuts([
+    {
+      key: "/",
+      handler: () => searchInputRef.current?.focus(),
+    },
+  ]);
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     const tabs: CatalogTab[] = ["monografias", "productos"];

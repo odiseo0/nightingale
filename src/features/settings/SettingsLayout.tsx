@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type ComponentType } from "react";
+import { Suspense, type ComponentType } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
   Bell,
@@ -13,8 +13,7 @@ import {
   UsersThree,
   type IconProps,
 } from "@phosphor-icons/react";
-import { getAccountView } from "../../shared/api/account";
-import { getClinicalAccess } from "../../shared/api/clinical";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import { canReadSection } from "../clinical/presentation";
 
 interface SettingsSectionItem {
@@ -64,23 +63,11 @@ const OWNER_GROUP: SettingsSectionGroup = {
 
 /** S12 · Configuración con secciones agrupadas según rol y permisos clínicos. */
 export default function SettingsLayout() {
-  const [canTemplates, setCanTemplates] = useState(false);
-  const [isOwner, setIsOwner] = useState(false);
-
-  useEffect(() => {
-    getClinicalAccess()
-      .then((access) => {
-        setCanTemplates(
-          canReadSection(access.clinicalPermissions.specialtyTemplates),
-        );
-      })
-      .catch(() => setCanTemplates(false));
-    getAccountView()
-      .then((view) => {
-        setIsOwner(view.viewerRole === "owner");
-      })
-      .catch(() => setIsOwner(false));
-  }, []);
+  const session = useOptionalSessionAccess();
+  const canTemplates = session?.clinicalAccess
+    ? canReadSection(session.clinicalAccess.clinicalPermissions.specialtyTemplates)
+    : false;
+  const isOwner = session?.accountScreen?.viewerRole === "owner";
 
   const groups = [
     ...BASE_GROUPS,

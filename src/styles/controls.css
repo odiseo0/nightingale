@@ -173,8 +173,8 @@ small,
   font-weight: 400;
 }
 
-.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
-.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+.field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea),
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea) {
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 40px;
@@ -190,25 +190,25 @@ small,
   font-variant-numeric: tabular-nums;
 }
 
-.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled),
-.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):hover:not(:disabled) {
+.field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):hover:not(:disabled),
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):hover:not(:disabled) {
   border-color: var(--color-text-disabled);
 }
 
-.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus-visible,
-.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus-visible {
+.field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):focus-visible,
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):focus-visible {
   border-color: var(--color-focus);
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
-.field :is(input:not([type="checkbox"]):not([type="radio"]), textarea)::placeholder,
-.od-field :is(input:not([type="checkbox"]):not([type="radio"]), textarea)::placeholder {
+.field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), textarea)::placeholder,
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), textarea)::placeholder {
   color: var(--color-text-disabled);
 }
 
-.field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled,
-.od-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled {
+.field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):disabled,
+.od-field :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):disabled {
   background: var(--color-surface-secondary);
   color: var(--color-text-secondary);
   cursor: not-allowed;
@@ -246,7 +246,7 @@ textarea[rows="6"] {
 }
 
 :is(.field, .od-field)
-  :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):is(:user-invalid, [aria-invalid="true"]),
+  :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):is(:user-invalid, [aria-invalid="true"]),
 .select:is(:user-invalid, [aria-invalid="true"]),
 .input-date:is(:user-invalid, [aria-invalid="true"]),
 .input-text:is(:user-invalid, [aria-invalid="true"]) {
@@ -255,7 +255,7 @@ textarea[rows="6"] {
 }
 
 :is(.field, .od-field)
-  :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):is(:user-invalid, [aria-invalid="true"]):focus-visible,
+  :is(input:not([type="checkbox"]):not([type="radio"]):not(.ng-date-input), select, textarea):is(:user-invalid, [aria-invalid="true"]):focus-visible,
 .select:is(:user-invalid, [aria-invalid="true"]):focus-visible,
 .input-date:is(:user-invalid, [aria-invalid="true"]):focus-visible,
 .input-text:is(:user-invalid, [aria-invalid="true"]):focus-visible {
@@ -265,8 +265,8 @@ textarea[rows="6"] {
 }
 
 :is(.field, .od-field, .field-label):has(
-  :is(input:not(.ng-date-validity), select, textarea):is(:user-invalid, [aria-invalid="true"]),
-  .ng-date-trigger[aria-invalid="true"]
+  :is(input, select, textarea):is(:user-invalid, [aria-invalid="true"]),
+  .ng-date-hybrid[data-invalid="true"]
 ) > :is(span, label) {
   color: var(--color-status-red);
 }
@@ -546,6 +546,26 @@ p[role="status"]:has(> svg.spin) > svg {
 .palette-item {
   justify-content: flex-start;
   text-align: start;
+}
+
+.palette-item.is-active:not(.btn--primary) {
+  border-color: var(--color-accent);
+  background: var(--color-surface-secondary);
+}
+
+.palette-item.btn--primary.is-active {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+  color: var(--color-on-accent);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.palette-section-title {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--type-small);
+  font-weight: 600;
 }
 
 .palette-item-copy {

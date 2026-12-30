@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { useBlocker } from "react-router-dom";
 import { CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import {
   getAccountView, getPreferences, setPreference, updateAccountDetails, updateAccountPolicy,
   updateAccountSpecialtyModules, updateProfessionalProfile,
@@ -11,6 +12,10 @@ import {
 import { SPECIALTY_CLUSTERS, toggleSpecialtyModule } from "../clinical/record-helpers";
 import { setDisplayHourFormat } from "../appointments/presentation";
 import { syncNow } from "../../shared/api/identity";
+import {
+  subscribeAccountChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import { showToast } from "../../shared/ui/toast";
 import Select from "../../components/primitives/Select";
 import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
@@ -18,6 +23,7 @@ import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountS
 /** S12 · Cuenta: datos compartidos (canal remoto) y preferencias del
  * dispositivo (canal local), separados. Solo tema claro implementado. */
 export default function AccountSettingsPage() {
+  const session = useOptionalSessionAccess();
   const [screen, setScreen] = useState<AccountScreen | null>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "syncing" | "no-session" | "error">("loading");
   const [form, setForm] = useState<Record<string, string>>({});
@@ -36,11 +42,18 @@ export default function AccountSettingsPage() {
   const savingRef = useRef(false);
   const savedRef = useRef(false);
   const dirtyRef = useRef(false);
+  const generationRef = useRef(0);
+  const accountDirtyRef = useRef(false);
+  const profDirtyRef = useRef(false);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const baseId = useId();
 
   const load = useCallback(async (options?: { preserveAccountForm?: boolean; preserveProfForm?: boolean }) => {
+    const request = ++generationRef.current;
     try {
       const [view, preferences] = await Promise.all([getAccountView(), getPreferences()]);
+      if (request !== generationRef.current) return;
       setScreen(view);
       setShowInactive(preferences.servicesShowInactive);
       setHourFormat(preferences.hourFormat);
@@ -71,19 +84,40 @@ export default function AccountSettingsPage() {
       }
       setPhase(view.account ? "ready" : "syncing");
     } catch (error: unknown) {
+      if (request !== generationRef.current) return;
       if (!options?.preserveAccountForm && !options?.preserveProfForm) {
         setPhase(isNoActiveAccountError(error) ? "no-session" : "error");
       }
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => {
+      generationRef.current += 1;
+    };
+  }, [load]);
 
   useEffect(() => {
-    if (phase !== "syncing") return;
-    const timer = window.setInterval(() => void load(), 3000);
-    return () => window.clearInterval(timer);
-  }, [phase, load]);
+    const offSync = subscribeSyncUpdates(() => {
+      if (phaseRef.current === "syncing") {
+        void load();
+      } else if (phaseRef.current === "ready") {
+        void load({
+          preserveAccountForm: accountDirtyRef.current,
+          preserveProfForm: profDirtyRef.current,
+        });
+      }
+    });
+    const offAccount = subscribeAccountChanges(() => {
+      savedRef.current = false;
+      void load();
+    });
+    return () => {
+      offSync();
+      offAccount();
+    };
+  }, [load]);
 
   const account: AccountView | null = screen?.account ?? null;
   const professional: ProfessionalProfileView | null = screen?.professional ?? null;
@@ -119,6 +153,8 @@ export default function AccountSettingsPage() {
     || (account !== null && grace !== String(account.policy.noShowGraceMinutes))
     || modulesDirty;
   const dirty = accountDirty || profDirty;
+  accountDirtyRef.current = accountDirty;
+  profDirtyRef.current = profDirty;
   dirtyRef.current = dirty;
   const blocker = useBlocker(() => dirtyRef.current && !savedRef.current);
 
@@ -274,6 +310,10 @@ export default function AccountSettingsPage() {
     setShowInactive(value);
     try {
       await setPreference({ key: "servicesShowInactive", value });
+      setScreen((prev) =>
+        prev ? { ...prev, preferences: { ...prev.preferences, servicesShowInactive: value } } : prev,
+      );
+      session?.updatePreferences((prev) => ({ ...prev, servicesShowInactive: value }));
       showToast("Preferencia guardada en este dispositivo.", { tone: "success" });
     } catch {
       showToast("No se pudo guardar la preferencia local.", { tone: "error" });
@@ -287,6 +327,10 @@ export default function AccountSettingsPage() {
     setDisplayHourFormat(value);
     try {
       await setPreference({ key: "hourFormat", value });
+      setScreen((prev) =>
+        prev ? { ...prev, preferences: { ...prev.preferences, hourFormat: value } } : prev,
+      );
+      session?.updatePreferences((prev) => ({ ...prev, hourFormat: value }));
       showToast("Formato de hora actualizado.", { tone: "success" });
     } catch {
       setHourFormat(previous);

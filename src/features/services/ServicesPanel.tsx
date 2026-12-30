@@ -4,6 +4,11 @@ import {
   updateServiceOffer, setServiceOfferStatus, updateProfessionalProfile, getCatalogPreferences, syncCatalog,
   type CatalogScreen, type LocalChange, type ServicePatch,
 } from "../../shared/api/services";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import Select from "../../components/primitives/Select";
 
 const field = (data: FormData, name: string) => String(data.get(name) ?? "");
@@ -40,8 +45,18 @@ export default function ServicesPanel() {
       } catch { if (request === generation.current) setScreen(null); }
     };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 2000);
-    return () => { ++generation.current; window.clearInterval(timer); };
+    const onChange = () => {
+      void refresh();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      ++generation.current;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, []);
 
   async function act(work: () => Promise<unknown>, success = "Cambio guardado en este dispositivo; pendiente de aceptación.") {

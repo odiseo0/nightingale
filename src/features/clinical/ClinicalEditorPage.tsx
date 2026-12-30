@@ -57,6 +57,7 @@ import {
   type MeasurementKind,
 } from "./visit-helpers";
 import Select from "../../components/primitives/Select";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 
 type DraftMeasurement = DraftMeasurementItem;
 
@@ -111,6 +112,7 @@ export default function ClinicalEditorPage() {
   const [pendingPatch, setPendingPatch] = useState<Record<string, unknown> | null>(null);
 
   const busyRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const discardCancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const createdEncounterOpIdRef = useRef<string | null>(null);
   const createdEncounterLinkRef = useRef<api.EncounterLinkInput | null>(null);
@@ -260,6 +262,21 @@ export default function ClinicalEditorPage() {
     isEditing && current?.recordStatus === "entered-in-error";
   const isLockedReadOnly = isClosedEncounter || isInvalidatedRecord;
   const base = activeRow ? baseOfClinical(activeRow) : undefined;
+
+  useKeyboardShortcuts([
+    {
+      key: "s",
+      ctrlOrMeta: true,
+      allowInInputs: true,
+      allowInDialog: false,
+      enabled: isSupportedSection && !loading,
+      handler: () => {
+        if (!isLockedReadOnly && dirty && status !== "saving") {
+          formRef.current?.requestSubmit();
+        }
+      },
+    },
+  ]);
 
   useEffect(() => {
     if (key !== "encounters" || !current) return;
@@ -701,7 +718,7 @@ export default function ClinicalEditorPage() {
               </div>
             </div>
 
-            <form id="clinical-editor-form" onSubmit={(e) => void submit(e)}>
+            <form ref={formRef} id="clinical-editor-form" onSubmit={(e) => void submit(e)}>
               {isClosedEncounter && (
                 <p className="notice" role="status">
                   <span>

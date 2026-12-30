@@ -32,6 +32,7 @@ import {
   type RelationshipView,
 } from "../../shared/api/patients";
 import { formatPatientDisplayName } from "../../shared/ui/format";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import {
   civilMidnightUtc,
   civilOfInstant,
@@ -120,7 +121,22 @@ export default function PatientEditorPage() {
   const [createdContactId, setCreatedContactId] = useState<string | null>(null);
   const [relationshipCreated, setRelationshipCreated] = useState(false);
   const savingRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const savedRef = useRef(false);
+
+  useKeyboardShortcuts([
+    {
+      key: "s",
+      ctrlOrMeta: true,
+      allowInInputs: true,
+      allowInDialog: false,
+      enabled: phase === "ready",
+      handler: () => {
+        if (!dirtyRef.current || saving || statusConfirm) return;
+        formRef.current?.requestSubmit();
+      },
+    },
+  ]);
   const dirtyRef = useRef(false);
   const contactGeneration = useRef(0);
   const statusCancelBtnRef = useRef<HTMLButtonElement>(null);
@@ -1508,7 +1524,7 @@ export default function PatientEditorPage() {
         </div>
       )}
 
-      <form className="profile-editor-form" onSubmit={(event) => void save(event)}>
+      <form ref={formRef} className="profile-editor-form" onSubmit={(event) => void save(event)}>
         <div className="profile-grid">{orderedSections}</div>
 
         {progress && (

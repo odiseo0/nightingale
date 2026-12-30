@@ -10,6 +10,7 @@ import {
   Plus,
 } from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import {
   getBookingContext,
   listAppointments,
@@ -97,6 +98,10 @@ type LoadState = "loading" | "ready" | "error";
 /** S06 · Resumen administrativo del paciente (Open Design + consultas locales reales). */
 export default function PatientRecordPage() {
   const { patientId } = useParams<{ patientId: string }>();
+  const sessionAccess = useOptionalSessionAccess();
+  const agendaStateKey = sessionAccess?.coreAccountId
+    ? `${AGENDA_STATE_KEY}:${sessionAccess.coreAccountId}`
+    : AGENDA_STATE_KEY;
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const wantsAdminView = searchParams.get("vista") === "datos";
@@ -306,11 +311,11 @@ export default function PatientRecordPage() {
   function openVisitInAgenda(visit: AppointmentState) {
     const target = buildAgendaReturnState(zone, visit);
     try {
-      const raw = sessionStorage.getItem(AGENDA_STATE_KEY);
+      const raw = sessionStorage.getItem(agendaStateKey);
       const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-      sessionStorage.setItem(AGENDA_STATE_KEY, JSON.stringify({ ...prev, ...target }));
+      sessionStorage.setItem(agendaStateKey, JSON.stringify({ ...prev, ...target }));
     } catch {
-      sessionStorage.setItem(AGENDA_STATE_KEY, JSON.stringify(target));
+      sessionStorage.setItem(agendaStateKey, JSON.stringify(target));
     }
     navigate("/agenda");
   }

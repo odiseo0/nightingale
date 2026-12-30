@@ -63,6 +63,7 @@ interface Props {
   open: boolean;
   zone: string;
   pediatricsActive: boolean;
+  initialFullName?: string;
   onClose: () => void;
   onRegistered: (patientId: string) => void;
 }
@@ -72,11 +73,15 @@ export default function PatientRegistrationWizardModal({
   open,
   zone,
   pediatricsActive,
+  initialFullName = "",
   onClose,
   onRegistered,
 }: Props) {
   const formId = useId();
   const fullNameInputRef = useRef<HTMLInputElement>(null);
+  const birthDateRef = useRef<HTMLInputElement>(null);
+  const validFromRef = useRef<HTMLInputElement>(null);
+  const validUntilRef = useRef<HTMLInputElement>(null);
   const contactGenRef = useRef(0);
   const savingRef = useRef(false);
   const wasOpenRef = useRef(false);
@@ -127,7 +132,7 @@ export default function PatientRegistrationWizardModal({
     const nextDocType = nextBasis === "minor_without_document" ? "school_id" : "national_id";
     setStepIndex(0);
     setConfirmDiscard(false);
-    setFullName("");
+    setFullName(initialFullName.trim());
     setBasis(nextBasis);
     setBirthDate("");
     setPhoneCode("+58");
@@ -266,10 +271,26 @@ export default function PatientRegistrationWizardModal({
     }
   }
 
+  function checkDateInput(ref: React.RefObject<HTMLInputElement | null>): boolean {
+    const input = ref.current;
+    if (!input || input.disabled) return true;
+    if (input.dataset.pendingCommit === "true") {
+      input.setCustomValidity("Confirma la fecha antes de continuar");
+    }
+    if (!input.validity.valid) {
+      setStepError("Revisa la fecha ingresada antes de continuar.");
+      input.focus({ preventScroll: true });
+      input.reportValidity();
+      return false;
+    }
+    return true;
+  }
+
   function handleNext() {
     setStepError(null);
     setConfirmDiscard(false);
     if (currentStep.id === "identity") {
+      if (!checkDateInput(birthDateRef)) return;
       const err = validateWizardIdentityStep({
         fullName,
         basis,
@@ -281,6 +302,7 @@ export default function PatientRegistrationWizardModal({
         return;
       }
     } else if (currentStep.id === "guardian") {
+      if (!checkDateInput(validFromRef) || !checkDateInput(validUntilRef)) return;
       const err = validateWizardGuardianStep({
         contactMode,
         selectedContactId,
@@ -355,6 +377,14 @@ export default function PatientRegistrationWizardModal({
   async function handleSubmit() {
     if (savingRef.current || saving) return;
     setStepError(null);
+    if (!checkDateInput(birthDateRef)) {
+      setStepIndex(0);
+      return;
+    }
+    if (requiresGuardian && (!checkDateInput(validFromRef) || !checkDateInput(validUntilRef))) {
+      setStepIndex(1);
+      return;
+    }
     const idErr = validateWizardIdentityStep({ fullName, basis, birthDate, todayCivil });
     if (idErr) {
       setStepIndex(0);
@@ -670,6 +700,7 @@ export default function PatientRegistrationWizardModal({
                 </small>
               </label>
               <DatePicker
+                ref={birthDateRef}
                 id={`${formId}-birth`}
                 timeZone={zone}
                 value={birthDate}
@@ -852,6 +883,7 @@ export default function PatientRegistrationWizardModal({
               <div className="field">
                 <label htmlFor={`${formId}-valid-from`}>Válido desde</label>
                 <DatePicker
+                  ref={validFromRef}
                   id={`${formId}-valid-from`}
                   timeZone={zone}
                   required
@@ -865,6 +897,7 @@ export default function PatientRegistrationWizardModal({
               <div className="field">
                 <label htmlFor={`${formId}-valid-until`}>Válido hasta (opcional)</label>
                 <DatePicker
+                  ref={validUntilRef}
                   id={`${formId}-valid-until`}
                   timeZone={zone}
                   value={validUntil}

@@ -57,6 +57,547 @@ fn register_search_read_and_reopen_work_without_http() {
 }
 
 #[test]
+fn directory_query_filters_age_stage_upcoming_identifier_and_enriches_without_n_plus_one() {
+    let mut c = database();
+    let a = access();
+    let ids = Ids::default();
+
+    let (neonate_res, adult_res, minor_no_appt_res, contact_res) = run(&mut c, &a, &ids, |cases| {
+        let neonate = cases
+            .register_patient(ProfileData {
+                full_name: Some("Bebe Neonato".into()),
+                birth_date: Some("2026-12-10".into()),
+                identification_basis: Some(IdentificationBasis::MinorWithoutDocument),
+                ..ProfileData::default()
+            })
+            .unwrap();
+        let adult = cases
+            .register_patient_with_identifiers(
+                ProfileData {
+                    full_name: Some("Elena Adulto".into()),
+                    birth_date: Some("1990-05-01".into()),
+                    phone: Some(Phone::new("+58".into(), "4125550101".into()).unwrap()),
+                    ..ProfileData::default()
+                },
+                vec![Document::new("VE".into(), DocumentType::NationalId, "V99887766".into()).unwrap()],
+            )
+            .unwrap();
+        let minor_no_appt = cases
+            .register_patient(ProfileData {
+                full_name: Some("Mateo Escolar".into()),
+                birth_date: Some("2018-03-15".into()),
+                ..ProfileData::default()
+            })
+            .unwrap();
+        let contact = cases
+            .create_contact_person(
+                ContactData::new("Madre Demo".into(), Some("+58".into()), Some("4140001122".into()), None, None, None)
+                    .unwrap(),
+            )
+            .unwrap();
+        let contact_id: ContactPersonId = contact.entity_key.as_str().unwrap().to_owned().try_into().unwrap();
+        cases
+            .create_patient_contact_relationship(
+                patient(&neonate),
+                contact_id,
+                RelationshipData::new(RelationshipKind::Mother, true, "2026-01-01T00:00:00Z".into(), None).unwrap(),
+            )
+            .unwrap();
+        (neonate, adult, minor_no_appt, contact)
+    });
+
+    // Seed an accepted upcoming appointment for neonate and a completed appointment for adult.
+    let s = &a.context;
+    c.execute(
+        "INSERT INTO appointment_view (
+            account_id, user_id, device_id, appointment_id, patient_id, professional_id,
+            service_id, responsible_contact_id, starts_at, ends_at, status, confirmed_at,
+            arrival_status, service_name_snapshot, offered_duration_minutes_snapshot,
+            professional_name_snapshot, location_name_snapshot, location_address_snapshot,
+            location_country_snapshot, location_state_snapshot, location_city_snapshot,
+            time_zone_snapshot, version
+        ) VALUES
+        (?1,?2,?3,'019a1234-0000-7000-8000-000000000901',?4,'019a1234-0000-7000-8000-000000000801','019a1234-0000-7000-8000-000000000701',NULL,'2026-12-30T14:00:00Z','2026-12-30T14:30:00Z','scheduled',NULL,'not_arrived','Control Sano',30,'Dra. Demo','Consultorio','Av. 1','VE','Miranda','Caracas','America/Caracas',1),
+        (?1,?2,?3,'019a1234-0000-7000-8000-000000000902',?5,'019a1234-0000-7000-8000-000000000801','019a1234-0000-7000-8000-000000000701',NULL,'2026-12-01T14:00:00Z','2026-12-01T14:30:00Z','completed',NULL,'not_arrived','Consulta',30,'Dra. Demo','Consultorio','Av. 1','VE','Miranda','Caracas','America/Caracas',1)",
+        rusqlite::params![
+            s.account_id.as_str(),
+            s.user_id.as_str(),
+            s.device_id.as_str(),
+            neonate_res.entity_key.as_str().unwrap(),
+            adult_res.entity_key.as_str().unwrap(),
+        ],
+    )
+    .unwrap();
+
+    let base_filter = PatientDirectoryFilter {
+        q: None,
+        status: Some(Status::Active),
+        completion_status: None,
+        upcoming_only: false,
+        age_stage: None,
+        today_civil: "2026-12-29".into(),
+        time_zone: "America/Caracas".into(),
+        page: 1,
+        shows: 8,
+    };
+
+    run(&mut c, &a, &ids, |cases| {
+        // Upcoming filter returns exact total=1 with responsible + nextUpcoming enriched.
+        let upcoming = cases
+            .list_directory(&PatientDirectoryFilter {
+                upcoming_only: true,
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(upcoming.total, 1);
+        assert_eq!(upcoming.items.len(), 1);
+        let item = &upcoming.items[0];
+        assert_eq!(
+            item.row.visible().unwrap().patient_id,
+            neonate_res.entity_key.as_str().unwrap()
+        );
+        assert_eq!(
+            item.responsible.as_ref().unwrap().contact_person_id,
+            contact_res.entity_key.as_str().unwrap()
+        );
+        assert_eq!(
+            item.next_upcoming.as_ref().unwrap().service_name,
+            "Control Sano"
+        );
+
+        // Identifier search matches local draft RegisterPatient payload identifiers.
+        let by_doc = cases
+            .list_directory(&PatientDirectoryFilter {
+                q: Some("v99887766".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(by_doc.total, 1);
+        assert_eq!(
+            by_doc.items[0].row.visible().unwrap().patient_id,
+            adult_res.entity_key.as_str().unwrap()
+        );
+        assert_eq!(
+            by_doc.items[0].latest_completed.as_ref().unwrap().service_name,
+            "Consulta"
+        );
+
+        // Age stage filter matches exact boundaries without scanning/filtering in JS.
+        let neonates = cases
+            .list_directory(&PatientDirectoryFilter {
+                age_stage: Some("neonate".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(neonates.total, 1);
+        let school = cases
+            .list_directory(&PatientDirectoryFilter {
+                age_stage: Some("school".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(school.total, 1);
+        assert_eq!(
+            school.items[0].row.visible().unwrap().patient_id,
+            minor_no_appt_res.entity_key.as_str().unwrap()
+        );
+
+        // Out-of-range page still returns exact total.
+        let overflow = cases
+            .list_directory(&PatientDirectoryFilter {
+                page: 5,
+                shows: 1,
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert!(overflow.items.is_empty());
+        assert_eq!(overflow.total, 3);
+
+        // Indexed WHERE getters return exact contacts for target patient.
+        let rels = cases
+            .list_patient_contacts(&patient(&neonate_res), Some(Status::Active))
+            .unwrap();
+        assert_eq!(rels.len(), 1);
+        assert_eq!(rels[0].visible().unwrap().contact_full_name, "Madre Demo");
+    });
+
+    // Indexed WHERE getter for single appointment works without full-table scan.
+    let apt = crate::components::appointments::adapters::outbound::appointment_row_by_id(
+        &c,
+        s,
+        "019a1234-0000-7000-8000-000000000901",
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(apt.visible().unwrap().service_name, "Control Sano");
+}
+
+#[test]
+fn directory_query_unicode_leap_year_tz_draft_unknown_and_where_getters() {
+    let mut c = database();
+    let a = access();
+    let ids = Ids::default();
+
+    let (alvarez_res, leap_res, unknown_res, inactive_contact_res) = run(&mut c, &a, &ids, |cases| {
+        let alvarez = cases
+            .register_patient(ProfileData {
+                full_name: Some("ÁLVAREZ PEÑA, JOSÉ".into()),
+                birth_date: Some("1985-06-15".into()),
+                ..ProfileData::default()
+            })
+            .unwrap();
+        let leap = cases
+            .register_patient(ProfileData {
+                full_name: Some("Bisiesto Demo".into()),
+                birth_date: Some("2024-02-29".into()),
+                ..ProfileData::default()
+            })
+            .unwrap();
+        let unknown = cases
+            .register_patient(ProfileData {
+                full_name: Some("Sin Fecha".into()),
+                birth_date: None,
+                ..ProfileData::default()
+            })
+            .unwrap();
+        let contact = cases
+            .create_contact_person(
+                ContactData::new("Responsable Inactivo".into(), Some("+58".into()), Some("4121112233".into()), None, None, None)
+                    .unwrap(),
+            )
+            .unwrap();
+        let contact_id: ContactPersonId = contact.entity_key.as_str().unwrap().to_owned().try_into().unwrap();
+        cases
+            .create_patient_contact_relationship(
+                patient(&unknown),
+                contact_id.clone(),
+                RelationshipData::new(RelationshipKind::Father, true, "2026-01-01T00:00:00Z".into(), None).unwrap(),
+            )
+            .unwrap();
+        (alvarez, leap, unknown, contact_id)
+    });
+
+    // Mark the contact person inactive in contact_person_view so effective_responsible excludes it.
+    let s = &a.context;
+    c.execute(
+        "DELETE FROM patient_local WHERE entity_type = 'contact_person' AND contact_person_id = ?1",
+        rusqlite::params![inactive_contact_res.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO contact_person_view (
+            account_id, user_id, device_id, contact_person_id, full_name,
+            phone_code, phone, issuing_country, document_type, document_number, status, version
+        ) VALUES (?1, ?2, ?3, ?4, 'Responsable Inactivo', '+58', '4121112233', NULL, NULL, NULL, 'inactive', 1)",
+        rusqlite::params![
+            s.account_id.as_str(),
+            s.user_id.as_str(),
+            s.device_id.as_str(),
+            inactive_contact_res.as_str(),
+        ],
+    )
+    .unwrap();
+
+    // Seed appointment with a booking_reason to verify non-leakage in DirectoryAppointmentSummary.
+    c.execute(
+        "INSERT INTO appointment_view (
+            account_id, user_id, device_id, appointment_id, patient_id, professional_id,
+            service_id, responsible_contact_id, starts_at, ends_at, status, confirmed_at,
+            arrival_status, service_name_snapshot, offered_duration_minutes_snapshot,
+            professional_name_snapshot, location_name_snapshot, location_address_snapshot,
+            location_country_snapshot, location_state_snapshot, location_city_snapshot,
+            time_zone_snapshot, version
+        ) VALUES (
+            ?1,?2,?3,'019a1234-0000-7000-8000-000000000999',?4,'019a1234-0000-7000-8000-000000000801','019a1234-0000-7000-8000-000000000701',NULL,
+            '2026-12-30T14:00:00Z','2026-12-30T14:30:00Z','scheduled',NULL,'not_arrived','Control',30,'Dra. Demo','Consultorio','Av. 1','VE','Miranda','Caracas','America/Caracas',1
+        )",
+        rusqlite::params![
+            s.account_id.as_str(),
+            s.user_id.as_str(),
+            s.device_id.as_str(),
+            alvarez_res.entity_key.as_str().unwrap(),
+        ],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO appointment_booking_reason_view (
+            account_id, user_id, device_id, appointment_id, booking_reason, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-000000000999', 'MOTIVO SENSIBLE SECRETO', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+
+    let base_filter = PatientDirectoryFilter {
+        q: None,
+        status: None,
+        completion_status: None,
+        upcoming_only: false,
+        age_stage: None,
+        today_civil: "2026-12-29".into(),
+        time_zone: "America/Caracas".into(),
+        page: 1,
+        shows: 8,
+    };
+
+    run(&mut c, &a, &ids, |cases| {
+        // Unicode uppercase Spanish accented search (both accented and folded queries).
+        for term in ["alvarez", "ÁLVAREZ", "pena", "PEÑA", "jose"] {
+            let page = cases
+                .list_directory(&PatientDirectoryFilter {
+                    q: Some(term.into()),
+                    ..base_filter.clone()
+                })
+                .unwrap();
+            assert_eq!(page.total, 1, "failed folding match for {term}");
+            assert_eq!(
+                page.items[0].row.visible().unwrap().patient_id,
+                alvarez_res.entity_key.as_str().unwrap()
+            );
+            let serialized = serde_json::to_string(&page).unwrap();
+            assert!(!serialized.contains("MOTIVO SENSIBLE SECRETO"));
+            assert!(!serialized.contains("bookingReason"));
+        }
+
+        // Leap-year age stage boundary: 2024-02-29 on 2025-02-28 is infant (<1), on 2025-03-01 is toddler (>=1).
+        let on_feb28 = cases
+            .list_directory(&PatientDirectoryFilter {
+                age_stage: Some("infant".into()),
+                today_civil: "2025-02-28".into(),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(on_feb28.total, 1);
+        assert_eq!(
+            on_feb28.items[0].row.visible().unwrap().patient_id,
+            leap_res.entity_key.as_str().unwrap()
+        );
+        let on_mar01 = cases
+            .list_directory(&PatientDirectoryFilter {
+                age_stage: Some("toddler".into()),
+                today_civil: "2025-03-01".into(),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(on_mar01.total, 1);
+        assert_eq!(
+            on_mar01.items[0].row.visible().unwrap().patient_id,
+            leap_res.entity_key.as_str().unwrap()
+        );
+
+        // Draft completion_status + unknown age_stage + inactive responsible contact excluded.
+        let unknowns = cases
+            .list_directory(&PatientDirectoryFilter {
+                completion_status: Some(CompletionStatus::Draft),
+                age_stage: Some("unknown".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert!(
+            unknowns
+                .items
+                .iter()
+                .any(|item| item.row.visible().unwrap().patient_id == unknown_res.entity_key.as_str().unwrap())
+        );
+        let unknown_item = unknowns
+            .items
+            .iter()
+            .find(|item| item.row.visible().unwrap().patient_id == unknown_res.entity_key.as_str().unwrap())
+            .unwrap();
+        assert!(unknown_item.responsible.is_none());
+        assert!(!unknown_item.row.operations.is_empty());
+
+        // Invalid timezone fails loudly with VALIDATION_ERROR.
+        let bad_tz = cases.list_directory(&PatientDirectoryFilter {
+            time_zone: "Invalid/Zone".into(),
+            ..base_filter.clone()
+        });
+        assert_eq!(bad_tz.unwrap_err().code, "VALIDATION_ERROR");
+
+        // Remaining WHERE-filtered single-entity getters.
+        assert_eq!(
+            cases.get_patient(&patient(&alvarez_res)).unwrap().visible().unwrap().full_name.as_deref(),
+            Some("ÁLVAREZ PEÑA, JOSÉ")
+        );
+        assert!(cases.list_patient_identifiers(&patient(&alvarez_res)).unwrap().is_empty());
+        assert_eq!(cases.list_contact_patients(&inactive_contact_res, Some(Status::Active)).unwrap().len(), 1);
+        let unknown_contact: ContactPersonId = "019a1234-0000-7000-8000-00000000f000".to_owned().try_into().unwrap();
+        assert!(cases.list_contact_patients(&unknown_contact, None).unwrap().is_empty());
+
+        // NFD decomposed combining accent matches NFC/ASCII queries.
+        let nfd_hit = cases
+            .list_directory(&PatientDirectoryFilter {
+                q: Some("Jose\u{0301}".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(nfd_hit.total, 1);
+    });
+
+    // Impossible calendar date is classified as unknown, not infant/toddler.
+    c.execute(
+        "INSERT INTO patient_profile_view (
+            account_id, user_id, device_id, patient_id, full_name, birth_date,
+            phone_code, phone, identification_basis, completion_status, status, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-00000000bad1', 'Fecha Imposible', '2026-02-30', NULL, NULL, NULL, 'draft', 'active', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    // Expired responsible relationship is excluded by valid_from/valid_until window.
+    c.execute(
+        "INSERT INTO contact_person_view (
+            account_id, user_id, device_id, contact_person_id, full_name,
+            phone_code, phone, issuing_country, document_type, document_number, status, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-00000000e901', 'Tutor Vencido', '+58', '4120009999', NULL, NULL, NULL, 'active', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO patient_contact_view (
+            account_id, user_id, device_id, patient_id, contact_person_id,
+            relationship_kind, is_responsible_contact, representation_status,
+            valid_from, valid_until, status, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-00000000bad1', '019a1234-0000-7000-8000-00000000e901', 'mother', 1, 'unverified', '2020-01-01T00:00:00Z', '2021-01-01T00:00:00Z', 'active', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    // Confirmed RegisterPatient identifier draft is retired once profile_view catches up.
+    c.execute(
+        "INSERT INTO patient_profile_view (
+            account_id, user_id, device_id, patient_id, full_name, birth_date,
+            phone_code, phone, identification_basis, completion_status, status, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-00000000cf01', 'Confirmado Demo', '1990-01-01', NULL, NULL, 'own_document', 'complete', 'active', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO patient_local (
+            account_id, user_id, device_id, operation_id, entity_type, patient_id,
+            action, expected_version, depends_on, payload, draft, created_at
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-000000000a01', 'patient_profile', '019a1234-0000-7000-8000-00000000cf01', 'RegisterPatient', 0, '[]', '{\"identifiers\":[{\"documentNumber\":\"VOLD999\"}]}', '{\"patientId\":\"019a1234-0000-7000-8000-00000000cf01\",\"completionStatus\":\"complete\",\"status\":\"active\"}', 1000)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO sync_outbox (
+            operation_id, contract_version, action, entity_type, entity_key, expected_version,
+            payload, status, created_at, account_id, user_id, device_id, permission_epoch, depends_on, result
+        ) VALUES ('019a1234-0000-7000-8000-000000000a01', 1, 'RegisterPatient', 'patient_profile', '\"019a1234-0000-7000-8000-00000000cf01\"', 0, '{}', 'accepted', 1000, ?1, ?2, ?3, 1, '[]', '{\"entityVersion\":1}')",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    // Accepted patient_identifier draft is retired once patient_identifier_view reaches entityVersion.
+    c.execute(
+        "INSERT INTO patient_identifier_view (
+            account_id, user_id, device_id, identifier_id, patient_id,
+            issuing_country, document_type, document_number, verification_status, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-000000001d01', '019a1234-0000-7000-8000-00000000cf01', 'VE', 'national_id', 'VNEW123', 'declared', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO patient_local (
+            account_id, user_id, device_id, operation_id, entity_type, patient_id, identifier_id,
+            action, expected_version, depends_on, payload, draft, created_at
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-000000000f02', 'patient_identifier', '019a1234-0000-7000-8000-00000000cf01', '019a1234-0000-7000-8000-000000001d01', 'AddPatientIdentifier', 0, '[]', '{}', '{\"documentNumber\":\"VOLDID888\"}', 1001)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO sync_outbox (
+            operation_id, contract_version, action, entity_type, entity_key, expected_version,
+            payload, status, created_at, account_id, user_id, device_id, permission_epoch, depends_on, result
+        ) VALUES ('019a1234-0000-7000-8000-000000000f02', 1, 'AddPatientIdentifier', 'patient_identifier', '\"019a1234-0000-7000-8000-000000001d01\"', 0, '{}', 'accepted', 1001, ?1, ?2, ?3, 1, '[]', '{\"entityVersion\":1}')",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    // Future valid_from responsible relationship is excluded on todayCivil.
+    c.execute(
+        "INSERT INTO contact_person_view (
+            account_id, user_id, device_id, contact_person_id, full_name,
+            phone_code, phone, issuing_country, document_type, document_number, status, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-00000000f071', 'Tutor Futuro', '+58', '4120008888', NULL, NULL, NULL, 'active', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO patient_contact_view (
+            account_id, user_id, device_id, patient_id, contact_person_id,
+            relationship_kind, is_responsible_contact, representation_status,
+            valid_from, valid_until, status, version
+        ) VALUES (?1, ?2, ?3, '019a1234-0000-7000-8000-00000000cf01', '019a1234-0000-7000-8000-00000000f071', 'father', 1, 'unverified', '2099-01-01T00:00:00Z', NULL, 'active', 1)",
+        rusqlite::params![s.account_id.as_str(), s.user_id.as_str(), s.device_id.as_str()],
+    )
+    .unwrap();
+
+    run(&mut c, &a, &ids, |cases| {
+        let bad_unknown = cases
+            .list_directory(&PatientDirectoryFilter {
+                q: Some("Fecha Imposible".into()),
+                age_stage: Some("unknown".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(bad_unknown.total, 1);
+        assert!(bad_unknown.items[0].responsible.is_none());
+
+        let bad_infant = cases
+            .list_directory(&PatientDirectoryFilter {
+                q: Some("Fecha Imposible".into()),
+                age_stage: Some("infant".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(bad_infant.total, 0);
+
+        // Stale accepted RegisterPatient and patient_identifier drafts do not match,
+        // while operations[] stays populated and future valid_from responsible is excluded.
+        let stale_doc = cases
+            .list_directory(&PatientDirectoryFilter {
+                q: Some("VOLD999".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(stale_doc.total, 0);
+        let stale_id_doc = cases
+            .list_directory(&PatientDirectoryFilter {
+                q: Some("VOLDID888".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(stale_id_doc.total, 0);
+        let confirmed = cases
+            .list_directory(&PatientDirectoryFilter {
+                q: Some("Confirmado Demo".into()),
+                ..base_filter.clone()
+            })
+            .unwrap();
+        assert_eq!(confirmed.total, 1);
+        assert!(confirmed.items[0].responsible.is_none());
+        assert!(confirmed.items[0].row.provisional.is_none());
+        assert_eq!(confirmed.items[0].row.operations.len(), 1);
+        assert_eq!(confirmed.items[0].row.operations[0].status, "accepted");
+        assert_eq!(crate::platform::sqlite::fold_search_text("ýÿčšž"), "yycsz");
+        // shows == 0 and shows > 100 are rejected instead of returning misleading total == 0.
+        assert!(
+            cases
+                .list_directory(&PatientDirectoryFilter {
+                    shows: 0,
+                    ..base_filter.clone()
+                })
+                .is_err()
+        );
+        assert!(
+            cases
+                .list_directory(&PatientDirectoryFilter {
+                    shows: 101,
+                    ..base_filter.clone()
+                })
+                .is_err()
+        );
+    });
+}
+
+#[test]
 fn empty_draft_and_matching_names_create_distinct_identities() {
     let mut c = database();
     let a = access();

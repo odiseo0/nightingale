@@ -92,12 +92,7 @@ fn merged_row(
     access: &crate::components::identity::domain::AccountAccess,
     appointment: &AppointmentId,
 ) -> AppResult<EntityRow<AppointmentState>> {
-    let row = appointment_rows(connection, &access.context)?
-        .into_iter()
-        .find(|row| {
-            row.visible()
-                .is_some_and(|v| v.appointment_id == appointment.as_str())
-        })
+    let row = super::outbound::appointment_row_by_id(connection, &access.context, appointment.as_str())?
         .ok_or_else(|| AppointmentsError::new("NOT_FOUND", "cita no disponible en este ámbito"))?;
     Ok(if can_read_booking_reason(access) {
         row

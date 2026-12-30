@@ -13,22 +13,24 @@ import {
 import { getAccountView } from "../../shared/api/account";
 import {
   getBookingContext,
-  listAppointments,
-  type AppointmentState,
 } from "../../shared/api/appointments";
 import {
-  listPatientContacts,
-  listPatients,
+  listPatientsDirectory,
   visibleOf,
-  type EntityRow,
-  type ProfileState,
+  type PatientDirectoryItem,
 } from "../../shared/api/patients";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import { avatarToneFor, initialsFor } from "../../app/navigation";
 import { formatPatientDisplayName, safeFormatDateTime } from "../../shared/ui/format";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import {
   civilOfInstant,
   civilToday,
-  dayRange,
   errorMessage,
   formatTime,
 } from "../appointments/presentation";
@@ -38,7 +40,6 @@ import {
   formatMedicalRecordNumber,
   formatPatientPhone,
   pagerChoices,
-  partitionPatientAppointments,
   patientResultLabel,
   PEDIATRIC_AGE_STAGE_LABELS,
   pediatricAgeStageOf,
@@ -76,15 +77,6 @@ interface DirectoryState {
   page: number;
 }
 
-interface RowEnrichment {
-  responsiblePhone: string;
-  responsibleName: string;
-  responsibleKind: string;
-  hasActiveResponsible: boolean;
-  nextUpcoming: AppointmentState | null;
-  latestCompleted: AppointmentState | null;
-}
-
 const FILTER_LABELS: Record<DirectoryFilter, string> = {
   all: "Todas",
   upcoming: "Con cita próxima",
@@ -94,9 +86,17 @@ const FILTER_LABELS: Record<DirectoryFilter, string> = {
 
 const INITIAL: DirectoryState = { q: "", filter: "all", ageStage: "all", page: 1 };
 
-function readStoredState(): DirectoryState {
+function storageKeyFor(accountId: string | null): string {
+  return accountId ? `${STORAGE_KEY}:${accountId}` : STORAGE_KEY;
+}
+
+function focusReturnKeyFor(accountId: string | null): string {
+  return accountId ? `${FOCUS_RETURN_KEY}:${accountId}` : FOCUS_RETURN_KEY;
+}
+
+function readStoredState(accountId: string | null): DirectoryState {
   try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
+    const raw = sessionStorage.getItem(storageKeyFor(accountId));
     if (raw) {
       const saved = JSON.parse(raw) as Partial<DirectoryState>;
       const filter: DirectoryFilter =
@@ -134,62 +134,132 @@ function formatShortDate(zone: string, iso: string): string {
 /** S05 · Directorio de pacientes (Open Design + consultas locales reales). */
 export default function PatientsPage() {
   const navigate = useNavigate();
+  const session = useOptionalSessionAccess();
+  const activeAccountId = session?.coreAccountId ?? null;
+  const sessionEpoch = session?.sessionEpoch ?? 0;
   const [searchParams, setSearchParams] = useSearchParams();
   const [registerModalOpen, setRegisterModalOpen] = useState(false);
+  const [registerPrefillName, setRegisterPrefillName] = useState("");
   const [phase, setPhase] = useState<Phase>("loading");
   const [zone, setZone] = useState("UTC");
+  const [zoneReady, setZoneReady] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [pediatricsActive, setPediatricsActive] = useState(false);
   const [canBook, setCanBook] = useState(false);
-  const [applied, setApplied] = useState<DirectoryState>(readStoredState);
-  const [queryInput, setQueryInput] = useState<string>(() => readStoredState().q);
-  const [rows, setRows] = useState<EntityRow<ProfileState>[] | null>(null);
+  const [applied, setApplied] = useState<DirectoryState>(() => readStoredState(activeAccountId));
+  const [queryInput, setQueryInput] = useState<string>(() => readStoredState(activeAccountId).q);
+  const [items, setItems] = useState<PatientDirectoryItem[] | null>(null);
   const [total, setTotal] = useState(0);
-  const [enrichment, setEnrichment] = useState<Map<string, RowEnrichment>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
-  const [notice] = useState<string | null>(() => {
-    const message = sessionStorage.getItem(MESSAGE_KEY);
-    if (message) sessionStorage.removeItem(MESSAGE_KEY);
-    return message;
+  const [notice, setNotice] = useState<string | null>(() => {
+    try {
+      const message = sessionStorage.getItem(MESSAGE_KEY);
+      if (message) sessionStorage.removeItem(MESSAGE_KEY);
+      return message;
+    } catch {
+      return null;
+    }
   });
 
   const generation = useRef(0);
-  const enrichGeneration = useRef(0);
-  const rowsRef = useRef<EntityRow<ProfileState>[] | null>(null);
+  const contextGenRef = useRef(0);
+  const itemsRef = useRef<PatientDirectoryItem[] | null>(null);
   const linkRefs = useRef(new Map<string, HTMLAnchorElement>());
   const filterWrapRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(applied));
-  }, [applied]);
+  useKeyboardShortcuts([
+    {
+      key: "/",
+      handler: () => searchInputRef.current?.focus(),
+    },
+  ]);
+
+  const prevAccountIdRef = useRef<string | null>(activeAccountId);
+  const prevSessionEpochRef = useRef(sessionEpoch);
+  const contextAccountIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([
+    if (
+      !activeAccountId ||
+      prevAccountIdRef.current !== activeAccountId ||
+      contextAccountIdRef.current !== activeAccountId
+    ) {
+      return;
+    }
+    try {
+      sessionStorage.setItem(storageKeyFor(activeAccountId), JSON.stringify(applied));
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }, [applied, activeAccountId]);
+
+  const loadAccountContext = useCallback(async () => {
+    const request = ++contextGenRef.current;
+    const [screen, booking] = await Promise.all([
       getAccountView().catch(() => null),
       getBookingContext().catch(() => null),
-    ]).then(([screen, booking]) => {
-      if (cancelled) return;
-      if (screen?.account) {
-        setZone(screen.account.timeZone);
-        const mods = screen.account.enabledSpecialtyModules ?? [];
-        setPediatricsActive(
-          mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
-        );
-      }
-      if (booking) {
-        setZone(booking.timeZone);
-        const hasProf = booking.professionals.some((p) => (p.accepted ?? p.provisional) !== null);
-        const hasOffer = booking.offers.some(
-          (o) => o.accepted?.status === "active" && o.accepted?.serviceStatus === "active",
-        );
-        setCanBook(hasProf && hasOffer);
-      }
-    });
+    ]);
+    if (request !== contextGenRef.current) return;
+    contextAccountIdRef.current = screen?.account?.accountId ?? null;
+    if (screen?.account) {
+      setZone(screen.account.timeZone);
+      const mods = screen.account.enabledSpecialtyModules ?? [];
+      setPediatricsActive(
+        mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
+      );
+    } else {
+      setPediatricsActive(false);
+    }
+    if (booking) {
+      setZone(booking.timeZone);
+      const hasProf = booking.professionals.some((p) => (p.accepted ?? p.provisional) !== null);
+      const hasOffer = booking.offers.some(
+        (o) => o.accepted?.status === "active" && o.accepted?.serviceStatus === "active",
+      );
+      setCanBook(hasProf && hasOffer);
+    } else {
+      setCanBook(false);
+    }
+    setZoneReady(true);
+    setReloadTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const accountChanged =
+      prevAccountIdRef.current !== activeAccountId ||
+      prevSessionEpochRef.current !== sessionEpoch;
+    if (accountChanged) {
+      prevAccountIdRef.current = activeAccountId;
+      prevSessionEpochRef.current = sessionEpoch;
+      generation.current += 1;
+      contextGenRef.current += 1;
+      contextAccountIdRef.current = null;
+      const nextStored = readStoredState(activeAccountId);
+      setApplied(nextStored);
+      setQueryInput(nextStored.q);
+      setItems(null);
+      itemsRef.current = null;
+      setTotal(0);
+      setError(null);
+      setNotice(null);
+      setPediatricsActive(false);
+      setCanBook(false);
+      setRegisterModalOpen(false);
+      setRegisterPrefillName("");
+      setFilterOpen(false);
+      setOpenRowMenuId(null);
+      setZoneReady(false);
+      setPhase("loading");
+    }
+    void loadAccountContext();
+  }, [activeAccountId, sessionEpoch, loadAccountContext]);
+
+  useEffect(() => {
     return () => {
-      cancelled = true;
+      contextGenRef.current += 1;
     };
   }, []);
 
@@ -229,12 +299,11 @@ export default function PatientsPage() {
     return () => window.clearTimeout(timer);
   }, [queryInput, applied.q]);
 
-  const clientAgeFilterActive = pediatricsActive && applied.ageStage !== "all";
-
-  const load = useCallback(async (state: DirectoryState, fetchAllForAge: boolean) => {
+  const load = useCallback(async (state: DirectoryState, activeZone: string, withPediatrics: boolean) => {
     const request = ++generation.current;
     try {
-      const baseParams = {
+      const todayCivil = civilToday(activeZone);
+      const page = await listPatientsDirectory({
         ...(state.q ? { q: state.q } : {}),
         ...(state.filter === "inactive"
           ? { status: "inactive" }
@@ -242,31 +311,17 @@ export default function PatientsPage() {
             ? { status: "active" }
             : {}),
         ...(state.filter === "incomplete" ? { completionStatus: "draft" } : {}),
-      };
-      const firstPage = await listPatients({
-        page: fetchAllForAge ? 1 : state.page,
-        shows: fetchAllForAge ? 500 : PAGE_SIZE,
-        ...baseParams,
+        ...(state.filter === "upcoming" ? { upcomingOnly: true } : {}),
+        ...(withPediatrics && state.ageStage !== "all" ? { ageStage: state.ageStage } : {}),
+        todayCivil,
+        timeZone: activeZone,
+        page: state.page,
+        shows: PAGE_SIZE,
       });
       if (request !== generation.current) return;
-      let combinedItems = firstPage.items;
-      if (fetchAllForAge && firstPage.total > combinedItems.length) {
-        let nextPage = 2;
-        while (combinedItems.length < firstPage.total && nextPage <= 20) {
-          const extra = await listPatients({
-            page: nextPage,
-            shows: 500,
-            ...baseParams,
-          });
-          if (request !== generation.current) return;
-          if (extra.items.length === 0) break;
-          combinedItems = combinedItems.concat(extra.items);
-          nextPage += 1;
-        }
-      }
-      rowsRef.current = combinedItems;
-      setRows(combinedItems);
-      setTotal(firstPage.total);
+      itemsRef.current = page.items;
+      setItems(page.items);
+      setTotal(page.total);
       setPhase("ready");
       setError(null);
     } catch (loadError: unknown) {
@@ -278,155 +333,111 @@ export default function PatientsPage() {
       if (code === "AUTHENTICATION_REQUIRED" || code === "PERMISSION_DENIED") {
         setPhase("no-session");
       } else {
-        setPhase(rowsRef.current === null ? "error" : "ready");
+        setPhase(itemsRef.current === null ? "error" : "ready");
         setError(errorMessage(loadError));
       }
     }
   }, []);
 
   useEffect(() => {
-    void load(applied, clientAgeFilterActive);
-  }, [load, applied, clientAgeFilterActive]);
+    if (!zoneReady) return;
+    void load(applied, zone, pediatricsActive);
+    return () => {
+      generation.current += 1;
+    };
+  }, [load, applied, zone, pediatricsActive, zoneReady, reloadTick]);
+
+  useEffect(() => {
+    const offAccount = subscribeAccountChanges(() => {
+      generation.current += 1;
+      contextGenRef.current += 1;
+      contextAccountIdRef.current = null;
+      setItems(null);
+      itemsRef.current = null;
+      setTotal(0);
+      setError(null);
+      setNotice(null);
+      setPediatricsActive(false);
+      setCanBook(false);
+      setRegisterModalOpen(false);
+      setRegisterPrefillName("");
+      setFilterOpen(false);
+      setOpenRowMenuId(null);
+      setZoneReady(false);
+      setPhase("loading");
+      if (session === null) {
+        const nextStored = readStoredState(activeAccountId);
+        setApplied(nextStored);
+        setQueryInput(nextStored.q);
+        setZone("UTC");
+        void loadAccountContext();
+      }
+    });
+    return offAccount;
+  }, [loadAccountContext, session, activeAccountId]);
+
+  useEffect(() => {
+    if (!zoneReady) return;
+    const onChange = () => {
+      void load(applied, zone, pediatricsActive);
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    return () => {
+      offSync();
+      offOutbox();
+    };
+  }, [load, applied, zone, pediatricsActive, zoneReady]);
 
   const today = civilToday(zone);
-  const allVisibleRows = useMemo(
+  const displayedRows = useMemo(
     () =>
-      (rows ?? [])
-        .map((row) => ({ row, state: visibleOf(row) }))
+      (items ?? [])
+        .map((item) => ({ item, state: visibleOf(item.row) }))
         .filter(
-          (item): item is { row: EntityRow<ProfileState>; state: ProfileState } =>
-            item.state !== null,
+          (entry): entry is { item: PatientDirectoryItem; state: NonNullable<typeof entry.state> } =>
+            entry.state !== null,
         ),
-    [rows],
+    [items],
   );
 
-  const stageFilteredRows = useMemo(() => {
-    if (!clientAgeFilterActive) return allVisibleRows;
-    return allVisibleRows.filter(
-      ({ state }) => pediatricAgeStageOf(state.birthDate, today) === applied.ageStage,
-    );
-  }, [allVisibleRows, clientAgeFilterActive, applied.ageStage, today]);
-
-  const effectiveTotal = clientAgeFilterActive ? stageFilteredRows.length : total;
-  const totalPages = Math.max(1, Math.ceil(effectiveTotal / PAGE_SIZE));
+  const clientAgeFilterActive = pediatricsActive && applied.ageStage !== "all";
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(applied.page, totalPages);
   const startIndex = (currentPage - 1) * PAGE_SIZE;
 
-  const visibleRows = useMemo(() => {
-    if (!clientAgeFilterActive) return allVisibleRows;
-    return stageFilteredRows.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [clientAgeFilterActive, allVisibleRows, stageFilteredRows, startIndex]);
-
-  /* Enriquecer solo las filas visibles de la página con responsable y próxima/última cita. */
   useEffect(() => {
-    if (visibleRows.length === 0) {
-      setEnrichment(new Map());
-      return;
+    if (phase === "ready" && applied.page > totalPages) {
+      setApplied((prev) => ({ ...prev, page: totalPages }));
     }
-    const request = ++enrichGeneration.current;
-    const today = civilToday(zone);
-    const todayRange = dayRange(zone, today);
-    const futureUntil = new Date(Date.parse(todayRange.until) + 180 * 86_400_000).toISOString();
-    const pastFrom = new Date(Date.parse(todayRange.from) - 180 * 86_400_000).toISOString();
-
-    void Promise.all(
-      visibleRows.map(async ({ state }) => {
-        const direct = formatPatientPhone(state);
-        const shouldFetchContacts = !direct || pediatricsActive;
-        const [guardianInfo, apptRows] = await Promise.all([
-          !shouldFetchContacts
-            ? Promise.resolve({
-                responsiblePhone: "",
-                responsibleName: "",
-                responsibleKind: "",
-                hasActiveResponsible: false,
-              })
-            : listPatientContacts({ patientId: state.patientId, status: "active" })
-                .then((rels) => {
-                  const first = rels
-                    .map((r) => visibleOf(r))
-                    .find((v) => v?.relationship.isResponsibleContact);
-                  if (!first) {
-                    return {
-                      responsiblePhone: "",
-                      responsibleName: "",
-                      responsibleKind: "",
-                      hasActiveResponsible: false,
-                    };
-                  }
-                  const phone = first.contactPhone
-                    ? first.contactPhoneCode
-                      ? `${first.contactPhoneCode} ${first.contactPhone}`
-                      : first.contactPhone
-                    : "";
-                  const kind =
-                    relationshipKindLabel[first.relationship.relationshipKind] ??
-                    first.relationship.relationshipKind;
-                  return {
-                    responsiblePhone: phone,
-                    responsibleName: first.contactFullName,
-                    responsibleKind: kind,
-                    hasActiveResponsible: true,
-                  };
-                })
-                .catch(() => ({
-                  responsiblePhone: "",
-                  responsibleName: "",
-                  responsibleKind: "",
-                  hasActiveResponsible: false,
-                })),
-          listAppointments({
-            patientId: state.patientId,
-            from: pastFrom,
-            until: futureUntil,
-            page: 1,
-            shows: 40,
-          })
-            .then((res) => res.items)
-            .catch(() => []),
-        ]);
-        const partitioned = partitionPatientAppointments(apptRows, zone, today);
-        return [
-          state.patientId,
-          {
-            ...guardianInfo,
-            nextUpcoming: partitioned.nextUpcoming,
-            latestCompleted: partitioned.latestCompleted,
-          },
-        ] as const;
-      }),
-    ).then((entries) => {
-      if (request !== enrichGeneration.current) return;
-      setEnrichment(new Map(entries));
-    });
-  }, [visibleRows, zone, pediatricsActive]);
+  }, [phase, applied.page, totalPages]);
 
   /* Retorno de foco tras volver de la ficha. */
   useEffect(() => {
-    if (rows === null) return;
-    const returnId = sessionStorage.getItem(FOCUS_RETURN_KEY);
-    if (returnId) {
-      sessionStorage.removeItem(FOCUS_RETURN_KEY);
-      linkRefs.current.get(returnId)?.focus();
+    if (items === null) return;
+    try {
+      const key = focusReturnKeyFor(activeAccountId);
+      const returnId = sessionStorage.getItem(key);
+      if (returnId) {
+        sessionStorage.removeItem(key);
+        linkRefs.current.get(returnId)?.focus();
+      }
+    } catch {
+      /* almacenamiento no disponible */
     }
-  }, [rows]);
+  }, [items, activeAccountId]);
 
-  /* Abrir wizard al llegar desde un enlace directo con ?registrar=1. */
+  /* Abrir wizard al llegar desde un enlace directo con ?registrar=1 (y ?nombre=). */
   useEffect(() => {
     if (phase === "ready" && searchParams.get("registrar") === "1") {
+      setRegisterPrefillName(searchParams.get("nombre") ?? "");
       setRegisterModalOpen(true);
       const next = new URLSearchParams(searchParams);
       next.delete("registrar");
+      next.delete("nombre");
       setSearchParams(next, { replace: true });
     }
   }, [phase, searchParams, setSearchParams]);
-
-  const displayedRows = useMemo(() => {
-    if (applied.filter === "upcoming") {
-      return visibleRows.filter(({ state }) => Boolean(enrichment.get(state.patientId)?.nextUpcoming));
-    }
-    return visibleRows;
-  }, [visibleRows, applied.filter, enrichment]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -460,7 +471,7 @@ export default function PatientsPage() {
       <div className="state-block" role="alert">
         <p>No hay una sesión lista en este equipo.</p>
         <p className="muted">Activa una cuenta para consultar pacientes y vuelve a intentarlo.</p>
-        <button type="button" className="btn" onClick={() => void load(applied, clientAgeFilterActive)}>
+        <button type="button" className="btn" onClick={() => void load(applied, zone, pediatricsActive)}>
           Reintentar
         </button>
       </div>
@@ -598,17 +609,17 @@ export default function PatientsPage() {
           </p>
         )}
 
-        {phase === "error" && rows === null && (
+        {phase === "error" && items === null && (
           <div className="state-block" role="alert">
             <p>No se pudo leer el directorio local.</p>
             <p className="muted">{error}</p>
-            <button type="button" className="btn" onClick={() => void load(applied, clientAgeFilterActive)}>
+            <button type="button" className="btn" onClick={() => void load(applied, zone, pediatricsActive)}>
               Reintentar
             </button>
           </div>
         )}
 
-        {phase === "ready" && rows !== null && displayedRows.length === 0 && (
+        {phase === "ready" && items !== null && displayedRows.length === 0 && (
           <div className="empty">
             {applied.q ? (
               <>
@@ -665,21 +676,30 @@ export default function PatientsPage() {
                 </tr>
               </thead>
               <tbody>
-                {displayedRows.map(({ state }) => {
+                {displayedRows.map(({ item, state }) => {
                   const name = formatPatientDisplayName(state.fullName);
-                  const info = enrichment.get(state.patientId);
+                  const resp = item.responsible;
+                  const responsiblePhone = resp?.phone
+                    ? resp.phoneCode
+                      ? `${resp.phoneCode} ${resp.phone}`
+                      : resp.phone
+                    : "";
+                  const responsibleName = resp?.fullName ?? "";
+                  const responsibleKind = resp
+                    ? relationshipKindLabel[resp.relationshipKind] ?? resp.relationshipKind
+                    : "";
+                  const hasActiveResponsible = Boolean(resp);
                   const directPhone = formatPatientPhone(state);
-                  const contact = directPhone || info?.responsiblePhone || "";
-                  const byResponsible = !directPhone && Boolean(info?.responsiblePhone);
-                  const next = info?.nextUpcoming ?? null;
-                  const last = info?.latestCompleted ?? null;
+                  const contact = directPhone || responsiblePhone || "";
+                  const byResponsible = !directPhone && Boolean(responsiblePhone);
+                  const next = item.nextUpcoming;
+                  const last = item.latestCompleted;
                   const nextIsToday = next ? civilOfInstant(zone, next.startsAt) === today : false;
                   const stage = pediatricAgeStageOf(state.birthDate, today);
                   const exactAge = formatAdministrativeExactAge(state.birthDate, today);
                   const mrn = formatMedicalRecordNumber(state.medicalRecordNumber);
                   const isMinor = isMinorOnCivilDate(state.birthDate, today);
-                  const missingGuardian =
-                    pediatricsActive && isMinor && info !== undefined && !info.hasActiveResponsible;
+                  const missingGuardian = pediatricsActive && isMinor && !hasActiveResponsible;
 
                   const nextCell = next ? (
                     <span className="od-field">
@@ -706,7 +726,13 @@ export default function PatientsPage() {
                             if (element) linkRefs.current.set(state.patientId, element);
                             else linkRefs.current.delete(state.patientId);
                           }}
-                          onClick={() => sessionStorage.setItem(FOCUS_RETURN_KEY, state.patientId)}
+                          onClick={() => {
+                            try {
+                              sessionStorage.setItem(focusReturnKeyFor(activeAccountId), state.patientId);
+                            } catch {
+                              /* almacenamiento no disponible */
+                            }
+                          }}
                         >
                           <span
                             className={`avatar avatar--tone-${avatarToneFor(state.patientId)}`}
@@ -731,10 +757,10 @@ export default function PatientsPage() {
                           </div>
                         )}
                         <div className="directory-compact-contact small muted tabular">
-                          {pediatricsActive && info?.hasActiveResponsible ? (
+                          {pediatricsActive && hasActiveResponsible ? (
                             <>
-                              {info.responsibleName} ({info.responsibleKind})
-                              {info.responsiblePhone ? ` · ${info.responsiblePhone}` : ""}
+                              {responsibleName} ({responsibleKind})
+                              {responsiblePhone ? ` · ${responsiblePhone}` : ""}
                             </>
                           ) : missingGuardian ? (
                             <span className="badge" data-tone="amber">
@@ -751,13 +777,13 @@ export default function PatientsPage() {
                       </th>
                       <td className="directory-contact">
                         <span className="od-field">
-                          {pediatricsActive && info?.hasActiveResponsible ? (
+                          {pediatricsActive && hasActiveResponsible ? (
                             <>
                               <span>
-                                {info.responsibleName} ({info.responsibleKind})
+                                {responsibleName} ({responsibleKind})
                               </span>
                               <span className="small quiet-text tabular">
-                                {info.responsiblePhone || directPhone || "Sin teléfono"}
+                                {responsiblePhone || directPhone || "Sin teléfono"}
                               </span>
                             </>
                           ) : missingGuardian ? (
@@ -817,7 +843,11 @@ export default function PatientsPage() {
                                 className="btn btn--subtle directory-menu-option"
                                 onClick={() => {
                                   setOpenRowMenuId(null);
-                                  sessionStorage.setItem(FOCUS_RETURN_KEY, state.patientId);
+                                  try {
+                                    sessionStorage.setItem(focusReturnKeyFor(activeAccountId), state.patientId);
+                                  } catch {
+                                    /* almacenamiento no disponible */
+                                  }
                                   navigate(`/paciente/${state.patientId}`);
                                 }}
                               >
@@ -850,7 +880,7 @@ export default function PatientsPage() {
 
         <footer className="directory-footer">
           <p className="small quiet-text" role="status">
-            {patientResultLabel(displayedRows.length, effectiveTotal, startIndex)}
+            {patientResultLabel(displayedRows.length, total, startIndex)}
           </p>
           {totalPages > 1 && (
             <nav className="directory-pager" aria-label="Páginas de pacientes">
@@ -897,12 +927,18 @@ export default function PatientsPage() {
       </section>
 
       <PatientRegistrationWizardModal
+        key={`${activeAccountId ?? "none"}:${sessionEpoch}`}
         open={registerModalOpen}
         zone={zone}
         pediatricsActive={pediatricsActive}
-        onClose={() => setRegisterModalOpen(false)}
+        initialFullName={registerPrefillName}
+        onClose={() => {
+          setRegisterModalOpen(false);
+          setRegisterPrefillName("");
+        }}
         onRegistered={(patientId) => {
           setRegisterModalOpen(false);
+          setRegisterPrefillName("");
           navigate(`/paciente/${patientId}`);
         }}
       />

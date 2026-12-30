@@ -322,6 +322,54 @@ pub fn patients_add_patient_identifier(
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ListPatientsDirectoryRequest {
+    #[serde(default)]
+    pub q: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub completion_status: Option<String>,
+    #[serde(default)]
+    pub upcoming_only: Option<bool>,
+    #[serde(default)]
+    pub age_stage: Option<String>,
+    pub today_civil: String,
+    pub time_zone: String,
+    #[serde(default)]
+    pub page: Option<usize>,
+    #[serde(default)]
+    pub shows: Option<usize>,
+}
+
+#[tauri::command]
+pub fn patients_list_directory(
+    connection: State<Mutex<Connection>>,
+    request: ListPatientsDirectoryRequest,
+) -> Result<PatientDirectoryPage> {
+    let filter = PatientDirectoryFilter {
+        q: request.q,
+        status: request
+            .status
+            .map(|v| Status::try_from(v.as_str()))
+            .transpose()?,
+        completion_status: request
+            .completion_status
+            .map(|v| CompletionStatus::try_from(v.as_str()))
+            .transpose()?,
+        upcoming_only: request.upcoming_only.unwrap_or(false),
+        age_stage: request.age_stage,
+        today_civil: request.today_civil,
+        time_zone: request.time_zone,
+        page: request.page.unwrap_or(1),
+        shows: request.shows.unwrap_or(8),
+    };
+    run(&mut *connection.lock().map_err(|_| locked())?, |cases| {
+        cases.list_directory(&filter)
+    })
+}
+
 #[tauri::command]
 pub fn patients_list_patients(
     connection: State<Mutex<Connection>>,

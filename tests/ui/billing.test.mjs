@@ -39,8 +39,9 @@ test("billing navigation and routes are permission-gated, mobile-ready, and vali
   assert.match(app, /path:\s*"\/facturacion"/);
 
   const layout = read("src/app/AppLayout.tsx");
-  assert.match(layout, /getBillingAccess/);
-  assert.match(layout, /billingAccess\?\.billingRead \|\|\s*billingAccess\?\.billingCharges \|\|\s*billingAccess\?\.billingReview/);
+  const sessionCtx = read("src/app/SessionAccessContext.tsx");
+  assert.match(sessionCtx, /getBillingAccess/);
+  assert.match(sessionCtx, /billingAccess\?\.billingRead \|\|\s*billingAccess\?\.billingCharges \|\|\s*billingAccess\?\.billingReview/);
   assert.match(layout, /\{canReadBilling && \(/);
   assert.match(layout, /to="\/facturacion"\s+className="phone-sheet-item"/);
   assert.match(layout, /<li>Facturación:/);
@@ -165,7 +166,7 @@ test("billing modals enforce idempotent operationId, clean blob state, and separ
   assert.match(drawer, /\}, \[open, chargeId\]\);/);
 
   const servicesPage = read("src/features/services/ServicesPage.tsx");
-  assert.match(servicesPage, /!canManage && visibleOffers\.length > 0/);
+  assert.match(servicesPage, /!canManage && screen\.services\.length === 0 && visibleOffers\.length > 0/);
   assert.match(servicesPage, /aria-label="Ofertas de servicios"/);
   assert.match(servicesPage, /Sin precio de sede/);
   assert.match(servicesPage, /offer\?\.serviceStatus \?\? "active"/);

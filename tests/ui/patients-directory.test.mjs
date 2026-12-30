@@ -247,7 +247,10 @@ test("C01 review fixes: PatientRecordPage uses PatientRecordHeader, prioritizes 
   assert.equal(templateSettingsSource.includes("?section="), false);
 
   const patientsPage = readFileSync("src/features/patients/PatientsPage.tsx", "utf8");
-  assert.equal(patientsPage.includes("shows: fetchAllForAge ? 500 : PAGE_SIZE"), true);
+  assert.match(patientsPage, /listPatientsDirectory/);
+  assert.doesNotMatch(patientsPage, /listPatientContacts/);
+  assert.doesNotMatch(patientsPage, /listAppointments/);
+  assert.doesNotMatch(patientsPage, /shows:\s*fetchAllForAge/);
 });
 
 test("T11 regression: pediatric vs non-pediatric toggle reversion, offline MRN placeholder, and zero clinical leakage", () => {

@@ -1,12 +1,14 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowsClockwise,
   BookOpenText,
   CalendarBlank,
   CalendarPlus,
   CaretLeft,
+  CaretUpDown,
   ChartBar,
+  Check,
   CircleNotch,
   Gear,
   MagnifyingGlass,
@@ -21,19 +23,24 @@ import {
   X,
 } from "@phosphor-icons/react";
 import CommandPalette from "../features/search/CommandPalette";
+import { buildPaletteQuickActions } from "../features/search/patient-search";
 import Modal from "../components/primitives/Modal";
 import ToastHost from "../components/primitives/ToastHost";
 import HelpOnboardingHub from "../features/onboarding/HelpOnboardingHub";
 import { OnboardingProvider } from "../features/onboarding/OnboardingContext";
 import SpotlightTour from "../features/onboarding/SpotlightTour";
 import WelcomeWizardModal from "../features/onboarding/WelcomeWizardModal";
-import { getAccountView, type AccountScreen } from "../shared/api/account";
-import { setDisplayHourFormat } from "../features/appointments/presentation";
-import { getCoreStatus, type CoreStatus } from "../shared/api/identity";
-import { getBillingAccess } from "../shared/api/billing";
-import { getInventoryAccess } from "../shared/api/inventory";
+import {
+  extractIdentityErrorMessage,
+  listLocalAccounts,
+  switchAccount,
+  type CoreStatus,
+  type LocalAccountSummary,
+} from "../shared/api/identity";
 import { listCatalog } from "../shared/api/services";
+import { showToast } from "../shared/ui/toast";
 import { activeWorkArea, breadcrumbFor, identitySummary } from "./navigation";
+import { SessionAccessProvider, useSessionAccess } from "./SessionAccessContext";
 
 interface AppLayoutProps {
   initialCore?: CoreStatus | null;
@@ -41,22 +48,45 @@ interface AppLayoutProps {
 }
 
 export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayoutProps = {}) {
+  return (
+    <SessionAccessProvider initialCore={initialCore} onAuthChanged={onAuthChanged}>
+      <AppLayoutContent />
+    </SessionAccessProvider>
+  );
+}
+
+function AppLayoutContent() {
   const location = useLocation();
-  const [accountScreen, setAccountScreen] = useState<AccountScreen | null>(null);
+  const navigate = useNavigate();
+  const {
+    accountScreen,
+    attentionCount,
+    signedIn,
+    accessStatus,
+    coreAccountId,
+    canReadInventory,
+    canManageInventory,
+    canReadBilling,
+    refreshSession,
+    updatePreferences,
+  } = useSessionAccess();
   const account = accountScreen?.account ?? null;
-  /* Por revisar solo cuenta asuntos que exigen una decisión: conflicto,
-   * rechazo o revisión requerida. El proceso normal sigue invisible. */
-  const [attentionCount, setAttentionCount] = useState(0);
-  const [signedIn, setSignedIn] = useState(initialCore?.signedIn ?? false);
-  const [accessStatus, setAccessStatus] = useState<CoreStatus["access"]>(initialCore?.access ?? null);
-  const [coreAccountId, setCoreAccountId] = useState<string | null>(initialCore?.accountId ?? null);
-  const [accountRefreshTick, setAccountRefreshTick] = useState(0);
-  const [canReadInventory, setCanReadInventory] = useState(false);
-  const [canManageInventory, setCanManageInventory] = useState(false);
-  const [canReadBilling, setCanReadBilling] = useState(false);
+  const sessionActive = Boolean(signedIn && coreAccountId && accessStatus === "active");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpNavigating, setHelpNavigating] = useState(false);
+  const [desktopCreateOpen, setDesktopCreateOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [localAccounts, setLocalAccounts] = useState<LocalAccountSummary[]>([]);
+  const [localAccountsState, setLocalAccountsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [accountSwitchBusy, setAccountSwitchBusy] = useState<string | null>(null);
+  const [accountSwitchError, setAccountSwitchError] = useState<string | null>(null);
+  const desktopCreateWrapRef = useRef<HTMLDivElement>(null);
+  const desktopCreateMenuRef = useRef<HTMLDivElement>(null);
+  const desktopCreateTriggerRef = useRef<HTMLButtonElement>(null);
+  const accountMenuWrapRef = useRef<HTMLDivElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const paletteTriggerRef = useRef<HTMLButtonElement>(null);
   const [phoneMenu, setPhoneMenu] = useState<"create" | "more" | null>(null);
   const [bookableState, setBookableState] = useState<{ accountId: string; canBook: boolean } | null>(null);
@@ -66,6 +96,15 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
   const pendingFocusRef = useRef<HTMLButtonElement | null>(null);
   const pendingHelpRef = useRef(false);
   const pendingPaletteRef = useRef(false);
+  const mountedRef = useRef(true);
+  const switchInFlightRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const closePhoneMenu = (restoreFocus: boolean, target: "create" | "more" | null = phoneMenu) => {
     pendingFocusRef.current =
@@ -98,95 +137,260 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
     }
   }, [phoneMenu]);
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      getAccountView(),
-      getInventoryAccess().catch(() => null),
-      getBillingAccess().catch(() => null),
-    ])
-      .then(([screen, invAccess, billingAccess]) => {
-        if (cancelled) return;
-        setAccountScreen(screen);
-        setDisplayHourFormat(screen.preferences.hourFormat);
-        setCanReadInventory(Boolean(invAccess?.canRead));
-        setCanManageInventory(Boolean(invAccess?.canManage));
-        setCanReadBilling(
-          Boolean(
-            billingAccess?.billingRead ||
-              billingAccess?.billingCharges ||
-              billingAccess?.billingReview,
-          ),
-        );
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setAccountScreen(null);
-        setCanReadInventory(false);
-        setCanManageInventory(false);
-        setCanReadBilling(false);
-      });
-    return () => { cancelled = true; };
-  }, [location.pathname, signedIn, accessStatus, coreAccountId, accountRefreshTick]);
-
-  /* Ctrl/Cmd+K abre la búsqueda global (con alternativa visible en la barra). */
+  /* Ctrl/Cmd+K abre la búsqueda global y bloquea Alt+ArrowBack/Forward fuera de Agenda. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.defaultPrevented) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        if (!paletteOpen && document.querySelector("dialog[open]")) return;
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.keyCode !== 229 &&
+        event.key.toLowerCase() === "k"
+      ) {
+        if (!paletteOpen && document.querySelector('dialog[open], [role="alertdialog"]')) return;
         event.preventDefault();
+        setDesktopCreateOpen(false);
+        setAccountMenuOpen(false);
         if (phoneMenu !== null) {
           pendingPaletteRef.current = true;
           setPhoneMenu(null);
           return;
         }
         setPaletteOpen((open) => !open);
+        return;
+      }
+      if (
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight")
+      ) {
+        const hasDialog = Boolean(
+          document.querySelector('dialog[open], .phone-links:not([hidden]), [role="alertdialog"]'),
+        );
+        let hasOpenPopoverOrMenu = false;
+        try {
+          hasOpenPopoverOrMenu = Boolean(
+            document.querySelector('[role="menu"], :popover-open:not(.ng-toast-stack)'),
+          );
+        } catch {
+          hasOpenPopoverOrMenu = Boolean(document.querySelector('[role="menu"]'));
+        }
+        const target = event.target as {
+          tagName?: string;
+          isContentEditable?: boolean;
+          getAttribute?: (name: string) => string | null;
+          closest?: (selector: string) => unknown;
+        } | null;
+        const tag = target?.tagName?.toUpperCase();
+        const role = target?.getAttribute?.("role");
+        const inEditable =
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          tag === "OPTION" ||
+          Boolean(target?.isContentEditable) ||
+          role === "textbox" ||
+          role === "combobox" ||
+          role === "listbox" ||
+          Boolean(
+            typeof target?.closest === "function" &&
+              target.closest('select, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="listbox"]'),
+          );
+        if (location.pathname !== "/agenda" || hasDialog || hasOpenPopoverOrMenu || inEditable) {
+          event.preventDefault();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [paletteOpen, phoneMenu]);
+  }, [paletteOpen, phoneMenu, location.pathname]);
 
   useEffect(() => {
-    if (!initialCore) return;
-    setSignedIn(initialCore.signedIn);
-    setAccessStatus(initialCore.access);
-    setCoreAccountId(initialCore.accountId ?? null);
-  }, [initialCore]);
-
-  /* Enlace condicional a Por revisar: solo hay contador cuando existe algo
-   * que requiera intervención; pendiente/enviando/desconocido no se muestran. */
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = () => getCoreStatus()
-      .then((status) => {
-        if (cancelled) return;
-        setSignedIn(status.signedIn);
-        setAccessStatus(status.access);
-        setCoreAccountId(status.accountId ?? null);
-        if (!status.signedIn || !status.accountId) {
-          onAuthChanged?.();
+    const syncPopover = (el: HTMLDivElement | null, isOpen: boolean) => {
+      if (!el || typeof el.showPopover !== "function" || typeof el.hidePopover !== "function") {
+        return;
+      }
+      try {
+        if (isOpen) {
+          if (!el.matches(":popover-open")) el.showPopover();
+        } else if (el.matches(":popover-open")) {
+          el.hidePopover();
         }
-        const outbox = status.sync?.outbox;
-        setAttentionCount(outbox ? outbox.conflicts + outbox.rejected + outbox.reviewRequired : 0);
-      })
-      .catch(() => { /* sin sesión: sin contador */ });
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 15_000);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [location.pathname, accountRefreshTick, onAuthChanged]);
+      } catch {
+        /* nodo desconectado */
+      }
+    };
+    syncPopover(accountMenuRef.current, accountMenuOpen);
+    syncPopover(desktopCreateMenuRef.current, desktopCreateOpen);
+  }, [accountMenuOpen, desktopCreateOpen]);
 
   const refreshAccountView = useCallback(() => {
-    setAccountRefreshTick((n) => n + 1);
-  }, []);
+    void refreshSession();
+  }, [refreshSession]);
 
   useEffect(() => {
     setPhoneMenu(null);
+    setDesktopCreateOpen(false);
+    setAccountMenuOpen(false);
   }, [location.key]);
 
   useEffect(() => {
-    if (phoneMenu !== "create" || !account) return;
+    if (!desktopCreateOpen && !accountMenuOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (desktopCreateOpen && desktopCreateWrapRef.current && !desktopCreateWrapRef.current.contains(target)) {
+        setDesktopCreateOpen(false);
+      }
+      if (accountMenuOpen && accountMenuWrapRef.current && !accountMenuWrapRef.current.contains(target)) {
+        setAccountMenuOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (desktopCreateOpen) {
+        setDesktopCreateOpen(false);
+        desktopCreateTriggerRef.current?.focus({ preventScroll: true });
+      }
+      if (accountMenuOpen) {
+        setAccountMenuOpen(false);
+        accountMenuTriggerRef.current?.focus({ preventScroll: true });
+      }
+    }
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [desktopCreateOpen, accountMenuOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen || !signedIn) return;
+    let cancelled = false;
+    setAccountSwitchError(null);
+    setLocalAccountsState("loading");
+    void listLocalAccounts()
+      .then((rows) => {
+        if (!cancelled) {
+          setLocalAccounts(rows);
+          setLocalAccountsState("ready");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLocalAccounts([]);
+          setLocalAccountsState("error");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountMenuOpen, signedIn]);
+
+  useEffect(() => {
+    const container = accountMenuOpen
+      ? accountMenuRef.current
+      : desktopCreateOpen
+        ? desktopCreateMenuRef.current
+        : null;
+    if (!container) return;
+    const timer = window.setTimeout(() => {
+      const first = container.querySelector<HTMLElement>(
+        '[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])',
+      );
+      first?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [accountMenuOpen, desktopCreateOpen, localAccountsState]);
+
+  function onMenuKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])',
+      ),
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next = 0;
+    if (event.key === "ArrowDown") next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === "ArrowUp") next = current <= 0 ? items.length - 1 : current - 1;
+    else if (event.key === "Home") next = 0;
+    else next = items.length - 1;
+    items[next]?.focus({ preventScroll: true });
+  }
+
+  const runAccountSwitch = useCallback(async (accountId: string) => {
+    if (switchInFlightRef.current) return;
+    if (accountId === coreAccountId) {
+      setAccountMenuOpen(false);
+      return;
+    }
+    switchInFlightRef.current = true;
+    setAccountSwitchBusy(accountId);
+    setAccountSwitchError(null);
+    try {
+      await switchAccount(accountId);
+      setAccountMenuOpen(false);
+      await refreshSession();
+    } catch (err: unknown) {
+      const message = extractIdentityErrorMessage(err, "No se pudo cambiar de cuenta.");
+      if (mountedRef.current) {
+        setAccountSwitchError(message);
+      }
+      showToast(message, { tone: "error", durationMs: 6500 });
+    } finally {
+      switchInFlightRef.current = false;
+      if (mountedRef.current) {
+        setAccountSwitchBusy(null);
+      }
+    }
+  }, [coreAccountId, refreshSession]);
+
+  const pendingAccountSwitchId = (
+    location.state as { pendingAccountSwitchId?: unknown } | null
+  )?.pendingAccountSwitchId;
+
+  useEffect(() => {
+    if (
+      location.pathname !== "/agenda" ||
+      typeof pendingAccountSwitchId !== "string" ||
+      !pendingAccountSwitchId
+    ) {
+      return;
+    }
+    navigate("/agenda", { replace: true, state: null });
+    void runAccountSwitch(pendingAccountSwitchId);
+  }, [location.pathname, pendingAccountSwitchId, navigate, runAccountSwitch]);
+
+  async function handleSwitchLocalAccount(accountId: string) {
+    if (accountSwitchBusy || switchInFlightRef.current) return;
+    if (accountId === coreAccountId) {
+      setAccountMenuOpen(false);
+      return;
+    }
+    if (location.pathname === "/agenda") {
+      await runAccountSwitch(accountId);
+      return;
+    }
+    // Defer SQLite account switch until navigation lands on /agenda so useBlocker can cancel cleanly.
+    setAccountMenuOpen(false);
+    navigate("/agenda", { state: { pendingAccountSwitchId: accountId } });
+  }
+
+  useEffect(() => {
+    if ((phoneMenu !== "create" && !desktopCreateOpen && !paletteOpen) || !account) return;
     let cancelled = false;
     void listCatalog().then(({ offers, professionals }) => {
       if (cancelled) return;
@@ -201,7 +405,7 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
       if (!cancelled) setBookableState({ accountId: account.accountId, canBook: false });
     });
     return () => { cancelled = true; };
-  }, [phoneMenu, account]);
+  }, [phoneMenu, desktopCreateOpen, paletteOpen, account]);
 
   useEffect(() => {
     if (!phoneMenu) return;
@@ -295,6 +499,23 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
   }, [location.pathname]);
 
   const moreAriaLabel = `Más opciones · ${identity.practiceName}${attentionCount > 0 ? ` · ${attentionCount} por revisar` : ""}`;
+  const canCreateFromShell = identity.canCreate && Boolean(account);
+  const canBookForPalette =
+    canCreateFromShell &&
+    bookableState?.accountId === coreAccountId &&
+    bookableState.canBook;
+  const paletteQuickActions = useMemo(
+    () =>
+      identity.canSearchPatients
+        ? buildPaletteQuickActions({
+            canCreate: canCreateFromShell,
+            canBook: canBookForPalette,
+            canReadBilling,
+            canReadInventory,
+          })
+        : [],
+    [identity.canSearchPatients, canCreateFromShell, canBookForPalette, canReadBilling, canReadInventory],
+  );
 
   return (
     <OnboardingProvider
@@ -303,9 +524,7 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
       accessStatus={accessStatus}
       canReadInventory={canReadInventory}
       canManageInventory={canManageInventory}
-      onPreferencesChange={(preferences) =>
-        setAccountScreen((prev) => (prev ? { ...prev, preferences } : prev))
-      }
+      onPreferencesChange={updatePreferences}
       onRefreshAccount={refreshAccountView}
     >
       <div className="app-shell">
@@ -409,10 +628,12 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
             <Gear size={18} aria-hidden="true" />
             <span>Configuración</span>
           </Link>
-          <NavLink to="/acceso" className="nav-link nav-link--wide">
-            <SignIn size={18} aria-hidden="true" />
-            <span>Acceso</span>
-          </NavLink>
+          {!sessionActive && (
+            <NavLink to="/acceso" className="nav-link nav-link--wide">
+              <SignIn size={18} aria-hidden="true" />
+              <span>Acceso</span>
+            </NavLink>
+          )}
           {attentionCount > 0 && (
             <NavLink to="/cambios" className="nav-link nav-link--wide">
               <ArrowsClockwise size={18} aria-hidden="true" />
@@ -443,14 +664,104 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
           </div>
         </nav>
         <div className="app-nav app-nav--utilities">
-          <div className="app-identity">
-            <span className="avatar" data-tone={identity.avatarTone} aria-hidden="true">
-              {identity.initials}
-            </span>
-            <span className="app-identity-copy">
-              <span className="app-identity-name">{identity.practiceName}</span>
-              {identity.roleLine && <span className="app-identity-role">{identity.roleLine}</span>}
-            </span>
+          <div className="app-identity-wrap" ref={accountMenuWrapRef}>
+            {signedIn ? (
+              <button
+                ref={accountMenuTriggerRef}
+                type="button"
+                className="app-identity app-identity-trigger"
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                aria-controls="account-switcher-menu"
+                onClick={() => setAccountMenuOpen((open) => !open)}
+              >
+                <span className="avatar" data-tone={identity.avatarTone} aria-hidden="true">
+                  {identity.initials}
+                </span>
+                <span className="app-identity-copy">
+                  <span className="app-identity-name">{identity.practiceName}</span>
+                  {identity.roleLine && <span className="app-identity-role">{identity.roleLine}</span>}
+                </span>
+                <CaretUpDown size={16} aria-hidden="true" />
+              </button>
+            ) : (
+              <div className="app-identity">
+                <span className="avatar" data-tone={identity.avatarTone} aria-hidden="true">
+                  {identity.initials}
+                </span>
+                <span className="app-identity-copy">
+                  <span className="app-identity-name">{identity.practiceName}</span>
+                  {identity.roleLine && <span className="app-identity-role">{identity.roleLine}</span>}
+                </span>
+              </div>
+            )}
+            {accountMenuOpen && (
+              <div
+                ref={accountMenuRef}
+                id="account-switcher-menu"
+                popover="manual"
+                className="shell-popover-menu shell-popover-menu--up"
+                role="menu"
+                aria-label="Cambiar de consulta"
+                onKeyDown={onMenuKeyDown}
+              >
+                <p className="shell-popover-caption">Cuentas en este equipo</p>
+                {localAccountsState === "loading" && (
+                  <p className="small muted shell-popover-error" role="status">
+                    Cargando cuentas…
+                  </p>
+                )}
+                {localAccountsState === "error" && (
+                  <p className="small field-error shell-popover-error" role="alert">
+                    No se pudieron leer las cuentas locales.
+                  </p>
+                )}
+                {localAccounts.filter((item) => item.accessStatus === "active").map((item) => {
+                  const label = item.displayName?.trim() || "Consulta sin nombre";
+                  const roleText = item.role === "owner" ? "Titular" : "Asistente";
+                  const statusUnavailable =
+                    item.accountStatus === "inactive" || item.accountStatus === "suspended";
+                  const statusSuffix =
+                    item.accountStatus === "inactive"
+                      ? " · Inactiva"
+                      : item.accountStatus === "suspended"
+                        ? " · Suspendida"
+                        : "";
+                  return (
+                    <button
+                      key={item.accountId}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={item.isSelected}
+                      className="shell-popover-item"
+                      disabled={accountSwitchBusy !== null || statusUnavailable}
+                      onClick={() => void handleSwitchLocalAccount(item.accountId)}
+                    >
+                      <span className="shell-popover-item-copy">
+                        <strong>{label}</strong>
+                        <span className="small muted">{roleText}{statusSuffix}</span>
+                      </span>
+                      {item.isSelected && <Check size={16} aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+                {accountSwitchError && (
+                  <p className="small field-error shell-popover-error" role="alert">
+                    {accountSwitchError}
+                  </p>
+                )}
+                <div className="nav-separator" aria-hidden="true" />
+                <NavLink
+                  to="/acceso"
+                  role="menuitem"
+                  className="shell-popover-item"
+                  onClick={() => setAccountMenuOpen(false)}
+                >
+                  <SignIn size={16} aria-hidden="true" />
+                  <span>Administrar acceso y cuentas</span>
+                </NavLink>
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -501,6 +812,78 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
             <strong>{breadcrumb.current}</strong>
           </nav>
           <div className="toolbar">
+            {identity.canCreate && account && (
+              <div className="desktop-create-wrap" ref={desktopCreateWrapRef}>
+                <button
+                  ref={desktopCreateTriggerRef}
+                  type="button"
+                  className="btn btn--primary topbar-create-btn"
+                  aria-haspopup="menu"
+                  aria-expanded={desktopCreateOpen}
+                  aria-controls="desktop-create-menu"
+                  onClick={() => setDesktopCreateOpen((open) => !open)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  <span>Crear</span>
+                </button>
+                {desktopCreateOpen && (
+                  <div
+                    ref={desktopCreateMenuRef}
+                    id="desktop-create-menu"
+                    popover="manual"
+                    className="shell-popover-menu shell-popover-menu--down"
+                    role="menu"
+                    aria-label="Crear nuevo registro"
+                    onKeyDown={onMenuKeyDown}
+                  >
+                    {bookableState?.accountId === account.accountId ? (
+                      bookableState.canBook ? (
+                        <NavLink
+                          to="/cita/nueva"
+                          role="menuitem"
+                          className="shell-popover-item"
+                          onClick={() => setDesktopCreateOpen(false)}
+                        >
+                          <CalendarPlus size={16} aria-hidden="true" />
+                          <span className="shell-popover-item-copy">
+                            <strong>Nueva cita</strong>
+                            <span className="small muted">Agendar horario</span>
+                          </span>
+                        </NavLink>
+                      ) : (
+                        <button type="button" role="menuitem" className="shell-popover-item" disabled>
+                          <CalendarPlus size={16} aria-hidden="true" />
+                          <span className="shell-popover-item-copy">
+                            <strong>Nueva cita</strong>
+                            <span className="small muted">Configura un servicio activo</span>
+                          </span>
+                        </button>
+                      )
+                    ) : (
+                      <button type="button" role="menuitem" className="shell-popover-item" disabled>
+                        <CalendarPlus size={16} aria-hidden="true" />
+                        <span className="shell-popover-item-copy">
+                          <strong>Nueva cita</strong>
+                          <span className="small muted">Comprobando servicios…</span>
+                        </span>
+                      </button>
+                    )}
+                    <NavLink
+                      to="/pacientes?registrar=1"
+                      role="menuitem"
+                      className="shell-popover-item"
+                      onClick={() => setDesktopCreateOpen(false)}
+                    >
+                      <UserPlus size={16} aria-hidden="true" />
+                      <span className="shell-popover-item-copy">
+                        <strong>Nuevo paciente</strong>
+                        <span className="small muted">Ficha administrativa</span>
+                      </span>
+                    </NavLink>
+                  </div>
+                )}
+              </div>
+            )}
             <button
               ref={paletteTriggerRef}
               type="button"
@@ -762,6 +1145,8 @@ export default function AppLayout({ initialCore = null, onAuthChanged }: AppLayo
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         canSearch={identity.canSearchPatients}
+        canCreate={canCreateFromShell}
+        quickActions={paletteQuickActions}
       />
 
       <Modal

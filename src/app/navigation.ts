@@ -73,6 +73,33 @@ export function breadcrumbFor(pathname: string): Breadcrumb {
     };
   }
   if (/^\/vademecum(\/|$)/.test(pathname)) return { current: "Vademecum" };
+  if (/^\/configuracion\/cuenta(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Cuenta y preferencias" };
+  }
+  if (/^\/configuracion\/servicios(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Servicios" };
+  }
+  if (/^\/configuracion\/horarios(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Horarios y bloqueos" };
+  }
+  if (/^\/configuracion\/comunicaciones(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Comunicaciones" };
+  }
+  if (/^\/configuracion\/permisos-clinicos(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Equipo y permisos" };
+  }
+  if (/^\/configuracion\/dispositivos(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Dispositivos" };
+  }
+  if (/^\/configuracion\/plantillas(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Plantillas clínicas" };
+  }
+  if (/^\/configuracion\/exportacion(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Respaldo y exportación" };
+  }
+  if (/^\/configuracion\/auditoria(\/|$)/.test(pathname)) {
+    return { parent: { label: "Configuración", to: "/configuracion" }, current: "Auditoría" };
+  }
   if (/^\/configuracion(\/|$)/.test(pathname)) return { current: "Configuración" };
   if (/^\/cambios(\/|$)/.test(pathname)) return { current: "Por revisar" };
   if (/^\/acceso(\/|$)/.test(pathname)) return { current: "Acceso y preparación" };

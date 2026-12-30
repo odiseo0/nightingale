@@ -18,6 +18,7 @@ import {
 } from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
 import { syncNow } from "../../shared/api/identity";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import {
   getInventoryAccess,
   getInventorySummary,
@@ -90,6 +91,15 @@ export default function InventoryPage() {
 
   const generation = useRef(0);
   const templateSyncAttemptedRef = useRef(false);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useKeyboardShortcuts([
+    {
+      key: "/",
+      handler: () => searchInputRef.current?.focus(),
+    },
+  ]);
 
   const load = useCallback(async () => {
     const req = ++generation.current;
@@ -359,6 +369,7 @@ export default function InventoryPage() {
           <label className="field-label inv-filter-search">
             <span>Buscar</span>
             <input
+              ref={searchInputRef}
               type="search"
               className="input-text"
               value={filters.query}

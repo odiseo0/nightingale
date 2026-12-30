@@ -5,6 +5,11 @@ import {
   type BlockState, type EntityRow, type ExceptionState, type LocalMutationResult,
   type RuleState, type ScheduleStatus, visibleOf,
 } from "../../shared/api/scheduling";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import Select from "../../components/primitives/Select";
 
 const weekday = (iso: number) => ["", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"][iso] ?? iso;
@@ -42,8 +47,18 @@ export default function AgendaEditor() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 2000);
-    return () => { ++generation.current; window.clearInterval(timer); };
+    const onChange = () => {
+      void refresh();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      ++generation.current;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, []);
 
   async function act(work: () => Promise<LocalMutationResult>, success = "Cambio guardado en este dispositivo; pendiente de aceptación.") {

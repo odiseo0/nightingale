@@ -12,6 +12,11 @@ import { getBookingContext } from "../../shared/api/appointments";
 import { getAccountView } from "../../shared/api/account";
 import { civilToday, formatDateTime, mutationErrorMessage } from "../appointments/presentation";
 import { fromLocalDateTimeInput } from "../clinical/visit-helpers";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import Select from "../../components/primitives/Select";
 import NoActiveAccountState, { isNoActiveAccountError } from "../settings/NoActiveAccountState";
 
@@ -90,8 +95,18 @@ export default function ScheduleSettingsPage() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 10_000);
-    return () => { generation.current += 1; window.clearInterval(timer); };
+    const onChange = () => {
+      void load();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      generation.current += 1;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, [load]);
 
   function closeEditor() {

@@ -1150,3 +1150,410 @@ fn device_credentials_clear_issuing_on_400_and_503_and_require_recovery_on_500()
         server.finish();
     });
 }
+
+#[test]
+fn local_multi_account_list_and_switch_offline_enforces_active_access() {
+    use crate::components::identity::domain::{AccessRole, AccountAccess, IdentityContext};
+    use crate::components::identity::repository::{AccessStore, SqliteAccessStore};
+    use crate::shared_kernel::id::OperationContext;
+
+    let db = Database::new();
+    let conn_arc = db.open();
+    let mut conn = conn_arc.lock().unwrap();
+    let user_id = UserId::try_from(USER.to_owned()).unwrap();
+    let device_id = DeviceId::try_from(DEVICE.to_owned()).unwrap();
+    let acc1 = AccountId::try_from(ACCOUNT.to_owned()).unwrap();
+    let acc2 = AccountId::try_from(OTHER.to_owned()).unwrap();
+    let acc3 = AccountId::try_from("019a1234-0000-7000-8000-000000000011".to_owned()).unwrap();
+    let acc_unactivated =
+        AccountId::try_from("019a1234-0000-7000-8000-000000000012".to_owned()).unwrap();
+
+    let tx = conn.transaction().unwrap();
+    SqliteAccessStore
+        .save_context(
+            &tx,
+            &IdentityContext {
+                issuer: ISSUER.into(),
+                subject: SUBJECT.into(),
+                user_id: user_id.clone(),
+                selected_account_id: Some(acc1.clone()),
+            },
+        )
+        .unwrap();
+    for (acc, role, status, checked_at) in [
+        (&acc1, AccessRole::Owner, AccessStatus::Active, 1_000),
+        (&acc2, AccessRole::Assistant, AccessStatus::Active, 2_000),
+        (&acc3, AccessRole::Assistant, AccessStatus::Revoked, 3_000),
+    ] {
+        SqliteAccessStore
+            .save_access(
+                &tx,
+                &AccountAccess {
+                    context: OperationContext {
+                        account_id: acc.clone(),
+                        user_id: user_id.clone(),
+                        device_id: device_id.clone(),
+                        permission_epoch: 1,
+                    },
+                    role,
+                    status,
+                    allowed_actions: vec![],
+                    clinical_permissions: None,
+                    clinical_document_permissions: None,
+                    inventory_permissions: None,
+                    billing_permissions: None,
+                    checked_at_millis: checked_at,
+                },
+            )
+            .unwrap();
+    }
+    tx.commit().unwrap();
+
+    conn.execute(
+        "INSERT INTO account_view (
+            account_id, user_id, device_id, display_name, time_zone, location_name,
+            location_address, location_city, location_state, location_country,
+            no_show_grace_minutes, status, version
+        ) VALUES (?1,?2,?3,'Consulta Principal','America/Caracas','Sede 1','Av 1','Caracas','DC','VE',15,'active',1),
+                 (?4,?2,?3,'Consulta Pediatría','America/Caracas','Sede 2','Av 2','Caracas','DC','VE',15,'active',1)",
+        rusqlite::params![acc1.as_str(), user_id.as_str(), device_id.as_str(), acc2.as_str()],
+    )
+    .unwrap();
+
+    let listed = SqliteAccessStore.list_local_accounts(&conn).unwrap();
+    assert_eq!(listed.len(), 3);
+    assert!(listed.iter().any(|a| a.account_id == acc1 && a.is_selected));
+    assert!(listed.iter().any(|a| a.account_id == acc2 && !a.is_selected && a.display_name.as_deref() == Some("Consulta Pediatría")));
+
+    // Switch offline to second active account succeeds.
+    let tx = conn.transaction().unwrap();
+    let switched = SqliteAccessStore.switch_local_account(&tx, &acc2).unwrap();
+    tx.commit().unwrap();
+    assert_eq!(switched.account_id, acc2);
+    assert!(switched.is_selected);
+    assert_eq!(
+        SqliteAccessStore.context(&conn).unwrap().unwrap().selected_account_id,
+        Some(acc2)
+    );
+
+    // Revoked and unactivated accounts are rejected.
+    let tx = conn.transaction().unwrap();
+    assert!(SqliteAccessStore.switch_local_account(&tx, &acc3).is_err());
+    assert!(SqliteAccessStore.switch_local_account(&tx, &acc_unactivated).is_err());
+    drop(tx);
+
+    // Cross-device scoping excludes rows from an older device, and logout deactivates cached grants.
+    let other_device = DeviceId::try_from("019a1234-0000-7000-8000-000000009999".to_owned()).unwrap();
+    let tx = conn.transaction().unwrap();
+    SqliteAccessStore
+        .save_access(
+            &tx,
+            &AccountAccess {
+                context: OperationContext {
+                    account_id: acc_unactivated.clone(),
+                    user_id: user_id.clone(),
+                    device_id: other_device.clone(),
+                    permission_epoch: 1,
+                },
+                role: AccessRole::Owner,
+                status: AccessStatus::Active,
+                allowed_actions: vec![],
+                clinical_permissions: None,
+                clinical_document_permissions: None,
+                inventory_permissions: None,
+                billing_permissions: None,
+                checked_at_millis: 9_999,
+            },
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    let scoped_list = SqliteAccessStore
+        .list_local_accounts_for_device(&conn, Some(&device_id))
+        .unwrap();
+    assert!(!scoped_list.iter().any(|a| a.account_id == acc_unactivated));
+    let tx = conn.transaction().unwrap();
+    assert!(
+        SqliteAccessStore
+            .switch_local_account_for_device(&tx, &acc_unactivated, Some(&device_id))
+            .is_err()
+    );
+    drop(tx);
+    let other_user = UserId::try_from("019a1234-0000-7000-8000-00000000f999".to_owned()).unwrap();
+    let tx = conn.transaction().unwrap();
+    // Skewed older active row on device_id must not outrank online denial on other_device.
+    SqliteAccessStore
+        .save_access(
+            &tx,
+            &AccountAccess {
+                context: OperationContext {
+                    account_id: acc_unactivated.clone(),
+                    user_id: user_id.clone(),
+                    device_id: device_id.clone(),
+                    permission_epoch: 1,
+                },
+                role: AccessRole::Owner,
+                status: AccessStatus::Active,
+                allowed_actions: vec!["x".into()],
+                clinical_permissions: None,
+                clinical_document_permissions: None,
+                inventory_permissions: None,
+                billing_permissions: None,
+                checked_at_millis: 999_999_999_999_999,
+            },
+        )
+        .unwrap();
+    // Unrelated user row must remain active when user_id logs out.
+    SqliteAccessStore
+        .save_access(
+            &tx,
+            &AccountAccess {
+                context: OperationContext {
+                    account_id: acc_unactivated.clone(),
+                    user_id: other_user.clone(),
+                    device_id: device_id.clone(),
+                    permission_epoch: 1,
+                },
+                role: AccessRole::Owner,
+                status: AccessStatus::Active,
+                allowed_actions: vec!["keep".into()],
+                clinical_permissions: None,
+                clinical_document_permissions: None,
+                inventory_permissions: None,
+                billing_permissions: None,
+                checked_at_millis: 100,
+            },
+        )
+        .unwrap();
+    SqliteAccessStore
+        .deny_cached_access(&tx, &user_id, &other_device, Some(&acc_unactivated))
+        .unwrap();
+    tx.commit().unwrap();
+    // Verify deny_cached_access bumped checked_at strictly past the skewed older row
+    // BEFORE calling deactivate_user_cached_access.
+    let (denied_checked, denied_actions): (i64, String) = conn
+        .query_row(
+            "SELECT checked_at, allowed_actions FROM identity_account_access WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            rusqlite::params![acc_unactivated.as_str(), user_id.as_str(), other_device.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(denied_checked > 999_999_999_999_999);
+    assert_eq!(denied_actions, "[]");
+    let tx = conn.transaction().unwrap();
+    SqliteAccessStore
+        .save_context(
+            &tx,
+            &IdentityContext {
+                selected_account_id: Some(acc_unactivated.clone()),
+                ..SqliteAccessStore.context(&tx).unwrap().unwrap()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        SqliteAccessStore.selected_access(&tx).unwrap().unwrap().status,
+        AccessStatus::Inactive
+    );
+    tx.commit().unwrap();
+    // Inactive account_view.status must be rejected on switch WHILE access is still active.
+    conn.execute(
+        "UPDATE account_view SET status='inactive' WHERE account_id=?1 AND device_id=?2",
+        rusqlite::params![acc1.as_str(), device_id.as_str()],
+    )
+    .unwrap();
+    let tx = conn.transaction().unwrap();
+    let inactive_err = SqliteAccessStore
+        .switch_local_account_for_device(&tx, &acc1, Some(&device_id))
+        .unwrap_err();
+    assert!(inactive_err.message.contains("no se encuentra activa"));
+    SqliteAccessStore
+        .deactivate_user_cached_access(&tx, &user_id, 50_000)
+        .unwrap();
+    tx.commit().unwrap();
+    let other_user_status: String = conn
+        .query_row(
+            "SELECT status FROM identity_account_access WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            rusqlite::params![acc_unactivated.as_str(), other_user.as_str(), device_id.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(other_user_status, "active");
+    let cleared_cols: (String, Option<String>, Option<String>, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT allowed_actions, clinical_permissions, clinical_document_permissions, inventory_permissions, billing_permissions FROM identity_account_access WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            rusqlite::params![acc_unactivated.as_str(), user_id.as_str(), device_id.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(cleared_cols, ("[]".into(), None, None, None, None));
+    // Unscoped list deduplicates identical account_id across multiple devices.
+    let dup_count = SqliteAccessStore
+        .list_local_accounts(&conn)
+        .unwrap()
+        .iter()
+        .filter(|a| a.account_id == acc_unactivated)
+        .count();
+    assert_eq!(dup_count, 1);
+    let after_logout = SqliteAccessStore.list_local_accounts(&conn).unwrap();
+    assert!(after_logout.iter().all(|a| a.access_status == AccessStatus::Inactive));
+
+    // Cross-device 0-row deny_cached_access & deactivate_other_devices_cached_access
+    // prevent stale older-device active rows from being selected after re-login.
+    let dev_old = DeviceId::try_from("019a1234-0000-7000-8000-00000000d001".to_owned()).unwrap();
+    let dev_new = DeviceId::try_from("019a1234-0000-7000-8000-00000000d002".to_owned()).unwrap();
+    let acc_stale = AccountId::try_from("019a1234-0000-7000-8000-00000000a099".to_owned()).unwrap();
+    let tx = conn.transaction().unwrap();
+    SqliteAccessStore
+        .save_access(
+            &tx,
+            &AccountAccess {
+                context: OperationContext {
+                    account_id: acc_stale.clone(),
+                    user_id: user_id.clone(),
+                    device_id: dev_old.clone(),
+                    permission_epoch: 1,
+                },
+                role: AccessRole::Owner,
+                status: AccessStatus::Active,
+                allowed_actions: vec!["x".into()],
+                clinical_permissions: None,
+                clinical_document_permissions: None,
+                inventory_permissions: None,
+                billing_permissions: None,
+                checked_at_millis: 500,
+            },
+        )
+        .unwrap();
+    SqliteAccessStore
+        .save_context(
+            &tx,
+            &IdentityContext {
+                selected_account_id: Some(acc_stale.clone()),
+                ..SqliteAccessStore.context(&tx).unwrap().unwrap()
+            },
+        )
+        .unwrap();
+    // dev_new has NO row in identity_account_access yet.
+    SqliteAccessStore
+        .deny_cached_access(&tx, &user_id, &dev_new, Some(&acc_stale))
+        .unwrap();
+    assert_eq!(
+        SqliteAccessStore.selected_access(&tx).unwrap().unwrap().status,
+        AccessStatus::Inactive
+    );
+    // Re-activate dev_old, then verify deactivate_other_devices_cached_access disables it while keeping dev_new intact.
+    SqliteAccessStore
+        .save_access(
+            &tx,
+            &AccountAccess {
+                context: OperationContext {
+                    account_id: acc_stale.clone(),
+                    user_id: user_id.clone(),
+                    device_id: dev_old.clone(),
+                    permission_epoch: 1,
+                },
+                role: AccessRole::Owner,
+                status: AccessStatus::Active,
+                allowed_actions: vec!["x".into()],
+                clinical_permissions: None,
+                clinical_document_permissions: None,
+                inventory_permissions: None,
+                billing_permissions: None,
+                checked_at_millis: 600,
+            },
+        )
+        .unwrap();
+    SqliteAccessStore
+        .save_access(
+            &tx,
+            &AccountAccess {
+                context: OperationContext {
+                    account_id: acc_stale.clone(),
+                    user_id: user_id.clone(),
+                    device_id: dev_new.clone(),
+                    permission_epoch: 1,
+                },
+                role: AccessRole::Owner,
+                status: AccessStatus::Active,
+                allowed_actions: vec!["ok".into()],
+                clinical_permissions: None,
+                clinical_document_permissions: None,
+                inventory_permissions: None,
+                billing_permissions: None,
+                checked_at_millis: 601,
+            },
+        )
+        .unwrap();
+    SqliteAccessStore
+        .deactivate_other_devices_cached_access(&tx, &user_id, &dev_new, 70_000)
+        .unwrap();
+    tx.commit().unwrap();
+    assert_eq!(
+        SqliteAccessStore
+            .access(&conn, &acc_stale, &user_id, &dev_old)
+            .unwrap()
+            .unwrap()
+            .status,
+        AccessStatus::Inactive
+    );
+    assert_eq!(
+        SqliteAccessStore
+            .access(&conn, &acc_stale, &user_id, &dev_new)
+            .unwrap()
+            .unwrap()
+            .status,
+        AccessStatus::Active
+    );
+    assert_eq!(
+        SqliteAccessStore.selected_access(&conn).unwrap().unwrap().context.device_id,
+        dev_new
+    );
+
+    // i64::MAX saturation keeps INTEGER storage type, and subsequent fresh save_access
+    // on dev_new still outranks the tombstoned dev_old row.
+    conn.execute(
+        "UPDATE identity_account_access SET status='active', checked_at=9223372036854775807 WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+        rusqlite::params![acc_stale.as_str(), user_id.as_str(), dev_old.as_str()],
+    )
+    .unwrap();
+    let tx = conn.transaction().unwrap();
+    SqliteAccessStore
+        .deny_cached_access(&tx, &user_id, &dev_new, Some(&acc_stale))
+        .unwrap();
+    tx.commit().unwrap();
+    let (sat_checked, sat_type, sat_status): (i64, String, String) = conn
+        .query_row(
+            "SELECT checked_at, typeof(checked_at), status FROM identity_account_access WHERE account_id=?1 AND user_id=?2 AND device_id=?3",
+            rusqlite::params![acc_stale.as_str(), user_id.as_str(), dev_old.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(sat_checked, i64::MAX);
+    assert_eq!(sat_type, "integer");
+    assert_eq!(sat_status, "inactive");
+    let tx = conn.transaction().unwrap();
+    SqliteAccessStore
+        .save_access(
+            &tx,
+            &AccountAccess {
+                context: OperationContext {
+                    account_id: acc_stale.clone(),
+                    user_id: user_id.clone(),
+                    device_id: dev_new.clone(),
+                    permission_epoch: 1,
+                },
+                role: AccessRole::Owner,
+                status: AccessStatus::Active,
+                allowed_actions: vec!["ok".into()],
+                clinical_permissions: None,
+                clinical_document_permissions: None,
+                inventory_permissions: None,
+                billing_permissions: None,
+                checked_at_millis: 1_000,
+            },
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    let recovered = SqliteAccessStore.selected_access(&conn).unwrap().unwrap();
+    assert_eq!(recovered.context.device_id, dev_new);
+    assert_eq!(recovered.status, AccessStatus::Active);
+}

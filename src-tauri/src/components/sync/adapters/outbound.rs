@@ -12,7 +12,50 @@ use crate::platform::http::APICode;
 use crate::shared_kernel::id::{AccountId, DeviceId, OperationContext, UserId};
 use crate::shared_kernel::{NightingaleError, Result};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock};
+
+type OutboxListener = Arc<dyn Fn() + Send + Sync>;
+
+static OUTBOX_LISTENER: OnceLock<Mutex<Option<OutboxListener>>> = OnceLock::new();
+
+thread_local! {
+    static PENDING_OUTBOX_COMMIT: Cell<bool> = const { Cell::new(false) };
+}
+
+fn outbox_listener() -> &'static Mutex<Option<OutboxListener>> {
+    OUTBOX_LISTENER.get_or_init(|| Mutex::new(None))
+}
+
+/// Register a non-blocking callback fired when a transaction inserting into `sync_outbox` commits.
+pub fn set_outbox_listener(listener: Option<OutboxListener>) {
+    if let Ok(mut guard) = outbox_listener().lock() {
+        *guard = listener;
+    }
+}
+
+pub fn mark_outbox_pending_commit() {
+    PENDING_OUTBOX_COMMIT.with(|flag| flag.set(true));
+}
+
+pub fn flush_outbox_commit() {
+    let should_notify = PENDING_OUTBOX_COMMIT.with(|flag| flag.replace(false));
+    if should_notify {
+        notify_outbox_written();
+    }
+}
+
+pub fn clear_outbox_pending() {
+    PENDING_OUTBOX_COMMIT.with(|flag| flag.set(false));
+}
+
+fn notify_outbox_written() {
+    let listener = outbox_listener().lock().ok().and_then(|g| g.clone());
+    if let Some(callback) = listener {
+        callback();
+    }
+}
 
 pub struct SqliteOperationStore;
 
@@ -799,6 +842,8 @@ impl OperationStore for SqliteOperationStore {
                 ],
             )
             .map_err(|error| NightingaleError::internal(error.to_string()))?;
+
+        mark_outbox_pending_commit();
 
         Ok(())
     }

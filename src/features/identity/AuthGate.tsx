@@ -12,6 +12,8 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { CircleNotch, Warning } from "@phosphor-icons/react";
 import AppLayout from "../../app/AppLayout";
 import { getCoreStatus, type CoreStatus } from "../../shared/api/identity";
+import { subscribeAccountChanges, subscribeSyncUpdates } from "../../shared/api/sync-events";
+import { clearSensitiveSessionStorage } from "../../shared/ui/session-storage";
 import { resolveAuthGateMode } from "./auth-gate-logic";
 import AuthShell from "./AuthShell";
 
@@ -44,6 +46,9 @@ export default function AuthGate() {
     try {
       const status = await getCoreStatus();
       if (request !== generation.current) return null;
+      if (!status.signedIn) {
+        clearSensitiveSessionStorage();
+      }
       setCore(status);
       setLoadError(false);
       return status;
@@ -57,10 +62,18 @@ export default function AuthGate() {
 
   useEffect(() => {
     void refreshCore();
+    const offAccount = subscribeAccountChanges(() => {
+      void refreshCore();
+    });
+    const offSync = subscribeSyncUpdates(() => {
+      void refreshCore();
+    });
     return () => {
       generation.current += 1;
+      offAccount();
+      offSync();
     };
-  }, [refreshCore, location.pathname]);
+  }, [refreshCore]);
 
   const handleRetry = useCallback(() => {
     setLoadError(false);

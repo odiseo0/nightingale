@@ -12,6 +12,11 @@ import {
   type AccountChoice,
   type CoreStatus,
 } from "./shared/api/identity";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "./shared/api/sync-events";
 
 export default function CorePanel() {
   const [view, setView] = useState<CoreStatus | null>(null);
@@ -29,19 +34,29 @@ export default function CorePanel() {
 
   useEffect(() => {
     let current = true;
-    const refresh = () =>
-      getCoreStatus()
+    let gen = 0;
+    const refresh = () => {
+      const req = ++gen;
+      return getCoreStatus()
         .then((value) => {
-          if (current) setView(value);
+          if (current && req === gen) setView(value);
         })
         .catch(() => {
-          if (current) setErrorMessage("No se pudo leer el estado de acceso.");
+          if (current && req === gen) setErrorMessage("No se pudo leer el estado de acceso.");
         });
+    };
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 1000);
+    const onChange = () => {
+      void refresh();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
     return () => {
       current = false;
-      window.clearInterval(timer);
+      offSync();
+      offOutbox();
+      offAccount();
     };
   }, []);
 

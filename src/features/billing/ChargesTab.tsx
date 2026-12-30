@@ -10,6 +10,8 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import Select from "../../components/primitives/Select";
+import { normalizeSearchText } from "../../components/primitives/picker-utils";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import {
   discardLocalDraft,
   issueBillingCharge,
@@ -52,6 +54,7 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
   const [patientNames, setPatientNames] = useState<Record<string, string>>({});
   const [statusFilter, setStatusFilter] = useState<"" | ChargeStatus>("");
   const [currencyFilter, setCurrencyFilter] = useState<"" | BillingCurrency>("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [offlineFallback, setOfflineFallback] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -62,14 +65,26 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
   const [selectedCharge, setSelectedCharge] = useState<ChargeView | null>(null);
   const [busyDraftId, setBusyDraftId] = useState<string | null>(null);
   const reqRef = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const namesCacheRef = useRef<Record<string, string>>({});
   const issueDraftOpRef = useRef<Record<string, { key: string; id: string }>>({});
   const Heading = headingLevel;
+
+  useKeyboardShortcuts(
+    [
+      {
+        key: "/",
+        handler: () => searchInputRef.current?.focus(),
+      },
+    ],
+    !patientId,
+  );
 
   useEffect(() => {
     setPage(1);
     setStatusFilter("");
     setCurrencyFilter("");
+    setSearchQuery("");
     setNotice(null);
     setError(null);
     setSelectedCharge(null);
@@ -248,6 +263,7 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
   }
 
   const acceptedIds = new Set(charges.map((c) => c.chargeId));
+  const needle = normalizeSearchText(searchQuery);
   const visibleDrafts = drafts.filter((d) => {
     const isAttention = Boolean(ATTENTION_STATUS_LABELS[d.syncStatus]);
     if (d.syncStatus === "accepted" && access.billingRead && !offlineFallback) return false;
@@ -264,8 +280,34 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
     if (currencyFilter && d.currency && d.currency !== currencyFilter) {
       return false;
     }
+    if (needle) {
+      const hay = normalizeSearchText(
+        [
+          patientNames[d.patientId] ?? "",
+          d.description ?? "",
+          d.amount ?? "",
+          d.currency ?? "",
+          ATTENTION_STATUS_LABELS[d.syncStatus] ?? "",
+        ].join(" "),
+      );
+      if (!hay.includes(needle)) return false;
+    }
     return true;
   });
+  const filteredCharges = needle
+    ? charges.filter((c) =>
+        normalizeSearchText(
+          [
+            patientNames[c.patientId] ?? "",
+            c.description,
+            c.amount,
+            c.currency,
+            CHARGE_STATUS_LABELS[c.status],
+            BALANCE_STATE_LABELS[c.balance.state],
+          ].join(" "),
+        ).includes(needle),
+      )
+    : charges;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
@@ -301,6 +343,23 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
       )}
 
       <div className="billing-filters">
+        <div className="field">
+          <label htmlFor="billing-filter-search">Filtrar página actual</label>
+          <input
+            ref={searchInputRef}
+            id="billing-filter-search"
+            type="search"
+            className="input-text"
+            placeholder={
+              patientId
+                ? "Concepto o monto en esta página"
+                : "Paciente, concepto o monto en esta página"
+            }
+            autoComplete="off"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
         <div className="field">
           <label htmlFor="billing-filter-status">Estado</label>
           <Select
@@ -451,100 +510,102 @@ export default function ChargesTab({ access, patientId = null, headingLevel = "h
         visibleDrafts.length === 0 ? (
           <p className="muted">No hay borradores locales de cargos para mostrar.</p>
         ) : null
-      ) : charges.length === 0 ? (
-        <p className="muted">No hay cargos para mostrar con los filtros seleccionados.</p>
+      ) : filteredCharges.length === 0 ? (
+        <p className="muted">
+          {needle
+            ? "No hay coincidencias en esta página. Prueba otro texto o cambia de página."
+            : "No hay cargos para mostrar con los filtros seleccionados."}
+        </p>
       ) : (
-        <>
-          <div className="table-scroll" tabIndex={0} role="region" aria-label="Cargos de pacientes">
-            <table className="data-table data-table--cards">
-              <thead>
-                <tr>
-                  <th scope="col">{patientId ? "Descripción" : "Paciente"}</th>
-                  {!patientId && <th scope="col">Descripción</th>}
-                  <th scope="col">Fecha</th>
-                  <th scope="col">Total</th>
-                  <th scope="col">Pendiente</th>
-                  <th scope="col">Estado</th>
-                  <th scope="col">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {charges.map((charge) => (
-                  <tr key={charge.chargeId}>
-                    <th scope="row" data-label={patientId ? "Descripción" : "Paciente"}>
-                      {patientId
-                        ? charge.description
-                        : patientNames[charge.patientId] ?? charge.patientId}
-                    </th>
-                    {!patientId && <td data-label="Descripción">{charge.description}</td>}
-                    <td data-label="Fecha" className="tabular-nums">
-                      {formatIsoDate(charge.issuedAt ?? charge.createdAt)}
-                    </td>
-                    <td data-label="Total" className="tabular-nums">
-                      {formatMoney(charge.amount, charge.currency)}
-                    </td>
-                    <td data-label="Pendiente" className="tabular-nums">
-                      {formatMoney(charge.balance.outstanding, charge.currency)}
-                    </td>
-                    <td data-label="Estado">
-                      {CHARGE_STATUS_LABELS[charge.status]} ·{" "}
-                      {BALANCE_STATE_LABELS[charge.balance.state]}
-                    </td>
-                    <td data-label="Acciones">
-                      <div className="billing-actions-row">
-                        {access.billingCharges && charge.status === "draft" && (
-                          <button
-                            type="button"
-                            className="btn btn--subtle"
-                            onClick={() => {
-                              setEditingDraft(null);
-                              setEditingCharge(charge);
-                              setFormOpen(true);
-                            }}
-                          >
-                            <PencilSimple size={14} aria-hidden="true" /> Editar
-                          </button>
-                        )}
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Cargos de pacientes">
+          <table className="data-table data-table--cards">
+            <thead>
+              <tr>
+                <th scope="col">{patientId ? "Descripción" : "Paciente"}</th>
+                {!patientId && <th scope="col">Descripción</th>}
+                <th scope="col">Fecha</th>
+                <th scope="col">Total</th>
+                <th scope="col">Pendiente</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredCharges.map((charge) => (
+                <tr key={charge.chargeId}>
+                  <th scope="row" data-label={patientId ? "Descripción" : "Paciente"}>
+                    {patientId
+                      ? charge.description
+                      : patientNames[charge.patientId] ?? charge.patientId}
+                  </th>
+                  {!patientId && <td data-label="Descripción">{charge.description}</td>}
+                  <td data-label="Fecha" className="tabular-nums">
+                    {formatIsoDate(charge.issuedAt ?? charge.createdAt)}
+                  </td>
+                  <td data-label="Total" className="tabular-nums">
+                    {formatMoney(charge.amount, charge.currency)}
+                  </td>
+                  <td data-label="Pendiente" className="tabular-nums">
+                    {formatMoney(charge.balance.outstanding, charge.currency)}
+                  </td>
+                  <td data-label="Estado">
+                    {CHARGE_STATUS_LABELS[charge.status]} ·{" "}
+                    {BALANCE_STATE_LABELS[charge.balance.state]}
+                  </td>
+                  <td data-label="Acciones">
+                    <div className="billing-actions-row">
+                      {access.billingCharges && charge.status === "draft" && (
                         <button
                           type="button"
                           className="btn btn--subtle"
-                          onClick={() => setSelectedCharge(charge)}
+                          onClick={() => {
+                            setEditingDraft(null);
+                            setEditingCharge(charge);
+                            setFormOpen(true);
+                          }}
                         >
-                          <Eye size={14} aria-hidden="true" /> Ver
+                          <PencilSimple size={14} aria-hidden="true" /> Editar
                         </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--subtle"
+                        onClick={() => setSelectedCharge(charge)}
+                      >
+                        <Eye size={14} aria-hidden="true" /> Ver
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!loading && access.billingRead && !offlineFallback && totalPages > 1 && (
+        <div className="billing-pagination">
+          <span className="small muted tabular-nums">
+            Página {page} de {totalPages} ({total} cargos)
+          </span>
+          <div className="billing-actions-row">
+            <button
+              type="button"
+              className="btn"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Siguiente
+            </button>
           </div>
-          {!offlineFallback && totalPages > 1 && (
-            <div className="billing-pagination">
-              <span className="small muted tabular-nums">
-                Página {page} de {totalPages} ({total} cargos)
-              </span>
-              <div className="billing-actions-row">
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Anterior
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Siguiente
-                </button>
-              </div>
-            </div>
-          )}
-        </>
+        </div>
       )}
 
       <ChargeFormModal

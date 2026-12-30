@@ -11,6 +11,8 @@ import {
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
+import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
 import {
   getBookingContext,
   listAppointments,
@@ -29,7 +31,11 @@ import {
   type LocalChargeDraftView,
 } from "../../shared/api/billing";
 import { getClinicalAccess } from "../../shared/api/clinical";
-import { subscribeSyncUpdates } from "../../shared/api/sync-events";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import {
   listBlocks,
   listExceptions,
@@ -91,6 +97,15 @@ type SessionState = "loading" | "ready" | "no-session";
 
 export default function AgendaPage() {
   const navigate = useNavigate();
+  const sessionAccess = useOptionalSessionAccess();
+  const activeAccountId = sessionAccess?.coreAccountId ?? null;
+  const sessionEpoch = sessionAccess?.sessionEpoch ?? 0;
+  const storageKey = activeAccountId ? `${STORAGE_KEY}:${activeAccountId}` : STORAGE_KEY;
+  const focusReturnKey = activeAccountId ? `${FOCUS_RETURN_KEY}:${activeAccountId}` : FOCUS_RETURN_KEY;
+  const prevAccountIdRef = useRef<string | null>(activeAccountId);
+  const prevSessionEpochRef = useRef(sessionEpoch);
+  const contextAccountIdRef = useRef<string | null>(null);
+  const restoredKeyRef = useRef<string | null>(null);
   const [session, setSession] = useState<SessionState>("loading");
   const [context, setContext] = useState<BookingContext | null>(null);
   const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
@@ -131,15 +146,21 @@ export default function AgendaPage() {
   const [jumpDateValue, setJumpDateValue] = useState("");
 
   const generation = useRef(0);
+  const contextGenRef = useRef(0);
   const rowsRef = useRef<EntityRow<AppointmentState>[] | null>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusReturnIdRef = useRef<string | null>(null);
-  const jumpInputRef = useRef<HTMLButtonElement>(null);
+  const jumpInputRef = useRef<HTMLInputElement>(null);
 
-  /* Restaurar fecha, vista, filtros y selección entre navegaciones. */
-  useEffect(() => {
+  /* Restaurar fecha, vista, filtros y selección del ámbito de cuenta actual. */
+  const restoreAgendaState = useCallback((key: string, resetFirst: boolean) => {
+    let nextCivil: string | null = null;
+    let nextFilters: Filters = { professionalId: NO_FILTER, serviceId: NO_FILTER };
+    let nextStatusFilter: AgendaStatusFilter = "active";
+    let nextSelectedId: string | null = null;
+    let nextView: AgendaView = "day";
     try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
+      const raw = sessionStorage.getItem(key);
       if (raw) {
         const saved = JSON.parse(raw) as {
           civil?: unknown;
@@ -148,33 +169,29 @@ export default function AgendaPage() {
           selectedId?: unknown;
           view?: unknown;
         };
-        if (isStrictCivilDate(saved.civil)) setCivil(saved.civil);
+        if (isStrictCivilDate(saved.civil)) nextCivil = saved.civil;
         if (
           saved.filters &&
           typeof saved.filters === "object" &&
           typeof (saved.filters as { professionalId?: unknown }).professionalId === "string" &&
           typeof (saved.filters as { serviceId?: unknown }).serviceId === "string"
         ) {
-          setFilters({
+          nextFilters = {
             professionalId: (saved.filters as { professionalId: string }).professionalId,
             serviceId: (saved.filters as { serviceId: string }).serviceId,
-          });
+          };
         }
         if (
           typeof saved.statusFilter === "string" &&
           STATUS_FILTER_OPTIONS.some(([val]) => val === saved.statusFilter)
         ) {
-          setStatusFilter(saved.statusFilter as AgendaStatusFilter);
+          nextStatusFilter = saved.statusFilter as AgendaStatusFilter;
         }
         if (typeof saved.selectedId === "string" && saved.selectedId.trim()) {
-          setSelectedId(saved.selectedId);
-        } else if (saved.selectedId === null) {
-          setSelectedId(null);
+          nextSelectedId = saved.selectedId;
         }
         if (saved.view === "day" || saved.view === "week" || saved.view === "month") {
-          setView(saved.view);
-        } else if (saved.view === "list") {
-          setView("day");
+          nextView = saved.view;
         }
       }
       const message = sessionStorage.getItem(MESSAGE_KEY);
@@ -185,18 +202,37 @@ export default function AgendaPage() {
     } catch {
       /* estado previo ilegible: se ignora */
     }
+    if (resetFirst || nextCivil !== null) setCivil(nextCivil);
+    setFilters(nextFilters);
+    setStatusFilter(nextStatusFilter);
+    setSelectedId(nextSelectedId);
+    setView(nextView);
   }, []);
 
   useEffect(() => {
-    if (civil === null) return;
-    sessionStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ civil, filters, statusFilter, selectedId, view }),
-    );
-  }, [civil, filters, statusFilter, selectedId, view]);
+    if (
+      civil === null ||
+      !activeAccountId ||
+      restoredKeyRef.current !== storageKey ||
+      contextAccountIdRef.current !== activeAccountId
+    ) {
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ civil, filters, statusFilter, selectedId, view }),
+      );
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }, [activeAccountId, storageKey, civil, filters, statusFilter, selectedId, view]);
 
-  const loadContext = useCallback(async () => {
-    setSession("loading");
+  const loadContext = useCallback(async (options?: { silent?: boolean }) => {
+    const request = ++contextGenRef.current;
+    if (!options?.silent) {
+      setSession("loading");
+    }
     try {
       const [data, screen, rulesResult, exceptionsResult, blocksResult, clinicalAccess, billing] =
         await Promise.all([
@@ -208,6 +244,8 @@ export default function AgendaPage() {
           getClinicalAccess().catch(() => null),
           getBillingAccess().catch(() => null),
         ]);
+      if (request !== contextGenRef.current) return;
+      contextAccountIdRef.current = screen.account?.accountId ?? null;
       setContext(data);
       setViewerRole(screen.viewerRole ?? null);
       setEnabledSpecialtyModules(screen.account?.enabledSpecialtyModules ?? []);
@@ -221,13 +259,67 @@ export default function AgendaPage() {
       setBlocks(blocksResult);
       setSession("ready");
     } catch {
-      setSession("no-session");
+      if (request === contextGenRef.current && !options?.silent) {
+        setSession("no-session");
+      }
     }
   }, []);
 
+  const resetForAccountSwitch = useCallback(() => {
+    generation.current += 1;
+    contextGenRef.current += 1;
+    contextAccountIdRef.current = null;
+    rowsRef.current = null;
+    setRows(null);
+    setLocalCharges([]);
+    setLocalDrafts([]);
+    setRules([]);
+    setExceptions([]);
+    setBlocks([]);
+    setContext(null);
+    setViewerRole(null);
+    setEnabledSpecialtyModules([]);
+    setCanAttendClinical(false);
+    setBillingAccess(null);
+    setPracticeName("");
+    setError(null);
+    setNotice(null);
+    setDetailId(null);
+    setRescheduleRow(null);
+    setBookingDialog(null);
+    setBookingDirty(false);
+    setBookingDiscardConfirm(false);
+    setBookingModalTitle("Nueva cita");
+    setJumpOpen(false);
+    setJumpDateValue("");
+    setInitialLoading(true);
+  }, []);
+
   useEffect(() => {
+    const accountChanged =
+      prevAccountIdRef.current !== activeAccountId ||
+      prevSessionEpochRef.current !== sessionEpoch;
+    if (accountChanged) {
+      prevAccountIdRef.current = activeAccountId;
+      prevSessionEpochRef.current = sessionEpoch;
+      resetForAccountSwitch();
+      setSession("loading");
+    }
+    if (activeAccountId && restoredKeyRef.current !== storageKey) {
+      restoreAgendaState(storageKey, accountChanged);
+      restoredKeyRef.current = storageKey;
+    } else if (!activeAccountId && restoredKeyRef.current === null) {
+      restoreAgendaState(storageKey, false);
+      restoredKeyRef.current = storageKey;
+    }
     void loadContext();
-  }, [loadContext]);
+  }, [activeAccountId, sessionEpoch, storageKey, loadContext, restoreAgendaState, resetForAccountSwitch]);
+
+  useEffect(() => {
+    return () => {
+      contextGenRef.current += 1;
+    };
+  }, []);
 
   const billingRead = billingAccess?.billingRead === true;
 
@@ -275,30 +367,63 @@ export default function AgendaPage() {
   useEffect(() => {
     if (session !== "ready" || civil === null || view !== "day") return;
     void loadDay();
-    const timer = window.setInterval(() => void loadDay(), 15_000);
     return () => {
       generation.current += 1;
-      window.clearInterval(timer);
     };
   }, [session, civil, view, loadDay]);
 
   useEffect(() => {
+    const offAccount = subscribeAccountChanges(() => {
+      resetForAccountSwitch();
+      setSession("loading");
+      if (sessionAccess === null) {
+        focusReturnIdRef.current = null;
+        restoredKeyRef.current = null;
+        setSelectedId(null);
+        setCivil(null);
+        setFilters({ professionalId: NO_FILTER, serviceId: NO_FILTER });
+        setStatusFilter("active");
+        setView("day");
+        setZone("UTC");
+        void loadContext();
+      }
+    });
+    return offAccount;
+  }, [resetForAccountSwitch, loadContext, sessionAccess]);
+
+  useEffect(() => {
     if (session !== "ready") return;
-    return subscribeSyncUpdates(() => {
+    const onDataChange = () => {
       if (view === "day") {
         void loadDay();
       } else {
         setRefreshNonce((n) => n + 1);
       }
+    };
+    const offSync = subscribeSyncUpdates(() => {
+      void loadContext({ silent: true });
+      onDataChange();
     });
-  }, [session, view, loadDay]);
+    const offOutbox = subscribeOutboxChanges(onDataChange);
+    return () => {
+      offSync();
+      offOutbox();
+    };
+  }, [session, view, loadDay, loadContext]);
 
   /* Retorno de foco tras volver del detalle propio (ventana estrecha). */
   useEffect(() => {
     if (rows === null) return;
-    const returnId = focusReturnIdRef.current ?? sessionStorage.getItem(FOCUS_RETURN_KEY);
+    let returnId = focusReturnIdRef.current;
+    try {
+      returnId = returnId ?? sessionStorage.getItem(focusReturnKey);
+      if (returnId) {
+        sessionStorage.removeItem(focusReturnKey);
+      }
+    } catch {
+      /* almacenamiento no disponible */
+    }
     if (returnId) {
-      sessionStorage.removeItem(FOCUS_RETURN_KEY);
       focusReturnIdRef.current = null;
       const target = rowRefs.current.get(returnId);
       if (target) {
@@ -307,7 +432,7 @@ export default function AgendaPage() {
         setSelectedId(returnId);
       }
     }
-  }, [rows]);
+  }, [rows, focusReturnKey]);
 
   const professionals = useMemo(
     () =>
@@ -450,6 +575,37 @@ export default function AgendaPage() {
     setSelectedId(null);
     setCivil(nextCivil);
   }
+
+  useKeyboardShortcuts([
+    {
+      key: "t",
+      enabled: session === "ready" && civil !== null,
+      handler: () => selectDate(civilToday(zone)),
+    },
+    {
+      key: "ArrowLeft",
+      alt: true,
+      handler: () => {
+        if (session !== "ready" || civil === null) return;
+        shiftDate(-1);
+      },
+    },
+    {
+      key: "ArrowRight",
+      alt: true,
+      handler: () => {
+        if (session !== "ready" || civil === null) return;
+        shiftDate(1);
+      },
+    },
+    {
+      key: "n",
+      enabled: session === "ready" && canBook && civil !== null,
+      handler: () => {
+        if (civil !== null) openNewBooking(civil);
+      },
+    },
+  ]);
 
   if (session === "loading") {
     return (

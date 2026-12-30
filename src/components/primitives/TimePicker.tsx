@@ -11,6 +11,9 @@ import {
 import { Clock } from "@phosphor-icons/react";
 import { getDisplayHourFormat } from "../../features/appointments/presentation";
 import { formatDisplayTime24or12 } from "../../shared/ui/format";
+import { isUnambiguousTypedTime, parseTypedTimeInput } from "./picker-utils";
+
+export { parseTypedTimeInput } from "./picker-utils";
 
 export interface TimePickerProps {
   value: string;
@@ -42,10 +45,10 @@ function formatClock24Value(hour: number, minute: number): string {
 }
 
 /**
- * Selector de hora en capa superior (`popover="auto"` + CSS Anchor Positioning)
- * alineado con el sistema de diseño de Nightingale y soporte de formato 24h/12h.
+ * Selector híbrido de hora: permite teclear directamente (`HH:MM`, `0930`, `2:15 pm`)
+ * y abrir el popover en capa superior con cierre automático al completar la selección.
  */
-const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimePicker(
+const TimePicker = forwardRef<HTMLInputElement, TimePickerProps>(function TimePicker(
   {
     value,
     onChange,
@@ -68,38 +71,89 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
   const popoverId = `ng-tp-pop-${uid}`;
   const anchorName = `--ng-tp-${uid}`;
   const popoverRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const hourListRef = useRef<HTMLDivElement>(null);
   const minuteListRef = useRef<HTMLDivElement>(null);
   const periodListRef = useRef<HTMLDivElement>(null);
-  const validityInputRef = useRef<HTMLInputElement>(null);
+  const focusedRef = useRef(false);
+  const pickedHourRef = useRef(false);
+  const pickedMinuteRef = useRef(false);
+  const pickedPeriodRef = useRef(false);
 
-  const setTriggerRef = (node: HTMLButtonElement | null) => {
-    triggerRef.current = node;
+  const setInputRef = (node: HTMLInputElement | null) => {
+    inputRef.current = node;
     if (typeof ref === "function") ref(node);
     else if (ref) ref.current = node;
   };
 
   const parsed = parseTimeValue(value);
-  const [isOpen, setIsOpen] = useState(false);
-  const [nativeInvalid, setNativeInvalid] = useState(false);
-
   const hourFormat = getDisplayHourFormat();
   const is12h = hourFormat === "12";
+  const formattedValue = parsed ? formatDisplayTime24or12(parsed.hour, parsed.minute, hourFormat) : "";
+  const formattedValueRef = useRef(formattedValue);
+  formattedValueRef.current = formattedValue;
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [nativeInvalid, setNativeInvalid] = useState(false);
+  const [typedText, setTypedText] = useState<string>(() => formattedValue);
+
   const currentPeriod: "am" | "pm" = parsed ? (parsed.hour >= 12 ? "pm" : "am") : "am";
   const currentHour12 = parsed ? parsed.hour % 12 : null;
 
   useEffect(() => {
-    if (value) setNativeInvalid(false);
-  }, [value]);
+    if (!focusedRef.current) {
+      setNativeInvalid(false);
+      setTypedText(formattedValue);
+      inputRef.current?.setCustomValidity("");
+      if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    } else if (value) {
+      setNativeInvalid(false);
+    }
+  }, [value, formattedValue]);
 
   useEffect(() => {
-    const form = validityInputRef.current?.form;
+    const form = inputRef.current?.form;
     if (!form) return;
-    const handleReset = () => setNativeInvalid(false);
+    const handleReset = () => {
+      setNativeInvalid(false);
+      setTypedText(formattedValueRef.current);
+      inputRef.current?.setCustomValidity("");
+      if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    };
+    const handleSubmitGuard = (event: SubmitEvent) => {
+      const input = inputRef.current;
+      if (!input || input.disabled) return;
+      if (input.dataset.pendingCommit === "true") {
+        input.setCustomValidity("Confirma la hora con Enter antes de enviar");
+      }
+      if (input.validity.customError) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setNativeInvalid(true);
+        input.focus({ preventScroll: true });
+        input.reportValidity();
+      }
+    };
     form.addEventListener("reset", handleReset);
-    return () => form.removeEventListener("reset", handleReset);
-  }, [required]);
+    form.addEventListener("submit", handleSubmitGuard, true);
+    return () => {
+      form.removeEventListener("reset", handleReset);
+      form.removeEventListener("submit", handleSubmitGuard, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (disabled) {
+      popoverRef.current?.hidePopover?.();
+      focusedRef.current = false;
+      setNativeInvalid(false);
+      setTypedText(formattedValueRef.current);
+      if (inputRef.current) {
+        inputRef.current.setCustomValidity("");
+        delete inputRef.current.dataset.pendingCommit;
+      }
+    }
+  }, [disabled]);
 
   useEffect(() => {
     const el = popoverRef.current;
@@ -108,6 +162,10 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
       const nextOpen = (event as ToggleEvent).newState === "open";
       setIsOpen(nextOpen);
       if (nextOpen) {
+        // Require explicit picks in the current open session before auto-closing.
+        pickedHourRef.current = false;
+        pickedMinuteRef.current = false;
+        pickedPeriodRef.current = false;
         window.requestAnimationFrame(() => {
           hourListRef.current
             ?.querySelector<HTMLElement>("[aria-pressed='true']")
@@ -116,6 +174,8 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
             ?.querySelector<HTMLElement>("[aria-pressed='true']")
             ?.scrollIntoView({ block: "nearest" });
         });
+      } else if (document.activeElement === document.body) {
+        inputRef.current?.focus({ preventScroll: true });
       }
     };
     el.addEventListener("toggle", handleToggle);
@@ -155,34 +215,64 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
       }));
   }, [minuteStep, parsed, allowEndOfDay]);
 
-  const formattedValue = parsed ? formatDisplayTime24or12(parsed.hour, parsed.minute, hourFormat) : "";
-  const fallbackPlaceholder = placeholder ?? "Seleccionar hora";
+  const fallbackPlaceholder = placeholder ?? "HH:MM";
 
-  function hidePopover(restoreTriggerFocus = false) {
+  function showPopover() {
+    if (disabled) return;
+    popoverRef.current?.showPopover?.();
+  }
+
+  function hidePopover(restoreFocus = false) {
     popoverRef.current?.hidePopover?.();
-    if (restoreTriggerFocus) {
+    if (restoreFocus) {
       window.requestAnimationFrame(() => {
-        triggerRef.current?.focus({ preventScroll: true });
+        inputRef.current?.focus({ preventScroll: true });
       });
     }
   }
 
+  function commitValue(nextValue: string) {
+    if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    inputRef.current?.setCustomValidity("");
+    setNativeInvalid(false);
+    onChange(nextValue);
+    const nextParsed = parseTimeValue(nextValue);
+    setTypedText(
+      nextParsed ? formatDisplayTime24or12(nextParsed.hour, nextParsed.minute, hourFormat) : "",
+    );
+  }
+
+  function maybeAutoClose() {
+    if (pickedHourRef.current && pickedMinuteRef.current && (!is12h || pickedPeriodRef.current)) {
+      hidePopover(true);
+    }
+  }
+
   function handleSelectHour(hourKey: number) {
+    if (disabled) return;
+    pickedHourRef.current = true;
     const nextMinute = parsed?.minute ?? 0;
     const nextHour24 = is12h ? (currentPeriod === "pm" ? (hourKey % 12) + 12 : hourKey % 12) : hourKey;
-    onChange(formatClock24Value(nextHour24, nextMinute));
+    commitValue(formatClock24Value(nextHour24, nextMinute));
+    maybeAutoClose();
   }
 
   function handleSelectMinute(minute: number) {
+    if (disabled) return;
+    pickedMinuteRef.current = true;
     const fallbackHour = parsed ? parsed.hour : 8;
-    onChange(formatClock24Value(fallbackHour, minute));
+    commitValue(formatClock24Value(fallbackHour, minute));
+    maybeAutoClose();
   }
 
   function handleSelectPeriod(period: "am" | "pm") {
+    if (disabled) return;
+    pickedPeriodRef.current = true;
     const baseHour12 = parsed ? parsed.hour % 12 : period === "am" ? 8 : 2;
     const nextMinute = parsed?.minute ?? 0;
     const nextHour24 = period === "pm" ? baseHour12 + 12 : baseHour12;
-    onChange(formatClock24Value(nextHour24, nextMinute));
+    commitValue(formatClock24Value(nextHour24, nextMinute));
+    maybeAutoClose();
   }
 
   function handleColumnKeyDown(
@@ -205,44 +295,124 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
     buttons[targetIdx]?.focus();
   }
 
+  function commitTyped(raw: string): boolean {
+    if (inputRef.current) delete inputRef.current.dataset.pendingCommit;
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      inputRef.current?.setCustomValidity("");
+      setNativeInvalid(false);
+      if (value) onChange("");
+      setTypedText("");
+      return true;
+    }
+    const parsedClock = parseTypedTimeInput(trimmed);
+    if (parsedClock) {
+      commitValue(parsedClock);
+      return true;
+    }
+    // Preserve invalid typed text with customValidity so users see what to fix
+    // and never silently submit a stale prior value.
+    inputRef.current?.setCustomValidity("Hora inválida");
+    setNativeInvalid(true);
+    return false;
+  }
+
+  const invalid = ariaInvalid ?? (nativeInvalid ? true : undefined);
+  const isInvalid = invalid === true || invalid === "true";
+
   return (
-    <div className={["ng-date-field", className].filter(Boolean).join(" ")}>
+    <div
+      className={["ng-date-field", className].filter(Boolean).join(" ")}
+      style={{ anchorName } as CSSProperties}
+    >
       {name && <input type="hidden" name={name} value={value} />}
-      <button
-        ref={setTriggerRef}
-        id={id}
-        type="button"
-        className="ng-date-trigger ng-time-trigger"
-        disabled={disabled}
-        popoverTarget={popoverId}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        aria-required={required || undefined}
-        aria-label={ariaLabel}
-        aria-labelledby={ariaLabelledBy}
-        aria-invalid={ariaInvalid ?? (nativeInvalid ? true : undefined)}
-        aria-describedby={ariaDescribedBy}
-        style={{ anchorName } as CSSProperties}
-      >
-        <span className={formattedValue ? "ng-date-value" : "ng-date-placeholder"}>
-          {formattedValue || fallbackPlaceholder}
-        </span>
-        <Clock size={16} aria-hidden="true" className="ng-date-icon" />
-      </button>
-      {required && (
+      <div className="ng-date-hybrid" data-invalid={isInvalid ? "true" : undefined} data-disabled={disabled ? "true" : undefined}>
         <input
-          ref={validityInputRef}
+          ref={setInputRef}
+          id={id}
           type="text"
-          className="ng-date-validity"
-          tabIndex={-1}
-          aria-hidden="true"
-          required
+          className="ng-date-input tabular"
+          autoComplete="off"
+          placeholder={fallbackPlaceholder}
           disabled={disabled}
-          value={value}
-          onChange={() => {}}
-          onInvalid={() => setNativeInvalid(true)}
+          required={required}
+          value={typedText}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-invalid={invalid}
+          aria-describedby={ariaDescribedBy}
+          onInvalid={() => {
+            setNativeInvalid(true);
+          }}
+          onFocus={() => {
+            focusedRef.current = true;
+          }}
+          onChange={(event) => {
+            const raw = event.target.value;
+            setTypedText(raw);
+            if (!raw.trim()) {
+              delete event.currentTarget.dataset.pendingCommit;
+              inputRef.current?.setCustomValidity("");
+              setNativeInvalid(false);
+              onChange("");
+              return;
+            }
+            const parsedClock = parseTypedTimeInput(raw);
+            if (parsedClock) {
+              inputRef.current?.setCustomValidity("");
+              setNativeInvalid(false);
+              if (isUnambiguousTypedTime(raw, is12h)) {
+                delete event.currentTarget.dataset.pendingCommit;
+                onChange(parsedClock);
+              } else {
+                event.currentTarget.dataset.pendingCommit = "true";
+              }
+            } else {
+              delete event.currentTarget.dataset.pendingCommit;
+              inputRef.current?.setCustomValidity("Hora inválida");
+            }
+          }}
+          onBlur={() => {
+            focusedRef.current = false;
+            commitTyped(typedText);
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (event.key === "ArrowDown" && (event.altKey || !isOpen)) {
+              event.preventDefault();
+              showPopover();
+            } else if (event.key === "Enter") {
+              const hadPending = event.currentTarget.dataset.pendingCommit === "true";
+              if (isOpen) {
+                event.preventDefault();
+                if (commitTyped(typedText)) {
+                  hidePopover(false);
+                } else {
+                  inputRef.current?.reportValidity();
+                }
+              } else if (typedText.trim()) {
+                if (!commitTyped(typedText)) {
+                  event.preventDefault();
+                  inputRef.current?.reportValidity();
+                } else if (hadPending) {
+                  event.preventDefault();
+                }
+              }
+            }
+          }}
         />
-      )}
+        <button
+          type="button"
+          className="ng-date-cal-btn"
+          disabled={disabled}
+          popoverTarget={popoverId}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          aria-label="Abrir selector de hora"
+        >
+          <Clock size={16} aria-hidden="true" className="ng-date-icon" />
+        </button>
+      </div>
 
       <div
         ref={popoverRef}
@@ -356,8 +526,10 @@ const TimePicker = forwardRef<HTMLButtonElement, TimePickerProps>(function TimeP
               <button
                 type="button"
                 className="btn btn--subtle small-button"
+                disabled={disabled}
                 onClick={() => {
-                  onChange("");
+                  if (disabled) return;
+                  commitValue("");
                   hidePopover(true);
                 }}
               >

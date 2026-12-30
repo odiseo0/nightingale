@@ -120,52 +120,162 @@ pub(super) fn rows(
     Ok(rows.into_values().collect())
 }
 
-/// Related names and phone are read-side data of this account; they are never
-/// persisted into the relationship's accepted or provisional state.
-pub(super) fn views(
+pub(super) fn views_for_patient(
     c: &Connection,
     s: &OperationContext,
+    patient_id: &str,
+    status: Option<super::super::super::domain::Status>,
 ) -> app::Result<Vec<app::EntityRow<app::RelationshipView>>> {
-    let profiles = profile_rows(c, s)?;
-    let contacts = contacts::rows(c, s)?;
-
-    rows(c, s)?
-        .into_iter()
-        .map(|row| {
-            let state = row.visible().ok_or_else(|| {
-                app::PatientsError::new("INTERNAL_ERROR", "vínculo sin estado visible")
-            })?;
-            let patient_name = profiles.iter().find_map(|r| {
-                r.visible()
-                    .filter(|p| p.patient_id == state.patient_id)
-                    .and_then(|p| p.full_name.clone())
+    let mut rel_rows: BTreeMap<String, app::EntityRow<app::RelationshipState>> = BTreeMap::new();
+    for record in read_relationships_for_patient(c, s, patient_id).map_err(storage_error)? {
+        let version = record.version;
+        let state = relationship_state(record);
+        rel_rows.insert(
+            state.contact_person_id.clone(),
+            app::EntityRow {
+                accepted: Some(app::Accepted { state, version }),
+                provisional: None,
+                operations: vec![],
+            },
+        );
+    }
+    for local in read_local_changes_for_patient_entity(c, s, patient_id, "patient_contact")? {
+        let state: app::RelationshipState = serde_json::from_str(&local.draft)
+            .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
+        let accepted_version = rel_rows
+            .get(&state.contact_person_id)
+            .and_then(|r| r.accepted.as_ref().map(|a| a.version));
+        let row = rel_rows
+            .entry(state.contact_person_id.clone())
+            .or_insert_with(|| app::EntityRow {
+                accepted: None,
+                provisional: None,
+                operations: vec![],
             });
-            let contact = contacts
-                .iter()
-                .find_map(|r| {
-                    r.visible()
-                        .filter(|v| v.contact_person_id == state.contact_person_id)
-                })
-                .ok_or_else(|| {
-                    app::PatientsError::new("INTERNAL_ERROR", "contacto del vínculo ausente")
-                })?;
+        row.operations.push(operation_view(c, s, &local)?);
+        if !intents::confirmed(c, s, accepted_version, &local)? {
+            row.provisional = Some(app::Provisional {
+                state,
+                operation_id: local.operation_id,
+                expected_version: local.expected_version,
+            });
+        }
+    }
 
-            Ok(app::EntityRow {
-                accepted: row.accepted.map(|a| app::Accepted {
-                    state: view(a.state, patient_name.clone(), contact),
-                    version: a.version,
-                }),
-                provisional: row.provisional.map(|p| app::Provisional {
-                    state: view(p.state, patient_name.clone(), contact),
-                    operation_id: p.operation_id,
-                    expected_version: p.expected_version,
-                }),
-                operations: row.operations,
-            })
-        })
-        .collect()
+    let patient_name = profile_row_by_id(c, s, patient_id)?
+        .and_then(|r| r.visible().and_then(|p| p.full_name.clone()));
+
+    let mut out = Vec::new();
+    for row in rel_rows.into_values() {
+        let state = row.visible().ok_or_else(|| {
+            app::PatientsError::new("INTERNAL_ERROR", "vínculo sin estado visible")
+        })?;
+        if status.is_some_and(|st| state.status != st.as_str()) {
+            continue;
+        }
+        let contact_row = contacts::row_by_id(c, s, &state.contact_person_id)?
+            .ok_or_else(|| app::PatientsError::new("INTERNAL_ERROR", "contacto del vínculo ausente"))?;
+        let contact = contact_row.visible().ok_or_else(|| {
+            app::PatientsError::new("INTERNAL_ERROR", "contacto del vínculo ausente")
+        })?;
+        out.push(app::EntityRow {
+            accepted: row.accepted.map(|a| app::Accepted {
+                state: view(a.state, patient_name.clone(), contact),
+                version: a.version,
+            }),
+            provisional: row.provisional.map(|p| app::Provisional {
+                state: view(p.state, patient_name.clone(), contact),
+                operation_id: p.operation_id,
+                expected_version: p.expected_version,
+            }),
+            operations: row.operations,
+        });
+    }
+    Ok(out)
 }
 
+pub(super) fn views_for_contact(
+    c: &Connection,
+    s: &OperationContext,
+    contact_person_id: &str,
+    status: Option<super::super::super::domain::Status>,
+) -> app::Result<Vec<app::EntityRow<app::RelationshipView>>> {
+    let mut rel_rows: BTreeMap<String, app::EntityRow<app::RelationshipState>> = BTreeMap::new();
+    for record in read_relationships_for_contact(c, s, contact_person_id).map_err(storage_error)? {
+        let version = record.version;
+        let state = relationship_state(record);
+        rel_rows.insert(
+            state.patient_id.clone(),
+            app::EntityRow {
+                accepted: Some(app::Accepted { state, version }),
+                provisional: None,
+                operations: vec![],
+            },
+        );
+    }
+    for local in
+        read_local_changes_for_contact_entity(c, s, contact_person_id, "patient_contact")?
+    {
+        let state: app::RelationshipState = serde_json::from_str(&local.draft)
+            .map_err(|_| storage_error(rusqlite::Error::InvalidQuery))?;
+        let accepted_version = rel_rows
+            .get(&state.patient_id)
+            .and_then(|r| r.accepted.as_ref().map(|a| a.version));
+        let row = rel_rows
+            .entry(state.patient_id.clone())
+            .or_insert_with(|| app::EntityRow {
+                accepted: None,
+                provisional: None,
+                operations: vec![],
+            });
+        row.operations.push(operation_view(c, s, &local)?);
+        if !intents::confirmed(c, s, accepted_version, &local)? {
+            row.provisional = Some(app::Provisional {
+                state,
+                operation_id: local.operation_id,
+                expected_version: local.expected_version,
+            });
+        }
+    }
+
+    if rel_rows.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let contact_row = contacts::row_by_id(c, s, contact_person_id)?
+        .ok_or_else(|| app::PatientsError::new("INTERNAL_ERROR", "contacto del vínculo ausente"))?;
+    let contact = contact_row
+        .visible()
+        .ok_or_else(|| app::PatientsError::new("INTERNAL_ERROR", "contacto del vínculo ausente"))?;
+
+    let mut out = Vec::new();
+    for row in rel_rows.into_values() {
+        let state = row.visible().ok_or_else(|| {
+            app::PatientsError::new("INTERNAL_ERROR", "vínculo sin estado visible")
+        })?;
+        if status.is_some_and(|st| state.status != st.as_str()) {
+            continue;
+        }
+        let patient_name = profile_row_by_id(c, s, &state.patient_id)?
+            .and_then(|r| r.visible().and_then(|p| p.full_name.clone()));
+        out.push(app::EntityRow {
+            accepted: row.accepted.map(|a| app::Accepted {
+                state: view(a.state, patient_name.clone(), contact),
+                version: a.version,
+            }),
+            provisional: row.provisional.map(|p| app::Provisional {
+                state: view(p.state, patient_name.clone(), contact),
+                operation_id: p.operation_id,
+                expected_version: p.expected_version,
+            }),
+            operations: row.operations,
+        });
+    }
+    Ok(out)
+}
+
+/// Related names and phone are read-side data of this account; they are never
+/// persisted into the relationship's accepted or provisional state.
 fn view(
     state: app::RelationshipState,
     patient_full_name: Option<String>,

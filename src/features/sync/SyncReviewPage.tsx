@@ -3,6 +3,11 @@ import { Link, useNavigate } from "react-router-dom";
 import { CircleNotch, Question } from "@phosphor-icons/react";
 import { getAccountView } from "../../shared/api/account";
 import { getCoreStatus } from "../../shared/api/identity";
+import {
+  subscribeAccountChanges,
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import type { ReviewSummary } from "../../shared/api/sync";
 import {
   getAppointment,
@@ -42,19 +47,36 @@ export default function SyncReviewPage() {
   } | null>(null);
   const [zone, setZone] = useState("UTC");
   const generation = useRef(0);
+  const contextGenRef = useRef(0);
 
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      getAccountView().catch(() => null),
-      getBookingContext().catch(() => null),
-    ]).then(([screen, booking]) => {
-      if (cancelled) return;
+  const loadContext = useCallback(async () => {
+    const request = ++contextGenRef.current;
+    try {
+      const [screen, booking] = await Promise.all([
+        getAccountView().catch(() => null),
+        getBookingContext().catch(() => null),
+      ]);
+      if (request !== contextGenRef.current) return;
       if (screen?.account) setZone(screen.account.timeZone);
       if (booking) setContext(booking);
-    });
-    return () => { cancelled = true; };
+    } catch {
+      /* mantener último contexto seguro */
+    }
   }, []);
+
+  useEffect(() => {
+    void loadContext();
+    const onRefresh = () => {
+      void loadContext();
+    };
+    const offAccount = subscribeAccountChanges(onRefresh);
+    const offSync = subscribeSyncUpdates(onRefresh);
+    return () => {
+      contextGenRef.current += 1;
+      offAccount();
+      offSync();
+    };
+  }, [loadContext]);
 
   const load = useCallback(async () => {
     const request = ++generation.current;
@@ -87,8 +109,18 @@ export default function SyncReviewPage() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 15_000);
-    return () => { generation.current += 1; window.clearInterval(timer); };
+    const onChange = () => {
+      void load();
+    };
+    const offSync = subscribeSyncUpdates(onChange);
+    const offOutbox = subscribeOutboxChanges(onChange);
+    const offAccount = subscribeAccountChanges(onChange);
+    return () => {
+      generation.current += 1;
+      offSync();
+      offOutbox();
+      offAccount();
+    };
   }, [load]);
 
   if (phase === "loading") {

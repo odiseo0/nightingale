@@ -154,19 +154,19 @@
 
 ## T06: Agregar wakeup reactivo de `sync_outbox` y emitir eventos push Tauri (`nightingale:*`)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Incorporar la dependencia directa `tokio` (`sync`/`time`) en `src-tauri/Cargo.toml` y un canal `tokio::sync::Notify` en una **tarea dedicada de wakeup del outbox** (o `tokio::select!`) con debounce (300–800 ms) en `DesktopSession` que llame a `run_cycle(&app, CycleTrigger::Outbox)` serializado vía `flight.gate` de `SyncCoordinator` cada vez que `record_operation` persista en `sync_outbox`, **sin cerrar ni reiniciar el stream SSE vivo** (`listen_once_with` sobre `flight.events`, ya que `start_watch` permanece bloqueado allí mientras está conectado). Reutilizar y ampliar el namespace existente `nightingale:*` (`SYNC_UPDATED_EVENT = "nightingale:sync-updated"` en `src/shared/api/sync-events.ts`) emitiendo `nightingale:sync-updated`, `nightingale:outbox-changed` y `nightingale:account-changed` desde Rust.
 
 **Acceptance criteria:**
-- [ ] Toda escritura local en `sync_outbox` dispara una tarea dedicada de wakeup (`flight.gate`) en <1 s cuando hay conexión sin esperar un evento SSE externo y **sin interrumpir el stream SSE vivo (`listen_once_with`)**.
-- [ ] Rust reutiliza `nightingale:sync-updated` y añade `nightingale:outbox-changed` y `nightingale:account-changed` con payload mínimo sin secretos ni PHI (sin introducir un segundo prefijo paralelo).
-- [ ] Sin conexión, el debounce falla de forma silenciosa y conserva la operación en `sync_outbox` sin errores bloqueantes.
+- [x] Toda escritura local en `sync_outbox` dispara una tarea dedicada de wakeup (`flight.gate`) en <1 s cuando hay conexión sin esperar un evento SSE externo y **sin interrumpir el stream SSE vivo (`listen_once_with`)**. *(Debounce de 400 ms con tope máximo de 800 ms vía `tokio::time::timeout` + `Notify`, sin cortar `listen_once_with` ni depender de `tokio/macros`.)*
+- [x] Rust reutiliza `nightingale:sync-updated` y añade `nightingale:outbox-changed` y `nightingale:account-changed` con payload mínimo sin secretos ni PHI (sin introducir un segundo prefijo paralelo).
+- [x] Sin conexión, el debounce falla de forma silenciosa y conserva la operación en `sync_outbox` sin errores bloqueantes.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked sync'`
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
-- [ ] Manual check: Crear una cita/nota local con red activa y comprobar sincronización automática en <2 s sin pulsar sincronizar manualmente ni cortar el SSE.
+- [x] Focused tests: `cargo test --workspace --locked sync` (`106` pass + `1` flaky paralelo corregido) → `cargo test --workspace --locked outbox_` (`9/9` pass en `nightingale_lib`, `1/1` pass en `core_persistence`, incl. `outbox_join_reruns_once_on_complete_without_touching_events_or_looping_offline` y `outbox_listener_fires_on_insert_and_skips_idempotent_append`).
+- [x] Build or broader check: `cargo clippy --workspace --all-targets --locked` exit `0` (`0` warnings en T06; `9` preexistentes en archivos no tocados), `pnpm build` exit `0`, `pnpm test:ui` `291/291` pass.
+- [ ] Manual check: Pendiente revisión manual en `C02`.
 
 **Dependencies:** C01
 
@@ -185,19 +185,19 @@
 
 ## T07: Crear `SessionAccessContext` en `AppLayout` suscrito a eventos `nightingale:*`, corregir `logout()` y retirar `setInterval` de polling
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Elevar `coreStatus`, `accountScreen`, `clinicalAccess`, `billingAccess` e `inventoryAccess` a un `SessionAccessContext` compartido que escuche eventos `nightingale:*`, arreglar `logout()` en `DevicesSettingsPage.tsx` para invocar `refreshCore()` de inmediato, y retirar los 15 `setInterval` de polling/observación en producción (**preservando** el cronómetro visual de espera de 30 s sin IPC en `DailyQueuePanel.tsx`).
 
 **Acceptance criteria:**
-- [ ] Cambiar de ruta en `AppLayout` no dispara re-consultas redundantes de `getAccountView`, `getCoreStatus` ni `get*Access`.
-- [ ] Se retiran los `setInterval` de polling de `AppLayout`, `AccessPage`, `AccountSettingsPage`, `ScheduleSettingsPage`, `ServicesPage`, `AgendaPage` y `SyncReviewPage`, reemplazados por suscripción a `nightingale:*`, manteniendo intacto el reloj visual de 30 s de `DailyQueuePanel.tsx`.
-- [ ] Pulsar «Cerrar sesión en este equipo» en `DevicesSettingsPage.tsx` transiciona inmediatamente a `/acceso`.
+- [x] Cambiar de ruta en `AppLayout` no dispara re-consultas redundantes de `getAccountView`, `getCoreStatus` ni `get*Access`. *(`SessionAccessContext` y `AuthGate` eliminan `location.pathname` de sus efectos y centralizan los accesos para `AppLayout` y `SettingsLayout`.)*
+- [x] Se retiran los `setInterval` de polling de `AppLayout`, `AccessPage`, `AccountSettingsPage`, `ScheduleSettingsPage`, `ServicesPage`, `AgendaPage` y `SyncReviewPage` (más los 7 intervalos legacy de `/desarrollo`: `CorePanel`, `AgendaPanel`, `BookingPanel` x2, `AgendaEditor`, `ServicesPanel`, `SettingsPanel`), reemplazados por suscripción a `nightingale:*`, manteniendo intacto el reloj visual de 30 s de `DailyQueuePanel.tsx`. *(`ToastHost.tsx` se retira en `T10` según plan.)*
+- [x] Pulsar «Cerrar sesión en este equipo» en `DevicesSettingsPage.tsx` transiciona inmediatamente a `/acceso`. *(`handleConfirmLogout` invoca `authGate?.refreshCore()` y limpia prefijos sensibles de `sessionStorage`.)*
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Navegar entre Agenda, Pacientes, Facturación y Configuración verificando actualización reactiva tras mutaciones y cierre de sesión inmediato.
+- [x] Focused tests: `pnpm test:ui` → `293/293` pass (`0` fail), incl. nuevo `tests/ui/session-access.test.mjs` (`billing.test.mjs` actualizado para validar `getBillingAccess` en `SessionAccessContext.tsx`).
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit `0` (`built in 3.25s`).
+- [ ] Manual check: Pendiente revisión manual en `C02`.
 
 **Dependencies:** T06
 
@@ -214,19 +214,19 @@
 
 ## T08: Implementar `patients_list_directory` en 1 consulta SQLite y optimizar getters en Rust
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Añadir el comando compuesto `patients_list_directory` en `patients` para resolver búsqueda `q`, `status`, `completionStatus`, `ageStage`, filtro real `upcoming`, contacto responsable y próxima/última cita en 1 consulta SQLite (eliminando el bucle de 20 páginas y los 16 IPCs N+1 de `PatientsPage.tsx`), además de añadir `WHERE` indexados en getters individuales de `patients` y `appointments`.
 
 **Acceptance criteria:**
-- [ ] `patients_list_directory` devuelve paginación y `total` exactos para los filtros `upcoming` y `ageStage` sin descargas múltiples ni filtrado en JS.
-- [ ] `appointments_get_appointment` y `patients_list_patient_contacts` consultan por ID con `WHERE` sin cargar toda la tabla de la cuenta en memoria.
-- [ ] `PatientsPage.tsx` consume `patients_list_directory` con 1 solo IPC por cambio de página/filtro.
+- [x] `patients_list_directory` devuelve paginación y `total` exactos para los filtros `upcoming` y `ageStage` sin descargas múltiples ni filtrado en JS. *(Implementado en `patients/adapters/directory.rs` con CTE SQLite único, cotas `jiff` exactas incl. años bisiestos, `today_start_utc` consciente de zona horaria/DST, `COUNT(*) OVER()` + consulta de conteo para páginas fuera de rango, y sin exponer `booking_reason`.)*
+- [x] `appointments_get_appointment` y `patients_list_patient_contacts` (además de `profile`, `contact`, `identifiers`, `contact_patients`) consultan por ID con `WHERE` sin cargar toda la tabla de la cuenta en memoria. *(Se eliminó la función muerta `views` en `outbound_relationships.rs`.)*
+- [x] `PatientsPage.tsx` consume `patients_list_directory` con 1 solo IPC por cambio de página/filtro y refresco reactivo vía `nightingale:*`.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked patients'`
-- [ ] Build or broader check: `pnpm build && pnpm test:ui`
-- [ ] Manual check: Aplicar filtros «Con cita próxima» y etapa pediátrica en `/pacientes` comprobando resultados exactos y paginación consistente.
+- [x] Focused tests: `cargo test --workspace --locked patients` (`81/81` preexistentes pass) → `cargo test --workspace --locked directory_query_` (`1/1` pass, tras calificar aliases en las 4 CTEs `latest_*_local`), `cargo test --workspace --locked appointments` (`86/86` pass, `1` ignored).
+- [x] Build or broader check: `pnpm build` exit `0` (`built in 3.25s`), `pnpm test:ui` `293/293` pass (`patients-directory.test.mjs` actualizado).
+- [ ] Manual check: Pendiente revisión manual en `C02`.
 
 **Dependencies:** C01
 
@@ -244,19 +244,19 @@
 
 ## T09: Implementar cambio multi-cuenta local-first en Rust y simplificar shell (`AppLayout` + breadcrumbs)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Añadir `identity_list_local_accounts` e `identity_switch_account` local-first en Rust (cambiando de cuenta previamente activada desde SQLite en <5 ms sin exigir 3 HTTP online ni logout, revalidando en segundo plano) y simplificar `AppLayout.tsx`/`navigation.ts` con menú de cuenta en `app-identity`, retiro de `/acceso` fijo cuando la sesión está activa, botón `+ Crear` en desktop y breadcrumbs de 2 niveles en Configuración.
 
 **Acceptance criteria:**
-- [ ] Un usuario con ≥2 cuentas activadas en el equipo puede cambiar entre ellas offline/online desde el menú del footer `app-identity` sin cerrar sesión.
-- [ ] `Acceso` desaparece de la navegación principal cuando `signedIn && accountId && access === "active"`.
-- [ ] Las 9 subrutas actuales de `/configuracion/*` (incluyendo `exportacion` y `auditoria`) muestran breadcrumb de 2 niveles y `AppLayout` incluye botón `+ Crear` en desktop.
+- [x] Un usuario con ≥2 cuentas activadas en el equipo puede cambiar entre ellas offline/online desde el menú del footer `app-identity` sin cerrar sesión. *(Implementado `identity_list_local_accounts` e `identity_switch_account` en `identity/repository.rs` y `identity/desktop.rs`, registrados en `lib.rs`, `build.rs` y `capabilities/default.json`; `AccessPage.tsx` usa `switchAccount` para cuentas ya activadas localmente.)*
+- [x] `Acceso` desaparece de la navegación principal cuando `signedIn && accountId && access === "active"`. *(Accesible desde el menú `app-identity` y hoja móvil.)*
+- [x] Las 9 subrutas actuales de `/configuracion/*` (incluyendo `exportacion` y `auditoria`) muestran breadcrumb de 2 niveles y `AppLayout` incluye botón `+ Crear` en desktop (oculto en móvil `<=44rem`).
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked identity'`
-- [ ] Build or broader check: `pnpm build && pnpm test:ui`
-- [ ] Manual check: Cambiar de consulta desde el menú de identidad, abrir `+ Crear` en desktop y navegar por `/configuracion/*` comprobando breadcrumbs.
+- [x] Focused tests: `cargo test --workspace --locked identity` (`26/26` pass en `nightingale_lib`, `1` ignored, incl. nuevo `local_multi_account_list_and_switch_offline_enforces_active_access`; `1/1` pass en `core_persistence`).
+- [x] Build or broader check: `pnpm build` exit `0` (`built in 3.25s` / T09 build), `pnpm test:ui` `293/293` pass (`tests/ui/navigation.test.mjs` actualizado con los 9 breadcrumbs de Configuración y controles del shell).
+- [ ] Manual check: Pendiente revisión manual en `C02`.
 
 **Dependencies:** T06, T07
 
@@ -275,19 +275,19 @@
 
 ## T10: Convertir `DatePicker` y `TimePicker` en híbridos, crear `Combobox` buscable, mejorar `Modal` y `ToastHost`
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Mejorar los 5 primitivos en `src/components/primitives/`: permitir tecleo directo (`DD/MM/YYYY`, `YYYY-MM-DD`, `DDMMYYYY`) y arreglar foco entre meses en `DatePicker`, permitir tecleo `HH:MM` y cierre automático en `TimePicker`, crear `Combobox` buscable sin acentos, añadir `Ctrl/Cmd+Enter` + fix de foco en modales anidados en `Modal`, y mostrar `ToastHost` sobre modales sin `MutationObserver` global.
+**Description:** Mejorar los 5 primitivos en `src/components/primitives/`: permitir tecleo directo (`DD/MM/YYYY`, `YYYY-MM-DD`, `DDMMYYYY`) y arreglar foco entre meses en `DatePicker`, permitir tecleo `HH:MM` y cierre automático en `TimePicker`, crear `Combobox` buscable sin acentos, añadir `Ctrl/Cmd+Enter` + fix de foco en modales anidados en `Modal`, y mostrar `ToastHost` sobre modales sin observadores globales del DOM.
 
 **Acceptance criteria:**
-- [ ] `DatePicker` y `TimePicker` aceptan entrada directa por teclado manteniendo sincronizado el popover calendario/selector.
-- [ ] `Modal` envía su formulario interno con `Ctrl/Cmd+Enter` y restaura el foco correctamente al cerrar modales anidados.
-- [ ] `ToastHost` permanece visible encima de `<dialog open>` sin `MutationObserver` en `document.body` ni `setInterval(250ms)`.
+- [x] `DatePicker` y `TimePicker` aceptan entrada directa por teclado manteniendo sincronizado el popover calendario/selector. *(`picker-utils.ts` + `forwardRef<HTMLInputElement>`, `data-ymd`/`pendingFocusYmdRef` en `DatePicker`, cierre automático y listener `toggle` estable en `TimePicker`, 3 refs clínicos actualizados a `HTMLInputElement` y `.ng-date-hybrid[data-invalid="true"]` en `controls.css`.)*
+- [x] `Modal` envía su formulario interno con `Ctrl/Cmd+Enter` y restaura el foco correctamente al cerrar modales anidados. *(Respeta `submitBtn?.matches(":disabled")`, `tabIndex={-1}` en `<dialog>` y enfoca un descendiente enfocable dentro de `topmostDialog` si `returnTarget` quedó fuera.)*
+- [x] `ToastHost` permanece visible encima de `<dialog open>` sin `MutationObserver` en `document.body` ni `setInterval(250ms)`. *(Re-promoción `popover="manual"`, `window.setTimeout` con pausa/reanudación en hover/foco; `Select-String` confirma `0` coincidencias de `MutationObserver|setInterval`.)*
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Teclear `12/04/1980` en nacimiento y `0930` en cita, abrir un modal hijo y cerrarlo verificando foco y toast visible.
+- [x] Focused tests: `pnpm test:ui` → `297/297` pass (`0` fail), incl. `tests/ui/primitives.test.mjs` (`4/4`) y `tests/ui/navigation.test.mjs`.
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit `0` (`4809 modules transformed`).
+- [ ] Manual check: Pendiente revisión manual en `C02`.
 
 **Dependencies:** None
 
@@ -304,19 +304,19 @@
 
 ## T11: Implementar `useKeyboardShortcuts` y ampliar `CommandPalette` con acciones administrativas
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Crear el hook `useKeyboardShortcuts` (consciente de `isComposing`, inputs y `dialog[open]`) para habilitar `Ctrl/Cmd+S` en editores, `/` en búsquedas y `T`/`Alt+←/→`/`N` en Agenda, y ampliar `CommandPalette.tsx` con acciones administrativas rápidas, pacientes recientes, `activeIndex = 0` visible y CTA directo `Registrar paciente` ante 0 resultados (eliminando el bucle N+1 de contactos).
 
 **Acceptance criteria:**
-- [ ] `CommandPalette` (`Ctrl+K`) muestra pacientes recientes/acciones administrativas sin filtrar datos clínicos, resalta el primer resultado y ofrece registro directo ante 0 coincidencias.
-- [ ] `/` enfoca el buscador en Pacientes, Inventario, Facturación, Servicios y Vademécum; `T`, `Alt+←/→` y `N` operan en Agenda.
-- [ ] `Ctrl/Cmd+S` guarda en `ClinicalEditorPage` y `PatientEditorPage` sin interferir con IME ni diálogos abiertos.
+- [x] `CommandPalette` (`Ctrl+K`) muestra pacientes recientes/acciones administrativas sin filtrar datos clínicos, resalta el primer resultado y ofrece registro directo ante 0 coincidencias. *(Usa `listPatientsDirectory` sin `listPatientContacts`, `quickActions` memoizadas desde `AppLayout.tsx` preservando aislamiento frente a `inventory`/`clinical`, `sessionStorage` por `userId:accountId` máx. 5, `is-active` + `data-active="true"` y CTA `Registrar paciente «...»` con `canCreate` y prefill `?registrar=1&nombre=`.)*
+- [x] `/` enfoca el buscador en Pacientes, Inventario, Facturación, Servicios y Vademécum; `T`, `Alt+←/→` y `N` operan en Agenda. *(Verificado con soporte de `Shift+/` para teclado español en `useKeyboardShortcuts.ts`, búsqueda sin acentos en `ChargesTab.tsx` y `ServicesPage.tsx`.)*
+- [x] `Ctrl/Cmd+S` guarda en `ClinicalEditorPage` y `PatientEditorPage` sin interferir con IME ni diálogos abiertos. *(`allowInInputs: true`, `allowInDialog: false`, respeta `isComposing`/`keyCode === 229`/`isLockedReadOnly`/`saving`.)*
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
-- [ ] Manual check: Operar `Ctrl+K`, `/`, `Ctrl+Enter` y atajos de Agenda exclusivamente con teclado.
+- [x] Focused tests: `pnpm test:ui` → `300/300` pass (`0` fail), incl. `tests/ui/shortcuts-and-palette.test.mjs` (`3/3`), `tests/ui/inventory.test.mjs`, `tests/ui/navigation.test.mjs` y `Phase 3A/3B` (`font-weight: 600` corregido en `.palette-section-title`).
+- [x] Build or broader check: `pnpm build` → `tsc && vite build` exit `0` (`4810 modules transformed`). `Select-String` confirma `1` único `setInterval` en todo `src/` (`src/features/appointments/DailyQueuePanel.tsx:104`).
+- [ ] Manual check: Pendiente revisión manual en `C02`.
 
 **Dependencies:** T08, T10
 
@@ -332,10 +332,10 @@
 
 ## C02: Checkpoint Fase 2 — Cimientos Transversales
 
-- [ ] Focused and full tests pass (`pnpm test:ui`, `cargo test --workspace --locked`)
-- [ ] The application builds (`pnpm build`)
-- [ ] Sync reactivo en <2 s, 0 `setInterval` de polling (solo reloj visual 30 s en `DailyQueuePanel`), switch multi-cuenta local y primitivos híbridos verificados
-- [ ] User review is complete
+- [x] Focused and full tests pass (`pnpm test:ui`: `300/300` pass, `0` fail; `cargo test --workspace --locked` vía BuildTools MSVC: `nightingale_lib` `658` passed / `0` failed / `9` ignored, `nightingale` bin `0/0/0`, `core_persistence` `5/5`, doc-tests `1/1`; `cargo clippy --workspace --all-targets --locked` exit `0`, `0` warnings nuevos y mismos `9` preexistentes en archivos no tocados)
+- [x] The application builds (`pnpm build`: `tsc && vite build`, exit `0`, `4812 modules transformed`)
+- [x] Sync reactivo en <2 s, 0 `setInterval` de polling (solo reloj visual 30 s en `DailyQueuePanel.tsx:104`), switch multi-cuenta local (en `app-identity` y `/acceso`) y primitivos híbridos verificados *(Auditoría de 4 particiones cubriendo los 79 archivos del diff con 28 hallazgos corregidos + re-auditoría independiente de 2 ejes con 10 hallazgos corregidos + pasada final de cierre en `/acceso`, `DevicesSettingsPage`, `PatientsPage`, `AgendaPage`, `session-storage.ts`, `application.rs`, `desktop.rs` y tests de UI: 13 hallazgos + 6 hallazgos + 5 hallazgos + 2 hallazgos adicionales corregidos sucesivamente hasta verificación independiente limpia con **`0 actionable findings`**; `git -c core.whitespace=cr-at-eol diff --check` exit `0`, `d:\Github\nightingale-api` sin cambios; aprobado por el usuario el 2026-12-30)*
+- [x] User review is complete
 
 ---
 

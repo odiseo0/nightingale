@@ -64,7 +64,43 @@ test("breadcrumbFor devuelve la jerarquía esperada de Consulta", () => {
     parent: { label: "Pacientes", to: "/pacientes" },
     current: "Editar paciente",
   });
-  assert.deepEqual(breadcrumbFor("/configuracion/cuenta"), { current: "Configuración" });
+  assert.deepEqual(breadcrumbFor("/configuracion"), { current: "Configuración" });
+  assert.deepEqual(breadcrumbFor("/configuracion/cuenta"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Cuenta y preferencias",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/servicios"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Servicios",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/horarios"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Horarios y bloqueos",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/comunicaciones"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Comunicaciones",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/permisos-clinicos"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Equipo y permisos",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/dispositivos"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Dispositivos",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/plantillas"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Plantillas clínicas",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/exportacion"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Respaldo y exportación",
+  });
+  assert.deepEqual(breadcrumbFor("/configuracion/auditoria"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Auditoría",
+  });
   assert.deepEqual(breadcrumbFor("/cambios"), { current: "Por revisar" });
   assert.deepEqual(breadcrumbFor("/acceso"), { current: "Acceso y preparación" });
   assert.deepEqual(breadcrumbFor("/registro"), { current: "Crear cuenta" });
@@ -235,6 +271,7 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const vademecumProductPage = readFileSync("src/features/vademecum/VademecumProductPage.tsx", "utf8");
   const vademecumSafetyPanel = readFileSync("src/features/vademecum/VademecumSafetyPanel.tsx", "utf8");
   const devicesPage = readFileSync("src/features/settings/DevicesSettingsPage.tsx", "utf8");
+  const agendaPage = readFileSync("src/features/appointments/AgendaPage.tsx", "utf8");
   const scheduleSettings = readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8");
   const servicesPage = readFileSync("src/features/services/ServicesPage.tsx", "utf8");
   const teamSettings = readFileSync("src/features/settings/TeamClinicalSettingsPage.tsx", "utf8");
@@ -270,7 +307,7 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.doesNotMatch(modal, /role="dialog"/);
   assert.doesNotMatch(modal, /aria-modal/);
 
-  assert.match(layout, /document\.querySelector\("dialog\[open\]"\)/);
+  assert.match(layout, /document\.querySelector\('dialog\[open\], \[role="alertdialog"\]'\)/);
   assert.match(layout, /id="contenido"[^>]*tabIndex=\{-1\}/);
   assert.match(layout, /mobile-topbar-context/);
   assert.match(layout, /phone-more-links/);
@@ -281,17 +318,30 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(layout, /\/diagnostico/);
   assert.match(layout, /\/desarrollo/);
   assert.match(layout, /\/acceso/);
+  assert.match(layout, /!sessionActive &&/);
+  assert.match(layout, /account-switcher-menu/);
+  assert.match(layout, /desktop-create-menu/);
   assert.match(layout, /\/cambios/);
 
   assert.match(timeline, /className="event-badges"/);
   assert.match(lifecycle, /addEventListener\("keydown",\s*onKeyDown,\s*true\)/);
   assert.match(lifecycle, /closest\("dialog\[open\]"\)/);
-  assert.match(toastHost, /childList:\s*true/);
+  assert.doesNotMatch(toastHost, /MutationObserver/);
+  assert.doesNotMatch(toastHost, /setInterval/);
+  assert.match(toastHost, /el\.showPopover\(\)/);
   assert.match(cycleCountPage, /profile-back-desktop/);
-  assert.doesNotMatch(patientsPage, /role="menuitemradio"[\s\S]*?aria-pressed=/);
+  assert.doesNotMatch(patientsPage, /<[^>]*role="menuitemradio"[^>]*aria-pressed=/);
   assert.match(syncReview, /<dl className="fact-grid"/);
   assert.match(syncReview, /className="stack-list"/);
   assert.match(accessPage, /className="stack-list/);
+  assert.match(accessPage, /listLocalAccounts/);
+  assert.match(accessPage, /switchAccount/);
+  assert.match(accessPage, /activateAccount/);
+  assert.match(accessPage, /Cuentas en este equipo/);
+  assert.match(accessPage, /Buscar otras cuentas en el servidor/);
+  assert.match(accessPage, /displayedServerAccounts/);
+  assert.match(accessPage, /localUnavailable/);
+  assert.match(accessPage, /generation\.current \+= 1/);
   assert.match(identityApi, /"identity_login_with_credentials"/);
   assert.match(identityApi, /"identity_complete_mfa"/);
   for (const legacyCmd of ["identity_begin_login", "identity_complete_login", "identity_cancel_login"]) {
@@ -310,7 +360,7 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
     assert.doesNotMatch(source, /navegador externo/i);
     assert.doesNotMatch(source, /\bKeycloak\b/i);
   }
-  assert.match(css, /\.access-otp-input[\s\S]*?font-variant-numeric:\s*tabular-nums;/);
+  assert.match(css, /\.access-otp-input\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/);
   assert.match(devicesPage, /data-table--cards/);
   assert.match(scheduleSettings, /data-table--cards/);
   assert.match(servicesPage, /data-table--cards/);
@@ -327,7 +377,7 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
     assert.doesNotMatch(modalSource, /\bautoFocus\b/);
   }
 
-  for (const source of [layout, diagnosticsPage, accessPage, syncReview]) {
+  for (const source of [layout, diagnosticsPage, accessPage, syncReview, devicesPage, agendaPage, patientsPage]) {
     assert.doesNotMatch(source, /style=\{\{/);
   }
 
@@ -359,7 +409,36 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(css, /@media screen and \(max-width: 44rem\)/);
   assert.match(css, /\.ng-select\.select/);
   assert.match(css, /@media print\s*\{[\s\S]*$/);
-  assert.match(css, /@media \(pointer: coarse\), \(max-width: 44rem\)[\s\S]*?\.ng-date-day\s*\{[\s\S]*?min-inline-size:\s*0/);
+  const collectCssBlocks = (header) => {
+    const blocks = [];
+    let from = 0;
+    while (true) {
+      const start = css.indexOf(header, from);
+      if (start < 0) break;
+      const open = css.indexOf("{", start);
+      if (open < 0) break;
+      let depth = 0;
+      let end = css.length;
+      for (let i = open; i < css.length; i += 1) {
+        if (css[i] === "{") depth += 1;
+        else if (css[i] === "}") {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      blocks.push(css.slice(open, end));
+      from = end;
+    }
+    return blocks;
+  };
+  const coarseBlocks = collectCssBlocks("@media (pointer: coarse), (max-width: 44rem)");
+  assert.ok(
+    coarseBlocks.some((block) => /\.ng-date-day\s*\{[^}]*min-inline-size:\s*0/.test(block)),
+    "Falta min-inline-size: 0 en .ng-date-day bajo @media (pointer: coarse), (max-width: 44rem)",
+  );
   assert.match(css, /@media \(max-width: 62rem\)/);
   assert.match(css, /@media \(max-width: 44rem\)/);
   assert.match(css, /@media \(hover: hover\)/);
@@ -373,7 +452,9 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(css, /\.modal:not\(\.modal--shell\) > form > \.form-actions/);
   assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overflow:\s*hidden/);
   assert.match(css, /\.modal::backdrop(?:\s*,\s*dialog::backdrop)?\s*\{[^}]*overscroll-behavior:\s*contain/);
-  assert.match(css, /@media print[\s\S]*\.ng-toast-stack/);
+  const printBlock = collectCssBlocks("@media print").join("\n");
+  assert.ok(printBlock.length > 0, "Falta @media print");
+  assert.match(printBlock, /\.ng-toast-stack/);
   assert.match(css, /\.modal\[role="alertdialog"\]\s+\.modal-footer\s*>\s*\.btn--primary/);
   assert.equal(
     (css.match(/@media\s*\(min-width:\s*44\.0625rem\)\s*and\s*\(max-width:\s*63\.9375rem\)\s*\{\s*\.settings-mobile-strip/g) ?? []).length,
@@ -423,11 +504,19 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
     assert.match(vademecumMonographPage, new RegExp(`\\b${iconName}\\b`));
   }
 
-  assert.match(css, /\.vad-table thead th[\s\S]*?text-align:\s*start;/);
+  assert.match(css, /\.vad-table thead th\s*\{[^}]*text-align:\s*start;/);
   assert.match(css, /@media \(min-width: 48rem\)\s*\{\s*\.vad-population-grid\s*\{\s*grid-template-columns:\s*repeat\(2,/);
   assert.match(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-surface-secondary\)/);
   assert.doesNotMatch(css, /\.vad-empty-inline\s*\{[^}]*var\(--color-status-success/);
-  assert.match(css, /@media print[\s\S]*\.vad-toc[\s\S]*\.vad-search-toolbar[\s\S]*\.vad-pagination[\s\S]*\.clinical-profile-hub__nav[\s\S]*\.clinical-pair-tabs/);
+  for (const hiddenInPrint of [
+    ".vad-toc",
+    ".vad-search-toolbar",
+    ".vad-pagination",
+    ".clinical-profile-hub__nav",
+    ".clinical-pair-tabs",
+  ]) {
+    assert.ok(printBlock.includes(hiddenInPrint), `Falta ${hiddenInPrint} en @media print`);
+  }
   for (const permKey of ["clinicalProfile", "allergies", "conditions", "antecedents", "immunizations"]) {
     assert.match(
       clinicalProfileHub,
@@ -447,13 +536,20 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(clinicalPairTabs, /clinical-pair-tabs/);
   assert.match(css, /\.clinical-pair-tabs\s*\{/);
   assert.match(css, /\.clinical-pair-tab\.btn\s*\{[^}]*margin-block-end:\s*-1px;/);
-  assert.match(css, /@media screen and \(max-width: 44rem\)[\s\S]*?\.clinical-pair-tab\.btn\s*\{[^}]*flex-wrap:\s*wrap;/);
+  const mobileMediaBlocks = collectCssBlocks("@media screen and (max-width: 44rem)");
+  assert.ok(
+    mobileMediaBlocks.some((block) => /\.clinical-pair-tab\.btn\s*\{[^}]*flex-wrap:\s*wrap;/.test(block)),
+    "Falta flex-wrap en .clinical-pair-tab.btn bajo @media screen and (max-width: 44rem)",
+  );
   assert.match(css, /\.clinical-detail h4/);
   assert.match(css, /\.clinical-safety-chip--btn\.is-alert:hover/);
   assert.match(css, /\.clinical-safety-chip > span\s*\{[^}]*text-overflow:\s*ellipsis;/);
-  assert.match(
-    css,
-    /@media \(max-width: 44rem\), \(pointer: coarse\)[\s\S]*?\.clinical-pair-tab\.btn,[\s\S]*?\.clinical-safety-chip--btn\s*\{\s*min-block-size:\s*44px;/,
+  const coarseOrMobileBlocks = collectCssBlocks("@media (max-width: 44rem), (pointer: coarse)");
+  assert.ok(
+    coarseOrMobileBlocks.some((block) =>
+      /\.clinical-pair-tab\.btn,\s*\.clinical-safety-chip--btn\s*\{\s*min-block-size:\s*44px;/.test(block),
+    ),
+    "Falta min-block-size: 44px para .clinical-pair-tab.btn y .clinical-safety-chip--btn",
   );
   assert.doesNotMatch(
     css,

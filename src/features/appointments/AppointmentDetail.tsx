@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CalendarBlank, FileText, Info, MapPin, Phone, Plus, Receipt } from "@phosphor-icons/react";
+import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import { getAccountView, type SpecialtyModule } from "../../shared/api/account";
 import { getBillingAccess, type BillingAccessView } from "../../shared/api/billing";
 import { subscribeSyncUpdates } from "../../shared/api/sync-events";
@@ -68,6 +69,7 @@ interface Props {
   context: BookingContext | null;
   showProfessional?: boolean;
   onReschedule?: (row: EntityRow<AppointmentState>) => void;
+  onBookFollowUp?: (patientId: string) => void;
   onMutated?: () => void;
   onNavigateAway?: () => void;
 }
@@ -82,10 +84,12 @@ export default function AppointmentDetail({
   context,
   showProfessional = true,
   onReschedule,
+  onBookFollowUp,
   onMutated,
   onNavigateAway,
 }: Props) {
   const navigate = useNavigate();
+  const sessionAccess = useOptionalSessionAccess();
   const [row, setRow] = useState<EntityRow<AppointmentState> | null>(null);
   const [history, setHistory] = useState<HistoryView | null>(null);
   const [documentNumber, setDocumentNumber] = useState<string | null>(null);
@@ -110,7 +114,13 @@ export default function AppointmentDetail({
   const [chargeModalOpen, setChargeModalOpen] = useState(false);
   const loadGenRef = useRef(0);
 
+  const sessionReady = Boolean(sessionAccess && !sessionAccess.loading);
+
   useEffect(() => {
+    if (sessionReady && sessionAccess) {
+      setBillingAccess(sessionAccess.billingAccess);
+      return;
+    }
     let cancelled = false;
     getBillingAccess()
       .then((access) => {
@@ -122,7 +132,7 @@ export default function AppointmentDetail({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [sessionReady, sessionAccess?.billingAccess]);
 
   const loadAppointment = useCallback(async () => {
     const gen = ++loadGenRef.current;
@@ -233,7 +243,11 @@ export default function AppointmentDetail({
     const targetStartsAt = state.startsAt;
     let cancelled = false;
 
-    void Promise.all([getClinicalAccess(), getAccountView().catch(() => null)])
+    const resolveAccess = sessionReady && sessionAccess?.clinicalAccess
+      ? Promise.resolve([sessionAccess.clinicalAccess, sessionAccess.accountScreen] as const)
+      : Promise.all([getClinicalAccess(), getAccountView().catch(() => null)] as const);
+
+    void resolveAccess
       .then(async ([{ clinicalPermissions, clinicalDocumentPermissions }, accountRes]) => {
         if (cancelled) return;
         setPermissions(clinicalPermissions);
@@ -296,7 +310,14 @@ export default function AppointmentDetail({
     return () => {
       cancelled = true;
     };
-  }, [state?.patientId, state?.appointmentId, state?.startsAt]);
+  }, [
+    state?.patientId,
+    state?.appointmentId,
+    state?.startsAt,
+    sessionReady,
+    sessionAccess?.clinicalAccess,
+    sessionAccess?.accountScreen,
+  ]);
 
   if (error) {
     return (
@@ -590,6 +611,14 @@ export default function AppointmentDetail({
             onReschedule(row);
           } else {
             navigate(`/cita/${state.appointmentId}/reprogramar`);
+          }
+        }}
+        onBookFollowUp={() => {
+          if (onBookFollowUp) {
+            onBookFollowUp(state.patientId);
+          } else {
+            onNavigateAway?.();
+            navigate(`/cita/nueva?paciente=${state.patientId}`);
           }
         }}
         onOpenClinical={openClinicalRecord}

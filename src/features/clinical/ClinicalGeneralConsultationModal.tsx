@@ -535,10 +535,12 @@ export default function ClinicalGeneralConsultationModal({
                   encounterId={c.activeEncounterId}
                   zone={c.zone}
                   primaryDiagnosisLabel={c.primaryDxLabel}
+                  encounterIndications={c.indications}
+                  isConfidentialEncounter={c.isConfidentialEncounter}
                   documents={c.documents}
                   identifiers={c.identifiers}
                   canRead={c.docPermissions?.clinicalDocumentsRead === "granted"}
-                  canDraft={c.docPermissions?.clinicalDocumentsDraft === "granted" && !c.isReadOnlyEncounter}
+                  canDraft={c.docPermissions?.clinicalDocumentsDraft === "granted" && !c.isReadOnlyEncounter && !c.isConfidentialEncounter}
                   isOwner={c.viewerRole === "owner"}
                   disabled={c.saving}
                   onDirtyChange={c.setDocsDirty}

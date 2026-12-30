@@ -90,18 +90,6 @@ export function formatPatientPhone(
   return code ? `${code} ${num}` : num;
 }
 
-/** Estado de retorno a Agenda para "Ver en agenda" desde la ficha del paciente. */
-export function buildAgendaReturnState(
-  zone: string,
-  appointment: Pick<AppointmentState, "appointmentId" | "startsAt">,
-): { civil: string; selectedId: string; view: "day" } {
-  return {
-    civil: civilOfInstant(zone, appointment.startsAt),
-    selectedId: appointment.appointmentId,
-    view: "day",
-  };
-}
-
 export type PediatricAgeStage =
   | "neonate"
   | "infant"

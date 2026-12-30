@@ -1,20 +1,20 @@
 # P-20261227-02-ux-automation-ai-desktop: Optimización UX, Automatizaciones, Voz Local e IA Híbrida (Desktop)
 
-**Status:** In progress (Bloque A: Fases 1–4 aprobadas; Fases 5–6 bloqueadas hasta cerrar AI-O02–AI-O07)  
+**Status:** In progress (Bloque A: Fases 1–3 ejecutadas; Fase 4 pendiente; `AI-O02` y `AI-O07` cerradas el 2026-12-30; Fases 5–6 bloqueadas hasta cerrar `AI-O03`–`AI-O06`)
 **Created:** 2026-12-27  
-**Updated:** 2026-12-29  
+**Updated:** 2026-12-30
 **Task list:** [todo.md](todo.md)  
 **Auditoría base:** [audit.md](audit.md)  
 **Especificación Voz e IA:** [voice-and-ai-assistant.md](../../docs/specifications/voice-and-ai-assistant.md)  
 **Related plans (sin solapamiento):**
-- Espejo de API: [P-20261227-02-ux-automation-ai-api](../../../nightingale-api/tasks/P-20261227-02-ux-automation-ai-api/plan.md) (`Approved — Bloque A: Fases 1–2; Fase 3 bloqueada`)
+- Espejo de API: [P-20261227-02-ux-automation-ai-api](../../../nightingale-api/tasks/P-20261227-02-ux-automation-ai-api/plan.md) (`In progress — Bloque A: Fases 1–2 aprobadas; AI-O02 y AI-O07 cerradas, Fase 3 lista`)
 - Medicina General y base transversal: [P-20261227-01-general-medicine-core-desktop](../P-20261227-01-general-medicine-core-desktop/plan.md) (`Completed`, 2026-12-29; Olas 1–3 aprobadas, SQLite `0038`–`0040`, `ClinicalConsultationWorkspace`, CIE-10 offline, `REP`/`CST`/`REF`, `arrival_status`/`DailyQueuePanel`, cierre formal con adendas `D62`, Exportación y Auditoría)
 - Comunicaciones (`D46`): [P-20261218-02-communications-kapso-mailpit-desktop](../P-20261218-02-communications-kapso-mailpit-desktop/plan.md) (`Draft` — posee WhatsApp Kapso y SMTP).
 - Almacenamiento Garage (`D47`): [P-20261218-03-garage-object-storage-api](../../../nightingale-api/tasks/P-20261218-03-garage-object-storage-api/plan.md) (`Draft` — prerrequisito productivo para binarios).
 
 ## Overview
 
-Ejecutar en 6 fases ordenadas (agrupables en dos bloques operativos: **Fases 1–4 UX/Cimientos ejecutables de inmediato** y **Fases 5–6 Voz/IA habilitadas tras cerrar `AI-O02`–`AI-O07`**) todas las mejoras detectadas en las dos pasadas de auditoría sobre `nightingale` Desktop ([audit.md](audit.md)) y materializar la arquitectura de **Voz local (`whisper.cpp`) + Agente de IA híbrido (ACP / BYOK / Ollama + Créditos OpenRouter)**:
+Ejecutar en 6 fases ordenadas (agrupables en dos bloques operativos: **Fases 1–4 UX/Cimientos ejecutables de inmediato** y **Fases 5–6 Voz/IA habilitadas tras cerrar `AI-O03`–`AI-O06`; `AI-O02` y `AI-O07` cerradas el `2026-12-30`**) todas las mejoras detectadas en las dos pasadas de auditoría sobre `nightingale` Desktop ([audit.md](audit.md)) y materializar la arquitectura de **Voz local (`whisper.cpp`) + Agente de IA híbrido (ACP / BYOK / Ollama + Créditos OpenRouter)**:
 
 1. **Fase 1 — Seguridad Clínica (`R17`/`D52`), Bugs Críticos y Poda Inicial (`T01`–`T05` → `C01`):** cerrar brechas de confidencialidad y pre-llenado clínico (Periodontograma `R17` alineado con el validador actual de API), corregir bugs operativos verificados y retirar código muerto evidente.
 2. **Fase 2 — Cimientos Transversales (`T06`–`T11` → `C02`):** sync reactivo con wakeup del `sync_outbox` + ampliación del namespace existente `nightingale:*` (`nightingale:sync-updated`, `nightingale:outbox-changed`, `nightingale:account-changed`), `SessionAccessContext` (eliminando los 15 `setInterval` de polling y tormentas de IPC, preservando el cronómetro visual de 30 s en `DailyQueuePanel.tsx`), consulta SQLite unificada `patients_list_directory`, cambio multi-cuenta local-first, primitivos híbridos rápidos (`DatePicker`, `TimePicker`, `Combobox`, `Modal`, `ToastHost`) y atajos globales (`useKeyboardShortcuts` + `CommandPalette` ampliado).
@@ -87,24 +87,24 @@ Fase 1 (T01..T05 -> C01: Seguridad R17/D52, bugs críticos, poda inicial)
 - [x] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan; regresiones `R17`/`D52` verificadas y aprobadas por el usuario
 
 ### Phase 2: Cimientos Transversales (Sync Reactivo, SQLite, Primitivos y Atajos)
-- [ ] T06: Agregar wakeup reactivo en tarea dedicada (`tokio::sync::Notify` sobre `SyncCoordinator::flight.gate`, sin cortar el SSE `listen_once_with`) y ampliar eventos push Tauri (`nightingale:*`)
-- [ ] T07: Crear `SessionAccessContext` en `AppLayout` suscrito a eventos `nightingale:*`, corregir `logout()` en `DevicesSettingsPage` y retirar los 15 `setInterval` de polling *(conservando el reloj visual de 30 s en `DailyQueuePanel.tsx`)*
-- [ ] T08: Implementar `patients_list_directory` en 1 consulta SQLite (búsqueda, `ageStage`, `upcoming`, responsable) y `WHERE` en getters de `patients`/`appointments`
-- [ ] T09: Implementar cambio multi-cuenta local-first en Rust (`identity_list_local_accounts`/`identity_switch_account`) y simplificar shell (`AppLayout` + breadcrumbs 2 niveles en las 9 subrutas de Configuración)
-- [ ] T10: Convertir `DatePicker` y `TimePicker` en híbridos con tecleo directo, crear `Combobox` buscable, añadir `Ctrl+Enter` y fix de foco en `Modal` y habilitar `ToastHost` sobre modales
-- [ ] T11: Implementar `useKeyboardShortcuts` (`Ctrl+S`, `/`, atajos de Agenda) y ampliar `CommandPalette` con acciones administrativas y CTA de registro
+- [x] T06: Agregar wakeup reactivo en tarea dedicada (`tokio::sync::Notify` sobre `SyncCoordinator::flight.gate`, sin cortar el SSE `listen_once_with`) y ampliar eventos push Tauri (`nightingale:*`)
+- [x] T07: Crear `SessionAccessContext` en `AppLayout` suscrito a eventos `nightingale:*`, corregir `logout()` en `DevicesSettingsPage` y retirar los 15 `setInterval` de polling *(conservando el reloj visual de 30 s en `DailyQueuePanel.tsx`)*
+- [x] T08: Implementar `patients_list_directory` en 1 consulta SQLite (búsqueda, `ageStage`, `upcoming`, responsable) y `WHERE` en getters de `patients`/`appointments`
+- [x] T09: Implementar cambio multi-cuenta local-first en Rust (`identity_list_local_accounts`/`identity_switch_account`) y simplificar shell (`AppLayout` + breadcrumbs 2 niveles en las 9 subrutas de Configuración)
+- [x] T10: Convertir `DatePicker` y `TimePicker` en híbridos con tecleo directo, crear `Combobox` buscable, añadir `Ctrl+Enter` y fix de foco en `Modal` y habilitar `ToastHost` sobre modales
+- [x] T11: Implementar `useKeyboardShortcuts` (`Ctrl+S`, `/`, atajos de Agenda) y ampliar `CommandPalette` con acciones administrativas y CTA de registro
 
 ### C02: Checkpoint Fase 2 — Cimientos Transversales
-- [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan; 0 `setInterval` de polling activos (solo reloj visual 30 s en `DailyQueuePanel`), tecleo directo en fechas/horas y switch local de cuenta validados
+- [x] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan; 0 `setInterval` de polling activos (solo reloj visual 30 s en `DailyQueuePanel`), tecleo directo en fechas/horas y switch local de cuenta validados
 
 ### Phase 3: Flujos Clínicos y de Agenda de Alta Velocidad
-- [ ] T12: Consolidar los 3 formularios de paciente en un único `PatientForm` progresivo con LOPNNA `<18` unificado y retirar `/pacientes/nueva`
-- [ ] T13: Unificar apertura modal de `BookingForm`, `AppointmentDetail` y `RescheduleForm` desde Agenda/Pacientes/Ficha respetando la matriz `D62` (`arrival_status`) y filtro en vista Día
-- [ ] T14: Implementar comandos batch clínicos en Rust (`measurements`, `immunizations`, `diagnostic_results`), carga paralela `Promise.all` en ficha y `ClinicalInvalidateModal` único
-- [ ] T15: Captura en lote de signos vitales (`R17`), unificación de editores de atención/nota compatible con `ClinicalConsultationWorkspace` y `clinicalLockStatus === "closed"` (`D62`), puente explícito a récipe/orden y retiro de `UUIDv7` manual en Planes
-- [ ] T16: Conectar Vademécum en `ClinicalPrescriptionEditorModal`, comandos `sync_and_emit` / `CreateAndEmitClinicalDocument` (`REC`/`ORD`/`REP`/`CST`/`REF`, `D60`) y Paquete de Egreso imprimible en 1 clic (concatenación local PDF con `lopdf` en Rust) *(requiere `API C02`)*
-- [ ] T17: Implementar almacén local de blobs (`storage` + `0041_local_blob_queue.sql`, limpieza PHI en logout/invalidar), consumo `reqwest` multipart `report-attachments` (>47 KB, drenado tras `CreateDiagnosticReport`), tabla multi-fila en informes y extractos en `ClinicalHistoryPanel` *(requiere `API C02`)*
-- [ ] T18: Acelerar Especialidades: pills 1-clic en Examen Físico/Desarrollo, lote de vacunas, `sexAtBirth` en Adolescencia, barra rápida + `Realizada hoy` en Odontograma y tope AAPD en Sesiones
+- [x] T12: Consolidar los 3 formularios de paciente en un único `PatientForm` progresivo con LOPNNA `<18` unificado y retirar `/pacientes/nueva`
+- [x] T13: Unificar apertura modal de `BookingForm`, `AppointmentDetail` y `RescheduleForm` desde Agenda/Pacientes/Ficha respetando la matriz `D62` (`arrival_status`) y filtro en vista Día
+- [x] T14: Implementar comandos batch clínicos en Rust (`measurements`, `immunizations`, `diagnostic_results`), carga paralela `Promise.all` en ficha y `ClinicalInvalidateModal` único
+- [x] T15: Captura en lote de signos vitales (`R17`), unificación de editores de atención/nota compatible con `ClinicalConsultationWorkspace` y `clinicalLockStatus === "closed"` (`D62`), puente explícito a récipe/orden y retiro de `UUIDv7` manual en Planes
+- [x] T16: Conectar Vademécum en `ClinicalPrescriptionEditorModal`, comandos `sync_and_emit` / `CreateAndEmitClinicalDocument` (`REC`/`ORD`/`REP`/`CST`/`REF`, `D60`) y Paquete de Egreso imprimible en 1 clic (concatenación local PDF con `lopdf` en Rust) *(requiere `API C02`)*
+- [x] T17: Implementar almacén local de blobs (`storage` + `0041_local_blob_queue.sql`, limpieza PHI en logout/invalidar), consumo `reqwest` multipart `report-attachments` (>47 KB, drenado tras `CreateDiagnosticReport`), tabla multi-fila en informes y extractos en `ClinicalHistoryPanel` *(requiere `API C02`)*
+- [x] T18: Acelerar Especialidades: pills 1-clic en Examen Físico/Desarrollo, lote de vacunas, `sexAtBirth` en Adolescencia, barra rápida + `Realizada hoy` en Odontograma y tope AAPD en Sesiones
 
 ### C03: Checkpoint Fase 3 — Flujos Clínicos y de Agenda
 - [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan; flujo completo de consulta, récipe con Vademécum, paquete de egreso y adjunto >1 MB verificados
@@ -121,7 +121,7 @@ Fase 1 (T01..T05 -> C01: Seguridad R17/D52, bugs críticos, poda inicial)
 - [ ] `pnpm build`, `pnpm test:ui` y `cargo test --workspace --locked` pasan; flujos de equipo, horarios, facturación, inventario y suscripciones verificados
 
 ### Phase 5: Voz Local Offline (`whisper.cpp`)
-- [ ] T25: Implementar `SpeechToTextPort`, captura nativa `cpal` (PCM/WAV 16 kHz mono) y `WhisperSidecarAdapter` (`tauri-plugin-shell` + `externalBin`) con descarga *opt-in* verificada SHA-256 y borrado inmediato de audio
+- [ ] T25: Implementar `SpeechToTextPort`, captura nativa `cpal` (PCM/WAV 16 kHz mono) y `WhisperSidecarAdapter` (`tauri-plugin-shell` + `externalBin`) con descarga guiada de 1 clic verificada SHA-256 **exclusivamente de pesos multilingües en español** (`ggml-small-q5_1.bin` ~190 MB / `ggml-large-v3-turbo-q5_0.bin` ~574 MB, prohibidas variantes `.en`), `-l es`, `--prompt` clínico en español y borrado inmediato de audio
 - [ ] T26: Implementar dictado *push-to-talk* (Wispr Flow) en campos clínicos/`ClinicalConsultationWorkspace`/`Ctrl+K` y captura de consulta con indicador visible de consentimiento
 
 ### C05: Checkpoint Fase 5 — Voz Local Offline
@@ -130,7 +130,7 @@ Fase 1 (T01..T05 -> C01: Seguridad R17/D52, bugs críticos, poda inicial)
 ### Phase 6: Agente de IA Híbrido (ACP / BYOK / Ollama + Créditos OpenRouter ZDR)
 - [ ] T27: Implementar `AiProviderPort` y servidor MCP interno con seudonimización estructurada + scrubbing *best-effort* de narrativa libre sobre los 12 `ClinicalPermissions` con exclusión `D52`
 - [ ] T28: Implementar `AcpProviderAdapter` (`agy acp`/Gemini CLI/Claude/Codex en `cwd` sandboxed con flags solo-MCP y denegación `fs/*`/`terminal/*`), `ByokAdapter` (`keyring`) y `LocalLlmAdapter` (Ollama) + UI `Configuración → Inteligencia Artificial`
-- [ ] T29: Implementar `OpenRouterCreditsAdapter` hacia `ai_credits` de API (ZDR estricto) con panel de saldo USD/consultas, perfiles (*Rápido*/*Profundo*), control por rol (`AI-O07`) y recarga USD/VES BCV *(requiere `API C03`)*
+- [ ] T29: Implementar `OpenRouterCreditsAdapter` hacia `ai_credits` de API (ZDR estricto) con selector transparente **OpenAI / Google / DeepSeek**, panel de saldo USD/consultas y recarga USD/VES (+20% spread BCV configurable), sin cuotas de gasto por rol (`AI-O07`) *(requiere `API C03`)*
 - [ ] T30: Implementar Tarjeta de Borrador Revisable Human-in-the-Loop (`A02`/`R17`/`D43`/`D62`) integrada en `ClinicalConsultationWorkspace`/`ClinicalVisitModals`/`CommandPalette` (incl. diagnósticos CIE-10 dictados opcionales y borradores de adenda en consultas cerradas)
 
 ### C06: Checkpoint Final — IA Híbrida y E2E
@@ -144,10 +144,11 @@ Fase 1 (T01..T05 -> C01: Seguridad R17/D52, bugs críticos, poda inicial)
 | Fragilidad de adaptadores ACP y acceso de subprocesos bajo el mismo usuario del SO | High | Desactivar herramientas nativas de archivo/shell vía flags solo-MCP en cada CLI, usar `cwd` vacío y denegar `fs/*`/`terminal/*` en cliente ACP; mantener `OpenRouterCreditsAdapter` y `ByokAdapter` como alternativas estables. |
 | Envío accidental de PII en texto libre o registros confidenciales (`D52`) hacia LLMs externos | High | Exclusión por defecto de `is_adolescent_confidential`, seudonimización estructurada + scrubbing *best-effort* en narrativa libre, y `"data_collection": "deny"`, `"zdr": true`, `"allow_fallbacks": false` en OpenRouter. |
 | Acumulación de PHI sin cifrar en `app_data_dir/blobs/` o fallo de ordenamiento con `sync_outbox` | High | Drenar `pending_blob_uploads` (`0041`) solo tras confirmar `CreateDiagnosticReport`, usar `attachmentId` idempotente y borrar blobs locales al hacer `identity_logout` o invalidar. |
-| Consumo de recursos en equipos con poca RAM al correr `whisper.cpp` | Medium | Binario ligero empaquetado vía `externalBin`, pesos *opt-in* (`small-q5` ~190 MB por defecto) y liberación de memoria al terminar la transcripción. |
+| Consumo de recursos en equipos con poca RAM al correr `whisper.cpp` | Medium | Binario ligero empaquetado vía `externalBin`, pesos multilingües *opt-in* en español (`ggml-small-q5_1.bin` ~190 MB / `ggml-large-v3-turbo-q5_0.bin` ~574 MB, prohibidas variantes `.en`) y liberación de memoria al terminar la transcripción. |
 
 ## Open Questions
 
 - **`AI-O01` cerrada (2026-12-27):** no habrá micro-bono único de bienvenida en Créditos IA.
-- **`AI-O02` abierta (antes de `API T09` / `Desktop T29`):** definir los **slugs públicos exactos de OpenRouter** (`provider/model-slug` verificados con `zdr: true` en `/api/v1/models`) para los perfiles *Rápido* y *Profundo* —en sustitución de las etiquetas informales previas— y el margen operativo transparente sobre OpenRouter.
-- **`AI-O03`–`AI-O07`:** permanecen abiertas en [docs/specifications/voice-and-ai-assistant.md](../../docs/specifications/voice-and-ai-assistant.md#6-decisiones-abiertas-ai-o01--ai-o07) (incluyendo **`AI-O07`** sobre qué rol de cuenta puede consumir saldo de `ai_credits`) y deberán cerrarse antes de iniciar la Fase 6 (`T28`–`T29`).
+- **`AI-O02` cerrada (2026-12-30):** selector transparente en Desktop solo por proveedor (**OpenAI**, **Google**, **DeepSeek**), sin exponer slugs de modelos. `nightingale-api` enruta de forma configurable `(provider_preference, task_kind)` hacia slugs fijos ZDR (`openai`: `openai/gpt-6-luna` / `openai/gpt-6-luna-pro`; `google`: `google/gemma-4-31b-it` / `google/gemini-helium`; `deepseek`: `deepseek/deepseek-v4.1-flash` / `deepseek/deepseek-v4.1-flash-1214`; sin aliases `~*-latest`; MedGemma 2 solo vía Ollama/local). Saldo 100% gastable con trazabilidad exacta (`provider_cost_micro_usd`, `billed_micro_usd`, `margin_micro_usd`), **+20% spread VES sobre BCV** (`AI_CREDITS_VES_SPREAD_BPS = 2000`) y **+20% margen operativo extra** (`AI_CREDITS_MARKUP_BPS = 2000`).
+- **`AI-O07` cerrada (2026-12-30):** sin cuotas ni topes de gasto por rol; el consumo corre directamente sobre el saldo de la cuenta médica, manteniendo permisos clínicos vigentes y `D52` al armar contexto.
+- **`AI-O03`–`AI-O06`:** permanecen abiertas en [docs/specifications/voice-and-ai-assistant.md](../../docs/specifications/voice-and-ai-assistant.md#6-decisiones-abiertas-ai-o01--ai-o07) y deberán cerrarse antes de iniciar las Fases 5–6 (`T25`–`T29`).

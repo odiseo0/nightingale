@@ -720,7 +720,10 @@ test("T10 historia clínica imprimible: modos por especialidad, filtros entered-
   );
 
   const annexesSrc = readFileSync("src/features/clinical/ClinicalHistoryAnnexes.tsx", "utf8");
-  const recordPageSrc = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  const recordPageSrc = [
+    readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8"),
+    readFileSync("src/features/clinical/clinical-record-loader.ts", "utf8"),
+  ].join("\n");
   assert.match(annexesSrc, /ISOLATION_KIND_LABELS/);
   assert.match(annexesSrc, /FONTANELLE_LABELS/);
   assert.match(sheetSrc, /canReadSection\(permissions\.diagnosticReports\)/);

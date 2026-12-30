@@ -1,19 +1,23 @@
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { Check, Plus } from "@phosphor-icons/react";
+import { Check, Plus, Warning } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import { civilToday } from "../appointments/presentation";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
+  evaluateLocalDentalAnestheticCeiling,
   invalidateDentalSessionNote,
   listDentalSessionNotes,
   recordDentalSessionNote,
   visibleClinical,
   type CementType,
+  type DentalAnestheticCeilingResult,
   type DentalBranch,
   type DentalSessionNoteState,
   type EntityView,
   type ExtractionComplexity,
   type IsolationKind,
 } from "../../shared/api/clinical";
+import { isPediatricPatientByBirthDate } from "./vademecum-medication-helpers";
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
 import {
@@ -70,6 +74,7 @@ function QuickPresetChips({
 export interface DentalSessionsLabPanelProps {
   patientId: string;
   patientName: string;
+  patientBirthDate?: string | null;
   zone: string;
   writable: boolean;
   moduleInactive?: boolean;
@@ -108,6 +113,7 @@ export function DentalOdontogramQuickChips({
 export function ClinicalDentalSessionsPanel({
   patientId,
   patientName,
+  patientBirthDate = null,
   zone,
   writable,
   moduleInactive = false,
@@ -115,6 +121,8 @@ export function ClinicalDentalSessionsPanel({
   onChanged,
 }: DentalSessionsLabPanelProps) {
   const formId = useId();
+  const isMinor = isPediatricPatientByBirthDate(patientBirthDate, new Date(`${civilToday(zone)}T12:00:00Z`)) === true;
+  const [aapdCeiling, setAapdCeiling] = useState<DentalAnestheticCeilingResult | null>(null);
   const [rows, setRows] = useState<EntityView<DentalSessionNoteState>[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -209,6 +217,27 @@ export function ClinicalDentalSessionsPanel({
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
+
+  useEffect(() => {
+    if (!isMinor) {
+      setAapdCeiling(null);
+      return;
+    }
+    let cancelled = false;
+    void evaluateLocalDentalAnestheticCeiling(patientId, {
+      weightKgOverride: null,
+      cartridgeVolumeMl: "1.8",
+    })
+      .then((res) => {
+        if (!cancelled) setAapdCeiling(res);
+      })
+      .catch(() => {
+        if (!cancelled) setAapdCeiling(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [patientId, isMinor]);
 
   const validRows = rows.filter((r) => {
     const s = visibleClinical(r);
@@ -455,6 +484,55 @@ export function ClinicalDentalSessionsPanel({
                 />
               </div>
             </div>
+
+            {isMinor && aapdCeiling && (
+              <div className="notice small" role="status" aria-label="Tope ponderal AAPD de anestésicos locales">
+                <div>
+                  <strong>
+                    <Warning size={14} aria-hidden="true" /> Referencia AAPD (paciente pediátrico)
+                  </strong>
+                  {aapdCeiling.weightKgUsed ? (
+                    <>
+                      <p className="small tabular-nums">
+                        Peso base: {aapdCeiling.weightKgUsed} kg (carpule {aapdCeiling.cartridgeVolumeMl} ml) ·{" "}
+                        {aapdCeiling.agents
+                          .filter((a) =>
+                            a.agentCode === "lidocaine_2" ||
+                            a.agentCode === "articaine_4" ||
+                            a.agentCode === "mepivacaine_3",
+                          )
+                          .map(
+                            (a) =>
+                              `${a.displayName}: máx. ${a.effectiveMaxMg} mg (${a.maxCartridgesSafeFloor} carp.)`,
+                          )
+                          .join(" · ")}
+                      </p>
+                      {(() => {
+                        const entered = Number(carpules.trim().replace(",", "."));
+                        if (!Number.isFinite(entered) || entered <= 0) return null;
+                        const drugLow = anestheticDrug.toLowerCase();
+                        const matched = aapdCeiling.agents.find((a) =>
+                          (drugLow.includes("lidoca") && a.agentCode === "lidocaine_2") ||
+                          (drugLow.includes("artica") && a.agentCode === "articaine_4") ||
+                          (drugLow.includes("mepivaca") && a.agentCode === "mepivacaine_3"),
+                        );
+                        const safeMax = matched ? Number(matched.maxCartridgesSafeFloor) : NaN;
+                        if (!matched || !Number.isFinite(safeMax) || entered <= safeMax) return null;
+                        return (
+                          <p className="field-error small tabular-nums" role="alert">
+                            La cantidad ingresada ({entered} carp.) supera la referencia AAPD para {matched.displayName} ({matched.maxCartridgesSafeFloor} carp.).
+                          </p>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <p className="small muted">
+                      Sin peso registrado recientemente; registra el peso en Mediciones para calcular el tope ponderal AAPD.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
             {branch === "operative" && (
               <div className="dental-session-row-2">

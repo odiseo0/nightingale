@@ -3,13 +3,14 @@ use super::{
         application::{artifacts_grants, drafts, lifecycle, queries},
         domain::{
             ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
-            ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
+            ClinicalDocumentPage, ClinicalDocumentView, CopyKind,
+            CreateAndEmitClinicalDocumentInput, CreateDiagnosticOrderDraftInput,
             CreateInformedConsentDraftInput, CreateMedicalCertificateDraftInput,
             CreateMedicalLeaveDraftInput, CreateParentGuidanceDraftInput,
             CreatePrescriptionDraftInput, CreateSpecialistReferralDraftInput,
-            CreateVaccinationCertificateDraftInput,
-            DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
-            DocumentGrantIssued, DocumentListFilter, DocumentMutationStatus, DocumentRefreshStatus,
+            CreateVaccinationCertificateDraftInput, DischargeBundleItem, DocumentDraftSaved,
+            DocumentGrant, DocumentGrantAction, DocumentGrantIssued, DocumentListFilter,
+            DocumentMutationStatus, DocumentRefreshStatus, DocumentStatus,
             DownloadedDocumentArtifact, EmitClinicalDocumentInput, OnlineDocumentMutationResult,
             OpenedDocumentArtifact, Result, SupersedeClinicalDocumentInput,
             UpdateDiagnosticOrderDraftInput, UpdateInformedConsentDraftInput,
@@ -26,13 +27,16 @@ use crate::{
         devices::activation::DeviceCredential,
         identity::{
             desktop::{DesktopSession, credential, sync_now},
-            domain::AccountAccess,
+            domain::{AccessStatus, AccountAccess},
             repository::{AccessStore, SqliteAccessStore},
         },
         sync::coordinator::CycleOutcome,
     },
     platform::{config::APIConfig, http::APITransport},
-    shared_kernel::{SystemClock, UuidV7Generator, id::OperationId},
+    shared_kernel::{
+        IdGenerator, SystemClock, UuidV7Generator,
+        id::{OperationContext, OperationId},
+    },
 };
 use rusqlite::Connection;
 use std::sync::Mutex;
@@ -392,6 +396,11 @@ pub fn update_specialist_referral_draft(
 }
 
 pub enum LifecycleAction {
+    CreateAndEmit {
+        document_id: String,
+        input: CreateAndEmitClinicalDocumentInput,
+        operation_id: Option<OperationId>,
+    },
     Emit {
         document_id: String,
         expected_version: i64,
@@ -429,6 +438,23 @@ pub async fn execute_lifecycle(
             scope: &access.context,
         };
         match action {
+            LifecycleAction::CreateAndEmit {
+                document_id,
+                input,
+                operation_id,
+            } => {
+                let database = app.state::<Mutex<Connection>>();
+                lifecycle::create_and_emit_clinical_document(
+                    &remote,
+                    &access,
+                    &document_id,
+                    &input,
+                    operation_id,
+                    &UuidV7Generator,
+                    Some(&database),
+                )
+                .await?
+            }
             LifecycleAction::Emit {
                 document_id,
                 expected_version,
@@ -494,6 +520,231 @@ pub async fn execute_lifecycle(
     Ok(result)
 }
 
+pub async fn sync_and_emit_document(
+    app: AppHandle,
+    document_id: String,
+    input: EmitClinicalDocumentInput,
+    operation_id: Option<OperationId>,
+) -> Result<OnlineDocumentMutationResult> {
+    let initial_view = {
+        let database = app.state::<Mutex<Connection>>();
+        let connection = lock_db(&database)?;
+        let access = load_local_access(&connection)?;
+        lifecycle::require_owner_action(&access, "EmitClinicalDocument")?;
+        queries::get_document(&connection, &access, &document_id)?
+    };
+
+    if initial_view.visible.status == DocumentStatus::Issued {
+        return Ok(OnlineDocumentMutationResult {
+            operation_id: operation_id
+                .map(|id| id.as_str().to_owned())
+                .unwrap_or_else(|| UuidV7Generator.new_id().to_string()),
+            status: DocumentMutationStatus::Accepted,
+            entity_version: initial_view.accepted.as_ref().map(|a| a.version),
+            code: None,
+            refresh_status: DocumentRefreshStatus::NotRequested,
+        });
+    }
+    if initial_view.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::validation(
+            "solo se pueden emitir borradores clínicos",
+        ));
+    }
+
+    let current_view = if initial_view.accepted.is_none() || initial_view.has_pending_changes {
+        APIConfig::from_environment().map_err(|_| {
+            ClinicalDocumentError::service_unavailable("configure la conexión de Nightingale API")
+        })?;
+        match sync_now(app.clone()).await {
+            Ok(report)
+                if report.outcome
+                    == crate::components::sync::coordinator::CycleOutcome::AccessDenied =>
+            {
+                return Err(ClinicalDocumentError::permission_denied(
+                    "la sesión o los permisos fueron revocados; inicie sesión nuevamente",
+                ));
+            }
+            Ok(_) => {}
+            Err(err) => {
+                if err.code == crate::shared_kernel::ErrorCode::ValidationError {
+                    return Err(ClinicalDocumentError::new(
+                        "AUTHENTICATION_REQUIRED",
+                        err.message,
+                    ));
+                }
+            }
+        }
+        let database = app.state::<Mutex<Connection>>();
+        let connection = lock_db(&database)?;
+        let access = load_local_access(&connection)?;
+        lifecycle::require_owner_action(&access, "EmitClinicalDocument")?;
+        queries::get_document(&connection, &access, &document_id)?
+    } else {
+        initial_view
+    };
+
+    if current_view.visible.status == DocumentStatus::Issued {
+        return Ok(OnlineDocumentMutationResult {
+            operation_id: operation_id
+                .map(|id| id.as_str().to_owned())
+                .unwrap_or_else(|| UuidV7Generator.new_id().to_string()),
+            status: DocumentMutationStatus::Accepted,
+            entity_version: current_view.accepted.as_ref().map(|a| a.version),
+            code: None,
+            refresh_status: DocumentRefreshStatus::NotRequested,
+        });
+    }
+    if current_view.visible.status != DocumentStatus::Draft {
+        return Err(ClinicalDocumentError::validation(
+            "solo se pueden emitir borradores clínicos",
+        ));
+    }
+
+    let accepted_version = match (&current_view.accepted, current_view.has_pending_changes) {
+        (Some(accepted), false) if accepted.version >= 1 => accepted.version,
+        _ => {
+            if current_view.operations.iter().any(|op| {
+                matches!(
+                    op.status.as_str(),
+                    "conflict" | "rejected" | "review_required" | "dependency_failed"
+                )
+            }) {
+                return Err(ClinicalDocumentError::new(
+                    "CONFLICT",
+                    "el borrador tiene una operación pendiente de revisión o conflicto; revise Sincronización antes de emitir",
+                ));
+            }
+            return Err(ClinicalDocumentError::service_unavailable(
+                "no se pudo sincronizar el borrador con Nightingale API; el borrador se conserva localmente y podrá emitirse al recuperar la conexión",
+            ));
+        }
+    };
+
+    execute_lifecycle(
+        app,
+        LifecycleAction::Emit {
+            document_id,
+            expected_version: accepted_version,
+            input,
+            operation_id,
+        },
+    )
+    .await
+}
+
+pub(crate) fn ensure_active_scope_before_ephemeral_write(
+    connection: &Connection,
+    expected_scope: &OperationContext,
+) -> Result<()> {
+    let current = SqliteAccessStore
+        .selected_access(connection)
+        .map_err(|err| ClinicalDocumentError::internal(err.message))?;
+    let Some(current) = current else {
+        return Err(ClinicalDocumentError::permission_denied(
+            "la sesión o los permisos cambiaron antes de abrir el PDF",
+        ));
+    };
+    if current.status != AccessStatus::Active
+        || !current.can_read_clinical_documents()
+        || current.context.account_id != expected_scope.account_id
+        || current.context.user_id != expected_scope.user_id
+        || current.context.device_id != expected_scope.device_id
+    {
+        return Err(ClinicalDocumentError::permission_denied(
+            "la sesión o los permisos cambiaron antes de abrir el PDF",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn write_ephemeral_pdf_for_active_scope_with<F>(
+    database: &Mutex<Connection>,
+    expected_scope: &OperationContext,
+    write_file: F,
+) -> Result<std::path::PathBuf>
+where
+    F: FnOnce() -> Result<std::path::PathBuf>,
+{
+    {
+        let connection = lock_db(database)?;
+        ensure_active_scope_before_ephemeral_write(&connection, expected_scope)?;
+    }
+    let path = write_file()?;
+    let post_check = {
+        let connection = lock_db(database)?;
+        ensure_active_scope_before_ephemeral_write(&connection, expected_scope)
+    };
+    if let Err(err) = post_check {
+        crate::components::storage::blobs::secure_delete_file(&path);
+        return Err(err);
+    }
+    Ok(path)
+}
+
+fn write_ephemeral_pdf_for_active_scope(
+    database: &Mutex<Connection>,
+    expected_scope: &OperationContext,
+    downloaded: &DownloadedDocumentArtifact,
+    ids: &impl IdGenerator,
+) -> Result<std::path::PathBuf> {
+    write_ephemeral_pdf_for_active_scope_with(database, expected_scope, || {
+        artifacts_grants::write_ephemeral_pdf_temp_file(&downloaded.bytes, &downloaded.file_name, ids)
+    })
+}
+
+async fn download_discharge_bundle_pdf_locked(
+    app: &AppHandle,
+    items: &[DischargeBundleItem],
+) -> Result<(DownloadedDocumentArtifact, OperationContext)> {
+    let (http, cred, access) = load_online_context(app)?;
+    let remote = OnlineClinicalDocuments {
+        http: &http,
+        token: &cred.token,
+        scope: &access.context,
+    };
+    let downloaded = artifacts_grants::build_discharge_bundle_pdf(&remote, &access, items).await?;
+    Ok((downloaded, access.context))
+}
+
+pub async fn download_discharge_bundle_pdf(
+    app: AppHandle,
+    items: Vec<DischargeBundleItem>,
+) -> Result<DownloadedDocumentArtifact> {
+    let session = app.state::<DesktopSession>();
+    let _gate = session.gate.read().await;
+    let (downloaded, _) = download_discharge_bundle_pdf_locked(&app, &items).await?;
+    Ok(downloaded)
+}
+
+pub async fn open_discharge_bundle_pdf(
+    app: AppHandle,
+    items: Vec<DischargeBundleItem>,
+) -> Result<OpenedDocumentArtifact> {
+    let (path, file_name) = {
+        let session = app.state::<DesktopSession>();
+        let _gate = session.gate.read().await;
+        let (downloaded, scope) = download_discharge_bundle_pdf_locked(&app, &items).await?;
+        let database = app.state::<Mutex<Connection>>();
+        let path = write_ephemeral_pdf_for_active_scope(
+            &database,
+            &scope,
+            &downloaded,
+            &UuidV7Generator,
+        )?;
+        (path, downloaded.file_name)
+    };
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|err| {
+        crate::components::storage::blobs::secure_delete_file(&path);
+        ClinicalDocumentError::internal(format!(
+            "no se pudo abrir el paquete de egreso en el visor: {err}"
+        ))
+    })?;
+    Ok(OpenedDocumentArtifact {
+        opened: true,
+        file_name,
+    })
+}
+
 pub async fn get_history(
     app: AppHandle,
     document_id: String,
@@ -511,6 +762,23 @@ pub async fn get_history(
     lifecycle::get_clinical_document_history(&remote, &access, &document_id, page, shows).await
 }
 
+async fn download_artifact_locked(
+    app: &AppHandle,
+    document_id: &str,
+    copy_kind: CopyKind,
+) -> Result<(DownloadedDocumentArtifact, OperationContext)> {
+    let (http, cred, access) = load_online_context(app)?;
+    let remote = OnlineClinicalDocuments {
+        http: &http,
+        token: &cred.token,
+        scope: &access.context,
+    };
+    let downloaded =
+        artifacts_grants::download_document_artifact(&remote, &access, document_id, copy_kind)
+            .await?;
+    Ok((downloaded, access.context))
+}
+
 pub async fn download_artifact(
     app: AppHandle,
     document_id: String,
@@ -518,13 +786,8 @@ pub async fn download_artifact(
 ) -> Result<DownloadedDocumentArtifact> {
     let session = app.state::<DesktopSession>();
     let _gate = session.gate.read().await;
-    let (http, cred, access) = load_online_context(&app)?;
-    let remote = OnlineClinicalDocuments {
-        http: &http,
-        token: &cred.token,
-        scope: &access.context,
-    };
-    artifacts_grants::download_document_artifact(&remote, &access, &document_id, copy_kind).await
+    let (downloaded, _) = download_artifact_locked(&app, &document_id, copy_kind).await?;
+    Ok(downloaded)
 }
 
 pub async fn open_artifact_pdf(
@@ -532,19 +795,27 @@ pub async fn open_artifact_pdf(
     document_id: String,
     copy_kind: CopyKind,
 ) -> Result<OpenedDocumentArtifact> {
-    let downloaded = download_artifact(app, document_id, copy_kind).await?;
-    let path = artifacts_grants::write_ephemeral_pdf_temp_file(
-        &downloaded.bytes,
-        &downloaded.file_name,
-        &UuidV7Generator,
-    )?;
+    let (path, file_name) = {
+        let session = app.state::<DesktopSession>();
+        let _gate = session.gate.read().await;
+        let (downloaded, scope) = download_artifact_locked(&app, &document_id, copy_kind).await?;
+        let database = app.state::<Mutex<Connection>>();
+        let path = write_ephemeral_pdf_for_active_scope(
+            &database,
+            &scope,
+            &downloaded,
+            &UuidV7Generator,
+        )?;
+        (path, downloaded.file_name)
+    };
     // https://docs.rs/tauri-plugin-opener/2.7.2/tauri_plugin_opener/fn.open_path.html
     tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|err| {
+        crate::components::storage::blobs::secure_delete_file(&path);
         ClinicalDocumentError::internal(format!("no se pudo abrir el PDF en el visor: {err}"))
     })?;
     Ok(OpenedDocumentArtifact {
         opened: true,
-        file_name: downloaded.file_name,
+        file_name,
     })
 }
 

@@ -247,6 +247,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "0040_encounter_closure_addenda",
         sql: include_str!("../../../migrations/0040_encounter_closure_addenda.sql"),
     },
+    Migration {
+        version: 41,
+        name: "0041_local_blob_queue",
+        sql: include_str!("../../../migrations/0041_local_blob_queue.sql"),
+    },
 ];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -1492,7 +1497,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            40
+            41
         );
         let (name, home_address, mrn): (String, Option<String>, Option<String>) = connection
             .query_row(
@@ -1622,7 +1627,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            40
+            41
         );
         for (sql, expected) in [
             (
@@ -1709,7 +1714,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            40
+            41
         );
         let perms: Option<String> = connection
             .query_row(
@@ -1764,7 +1769,7 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            40
+            41
         );
         let (public_name, mpps): (String, Option<String>) = connection
             .query_row(
@@ -1843,11 +1848,16 @@ INVALID SQL;",
             connection
                 .pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))
                 .unwrap(),
-            40
+            41
         );
         assert!(
             connection
                 .table_exists(None, "clinical_encounter_addendum_view")
+                .unwrap()
+        );
+        assert!(
+            connection
+                .table_exists(None, "pending_blob_uploads")
                 .unwrap()
         );
         let enc_count: i64 = connection

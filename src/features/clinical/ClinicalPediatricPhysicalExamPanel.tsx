@@ -19,6 +19,7 @@ import {
   type PrimitiveReflexStatus,
   type SystemExamStatus,
 } from "../../shared/api/clinical";
+import { civilOfInstant, civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import { ageDaysOn } from "./pediatric-helpers";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
@@ -44,6 +45,12 @@ const AGE_STAGE_LABELS: Record<PhysicalExamAgeStage, string> = {
 
 const SYSTEM_STATUS_LABELS: Record<SystemExamStatus, string> = {
   not_examined: "No examinado",
+  normal: "Normal",
+  abnormal: "Anormal",
+};
+
+const SYSTEM_PILL_LABELS: Record<SystemExamStatus, string> = {
+  not_examined: "No exam.",
   normal: "Normal",
   abnormal: "Anormal",
 };
@@ -223,9 +230,16 @@ export default function ClinicalPediatricPhysicalExamPanel({
 
   function openCreate() {
     const nowIso = new Date().toISOString();
+    const todayIso = civilToday(zone);
+    // D52: validEncounters already excludes isAdolescentConfidential encounters.
+    const todayCandidate = validEncounters.find(
+      (e) =>
+        !activeExamEncounterIds.has(e.encounterId) &&
+        civilOfInstant(zone, e.occurredAt) === todayIso,
+    );
     setEditingRow(null);
     setExaminedAt(toLocalDateTimeInput(nowIso, zone));
-    setEncounterId("");
+    setEncounterId(todayCandidate?.encounterId ?? "");
     setDraft(createEmptyPhysicalExamDraft(suggestPhysicalExamAgeStage(birthDate, nowIso)));
     setCorrectionReason("");
     setFormError(null);
@@ -628,32 +642,40 @@ export default function ClinicalPediatricPhysicalExamPanel({
               const isUnexamined = entry.status === "not_examined";
               return (
                 <div key={key} className="field-pair">
-                  <label className="field">
+                  <div className="field">
                     <span>{label}</span>
-                    <Select
-                      value={entry.status}
-                      onChange={(e) => updateSystem(key, e.target.value as SystemExamStatus)}
+                    <div
+                      className="clinical-filter"
+                      role="group"
+                      aria-label={`Estado de ${label}`}
                     >
-                      {(Object.entries(SYSTEM_STATUS_LABELS) as [SystemExamStatus, string][]).map(
+                      {(Object.entries(SYSTEM_PILL_LABELS) as [SystemExamStatus, string][]).map(
                         ([k, text]) => (
-                          <option key={k} value={k}>
+                          <button
+                            key={k}
+                            type="button"
+                            className="btn small-button"
+                            aria-pressed={entry.status === k}
+                            onClick={() => updateSystem(key, k)}
+                          >
                             {text}
-                          </option>
+                          </button>
                         ),
                       )}
-                    </Select>
-                  </label>
-                  <label className="field">
-                    <span>Hallazgos ({isUnexamined ? "deshabilitado" : "opcional"})</span>
-                    <input
-                      type="text"
-                      maxLength={1000}
-                      disabled={isUnexamined}
-                      value={entry.note}
-                      onChange={(e) => updateSystem(key, undefined, e.target.value)}
-                      placeholder={isUnexamined ? "No examinado" : "Describe hallazgo objetivo"}
-                    />
-                  </label>
+                    </div>
+                  </div>
+                  {!isUnexamined && (
+                    <label className="field">
+                      <span>Hallazgos (opcional)</span>
+                      <input
+                        type="text"
+                        maxLength={1000}
+                        value={entry.note}
+                        onChange={(e) => updateSystem(key, undefined, e.target.value)}
+                        placeholder="Describe hallazgo objetivo"
+                      />
+                    </label>
+                  )}
                 </div>
               );
             })}

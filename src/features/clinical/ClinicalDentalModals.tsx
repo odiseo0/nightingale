@@ -5,6 +5,7 @@ import {
   addDentalTreatment,
   invalidateDentalFinding,
   invalidateDentalTreatment,
+  listDentalTreatments,
   recordDentalFinding,
   resolveDentalFinding,
   updateDentalFinding,
@@ -421,9 +422,18 @@ export function DentalTreatmentEditorModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busyRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  const createdTreatmentIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open) {
+      createdTreatmentIdRef.current = null;
+      return;
+    }
+    if (!opening) return;
+    createdTreatmentIdRef.current = null;
     setError(null);
     if (current) {
       setTreatmentKind(current.treatmentKind);
@@ -439,7 +449,7 @@ export function DentalTreatmentEditorModal({
       setPerformedDate("");
       setNote("");
     }
-  }, [open, current, forcePerform]);
+  }, [open, current, forcePerform, zone]);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -482,13 +492,65 @@ export function DentalTreatmentEditorModal({
           await updateDentalTreatment(current.treatmentId, base, patch);
         }
       } else {
-        await addDentalTreatment({
-          treatmentKind,
-          findingId,
-          patientId,
-          performedDate: null,
-          note: normalizedNote,
-        });
+        let createdRow: EntityView<DentalTreatmentState> | undefined;
+        if (!createdTreatmentIdRef.current) {
+          const existingIds = new Set(
+            ((await listDentalTreatments(patientId, findingId).catch(() => [])) as EntityView<DentalTreatmentState>[])
+              .map((r) => visibleClinical(r)?.treatmentId)
+              .filter((id): id is string => Boolean(id)),
+          );
+          const createdOutcome = await addDentalTreatment({
+            treatmentKind,
+            findingId,
+            patientId,
+            performedDate: null,
+            note: normalizedNote,
+          });
+          if (createdOutcome !== "noChanges") {
+            const opId = createdOutcome.saved.operationId;
+            const allTreatments = (await listDentalTreatments(
+              patientId,
+              findingId,
+            )) as EntityView<DentalTreatmentState>[];
+            createdRow =
+              allTreatments.find(
+                (r) =>
+                  r.provisional?.operationId === opId ||
+                  r.operations.some((op) => op.operationId === opId),
+              ) ??
+              allTreatments.find((r) => {
+                const st = visibleClinical(r);
+                return Boolean(st && !existingIds.has(st.treatmentId));
+              });
+            const createdId = createdRow ? visibleClinical(createdRow)?.treatmentId : null;
+            if (createdId) {
+              createdTreatmentIdRef.current = createdId;
+            }
+          }
+        } else {
+          const allTreatments = (await listDentalTreatments(
+            patientId,
+            findingId,
+          )) as EntityView<DentalTreatmentState>[];
+          createdRow = allTreatments.find(
+            (r) => visibleClinical(r)?.treatmentId === createdTreatmentIdRef.current,
+          );
+        }
+        if (treatmentStatus === "performed") {
+          const createdState = createdRow ? visibleClinical(createdRow) : null;
+          const nextBase = createdRow ? baseOfClinical(createdRow) : null;
+          if (!createdState || !nextBase) {
+            setError(
+              "La actuación se creó como planificada, pero no se pudo localizar su versión para marcarla como realizada. Vuelve a intentarlo o edítala desde la ficha.",
+            );
+            await onSaved();
+            return;
+          }
+          await updateDentalTreatment(createdState.treatmentId, nextBase, {
+            treatmentStatus: "performed",
+            performedDate: trimmedDate,
+          });
+        }
       }
       await onSaved();
       onClose();
@@ -542,6 +604,24 @@ export function DentalTreatmentEditorModal({
               )}
             </Select>
           </div>
+        )}
+
+        {!isEditing && !forcePerform && (
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={treatmentStatus === "performed"}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  setTreatmentStatus("performed");
+                  setPerformedDate((prev) => prev || civilToday(zone));
+                } else {
+                  setTreatmentStatus("planned");
+                }
+              }}
+            />
+            <span>Realizada hoy</span>
+          </label>
         )}
 
         {isEditing && !forcePerform && (

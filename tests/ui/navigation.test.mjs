@@ -247,7 +247,12 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   const lifecycle = readFileSync("src/features/appointments/LifecycleActions.tsx", "utf8");
   const patientsPage = readFileSync("src/features/patients/PatientsPage.tsx", "utf8");
   const patientEditor = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
-  const inlineRegister = readFileSync("src/features/appointments/InlinePatientRegisterForm.tsx", "utf8");
+  const patientForm = [
+    readFileSync("src/features/patients/PatientForm.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFields.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFooter.tsx", "utf8"),
+    readFileSync("src/features/patients/patient-form-persistence.ts", "utf8"),
+  ].join("\n");
   const bookingFields = readFileSync("src/features/appointments/BookingFields.tsx", "utf8");
   const rescheduleForm = readFileSync("src/features/appointments/RescheduleForm.tsx", "utf8");
   const reschedulePage = readFileSync("src/features/appointments/ReschedulePage.tsx", "utf8");
@@ -385,11 +390,9 @@ test("CommandPalette, Modal, AppLayout y App.css cumplen contratos de búsqueda,
   assert.match(cycleCount, /data-label="Conteo físico"/);
   assert.match(cycleCount, /data-label="Diferencia"/);
 
-  assert.match(patientEditor, /phone-row/);
-  assert.match(patientEditor, /doc-row/);
+  assert.match(patientForm, /phone-row/);
+  assert.match(patientForm, /doc-row/);
   assert.match(patientEditor, /profile-back-desktop/);
-  assert.match(inlineRegister, /phone-row/);
-  assert.match(inlineRegister, /doc-row/);
   assert.match(bookingFields, /field-pair--clocks/);
   assert.match(rescheduleForm, /field-pair--clocks/);
   assert.doesNotMatch(reschedulePage, /profile-back-desktop/);

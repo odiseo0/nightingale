@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowsLeftRight,
   ArrowSquareOut,
   Bed,
   BookOpenText,
+  CaretDown,
   Certificate,
   CheckCircle,
   ClockCounterClockwise,
@@ -13,12 +14,14 @@ import {
   NotePencil,
   PaperPlaneTilt,
   Plus,
+  Printer,
   Prohibit,
   ShieldCheck,
   Syringe,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
+import { subscribeSyncUpdates } from "../../shared/api/sync-events";
 import type { AppointmentState, EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import type {
   EncounterState,
@@ -34,6 +37,7 @@ import type {
 } from "../../shared/api/clinical-documents";
 import type { IdentifierState } from "../../shared/api/patients";
 import ClinicalDiagnosticOrderEditorModal from "./ClinicalDiagnosticOrderEditorModal";
+import ClinicalDischargeBundleModal from "./ClinicalDischargeBundleModal";
 import {
   DocumentGrantsModal,
   DocumentHistoryModal,
@@ -72,6 +76,7 @@ interface Props {
   locationCountry?: string | null;
   role: string;
   canDraft: boolean;
+  canReadEncounters?: boolean;
   pediatricsModuleActive?: boolean;
   dentistryModuleActive?: boolean;
   rows: ClinicalDocumentView[];
@@ -115,6 +120,7 @@ export default function ClinicalDocumentsSection({
   locationCountry = null,
   role,
   canDraft,
+  canReadEncounters = false,
   pediatricsModuleActive = false,
   dentistryModuleActive = false,
   rows,
@@ -174,6 +180,23 @@ export default function ClinicalDocumentsSection({
   const [voidOpen, setVoidOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [grantsOpen, setGrantsOpen] = useState(false);
+  const [bundleOpen, setBundleOpen] = useState(false);
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
+
+  const hasIssuedDocuments = rows.some((r) => r.visible.status === "issued");
+  const hasAnyPendingArtifact = rows.some(
+    (r) =>
+      r.visible.status === "issued" &&
+      (r.visible.artifacts.length === 0 || r.visible.artifacts.some((a) => a.status === "pending")),
+  );
+
+  useEffect(() => {
+    if (!hasAnyPendingArtifact) return;
+    return subscribeSyncUpdates(() => {
+      void onChangedRef.current();
+    });
+  }, [hasAnyPendingArtifact]);
 
   const filtered = filterClinicalDocuments(rows, filter);
   const selectedView =
@@ -199,6 +222,7 @@ export default function ClinicalDocumentsSection({
     setVoidOpen(false);
     setHistoryOpen(false);
     setGrantsOpen(false);
+    setBundleOpen(false);
   }, [patientId]);
 
   useEffect(() => {
@@ -274,6 +298,126 @@ export default function ClinicalDocumentsSection({
     }
   }
 
+  function closeMoreCreate(target: EventTarget | null) {
+    const el = target instanceof HTMLElement ? target.closest("details") : null;
+    if (el) el.open = false;
+  }
+
+  function renderCreateControls(includeBundleButton: boolean) {
+    return (
+      <div className="group cd-create-actions">
+        {includeBundleButton && hasIssuedDocuments && (
+          <button
+            type="button"
+            className="btn small-button"
+            onClick={() => setBundleOpen(true)}
+          >
+            <Printer size={14} aria-hidden="true" />
+            Paquete de egreso
+          </button>
+        )}
+        {canDraft && (
+          <>
+            <button
+              type="button"
+              className="btn btn--primary small-button"
+              onClick={() => setRxEditor({ open: true, mode: "create", prefillFrom: null })}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Nuevo récipe
+            </button>
+            <button
+              type="button"
+              className="btn small-button"
+              onClick={() => setOrderEditor({ open: true, mode: "create", prefillFrom: null })}
+            >
+              <FileText size={14} aria-hidden="true" />
+              Nueva orden
+            </button>
+            <details className="cd-more-create">
+              <summary className="btn small-button">
+                <span>Más documentos</span>
+                <CaretDown size={14} aria-hidden="true" />
+              </summary>
+              <div className="cd-more-create-menu" role="group" aria-label="Otros tipos de documento">
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={(e) => {
+                    closeMoreCreate(e.currentTarget);
+                    setGeneralEditor({ open: true, kind: "medical_leave", mode: "create", prefillFrom: null });
+                  }}
+                >
+                  <Bed size={14} aria-hidden="true" />
+                  Reposo
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={(e) => {
+                    closeMoreCreate(e.currentTarget);
+                    setGeneralEditor({ open: true, kind: "medical_certificate", mode: "create", prefillFrom: null });
+                  }}
+                >
+                  <Certificate size={14} aria-hidden="true" />
+                  Constancia
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={(e) => {
+                    closeMoreCreate(e.currentTarget);
+                    setGeneralEditor({ open: true, kind: "specialist_referral", mode: "create", prefillFrom: null });
+                  }}
+                >
+                  <ArrowSquareOut size={14} aria-hidden="true" />
+                  Referencia
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  onClick={(e) => {
+                    closeMoreCreate(e.currentTarget);
+                    setConsentEditor({ open: true, mode: "create", prefillFrom: null });
+                  }}
+                >
+                  <ShieldCheck size={14} aria-hidden="true" />
+                  Nuevo consentimiento
+                </button>
+                {pediatricsModuleActive && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn--subtle small-button"
+                      onClick={(e) => {
+                        closeMoreCreate(e.currentTarget);
+                        setGuidanceEditor({ open: true, mode: "create", prefillFrom: null });
+                      }}
+                    >
+                      <BookOpenText size={14} aria-hidden="true" />
+                      Nueva guía para padres
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--subtle small-button"
+                      onClick={(e) => {
+                        closeMoreCreate(e.currentTarget);
+                        setVacEditor({ open: true, mode: "create", prefillFrom: null });
+                      }}
+                    >
+                      <Syringe size={14} aria-hidden="true" />
+                      Certificado vacunal
+                    </button>
+                  </>
+                )}
+              </div>
+            </details>
+          </>
+        )}
+      </div>
+    );
+  }
+
   return (
     <section
       className="chart-section-panel card cd-section"
@@ -289,94 +433,7 @@ export default function ClinicalDocumentsSection({
           </p>
         </div>
 
-        {canDraft && (
-          <div className="group">
-            <button
-              type="button"
-              className="btn btn--primary small-button"
-              onClick={() =>
-                setRxEditor({ open: true, mode: "create", prefillFrom: null })
-              }
-            >
-              <Plus size={14} aria-hidden="true" />
-              Nuevo récipe
-            </button>
-            <button
-              type="button"
-              className="btn small-button"
-              onClick={() =>
-                setOrderEditor({ open: true, mode: "create", prefillFrom: null })
-              }
-            >
-              <FileText size={14} aria-hidden="true" />
-              Nueva orden
-            </button>
-            <button
-              type="button"
-              className="btn small-button"
-              onClick={() =>
-                setGeneralEditor({ open: true, kind: "medical_leave", mode: "create", prefillFrom: null })
-              }
-            >
-              <Bed size={14} aria-hidden="true" />
-              Reposo
-            </button>
-            <button
-              type="button"
-              className="btn small-button"
-              onClick={() =>
-                setGeneralEditor({ open: true, kind: "medical_certificate", mode: "create", prefillFrom: null })
-              }
-            >
-              <Certificate size={14} aria-hidden="true" />
-              Constancia
-            </button>
-            <button
-              type="button"
-              className="btn small-button"
-              onClick={() =>
-                setGeneralEditor({ open: true, kind: "specialist_referral", mode: "create", prefillFrom: null })
-              }
-            >
-              <ArrowSquareOut size={14} aria-hidden="true" />
-              Referencia
-            </button>
-            <button
-              type="button"
-              className="btn small-button"
-              onClick={() =>
-                setConsentEditor({ open: true, mode: "create", prefillFrom: null })
-              }
-            >
-              <ShieldCheck size={14} aria-hidden="true" />
-              Nuevo consentimiento
-            </button>
-            {pediatricsModuleActive && (
-              <>
-                <button
-                  type="button"
-                  className="btn small-button"
-                  onClick={() =>
-                    setGuidanceEditor({ open: true, mode: "create", prefillFrom: null })
-                  }
-                >
-                  <BookOpenText size={14} aria-hidden="true" />
-                  Nueva guía para padres
-                </button>
-                <button
-                  type="button"
-                  className="btn small-button"
-                  onClick={() =>
-                    setVacEditor({ open: true, mode: "create", prefillFrom: null })
-                  }
-                >
-                  <Syringe size={14} aria-hidden="true" />
-                  Certificado vacunal
-                </button>
-              </>
-            )}
-          </div>
-        )}
+        {(canDraft || hasIssuedDocuments) && renderCreateControls(true)}
       </div>
 
       {initialAppointmentId && (
@@ -485,94 +542,7 @@ export default function ClinicalDocumentsSection({
           <p className="muted">
             Aún no hay documentos clínicos registrados para este paciente.
           </p>
-          {canDraft && (
-            <div className="group">
-              <button
-                type="button"
-                className="btn btn--primary small-button"
-                onClick={() =>
-                  setRxEditor({ open: true, mode: "create", prefillFrom: null })
-                }
-              >
-                <Plus size={14} aria-hidden="true" />
-                Nuevo récipe
-              </button>
-              <button
-                type="button"
-                className="btn small-button"
-                onClick={() =>
-                  setOrderEditor({ open: true, mode: "create", prefillFrom: null })
-                }
-              >
-                <FileText size={14} aria-hidden="true" />
-                Nueva orden
-              </button>
-              <button
-                type="button"
-                className="btn small-button"
-                onClick={() =>
-                  setGeneralEditor({ open: true, kind: "medical_leave", mode: "create", prefillFrom: null })
-                }
-              >
-                <Bed size={14} aria-hidden="true" />
-                Reposo
-              </button>
-              <button
-                type="button"
-                className="btn small-button"
-                onClick={() =>
-                  setGeneralEditor({ open: true, kind: "medical_certificate", mode: "create", prefillFrom: null })
-                }
-              >
-                <Certificate size={14} aria-hidden="true" />
-                Constancia
-              </button>
-              <button
-                type="button"
-                className="btn small-button"
-                onClick={() =>
-                  setGeneralEditor({ open: true, kind: "specialist_referral", mode: "create", prefillFrom: null })
-                }
-              >
-                <ArrowSquareOut size={14} aria-hidden="true" />
-                Referencia
-              </button>
-              <button
-                type="button"
-                className="btn small-button"
-                onClick={() =>
-                  setConsentEditor({ open: true, mode: "create", prefillFrom: null })
-                }
-              >
-                <ShieldCheck size={14} aria-hidden="true" />
-                Nuevo consentimiento
-              </button>
-              {pediatricsModuleActive && (
-                <>
-                  <button
-                    type="button"
-                    className="btn small-button"
-                    onClick={() =>
-                      setGuidanceEditor({ open: true, mode: "create", prefillFrom: null })
-                    }
-                  >
-                    <BookOpenText size={14} aria-hidden="true" />
-                    Nueva guía para padres
-                  </button>
-                  <button
-                    type="button"
-                    className="btn small-button"
-                    onClick={() =>
-                      setVacEditor({ open: true, mode: "create", prefillFrom: null })
-                    }
-                  >
-                    <Syringe size={14} aria-hidden="true" />
-                    Certificado vacunal
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+          {canDraft && renderCreateControls(false)}
         </div>
       ) : filtered.length === 0 ? (
         <div className="cd-empty-state">
@@ -787,6 +757,7 @@ export default function ClinicalDocumentsSection({
         initialAppointmentId={initialAppointmentId}
         appointments={appointments}
         encounters={encounters}
+        canReadEncounters={canReadEncounters}
         measurements={measurements}
         dentistryModuleActive={dentistryModuleActive}
         onClose={() => {
@@ -806,6 +777,7 @@ export default function ClinicalDocumentsSection({
         initialAppointmentId={initialAppointmentId}
         appointments={appointments}
         encounters={encounters}
+        canReadEncounters={canReadEncounters}
         onClose={() => {
           setOrderEditor({ open: false, mode: "create", prefillFrom: null });
           if (initialCreateType === "diagnostic_order") onClearCreateIntent?.();
@@ -823,6 +795,7 @@ export default function ClinicalDocumentsSection({
         initialAppointmentId={initialAppointmentId}
         appointments={appointments}
         encounters={encounters}
+        canReadEncounters={canReadEncounters}
         onClose={() => {
           setConsentEditor({ open: false, mode: "create", prefillFrom: null });
           if (initialCreateType === "informed_consent") onClearCreateIntent?.();
@@ -841,6 +814,7 @@ export default function ClinicalDocumentsSection({
         initialAppointmentId={initialAppointmentId}
         appointments={appointments}
         encounters={encounters}
+        canReadEncounters={canReadEncounters}
         onClose={() => {
           setGuidanceEditor({ open: false, mode: "create", prefillFrom: null });
           if (initialCreateType === "parent_guidance") onClearCreateIntent?.();
@@ -859,6 +833,7 @@ export default function ClinicalDocumentsSection({
         initialAppointmentId={initialAppointmentId}
         appointments={appointments}
         encounters={encounters}
+        canReadEncounters={canReadEncounters}
         onClose={() => {
           setVacEditor({ open: false, mode: "create", prefillFrom: null });
           if (initialCreateType === "vaccination_certificate") onClearCreateIntent?.();
@@ -876,6 +851,7 @@ export default function ClinicalDocumentsSection({
         prefillFrom={generalEditor.prefillFrom}
         initialAppointmentId={initialAppointmentId}
         encounters={encounters}
+        canReadEncounters={canReadEncounters}
         onClose={() => {
           setGeneralEditor({ open: false, kind: "medical_leave", mode: "create", prefillFrom: null });
           if (
@@ -932,6 +908,15 @@ export default function ClinicalDocumentsSection({
         zone={zone}
         isOwner={isOwner}
         onClose={() => setGrantsOpen(false)}
+      />
+
+      <ClinicalDischargeBundleModal
+        open={bundleOpen}
+        rows={rows}
+        zone={zone}
+        onClose={() => setBundleOpen(false)}
+        onChanged={onChanged}
+        onCompleted={(msg) => setActionNotice(msg)}
       />
     </section>
   );

@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowRight,
   CaretLeft,
   CaretRight,
   CircleNotch,
@@ -15,11 +14,19 @@ import {
   getBookingContext,
   listAppointments,
   type AppointmentState,
+  type BookingContext,
   type EntityRow as AppointmentRow,
 } from "../../shared/api/appointments";
 import { getBillingAccess, type BillingAccessView } from "../../shared/api/billing";
 import { getClinicalAccess } from "../../shared/api/clinical";
+import {
+  subscribeOutboxChanges,
+  subscribeSyncUpdates,
+} from "../../shared/api/sync-events";
 import ChargesTab from "../billing/ChargesTab";
+import AppointmentModalsHost, {
+  type BookingModalRequest,
+} from "../appointments/AppointmentModalsHost";
 import {
   ClinicalSafetyStrip,
   type PatientRecordTransitionState,
@@ -41,7 +48,6 @@ import {
 import { formatPatientDisplayName } from "../../shared/ui/format";
 import { isMinorOnCivilDate } from "./presentation";
 import { PatientRecordHeader } from "./PatientRecordHeader";
-import { AGENDA_STATE_KEY } from "../appointments/booking-helpers";
 import {
   civilOfInstant,
   civilToday,
@@ -50,11 +56,11 @@ import {
   formatDateFull,
   formatTime,
   formatTimeEnd,
+  showsProfessionalColumn,
   statusLabel,
 } from "../appointments/presentation";
 import { badgeToneForAppointment } from "../appointments/schedule-view";
 import {
-  buildAgendaReturnState,
   formatAdministrativeExactAge,
   formatMedicalRecordNumber,
   formatPatientPhone,
@@ -95,26 +101,51 @@ function formatBirthDate(birthDate: string | null): string {
 
 type LoadState = "loading" | "ready" | "error";
 
+function hasClinicalReadAccess(
+  clinical: ClinicalAccessSnapshot | null | undefined,
+): boolean {
+  if (!clinical) return false;
+  const hasAnyDocRead =
+    clinical.clinicalDocumentPermissions?.clinicalDocumentsRead === "granted";
+  return (
+    Object.values(clinical.clinicalPermissions).some((level) => level !== "none") ||
+    hasAnyDocRead
+  );
+}
+
 /** S06 · Resumen administrativo del paciente (Open Design + consultas locales reales). */
 export default function PatientRecordPage() {
   const { patientId } = useParams<{ patientId: string }>();
   const sessionAccess = useOptionalSessionAccess();
-  const agendaStateKey = sessionAccess?.coreAccountId
-    ? `${AGENDA_STATE_KEY}:${sessionAccess.coreAccountId}`
-    : AGENDA_STATE_KEY;
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const wantsAdminView = searchParams.get("vista") === "datos";
   const navigate = useNavigate();
   const rawTransition = location.state as PatientRecordTransitionState | null;
   const transition = rawTransition?.patientId === patientId ? rawTransition : null;
-  const [zone, setZone] = useState("UTC");
-  const [pediatricsActive, setPediatricsActive] = useState(false);
+  const sessionReady = Boolean(sessionAccess && !sessionAccess.loading);
+  const initialSessionAccount = sessionReady ? sessionAccess?.accountScreen?.account : null;
+  const initialSessionMods = initialSessionAccount?.enabledSpecialtyModules ?? [];
+  const [zone, setZone] = useState(initialSessionAccount?.timeZone ?? "UTC");
+  const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(
+    sessionReady ? (sessionAccess?.accountScreen?.viewerRole ?? null) : null,
+  );
+  const [pediatricsActive, setPediatricsActive] = useState(
+    initialSessionMods.includes("pediatrics") ||
+      initialSessionMods.includes("pediatric_dentistry"),
+  );
+  const [bookingContext, setBookingContext] = useState<BookingContext | null>(null);
   const [canBook, setCanBook] = useState(false);
-  const [canReadClinical, setCanReadClinical] = useState(false);
-  const [billingAccess, setBillingAccess] = useState<BillingAccessView | null>(null);
-  const [clinicalAccess, setClinicalAccess] = useState<ClinicalAccessSnapshot | null>(null);
-  const [clinicalAccessChecked, setClinicalAccessChecked] = useState(false);
+  const [canReadClinical, setCanReadClinical] = useState(() =>
+    sessionReady ? hasClinicalReadAccess(sessionAccess?.clinicalAccess) : false,
+  );
+  const [billingAccess, setBillingAccess] = useState<BillingAccessView | null>(
+    sessionReady ? (sessionAccess?.billingAccess ?? null) : null,
+  );
+  const [clinicalAccess, setClinicalAccess] = useState<ClinicalAccessSnapshot | null>(
+    sessionReady ? (sessionAccess?.clinicalAccess ?? null) : null,
+  );
+  const [clinicalAccessChecked, setClinicalAccessChecked] = useState(sessionReady);
   const [profile, setProfile] = useState<EntityRow<ProfileState> | null>(null);
   const [profileState, setProfileState] = useState<LoadState>("loading");
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -125,7 +156,11 @@ export default function PatientRecordPage() {
   const [upcomingRows, setUpcomingRows] = useState<AppointmentRow<AppointmentState>[]>([]);
   const [historyRows, setHistoryRows] = useState<AppointmentRow<AppointmentState>[]>([]);
   const [appointmentsState, setAppointmentsState] = useState<LoadState>("loading");
+  const [appointmentsReloadTick, setAppointmentsReloadTick] = useState(0);
   const [historyPage, setHistoryPage] = useState(1);
+  const [bookingModal, setBookingModal] = useState<BookingModalRequest | null>(null);
+  const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(null);
+  const [visitNotice, setVisitNotice] = useState<string | null>(null);
 
   const HISTORY_SIZE = 5;
 
@@ -133,23 +168,55 @@ export default function PatientRecordPage() {
     Boolean(patientId) && (wantsAdminView || (clinicalAccessChecked && !canReadClinical));
 
   useEffect(() => {
+    if (!sessionReady || !sessionAccess) return;
+    const screen = sessionAccess.accountScreen;
+    if (screen?.account) {
+      setZone(screen.account.timeZone);
+      const mods = screen.account.enabledSpecialtyModules ?? [];
+      setPediatricsActive(
+        mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
+      );
+    }
+    setViewerRole(screen?.viewerRole ?? null);
+    setBillingAccess(sessionAccess.billingAccess);
+    setClinicalAccess(sessionAccess.clinicalAccess);
+    setCanReadClinical(hasClinicalReadAccess(sessionAccess.clinicalAccess));
+    setClinicalAccessChecked(true);
+  }, [
+    sessionReady,
+    sessionAccess?.accountScreen,
+    sessionAccess?.billingAccess,
+    sessionAccess?.clinicalAccess,
+  ]);
+
+  useEffect(() => {
     let cancelled = false;
+    const needFallbackAccess = !sessionReady;
     Promise.all([
-      getAccountView().catch(() => null),
+      needFallbackAccess ? getAccountView().catch(() => null) : Promise.resolve(null),
       getBookingContext().catch(() => null),
-      getClinicalAccess().catch(() => null),
-      getBillingAccess().catch(() => null),
+      needFallbackAccess ? getClinicalAccess().catch(() => null) : Promise.resolve(null),
+      needFallbackAccess ? getBillingAccess().catch(() => null) : Promise.resolve(null),
     ]).then(([screen, booking, clinical, billing]) => {
       if (cancelled) return;
-      setBillingAccess(billing);
-      if (screen?.account) {
-        setZone(screen.account.timeZone);
-        const mods = screen.account.enabledSpecialtyModules ?? [];
-        setPediatricsActive(
-          mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
-        );
+      if (needFallbackAccess) {
+        setBillingAccess(billing);
+        if (screen?.account) {
+          setZone(screen.account.timeZone);
+          setViewerRole(screen.viewerRole ?? null);
+          const mods = screen.account.enabledSpecialtyModules ?? [];
+          setPediatricsActive(
+            mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
+          );
+        }
+        if (clinical) {
+          setClinicalAccess(clinical);
+          setCanReadClinical(hasClinicalReadAccess(clinical));
+        }
+        setClinicalAccessChecked(true);
       }
       if (booking) {
+        setBookingContext(booking);
         setZone(booking.timeZone);
         const hasProf = booking.professionals.some((p) => (p.accepted ?? p.provisional) !== null);
         const hasOffer = booking.offers.some(
@@ -157,21 +224,11 @@ export default function PatientRecordPage() {
         );
         setCanBook(hasProf && hasOffer);
       }
-      if (clinical) {
-        setClinicalAccess(clinical);
-        const hasAnyDocRead =
-          clinical.clinicalDocumentPermissions?.clinicalDocumentsRead === "granted";
-        const hasAnyRead =
-          Object.values(clinical.clinicalPermissions).some((level) => level !== "none") ||
-          hasAnyDocRead;
-        setCanReadClinical(hasAnyRead);
-      }
-      setClinicalAccessChecked(true);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [sessionReady]);
 
   useEffect(() => {
     if (patientId && clinicalAccessChecked && canReadClinical && !wantsAdminView) {
@@ -256,7 +313,21 @@ export default function PatientRecordPage() {
     return () => {
       cancelled = true;
     };
-  }, [patientId, zone, shouldLoadAdminData]);
+  }, [patientId, zone, shouldLoadAdminData, appointmentsReloadTick]);
+
+  const bumpAppointmentsReload = useCallback(() => {
+    setAppointmentsReloadTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!shouldLoadAdminData) return;
+    const offSync = subscribeSyncUpdates(bumpAppointmentsReload);
+    const offOutbox = subscribeOutboxChanges(bumpAppointmentsReload);
+    return () => {
+      offSync();
+      offOutbox();
+    };
+  }, [shouldLoadAdminData, bumpAppointmentsReload]);
 
   useEffect(() => {
     setProfile(null);
@@ -266,6 +337,9 @@ export default function PatientRecordPage() {
     setUpcomingRows([]);
     setHistoryRows([]);
     setHistoryPage(1);
+    setBookingModal(null);
+    setDetailAppointmentId(null);
+    setVisitNotice(null);
   }, [patientId]);
 
   const state = profile ? visibleOf(profile) : null;
@@ -308,17 +382,14 @@ export default function PatientRecordPage() {
     );
   }
 
-  function openVisitInAgenda(visit: AppointmentState) {
-    const target = buildAgendaReturnState(zone, visit);
-    try {
-      const raw = sessionStorage.getItem(agendaStateKey);
-      const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-      sessionStorage.setItem(agendaStateKey, JSON.stringify({ ...prev, ...target }));
-    } catch {
-      sessionStorage.setItem(agendaStateKey, JSON.stringify(target));
-    }
-    navigate("/agenda");
+  function openVisitDetail(visit: AppointmentState) {
+    setDetailAppointmentId(visit.appointmentId);
   }
+
+  const activeProfessionalsCount = (bookingContext?.professionals ?? []).filter(
+    (p) => (p.accepted ?? p.provisional) !== null,
+  ).length;
+  const showProfessional = showsProfessionalColumn(viewerRole, activeProfessionalsCount);
 
   const patientName = formatPatientDisplayName(state?.fullName);
   const today = civilToday(zone);
@@ -345,7 +416,7 @@ export default function PatientRecordPage() {
 
   function renderVisitRow(visit: AppointmentState) {
     const tone = badgeToneForAppointment(visit.status, false);
-    const label = `Ver en agenda la cita del ${formatShortDate(zone, visit.startsAt)} a las ${formatTime(zone, visit.startsAt)}`;
+    const label = `Abrir detalle de la cita del ${formatShortDate(zone, visit.startsAt)} a las ${formatTime(zone, visit.startsAt)}`;
     return (
       <li key={visit.appointmentId}>
         <div className="entry">
@@ -363,10 +434,9 @@ export default function PatientRecordPage() {
             type="button"
             className="btn btn--subtle small-button"
             aria-label={label}
-            title="Ver en agenda"
-            onClick={() => openVisitInAgenda(visit)}
+            onClick={() => openVisitDetail(visit)}
           >
-            <ArrowRight size={14} aria-hidden="true" />
+            Ver detalle
           </button>
         </div>
       </li>
@@ -457,7 +527,7 @@ export default function PatientRecordPage() {
                   <button
                     type="button"
                     className="btn btn--primary"
-                    onClick={() => navigate(`/cita/nueva?paciente=${patientId}`)}
+                    onClick={() => setBookingModal({ patientId })}
                   >
                     <Plus size={16} aria-hidden="true" />
                     Nueva cita
@@ -466,6 +536,12 @@ export default function PatientRecordPage() {
               </>
             }
           />
+
+          {visitNotice && (
+            <div className="notice" role="status">
+              <p>{visitNotice}</p>
+            </div>
+          )}
 
           <div className="profile-grid">
             <section
@@ -617,10 +693,9 @@ export default function PatientRecordPage() {
                       <button
                         type="button"
                         className="btn"
-                        onClick={() => openVisitInAgenda(nextVisit)}
+                        onClick={() => openVisitDetail(nextVisit)}
                       >
-                        Ver en agenda
-                        <ArrowRight size={16} aria-hidden="true" />
+                        Ver detalle
                       </button>
                     </div>
                   </div>
@@ -714,6 +789,21 @@ export default function PatientRecordPage() {
           )}
         </article>
       )}
+
+      <AppointmentModalsHost
+        zone={zone}
+        context={bookingContext}
+        showProfessional={showProfessional}
+        bookingRequest={bookingModal}
+        detailAppointmentId={detailAppointmentId}
+        onCloseBooking={() => setBookingModal(null)}
+        onCloseDetail={() => setDetailAppointmentId(null)}
+        onOpenBooking={(req) => setBookingModal(req)}
+        onMutated={(msg) => {
+          if (msg) setVisitNotice(msg);
+          bumpAppointmentsReload();
+        }}
+      />
     </>
   );
 }

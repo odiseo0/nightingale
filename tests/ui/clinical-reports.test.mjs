@@ -4,14 +4,12 @@ import {
   buildAtomicCorrectionPayload,
   bytesToBase64,
   DENTAL_IMAGING_MODALITY_LABELS,
-  estimateUploadEnvelopeBytes,
   formatByteSize,
   formatDiagnosticReference,
   formatDiagnosticResultValue,
   generateUuidV7,
   isCanonicalUuidV7,
   isValidDecimalString,
-  MAX_OPERATION_BYTES,
   parseTeethFdiInput,
   partitionDiagnosticReports,
   partitionDiagnosticResults,
@@ -334,9 +332,17 @@ test("validates attachment types, size ceiling, RFC 4648 base64, and SHA-256", a
   );
   assert.equal(
     validateAttachmentFile({
-      fileName: "huge.pdf",
+      fileName: "large-ok.pdf",
       contentType: "application/pdf",
-      byteSize: 60 * 1024,
+      byteSize: 2 * 1024 * 1024,
+    }).ok,
+    true,
+  );
+  assert.equal(
+    validateAttachmentFile({
+      fileName: "too-huge.pdf",
+      contentType: "application/pdf",
+      byteSize: 16 * 1024 * 1024,
     }).ok,
     false,
   );
@@ -352,20 +358,15 @@ test("validates attachment types, size ceiling, RFC 4648 base64, and SHA-256", a
   const payloadBytes = new TextEncoder().encode("hola mundo");
   const b64 = bytesToBase64(payloadBytes);
   assert.equal(b64, "aG9sYSBtdW5kbw==");
+  // Multi-chunk (> 24,576 bytes) RFC 4648 base64 matches Node Buffer encoding bit-for-bit.
+  const large = new Uint8Array(70_001);
+  for (let i = 0; i < large.length; i += 1) large[i] = i & 255;
+  assert.equal(bytesToBase64(large), Buffer.from(large).toString("base64"));
+
   const sha = await sha256Hex(payloadBytes);
   assert.equal(sha.length, 64);
   assert.equal(/^[0-9a-f]{64}$/.test(sha), true);
 
-  const envelopeBytes = estimateUploadEnvelopeBytes({
-    patientId: "019a1234-0000-7000-8000-000000000001",
-    reportId: "019a1234-0000-7000-8000-000000000002",
-    fileName: "ok.txt",
-    contentType: "text/plain",
-    byteSize: payloadBytes.byteLength,
-    sha256: sha,
-    contentBase64: b64,
-  });
-  assert.ok(envelopeBytes < MAX_OPERATION_BYTES);
   assert.equal(formatByteSize(512), "512 B");
   assert.equal(formatByteSize(2048), "2.0 KB");
 });

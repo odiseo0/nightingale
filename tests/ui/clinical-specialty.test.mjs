@@ -1025,9 +1025,9 @@ test("T02 R17: periodontogram unprobed payload filtering, odontogram suggestions
     /<ClinicalDentalSection[\s\S]*?error=\{sectionErrors\.dental \?\? null\}[\s\S]*?\/>/,
   );
 
-  const recordPageSrc = fs.readFileSync(
-    path.resolve("src/features/clinical/ClinicalRecordPage.tsx"),
-    "utf8",
-  );
+  const recordPageSrc = [
+    fs.readFileSync(path.resolve("src/features/clinical/ClinicalRecordPage.tsx"), "utf8"),
+    fs.readFileSync(path.resolve("src/features/clinical/clinical-record-loader.ts"), "utf8"),
+  ].join("\n");
   assert.equal(recordPageSrc.includes("nextErrors.dental = clinicalErrorMessage(err)"), true);
 });

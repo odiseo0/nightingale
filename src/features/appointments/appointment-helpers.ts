@@ -19,13 +19,36 @@ export type SecondaryAppointmentAction = "reschedule" | "attend" | "no_show" | "
 export interface AppointmentActionSet {
   active: boolean;
   canConfirm: boolean;
+  canStartConsultation: boolean;
   canAttend: boolean;
   canMarkNoShow: boolean;
   canReschedule: boolean;
   canCancel: boolean;
-  primaryAdmin: "confirm" | "attend" | null;
+  primaryAdmin: "confirm" | "start_consultation" | "attend" | null;
   clinicalAction: "view" | "record" | null;
   secondaryActions: SecondaryAppointmentAction[];
+}
+
+export type QuickTimelineActionKind = "confirm" | "start_consultation" | "attend";
+
+/** Acción rápida 1-clic permitida en DailyTimeline respetando la matriz cruzada D62. */
+export function resolveQuickTimelineAction(input: {
+  status: AppointmentStatus;
+  arrivalStatus?: ArrivalStatus;
+  startsAt: string;
+  needsReview: boolean;
+  nowMs: number;
+}): QuickTimelineActionKind | null {
+  if (input.needsReview) return null;
+  const arrival = input.arrivalStatus ?? "not_arrived";
+  const active = input.status === "scheduled" || input.status === "confirmed";
+  if (!active) return null;
+  if (arrival === "waiting") return "start_consultation";
+  if (arrival === "in_consultation" || arrival === "checked_out") return "attend";
+  if (input.status === "scheduled" && arrival === "not_arrived") return "confirm";
+  const startMs = Date.parse(input.startsAt);
+  if (Number.isFinite(startMs) && input.nowMs >= startMs) return "attend";
+  return null;
 }
 
 function visibleStateOf(row: EntityView<unknown>): Record<string, unknown> | null {
@@ -123,8 +146,11 @@ export function computeAppointmentActions(input: {
   const startMs = Date.parse(input.startsAt);
   const hasStarted = Number.isFinite(startMs) && input.nowMs >= startMs;
   const canConfirm = input.status === "scheduled" && arrival === "not_arrived";
+  const canStartConsultation = active && arrival === "waiting";
   const canAttend =
-    active && hasStarted && arrival !== "waiting";
+    active &&
+    arrival !== "waiting" &&
+    (hasStarted || arrival === "in_consultation" || arrival === "checked_out");
   const canMarkNoShow =
     active &&
     arrival === "not_arrived" &&
@@ -134,11 +160,13 @@ export function computeAppointmentActions(input: {
   const canCancel = active && (arrival === "not_arrived" || arrival === "waiting");
   const clinicalVisitAllowed = input.status !== "cancelled" && input.status !== "no_show";
 
-  const primaryAdmin: "confirm" | "attend" | null = canConfirm
-    ? "confirm"
-    : canAttend
-      ? "attend"
-      : null;
+  const primaryAdmin: "confirm" | "start_consultation" | "attend" | null = canStartConsultation
+    ? "start_consultation"
+    : canConfirm
+      ? "confirm"
+      : canAttend
+        ? "attend"
+        : null;
 
   const clinicalAction: "view" | "record" | null =
     input.canReadEncounters && input.hasLinkedEncounter
@@ -156,6 +184,7 @@ export function computeAppointmentActions(input: {
   return {
     active,
     canConfirm,
+    canStartConsultation,
     canAttend,
     canMarkNoShow,
     canReschedule,

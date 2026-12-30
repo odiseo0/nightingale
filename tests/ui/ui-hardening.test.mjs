@@ -173,17 +173,26 @@ test("ClinicalTemplateSettingsPage usa claves estables, deriva fieldKey completo
   assert.match(sched, /s\.professionalId === professionalId/);
 });
 
-test("todos los componentes clínicos TSX son menores a 1000 líneas", () => {
-  const clinicalDir = path.join(ROOT, "src/features/clinical");
-  const files = collectFiles(clinicalDir, ".tsx");
+test("todos los componentes TSX de clínica, pacientes y agenda son menores a 1000 líneas", () => {
+  const dirs = [
+    path.join(ROOT, "src/features/clinical"),
+    path.join(ROOT, "src/features/patients"),
+    path.join(ROOT, "src/features/appointments"),
+  ];
   const oversized = [];
-  for (const file of files) {
-    const lines = readFileSync(file, "utf8").split(/\r?\n/).length;
-    if (lines >= 1000) {
-      oversized.push(`${path.relative(ROOT, file)} (${lines} líneas)`);
+  for (const dir of dirs) {
+    for (const file of collectFiles(dir, ".tsx")) {
+      const lines = readFileSync(file, "utf8").split(/\r?\n/).length;
+      if (lines >= 1000) {
+        oversized.push(`${path.relative(ROOT, file)} (${lines} líneas)`);
+      }
     }
   }
-  assert.deepEqual(oversized, [], `Componentes clínicos >= 1000 líneas:\n${oversized.join("\n")}`);
+  assert.deepEqual(
+    oversized,
+    [],
+    `Componentes TSX >= 1000 líneas:\n${oversized.join("\n")}`,
+  );
 });
 
 test("App.css está modularizado bajo src/styles y corrige contención móvil e impresión clínica", () => {

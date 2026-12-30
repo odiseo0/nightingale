@@ -6,6 +6,7 @@ import {
   completeAppointment,
   confirmAppointment,
   markNoShow,
+  startAppointmentConsultation,
   visibleOf,
   type AppointmentState,
   type EntityRow,
@@ -28,6 +29,7 @@ interface Props {
   canWriteEncounters: boolean;
   hasLinkedEncounter: boolean;
   onReschedule: () => void;
+  onBookFollowUp?: () => void;
   onOpenClinical: (mode: "view" | "record") => void;
   onMutated: (message: string) => void;
   onError: (message: string) => void;
@@ -45,6 +47,7 @@ export default function LifecycleActions({
   canWriteEncounters,
   hasLinkedEncounter,
   onReschedule,
+  onBookFollowUp,
   onOpenClinical,
   onMutated,
   onError,
@@ -97,10 +100,18 @@ export default function LifecycleActions({
     hasLinkedEncounter,
   });
 
+  const showFollowUp = state.status === "completed" && Boolean(onBookFollowUp);
+  const overflowActions = actions.secondaryActions.filter(
+    (item) => item === "no_show" || item === "cancel",
+  );
+
   if (
-    actions.secondaryActions.length === 0 &&
+    overflowActions.length === 0 &&
+    !actions.canReschedule &&
+    !actions.canAttend &&
     actions.clinicalAction === null &&
-    actions.primaryAdmin === null
+    actions.primaryAdmin === null &&
+    !showFollowUp
   ) {
     return null;
   }
@@ -132,7 +143,7 @@ export default function LifecycleActions({
   return (
     <>
       <div className="appointment-detail-actions">
-        {actions.secondaryActions.length > 0 && (
+        {overflowActions.length > 0 && (
           <div className="action-menu-wrap" ref={menuWrapRef}>
             <button
               type="button"
@@ -147,36 +158,7 @@ export default function LifecycleActions({
             </button>
             {menuOpen && (
               <div className="action-menu" role="menu" aria-label="Más acciones para la cita">
-                {actions.secondaryActions.includes("reschedule") && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="action-menu-option"
-                    disabled={busy}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onReschedule();
-                    }}
-                  >
-                    Reprogramar
-                  </button>
-                )}
-                {actions.secondaryActions.includes("attend") && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="action-menu-option"
-                    disabled={busy}
-                    onClick={() =>
-                      void run("attend", () =>
-                        completeAppointment({ appointmentId: state.appointmentId, base }),
-                      )
-                    }
-                  >
-                    Marcar como atendida
-                  </button>
-                )}
-                {actions.secondaryActions.includes("no_show") && (
+                {overflowActions.includes("no_show") && (
                   <button
                     type="button"
                     role="menuitem"
@@ -190,7 +172,7 @@ export default function LifecycleActions({
                     Marcar como inasistencia
                   </button>
                 )}
-                {actions.secondaryActions.includes("cancel") && (
+                {overflowActions.includes("cancel") && (
                   <button
                     type="button"
                     role="menuitem"
@@ -209,14 +191,58 @@ export default function LifecycleActions({
           </div>
         )}
 
+        {actions.canReschedule && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={onReschedule}
+          >
+            Reprogramar
+          </button>
+        )}
+
         {actions.clinicalAction && (
           <button
             type="button"
-            className={`btn${actions.primaryAdmin ? "" : " btn--primary"}`}
+            className={`btn${actions.primaryAdmin || showFollowUp ? "" : " btn--primary"}`}
             disabled={busy}
             onClick={() => onOpenClinical(actions.clinicalAction!)}
           >
             {actions.clinicalAction === "view" ? "Ver atención clínica" : "Registrar atención"}
+          </button>
+        )}
+
+        {showFollowUp && (
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={onBookFollowUp}
+          >
+            Agendar seguimiento
+          </button>
+        )}
+
+        {actions.primaryAdmin === "start_consultation" && (
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={() =>
+              void run("start_consultation", () =>
+                startAppointmentConsultation(state.appointmentId, base),
+              )
+            }
+          >
+            {busyAction === "start_consultation" ? (
+              <>
+                <CircleNotch size={16} className="spin" aria-hidden="true" />
+                Iniciando…
+              </>
+            ) : (
+              "Iniciar consulta"
+            )}
           </button>
         )}
 
@@ -240,10 +266,10 @@ export default function LifecycleActions({
           </button>
         )}
 
-        {actions.primaryAdmin === "attend" && (
+        {actions.canAttend && actions.primaryAdmin !== "start_consultation" && (
           <button
             type="button"
-            className="btn btn--primary"
+            className={actions.primaryAdmin === "attend" ? "btn btn--primary" : "btn"}
             disabled={busy}
             onClick={() =>
               void run("attend", () =>

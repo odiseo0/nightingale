@@ -75,7 +75,7 @@ interface ClinicalRecordSectionViewProps {
   onSelectSection: (section: ChartSectionId, recordId?: string, fromHistory?: boolean) => void;
   onSelectRecordInCurrentSection: (recordId: string | null, options?: { replace?: boolean }) => void;
   onClearCreateIntent: () => void;
-  onLoadClinicalRecord: () => Promise<void>;
+  onLoadClinicalRecord: (sections?: ChartSectionId[]) => Promise<void>;
   onOpenNoteModal: (row: api.EntityView<api.NoteState> | null) => void;
   onOpenEncounterModal: (row: api.EntityView<api.EncounterState> | null) => void;
   onOpenNewConsultation?: () => void;
@@ -243,7 +243,15 @@ export function ClinicalRecordSectionView({
           onSelectSection(subSection, recId ?? undefined)
         }
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() =>
+          onLoadClinicalRecord([
+            "clinicalProfile",
+            "allergies",
+            "conditions",
+            "antecedents",
+            "immunizations",
+          ])
+        }
       />
     );
   }
@@ -269,7 +277,7 @@ export function ClinicalRecordSectionView({
         selectedId={selectedRecordId}
         onSelectId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord([activeSection])}
         onOpenCreate={() => {
           if (activeSection === "notes") {
             onOpenNoteModal(null);
@@ -303,7 +311,7 @@ export function ClinicalRecordSectionView({
         selectedId={selectedRecordId}
         onSelectId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord(["measurements"])}
       />
     );
   }
@@ -319,13 +327,15 @@ export function ClinicalRecordSectionView({
         writable={canWriteChartSection(permissions, "declaredMedications")}
         canReadEncounters={canReadSection(permissions.encounters)}
         canWriteEncounters={canWriteChartSection(permissions, "encounters")}
+        canReadDocuments={clinicalDocumentPermissions?.clinicalDocumentsRead === "granted"}
         rows={declaredMedications}
         encounters={encounters}
+        clinicalDocuments={clinicalDocuments}
         error={sectionErrors.declaredMedications ?? null}
         selectedId={selectedRecordId}
         onSelectId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord(["declaredMedications", "encounters"])}
       />
     );
   }
@@ -347,7 +357,7 @@ export function ClinicalRecordSectionView({
         selectedId={selectedRecordId}
         onSelectId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord(["carePlans"])}
       />
     );
   }
@@ -367,7 +377,7 @@ export function ClinicalRecordSectionView({
         selectedId={selectedRecordId}
         onSelectId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord(["diagnosticReports"])}
       />
     );
   }
@@ -384,6 +394,7 @@ export function ClinicalRecordSectionView({
         locationCountry={locationCountry}
         role={role}
         canDraft={clinicalDocumentPermissions?.clinicalDocumentsDraft === "granted"}
+        canReadEncounters={canReadSection(permissions.encounters) && !sectionErrors.encounters}
         pediatricsModuleActive={pediatricsModuleActive}
         dentistryModuleActive={dentistryModuleActive}
         rows={clinicalDocuments}
@@ -397,7 +408,7 @@ export function ClinicalRecordSectionView({
         initialCreateType={initialCreateType}
         onSelectId={onSelectRecordInCurrentSection}
         onClearCreateIntent={onClearCreateIntent}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord(["clinicalDocuments"])}
       />
     );
   }
@@ -418,7 +429,7 @@ export function ClinicalRecordSectionView({
         selectedId={selectedRecordId}
         onSelectId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord(["specialtyTemplates"])}
       />
     );
   }
@@ -457,7 +468,14 @@ export function ClinicalRecordSectionView({
         measurements={measurements}
         hasProvisionalProfile={Boolean(clinicalProfileView?.provisional)}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId || undefined)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() =>
+          onLoadClinicalRecord([
+            "encounters",
+            "measurements",
+            "immunizations",
+            "clinicalProfile",
+          ])
+        }
         onOpenPediatricVisit={onOpenPediatricVisit}
       />
     );
@@ -481,7 +499,7 @@ export function ClinicalRecordSectionView({
         selectedFindingId={selectedRecordId}
         onSelectFindingId={onSelectRecordInCurrentSection}
         onJumpToRecord={(sec, recId) => onSelectSection(sec, recId)}
-        onChanged={onLoadClinicalRecord}
+        onChanged={() => onLoadClinicalRecord(["dental"])}
       />
     );
   }

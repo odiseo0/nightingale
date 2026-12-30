@@ -18,11 +18,15 @@ pub fn run() {
 
                 platform::sqlite::open(&directory.join("nightingale.sqlite"))
             };
-            let connection = initialize().map_err(|_| {
+            let mut connection = initialize().map_err(|_| {
                 std::io::Error::other(
                     "No se pudo abrir la base local. Se conserva el archivo existente. Revise los permisos y la compatibilidad del esquema.",
                 )
             })?;
+            if let Ok(blobs_root) = components::storage::blobs::app_blobs_dir(app.handle()) {
+                let _ = components::storage::blobs::sweep_orphaned_blobs(&mut connection, &blobs_root);
+            }
+            components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
             app.manage(std::sync::Mutex::new(connection));
             app.manage(components::sync::coordinator::SyncCoordinator::default());
             app.manage(components::identity::desktop::DesktopSession::default());
@@ -156,9 +160,11 @@ pub fn run() {
             components::clinical_records::adapters::inbound::clinical_update_antecedent,
             components::clinical_records::adapters::inbound::clinical_invalidate_antecedent,
             components::clinical_records::adapters::inbound::clinical_record_measurement,
+            components::clinical_records::adapters::inbound::clinical_record_measurements_batch,
             components::clinical_records::adapters::inbound::clinical_correct_measurement,
             components::clinical_records::adapters::inbound::clinical_invalidate_measurement,
             components::clinical_records::adapters::inbound::clinical_record_immunization,
+            components::clinical_records::adapters::inbound::clinical_record_immunizations_batch,
             components::clinical_records::adapters::inbound::clinical_update_immunization,
             components::clinical_records::adapters::inbound::clinical_invalidate_immunization,
             components::clinical_records::adapters::inbound::clinical_get_profile,
@@ -190,6 +196,7 @@ pub fn run() {
             components::clinical_records::adapters::inbound::clinical_get_declared_medication,
             components::clinical_records::adapters::inbound_reports::clinical_create_diagnostic_report,
             components::clinical_records::adapters::inbound_reports::clinical_add_diagnostic_report_result,
+            components::clinical_records::adapters::inbound_reports::clinical_add_diagnostic_report_results_batch,
             components::clinical_records::adapters::inbound_reports::clinical_upload_report_attachment,
             components::clinical_records::adapters::inbound_reports::clinical_update_diagnostic_report,
             components::clinical_records::adapters::inbound_reports::clinical_update_diagnostic_report_result,
@@ -379,12 +386,16 @@ pub fn run() {
             components::clinical_documents::adapters::inbound::clinical_documents_create_specialist_referral_draft,
             components::clinical_documents::adapters::inbound::clinical_documents_update_specialist_referral_draft,
             components::clinical_documents::adapters::inbound::clinical_documents_emit,
+            components::clinical_documents::adapters::inbound::clinical_documents_sync_and_emit,
+            components::clinical_documents::adapters::inbound::clinical_documents_create_and_emit,
             components::clinical_documents::adapters::inbound::clinical_documents_supersede,
             components::clinical_documents::adapters::inbound::clinical_documents_void,
             components::clinical_documents::adapters::inbound::clinical_documents_check_operation_result,
             components::clinical_documents::adapters::inbound::clinical_documents_get_history,
             components::clinical_documents::adapters::inbound::clinical_documents_download_artifact,
             components::clinical_documents::adapters::inbound::clinical_documents_open_artifact_pdf,
+            components::clinical_documents::adapters::inbound::clinical_documents_open_discharge_bundle_pdf,
+            components::clinical_documents::adapters::inbound::clinical_documents_download_discharge_bundle_pdf,
             components::clinical_documents::adapters::inbound::clinical_documents_retry_artifact,
             components::clinical_documents::adapters::inbound::clinical_documents_create_grant,
             components::clinical_documents::adapters::inbound::clinical_documents_list_grants,

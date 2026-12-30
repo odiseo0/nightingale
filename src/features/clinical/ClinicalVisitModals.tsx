@@ -6,6 +6,8 @@ import Select from "../../components/primitives/Select";
 import { getBookingContext, type AppointmentState, type EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
   createEncounter,
+  listEncounters,
+  recordMeasurementsBatch,
   updateEncounter,
   visibleClinical,
   type AllergyState,
@@ -16,6 +18,12 @@ import {
 } from "../../shared/api/clinical";
 import { parseEncounterIndications, serializeEncounterIndications } from "./care-helpers";
 import ClinicalEncounterPediatricFields from "./ClinicalEncounterPediatricFields";
+import ClinicalVitalsBatchFieldset, {
+  buildBatchVitalsInputs,
+  EMPTY_BATCH_VITALS,
+  hasAnyBatchVital,
+  type BatchVitalsDraft,
+} from "./ClinicalVitalsBatchFieldset";
 import { clinicalErrorMessage } from "./presentation";
 import {
   activeAllergiesOf,
@@ -26,6 +34,7 @@ import {
 import {
   buildCorrectionDiff,
   eligibleAppointmentsForEncounter,
+  encounterLinkFromRow,
   fromLocalDateTimeInput,
   toLocalDateTimeInput,
 } from "./visit-helpers";
@@ -39,6 +48,8 @@ interface EncounterModalProps {
   identityLine?: string;
   zone: string;
   canReadAllergies: boolean;
+  canWriteMeasurements?: boolean;
+  canDraftDocuments?: boolean;
   canMarkConfidential?: boolean;
   pediatricsModuleActive?: boolean;
   allergies: EntityView<AllergyState>[];
@@ -46,6 +57,11 @@ interface EncounterModalProps {
   editingRow: EntityView<EncounterState> | null;
   onClose: () => void;
   onSaved: (savedId?: string) => Promise<void>;
+  onCreateDocumentDraft?: (
+    kind: "prescription" | "diagnostic_order",
+    indications: string,
+    encounterId?: string,
+  ) => void;
 }
 
 /** Modal de registro y corrección de atenciones clínicas. */
@@ -54,6 +70,8 @@ export function ClinicalEncounterModal({
   patientId,
   zone,
   canReadAllergies,
+  canWriteMeasurements = false,
+  canDraftDocuments = false,
   canMarkConfidential = false,
   pediatricsModuleActive = false,
   allergies,
@@ -61,6 +79,7 @@ export function ClinicalEncounterModal({
   editingRow,
   onClose,
   onSaved,
+  onCreateDocumentDraft,
 }: EncounterModalProps) {
   const current = editingRow ? visibleClinical(editingRow) : null;
   const isEditing = Boolean(current);
@@ -91,9 +110,16 @@ export function ClinicalEncounterModal({
   const [whyNowNote, setWhyNowNote] = useState("");
   const [socratesSummary, setSocratesSummary] = useState("");
   const [isAdolescentConfidential, setIsAdolescentConfidential] = useState(false);
+  const [vitalsDraft, setVitalsDraft] = useState<BatchVitalsDraft>(EMPTY_BATCH_VITALS);
   const [correctionReason, setCorrectionReason] = useState("");
   const [initialSnapshot, setInitialSnapshot] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const createdEncounterRef = useRef<{
+    encounterId?: string;
+    linkedEncounter: ReturnType<typeof encounterLinkFromRow>;
+    opId: string;
+  } | null>(null);
+  const vitalsSavedRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
@@ -147,7 +173,13 @@ export function ClinicalEncounterModal({
   }, [open, isEditing, profRetryTick]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      createdEncounterRef.current = null;
+      vitalsSavedRef.current = false;
+      return;
+    }
+    createdEncounterRef.current = null;
+    vitalsSavedRef.current = false;
     setError(null);
     setConfirmDiscard(false);
     const item = currentRef.current;
@@ -175,6 +207,7 @@ export function ClinicalEncounterModal({
       setWhyNowNote(item.whyNowNote ?? "");
       setSocratesSummary(item.socratesSummary ?? "");
       setIsAdolescentConfidential(Boolean(item.isAdolescentConfidential));
+      setVitalsDraft(EMPTY_BATCH_VITALS);
       setCorrectionReason("");
       setInitialSnapshot(
         JSON.stringify({
@@ -216,6 +249,7 @@ export function ClinicalEncounterModal({
       setWhyNowNote("");
       setSocratesSummary("");
       setIsAdolescentConfidential(false);
+      setVitalsDraft(EMPTY_BATCH_VITALS);
       setCorrectionReason("");
       setInitialSnapshot(
         JSON.stringify({
@@ -242,7 +276,8 @@ export function ClinicalEncounterModal({
 
   const encounterDirty =
     open &&
-    JSON.stringify({
+    (hasAnyBatchVital(vitalsDraft) ||
+      JSON.stringify({
       reason,
       reasonSourceType,
       hpi: historyPresentIllness,
@@ -259,7 +294,7 @@ export function ClinicalEncounterModal({
       occurredAtLocal,
       endedAtLocal,
       correctionReason,
-    }) !== initialSnapshot;
+    }) !== initialSnapshot);
 
   function requestEncounterClose() {
     if (saving) return;
@@ -271,9 +306,8 @@ export function ClinicalEncounterModal({
     onClose();
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (busyRef.current || isClosedEncounter) return;
+  async function persistEncounter(closeAfter: boolean): Promise<{ ok: boolean; encounterId?: string }> {
+    if (busyRef.current || isClosedEncounter) return { ok: false };
     setError(null);
 
     const origOccurredLocal = current ? toLocalDateTimeInput(current.occurredAt, zone) : "";
@@ -283,7 +317,7 @@ export function ClinicalEncounterModal({
         : fromLocalDateTimeInput(occurredAtLocal, zone);
     if (!occurredIso || Date.parse(occurredIso) > Date.now()) {
       setError("Indica una fecha y hora de atención ya ocurrida.");
-      return;
+      return { ok: false };
     }
 
     const origEndedLocal =
@@ -298,14 +332,14 @@ export function ClinicalEncounterModal({
       (!endedIso || Date.parse(endedIso) < Date.parse(occurredIso) || Date.parse(endedIso) > Date.now())
     ) {
       setError("Indica un fin ya ocurrido, igual o posterior al inicio.");
-      return;
+      return { ok: false };
     }
 
     if (isEditing && current && editingRow) {
       const cleanCorrectionReason = correctionReason.trim();
       if (!cleanCorrectionReason) {
         setError("Escribe el motivo de la corrección.");
-        return;
+        return { ok: false };
       }
       const parsedOrig = parseEncounterIndications(current.indications);
       const cleanGeneralIndications = generalIndications.trim();
@@ -371,12 +405,12 @@ export function ClinicalEncounterModal({
       ]);
       if (diff.length === 0) {
         setError("Cambia al menos un dato del registro antes de continuar.");
-        return;
+        return { ok: false };
       }
       const base = baseOfClinical(editingRow);
       if (!base) {
         setError("No se encontró la versión base de la atención.");
-        return;
+        return { ok: false };
       }
 
       const patch: Record<string, unknown> = { correctionReason: cleanCorrectionReason };
@@ -398,57 +432,128 @@ export function ClinicalEncounterModal({
       setSaving(true);
       try {
         await updateEncounter(current.encounterId, base, patch);
-        onClose();
+        if (closeAfter) onClose();
         await onSaved(current.encounterId);
+        return { ok: true, encounterId: current.encounterId };
       } catch (err: unknown) {
         setError(clinicalErrorMessage(err));
+        return { ok: false };
       } finally {
         busyRef.current = false;
         setSaving(false);
       }
-      return;
     }
 
     if (!attendingProfessionalId) {
       setError("Selecciona el profesional que atiende.");
-      return;
+      return { ok: false };
+    }
+
+    const batchVitals =
+      canWriteMeasurements && hasAnyBatchVital(vitalsDraft)
+        ? buildBatchVitalsInputs({
+            draft: vitalsDraft,
+            patientId,
+            measuredAtIso: occurredIso,
+          })
+        : { inputs: [], error: null };
+    if (batchVitals.error) {
+      setError(batchVitals.error);
+      return { ok: false };
     }
 
     busyRef.current = true;
     setSaving(true);
     try {
-      await createEncounter({
-        patientId,
-        appointmentId: appointmentId || null,
-        attendingProfessionalId,
-        assistantUserId: null,
-        occurredAt: occurredIso,
-        endedAt: endedIso,
-        capturedAtLocal: new Date().toISOString(),
-        reason: reason.trim() || null,
-        reasonSourceType,
-        historyPresentIllness: historyPresentIllness.trim() || null,
-        findings: findings.trim() || null,
-        assessment: assessment.trim() || null,
-        indications: generalIndications.trim() || null,
-        ...(encounterKind ? { encounterKind } : {}),
-        ...(iceIdeas.trim() ? { iceIdeas: iceIdeas.trim() } : {}),
-        ...(iceConcerns.trim() ? { iceConcerns: iceConcerns.trim() } : {}),
-        ...(iceExpectations.trim() ? { iceExpectations: iceExpectations.trim() } : {}),
-        ...(whyNowNote.trim() ? { whyNowNote: whyNowNote.trim() } : {}),
-        ...(socratesSummary.trim() ? { socratesSummary: socratesSummary.trim() } : {}),
-        ...(canMarkConfidential && isAdolescentConfidential
-          ? { isAdolescentConfidential: true }
-          : {}),
-      });
-      onClose();
-      await onSaved();
+      const isConfidential = canMarkConfidential && isAdolescentConfidential;
+      let createdEncounterId = createdEncounterRef.current?.encounterId;
+      let linkedEncounter = createdEncounterRef.current?.linkedEncounter ?? null;
+
+      if (!createdEncounterRef.current) {
+        const existingIds = new Set(
+          ((await listEncounters(patientId).catch(() => [])) as EntityView<EncounterState>[])
+            .map((r) => visibleClinical(r)?.encounterId)
+            .filter((id): id is string => Boolean(id)),
+        );
+        const outcome = await createEncounter({
+          patientId,
+          appointmentId: appointmentId || null,
+          attendingProfessionalId,
+          assistantUserId: null,
+          occurredAt: occurredIso,
+          endedAt: endedIso,
+          capturedAtLocal: new Date().toISOString(),
+          reason: reason.trim() || null,
+          reasonSourceType,
+          historyPresentIllness: historyPresentIllness.trim() || null,
+          findings: findings.trim() || null,
+          assessment: assessment.trim() || null,
+          indications: generalIndications.trim() || null,
+          ...(encounterKind ? { encounterKind } : {}),
+          ...(iceIdeas.trim() ? { iceIdeas: iceIdeas.trim() } : {}),
+          ...(iceConcerns.trim() ? { iceConcerns: iceConcerns.trim() } : {}),
+          ...(iceExpectations.trim() ? { iceExpectations: iceExpectations.trim() } : {}),
+          ...(whyNowNote.trim() ? { whyNowNote: whyNowNote.trim() } : {}),
+          ...(socratesSummary.trim() ? { socratesSummary: socratesSummary.trim() } : {}),
+          ...(isConfidential ? { isAdolescentConfidential: true } : {}),
+        });
+        if (outcome !== "noChanges") {
+          const opId = outcome.saved.operationId;
+          const rows = (await listEncounters(patientId)) as EntityView<EncounterState>[];
+          const created =
+            rows.find(
+              (r) =>
+                r.provisional?.operationId === opId ||
+                r.operations.some((op) => op.operationId === opId),
+            ) ??
+            rows.find((r) => {
+              const st = visibleClinical(r);
+              return Boolean(st && !existingIds.has(st.encounterId));
+            });
+          createdEncounterId = created ? visibleClinical(created)?.encounterId : undefined;
+          // D52: never link measurements or documents to a confidential adolescent encounter.
+          linkedEncounter = isConfidential ? null : encounterLinkFromRow(created);
+          createdEncounterRef.current = { encounterId: createdEncounterId, linkedEncounter, opId };
+        }
+      }
+
+      if (batchVitals.inputs.length > 0 && !vitalsSavedRef.current) {
+        await recordMeasurementsBatch(
+          batchVitals.inputs.map((item) => ({
+            ...item,
+            encounter: isConfidential ? null : linkedEncounter,
+          })),
+        );
+        vitalsSavedRef.current = true;
+      }
+      if (closeAfter) onClose();
+      await onSaved(createdEncounterId);
+      return { ok: true, encounterId: createdEncounterId };
     } catch (err: unknown) {
       setError(clinicalErrorMessage(err));
+      return { ok: false };
     } finally {
       busyRef.current = false;
       setSaving(false);
     }
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    await persistEncounter(true);
+  }
+
+  async function handleBridgeToDocument(kind: "prescription" | "diagnostic_order") {
+    if (!onCreateDocumentDraft || isClosedEncounter || isAdolescentConfidential || saving) return;
+    const trimmedIndications = generalIndications.trim();
+    if (!trimmedIndications) return;
+    if (!isEditing || encounterDirty) {
+      const saved = await persistEncounter(false);
+      if (!saved.ok) return;
+      onCreateDocumentDraft(kind, trimmedIndications, saved.encounterId);
+      return;
+    }
+    onCreateDocumentDraft(kind, trimmedIndications, current?.encounterId);
   }
 
   return (
@@ -479,8 +584,8 @@ export function ClinicalEncounterModal({
         <fieldset disabled={isClosedEncounter} className="consultation-fieldset">
         <fieldset className="clinical-editor-group">
           <legend>Datos de la atención</legend>
-          <div className={!isEditing ? "field-pair" : undefined}>
-            {!isEditing && (
+          <div className={!isEditing && professionals.length !== 1 ? "field-pair" : undefined}>
+            {!isEditing && (professionals.length !== 1 || profStatus === "error") && (
               <div className="field">
                 <label className="field">
                   <span>Profesional que atiende</span>
@@ -492,9 +597,7 @@ export function ClinicalEncounterModal({
                     placeholder={
                       profStatus === "loading"
                         ? "Cargando profesionales…"
-                        : professionals.length !== 1
-                          ? "Selecciona un profesional"
-                          : undefined
+                        : "Selecciona un profesional"
                     }
                     options={professionals.map((prof) => ({
                       value: prof.professionalId,
@@ -532,23 +635,6 @@ export function ClinicalEncounterModal({
             </div>
           </div>
 
-          {!isEditing && eligibleVisits.length > 0 && (
-            <label className="field">
-              <span>
-                Cita vinculada <small>(opcional)</small>
-              </span>
-              <Select
-                value={appointmentId}
-                onChange={(e) => setAppointmentId(e.target.value)}
-                placeholder="Sin cita vinculada"
-                options={eligibleVisits.map((visit) => ({
-                  value: visit.appointmentId,
-                  label: `${formatClinicalKnownDate(visit.startsAt, zone)} · ${visit.serviceName}`,
-                }))}
-              />
-            </label>
-          )}
-
           {(canMarkConfidential || Boolean(current?.isAdolescentConfidential)) && (
             <div className="notice small" role="status">
               <label className="checkbox-field">
@@ -565,50 +651,81 @@ export function ClinicalEncounterModal({
             </div>
           )}
 
-          {isEditing && (
-            <div className="field">
-              <span id={endedLabelId} className="field-label">
-                Fin de la atención <small>(opcional)</small>
-              </span>
-              <DatePicker
-                mode="datetime"
-                aria-labelledby={endedLabelId}
-                timeZone={zone}
-                value={endedAtLocal}
-                onChange={setEndedAtLocal}
-              />
+          <details
+            className="patient-form-optional"
+            open={Boolean(appointmentId || endedAtLocal || reasonSourceType !== "professional")}
+          >
+            <summary>Metadatos secundarios (cita, fin, fuente del motivo)</summary>
+            <div className="patient-form-optional__body">
+              {!isEditing && eligibleVisits.length > 0 && (
+                <label className="field">
+                  <span>
+                    Cita vinculada <small>(opcional)</small>
+                  </span>
+                  <Select
+                    value={appointmentId}
+                    onChange={(e) => setAppointmentId(e.target.value)}
+                    placeholder="Sin cita vinculada"
+                    options={eligibleVisits.map((visit) => ({
+                      value: visit.appointmentId,
+                      label: `${formatClinicalKnownDate(visit.startsAt, zone)} · ${visit.serviceName}`,
+                    }))}
+                  />
+                </label>
+              )}
+
+              <label className="field">
+                <span>Fuente del motivo</span>
+                <Select
+                  value={reasonSourceType}
+                  onChange={(e) => setReasonSourceType(e.target.value as SourceType)}
+                  options={(Object.entries(SOURCE_TYPE_LABELS) as [SourceType, string][]).map(
+                    ([key, label]) => ({ value: key, label }),
+                  )}
+                />
+              </label>
+
+              {isEditing && (
+                <div className="field">
+                  <span id={endedLabelId} className="field-label">
+                    Fin de la atención <small>(opcional)</small>
+                  </span>
+                  <DatePicker
+                    mode="datetime"
+                    aria-labelledby={endedLabelId}
+                    timeZone={zone}
+                    value={endedAtLocal}
+                    onChange={setEndedAtLocal}
+                  />
+                </div>
+              )}
             </div>
-          )}
+          </details>
         </fieldset>
+
+        {!isEditing && !isClosedEncounter && canWriteMeasurements && (
+          <ClinicalVitalsBatchFieldset
+            draft={vitalsDraft}
+            disabled={saving}
+            onChange={setVitalsDraft}
+          />
+        )}
 
         <fieldset className="clinical-editor-group">
           <legend>Registro de la atención</legend>
-          <div className="field-pair">
-            <label className="field">
-              <span>
-                Motivo <small>(opcional)</small>
-              </span>
-              <input
-                ref={reasonInputRef}
-                type="text"
-                maxLength={3000}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Motivo principal de la consulta"
-              />
-            </label>
-
-            <label className="field">
-              <span>Fuente del motivo</span>
-              <Select
-                value={reasonSourceType}
-                onChange={(e) => setReasonSourceType(e.target.value as SourceType)}
-                options={(Object.entries(SOURCE_TYPE_LABELS) as [SourceType, string][]).map(
-                  ([key, label]) => ({ value: key, label }),
-                )}
-              />
-            </label>
-          </div>
+          <label className="field">
+            <span>
+              Motivo <small>(opcional)</small>
+            </span>
+            <input
+              ref={reasonInputRef}
+              type="text"
+              maxLength={3000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Motivo principal de la consulta"
+            />
+          </label>
 
           <label className="field">
             <span>
@@ -660,6 +777,31 @@ export function ClinicalEncounterModal({
               onChange={(e) => setGeneralIndications(e.target.value)}
             />
           </label>
+
+          {canDraftDocuments &&
+            onCreateDocumentDraft &&
+            generalIndications.trim() &&
+            !isClosedEncounter &&
+            !isAdolescentConfidential && (
+              <div className="group">
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  disabled={saving}
+                  onClick={() => void handleBridgeToDocument("prescription")}
+                >
+                  Crear borrador de récipe con estas indicaciones
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--subtle small-button"
+                  disabled={saving}
+                  onClick={() => void handleBridgeToDocument("diagnostic_order")}
+                >
+                  Crear borrador de orden con estas indicaciones
+                </button>
+              </div>
+            )}
         </fieldset>
 
         {(pediatricsModuleActive ||
@@ -672,20 +814,34 @@ export function ClinicalEncounterModal({
               whyNowNote.trim() ||
               socratesSummary.trim(),
           )) && (
-          <ClinicalEncounterPediatricFields
-            encounterKind={encounterKind}
-            iceIdeas={iceIdeas}
-            iceConcerns={iceConcerns}
-            iceExpectations={iceExpectations}
-            whyNowNote={whyNowNote}
-            socratesSummary={socratesSummary}
-            onChangeKind={setEncounterKind}
-            onChangeIceIdeas={setIceIdeas}
-            onChangeIceConcerns={setIceConcerns}
-            onChangeIceExpectations={setIceExpectations}
-            onChangeWhyNowNote={setWhyNowNote}
-            onChangeSocratesSummary={setSocratesSummary}
-          />
+          <details
+            className="patient-form-optional"
+            open={Boolean(
+              iceIdeas.trim() ||
+                iceConcerns.trim() ||
+                iceExpectations.trim() ||
+                whyNowNote.trim() ||
+                socratesSummary.trim(),
+            )}
+          >
+            <summary>ICE / SOCRATES y tipo de atención (opcional)</summary>
+            <div className="patient-form-optional__body">
+              <ClinicalEncounterPediatricFields
+                encounterKind={encounterKind}
+                iceIdeas={iceIdeas}
+                iceConcerns={iceConcerns}
+                iceExpectations={iceExpectations}
+                whyNowNote={whyNowNote}
+                socratesSummary={socratesSummary}
+                onChangeKind={setEncounterKind}
+                onChangeIceIdeas={setIceIdeas}
+                onChangeIceConcerns={setIceConcerns}
+                onChangeIceExpectations={setIceExpectations}
+                onChangeWhyNowNote={setWhyNowNote}
+                onChangeSocratesSummary={setSocratesSummary}
+              />
+            </div>
+          </details>
         )}
 
         {isEditing && (

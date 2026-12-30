@@ -1,14 +1,17 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, CircleNotch, Plus } from "@phosphor-icons/react";
+import { ArrowRight, Check, CircleNotch, Plus } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   getRemoteDeclaredMedicationHistory,
+  reviewDeclaredMedication,
   visibleClinical,
   type DeclaredMedicationState,
   type EncounterState,
   type EntityView,
 } from "../../shared/api/clinical";
+import type { ClinicalDocumentView } from "../../shared/api/clinical-documents";
+import { DOCUMENT_STATUS_META, documentTitleOf } from "./document-helpers";
 import {
   MEDICATION_CATEGORY_LABELS,
   MEDICATION_SOURCE_LABELS,
@@ -21,7 +24,7 @@ import {
   DeclaredMedicationReviewModal,
 } from "./ClinicalMedicationModals";
 import { clinicalErrorMessage } from "./presentation";
-import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
+import { baseOfClinical, formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 import Select from "../../components/primitives/Select";
 
 interface Props {
@@ -33,8 +36,10 @@ interface Props {
   writable: boolean;
   canReadEncounters: boolean;
   canWriteEncounters: boolean;
+  canReadDocuments?: boolean;
   rows: EntityView<DeclaredMedicationState>[];
   encounters: EntityView<EncounterState>[];
+  clinicalDocuments?: ClinicalDocumentView[];
   error: string | null;
   selectedId: string | null;
   onSelectId: (id: string | null) => void;
@@ -42,7 +47,7 @@ interface Props {
   onChanged: () => Promise<void>;
 }
 
-/** T25 & T26 · Medicación declarada (independiente) e indicaciones del profesional en atenciones. */
+/** T25 & T26 · Medicación declarada (independiente), indicaciones del profesional y récipes emitidos. */
 export default function ClinicalMedicationsSection({
   patientId,
   patientName,
@@ -52,8 +57,10 @@ export default function ClinicalMedicationsSection({
   writable,
   canReadEncounters,
   canWriteEncounters,
+  canReadDocuments = false,
   rows,
   encounters,
+  clinicalDocuments = [],
   error,
   selectedId,
   onSelectId,
@@ -61,11 +68,14 @@ export default function ClinicalMedicationsSection({
   onChanged,
 }: Props) {
   const navigate = useNavigate();
-  const [viewMode, setViewMode] = useState<"declared" | "professional">("declared");
+  const [viewMode, setViewMode] = useState<"declared" | "professional" | "prescriptions">("declared");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<EntityView<DeclaredMedicationState> | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [invalidateOpen, setInvalidateOpen] = useState(false);
+  const [inlineBusyId, setInlineBusyId] = useState<string | null>(null);
+  const inlineBusyRef = useRef(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   const [chooseVisitOpen, setChooseVisitOpen] = useState(false);
   const [chosenEncounterId, setChosenEncounterId] = useState("");
@@ -135,6 +145,32 @@ export default function ClinicalMedicationsSection({
     });
   }
 
+  const emittedPrescriptions = clinicalDocuments
+    .filter((doc) => doc.visible.documentType === "prescription" && doc.visible.status === "issued")
+    .sort((a, b) =>
+      (b.visible.issuedAt ?? b.visible.updatedAt ?? "").localeCompare(
+        a.visible.issuedAt ?? a.visible.updatedAt ?? "",
+      ),
+    );
+
+  async function handleInlineReview(row: EntityView<DeclaredMedicationState>, medicationId: string) {
+    if (inlineBusyRef.current || inlineBusyId !== null) return;
+    const base = baseOfClinical(row);
+    if (!base) return;
+    inlineBusyRef.current = true;
+    setInlineBusyId(medicationId);
+    setInlineError(null);
+    try {
+      await reviewDeclaredMedication(medicationId, base);
+      await onChanged();
+    } catch (err: unknown) {
+      setInlineError(clinicalErrorMessage(err));
+    } finally {
+      inlineBusyRef.current = false;
+      setInlineBusyId(null);
+    }
+  }
+
   function renderDeclaredGroup(heading: string, entries: EntityView<DeclaredMedicationState>[]) {
     if (entries.length === 0) return null;
     return (
@@ -151,8 +187,15 @@ export default function ClinicalMedicationsSection({
               `Fuente: ${MEDICATION_SOURCE_LABELS[st.sourceType] ?? "Sin indicar"}`,
               st.endDate ? `Fin informado: ${formatClinicalKnownDate(st.endDate, zone)}` : "",
             ].filter(Boolean);
+            const canInlineReview =
+              writable &&
+              st.recordStatus !== "entered-in-error" &&
+              st.reviewStatus !== "reviewed";
             return (
-              <li key={st.medicationId}>
+              <li
+                key={st.medicationId}
+                className={canInlineReview ? "chart-record-row" : undefined}
+              >
                 <button
                   type="button"
                   className="btn chart-record-button"
@@ -166,6 +209,18 @@ export default function ClinicalMedicationsSection({
                   </span>
                   <ArrowRight size={14} aria-hidden="true" />
                 </button>
+                {canInlineReview && (
+                  <button
+                    type="button"
+                    className="btn btn--subtle small-button chart-record-row-action"
+                    aria-label={`Marcar ${st.medicationName} como revisada`}
+                    disabled={inlineBusyId !== null}
+                    onClick={() => void handleInlineReview(row, st.medicationId)}
+                  >
+                    <Check size={14} aria-hidden="true" />
+                    {inlineBusyId === st.medicationId ? "Revisando…" : "Revisar"}
+                  </button>
+                )}
               </li>
             );
           })}
@@ -180,7 +235,7 @@ export default function ClinicalMedicationsSection({
         <h2 id="clinical-section-title" tabIndex={-1}>
           Medicación
         </h2>
-        {viewMode === "professional" ? (
+        {viewMode === "prescriptions" ? null : viewMode === "professional" ? (
           canWriteEncounters && (
             <button
               type="button"
@@ -238,15 +293,69 @@ export default function ClinicalMedicationsSection({
             Indicaciones del profesional
           </button>
         )}
+        {canReadDocuments && (
+          <button
+            type="button"
+            className="btn btn--subtle small-button"
+            aria-pressed={viewMode === "prescriptions"}
+            onClick={() => setViewMode("prescriptions")}
+          >
+            Récipes emitidos ({emittedPrescriptions.length})
+          </button>
+        )}
       </div>
 
-      {error && (
+      {(error || inlineError) && (
         <p className="notice" role="alert">
-          {error}
+          {error ?? inlineError}
         </p>
       )}
 
-      {viewMode === "professional" ? (
+      {viewMode === "prescriptions" ? (
+        emittedPrescriptions.length === 0 ? (
+          <p className="clinical-empty muted">
+            No hay récipes emitidos registrados para este paciente.
+          </p>
+        ) : (
+          <ul className="chart-record-list">
+            {emittedPrescriptions.map((doc) => {
+              const state = doc.visible;
+              const statusMeta = DOCUMENT_STATUS_META[state.status];
+              const medsSummary = state.prescriptionItems
+                .map((item) => item.medicationName)
+                .filter(Boolean)
+                .join(", ");
+              return (
+                <li key={doc.documentId}>
+                  <button
+                    type="button"
+                    className="btn chart-record-button"
+                    onClick={() => onJumpToRecord("clinicalDocuments", doc.documentId)}
+                  >
+                    <span className="chart-record-meta">
+                      <span className="group">
+                        <strong className="tabular">{documentTitleOf(state)}</strong>
+                        <span className="badge" data-tone={statusMeta.tone}>
+                          {statusMeta.label}
+                        </span>
+                      </span>
+                      <span className="small muted">
+                        {[
+                          state.issuedAt ? formatClinicalKnownDate(state.issuedAt, zone) : "",
+                          medsSummary || `${state.prescriptionItems.length} ítem(s)`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )
+      ) : viewMode === "professional" ? (
         encountersWithInstructions.length === 0 ? (
           <p className="clinical-empty muted">
             Aún no hay indicaciones de medicación registradas en las atenciones.

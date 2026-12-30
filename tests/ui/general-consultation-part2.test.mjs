@@ -84,8 +84,7 @@ test("ConsultationDocumentsPanel stays inline without nested Modal and defaults 
   assert.match(panelSrc, /if \(!canRead && !canDraft\)/);
   assert.match(panelSrc, /validateActiveForm\(\)/);
   assert.match(panelSrc, /syncAndEmitDocument/);
-  assert.match(panelSrc, /await syncNow\(\)/);
-  assert.match(panelSrc, /emitClinicalDocument/);
+  assert.match(panelSrc, /syncAndEmitClinicalDocument/);
   assert.match(panelSrc, /isOwner/);
   assert.doesNotMatch(panelSrc, /Pendiente de sincronizar|offline|online|local-first/i);
 

@@ -116,7 +116,7 @@ export default function ClinicalEditorPage() {
   const discardCancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const createdEncounterOpIdRef = useRef<string | null>(null);
   const createdEncounterLinkRef = useRef<api.EncounterLinkInput | null>(null);
-  const savedMeasurementCountRef = useRef(0);
+  const savedMeasurementsBatchRef = useRef(false);
 
   const blocker = useBlocker(dirty && status !== "saving" && status !== "saved");
 
@@ -133,7 +133,7 @@ export default function ClinicalEditorPage() {
     if (!patientId || !isSupportedSection) return;
     createdEncounterOpIdRef.current = null;
     createdEncounterLinkRef.current = null;
-    savedMeasurementCountRef.current = 0;
+    savedMeasurementsBatchRef.current = false;
     setLoading(true);
 
     const citaParam = searchParams.get("cita");
@@ -507,32 +507,44 @@ export default function ClinicalEditorPage() {
           }
         }
 
+        const isConfidential =
+          canMarkConfidential && value("isAdolescentConfidential") === "true";
         let link = createdEncounterLinkRef.current;
-        if (!link && draftMeasurements.length > 0 && opId) {
+        if (!link && opId) {
           const allEnc = (await api.listEncounters(patientId)) as api.EntityView<api.EncounterState>[];
-          const match = allEnc.find((r) => r.provisional?.operationId === opId);
+          const match =
+            allEnc.find(
+              (r) =>
+                r.provisional?.operationId === opId ||
+                r.operations.some((op) => op.operationId === opId),
+            ) ??
+            allEnc.find((r) => {
+              const st = api.visibleClinical(r);
+              return st?.occurredAt === occurredIso && st?.attendingProfessionalId === profId;
+            });
           link = encounterLinkFromRow(match);
           if (link) createdEncounterLinkRef.current = link;
         }
         const createdEncounterId = link?.encounterId ?? null;
-        if (link && draftMeasurements.length > 0) {
-          for (let i = savedMeasurementCountRef.current; i < draftMeasurements.length; i += 1) {
-            const m = draftMeasurements[i];
-            await api.recordMeasurement({
+        if (draftMeasurements.length > 0 && !savedMeasurementsBatchRef.current) {
+          const capturedAtLocal = new Date().toISOString();
+          await api.recordMeasurementsBatch(
+            draftMeasurements.map((m) => ({
               patientId,
-              encounter: link,
+              // D52: never link clinical measurements to an adolescent confidential encounter.
+              encounter: isConfidential ? null : link,
               kind: m.kind,
               measuredAt: m.measuredAtIso,
-              capturedAtLocal: new Date().toISOString(),
+              capturedAtLocal,
               method: null,
               bodySite: null,
               value: m.value,
               systolicValue: m.systolicValue,
               diastolicValue: m.diastolicValue,
               unit: m.unit,
-            });
-            savedMeasurementCountRef.current = i + 1;
-          }
+            })),
+          );
+          savedMeasurementsBatchRef.current = true;
         }
         setStatus("saved");
         setDirty(false);

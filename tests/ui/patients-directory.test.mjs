@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { readAppCss } from "./_css.mjs";
 import {
-  buildAgendaReturnState,
   formatAdministrativeExactAge,
   formatMedicalRecordNumber,
   formatPatientPhone,
@@ -87,19 +86,9 @@ test("directory-helpers: partitionPatientAppointments separates upcoming, latest
   );
 });
 
-test("directory-helpers: formatPatientPhone and buildAgendaReturnState", () => {
+test("directory-helpers: formatPatientPhone", () => {
   assert.equal(formatPatientPhone({ phoneCode: "+58", phone: "4121234567" }), "+58 4121234567");
   assert.equal(formatPatientPhone({ phoneCode: "+58", phone: "" }), "");
-
-  const target = buildAgendaReturnState("America/Caracas", {
-    appointmentId: "apt-9",
-    startsAt: "2026-12-10T13:00:00.000Z",
-  });
-  assert.deepEqual(target, {
-    civil: "2026-12-10",
-    selectedId: "apt-9",
-    view: "day",
-  });
 });
 
 test("C06 guards: PatientRecordPage gates Registro clínico tab and App.css stays clean", () => {
@@ -375,17 +364,29 @@ test("T09 patient registration wizard: adaptive steps, validation rules, and str
 
   const patientsPage = readFileSync("src/features/patients/PatientsPage.tsx", "utf8");
   const wizardModal = readFileSync("src/features/patients/PatientRegistrationWizardModal.tsx", "utf8");
+  const patientForm = [
+    readFileSync("src/features/patients/PatientForm.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFields.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFooter.tsx", "utf8"),
+    readFileSync("src/features/patients/patient-form-persistence.ts", "utf8"),
+  ].join("\n");
+  const appSource = readFileSync("src/App.tsx", "utf8");
   assert.match(patientsPage, /<PatientRegistrationWizardModal/);
   assert.match(patientsPage, /data-onboarding-target="patients-new"/);
   assert.equal(wizardModal.includes("shared/api/clinical"), false);
   assert.equal(/\bclinical_/.test(wizardModal), false);
+  assert.equal(patientForm.includes("shared/api/clinical"), false);
+  assert.equal(/\bclinical_/.test(patientForm), false);
   assert.match(wizardModal, /<Modal\b/);
-  assert.match(wizardModal, /<Select\b/);
-  assert.doesNotMatch(wizardModal, /<select\b/);
-  assert.match(wizardModal, /<DatePicker\b/);
-  assert.match(wizardModal, /patientMeetsFullCompletion/);
+  assert.match(wizardModal, /<PatientForm\b/);
+  assert.match(patientForm, /<Select\b/);
+  assert.doesNotMatch(patientForm, /<select\b/);
+  assert.match(patientForm, /<DatePicker\b/);
+  assert.match(patientForm, /patientMeetsFullCompletion/);
+  assert.match(patientForm, /Guardar y agendar cita/);
+  assert.match(appSource, /path:\s*"\/pacientes\/nueva",\s*element:\s*<Navigate to="\/pacientes\?registrar=1" replace \/>/);
 
-  // C04 audit regressions: Rules of Hooks in PatientsPage & wizard safety guards
+  // C04 audit regressions: Rules of Hooks in PatientsPage & unified PatientForm safety guards
   const earlyReturnIdx = patientsPage.indexOf('if (phase === "loading")');
   assert.ok(earlyReturnIdx > 0, "PatientsPage loading early return should exist");
   const afterEarlyReturn = patientsPage.slice(earlyReturnIdx);
@@ -397,21 +398,21 @@ test("T09 patient registration wizard: adaptive steps, validation rules, and str
 
   assert.match(wizardModal, /wasOpenRef/);
   assert.doesNotMatch(wizardModal, /\[\s*open\s*,\s*pediatricsActive\s*,\s*zone\s*\]/);
-  assert.match(wizardModal, /selectedContactSnapshot/);
-  assert.match(wizardModal, /\.toUpperCase\(\)/);
+  assert.match(patientForm, /selectedContactSnapshot/);
+  assert.match(patientForm, /\.toUpperCase\(\)/);
   assert.match(
-    wizardModal,
+    patientForm,
     /contactPhone\.trim\(\)\s*\?\s*\{\s*phoneCode:\s*contactPhoneCode\.trim\(\)\s*\|\|\s*"\+58",\s*phone:\s*contactPhone\.trim\(\)\s*\}\s*:\s*\{\}/,
   );
-  assert.match(wizardModal, /patient-wizard-alert/);
-  assert.match(wizardModal, /const minStep = createdPatientId \? 1 : 0/);
-  assert.match(wizardModal, /e\.key === "Enter"/);
+  assert.match(patientForm, /patient-wizard-alert/);
+  assert.match(patientForm, /basisTouchedRef/);
+  assert.match(patientForm, /validFromTouchedRef/);
 
   const dentalLabPanel = readFileSync("src/features/clinical/ClinicalDentalLabPanel.tsx", "utf8");
   assert.match(dentalLabPanel, /closedBy=\{saving \? "none" : "any"\}/);
   assert.match(dentalLabPanel, /aria-invalid=/);
 
-  // Regresiones post-C05: Rules of Hooks y reset en PatientRecordPage, teléfono opcional en PatientEditorPage y defaults intactos en wizard
+  // Regresiones post-C05: Rules of Hooks y reset en PatientRecordPage y teléfono opcional en PatientForm
   const recordPage = readFileSync("src/features/patients/PatientRecordPage.tsx", "utf8");
   const recordEarlyReturnIdx = recordPage.indexOf("if (!patientId) {");
   assert.ok(recordEarlyReturnIdx > 0, "PatientRecordPage early return should exist");
@@ -423,15 +424,11 @@ test("T09 patient registration wizard: adaptive steps, validation rules, and str
   );
   assert.match(recordPage, /setHistoryPage\(1\)/);
 
-  const editorPage = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
-  const contactCalls = [...editorPage.matchAll(/createContactPerson\(\{[\s\S]*?\}\);/g)];
-  assert.ok(contactCalls.length >= 2, "PatientEditorPage should contain both createContactPerson calls");
+  const contactCalls = [...patientForm.matchAll(/createContactPerson\(\{[\s\S]*?\}\);/g)];
+  assert.ok(contactCalls.length >= 2, "PatientForm should contain both createContactPerson calls");
   for (const [snippet] of contactCalls) {
     assert.match(snippet, /contactPhone\.trim\(\)\s*\?\s*\{/);
   }
-
-  assert.match(wizardModal, /basisTouchedRef/);
-  assert.match(wizardModal, /validFromTouchedRef/);
 });
 
 test("T23 remediation behavioral checks: addPatientIdentifier schema, homeAddress<=500, and non-overlapping age stages", () => {
@@ -474,4 +471,28 @@ test("T23 remediation behavioral checks: addPatientIdentifier schema, homeAddres
     todayIso: "2026-12-28",
   });
   assert.equal(okAddress, null);
+});
+
+test("T12: PatientForm unifica alta/edición con inferencia LOPNNA <18 y retira InlinePatientRegisterForm y /pacientes/nueva", () => {
+  assert.throws(
+    () => readFileSync("src/features/appointments/InlinePatientRegisterForm.tsx", "utf8"),
+    /ENOENT/,
+  );
+  const patientForm = [
+    readFileSync("src/features/patients/PatientForm.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFields.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFooter.tsx", "utf8"),
+    readFileSync("src/features/patients/patient-form-persistence.ts", "utf8"),
+  ].join("\n");
+  const modal = readFileSync("src/features/patients/PatientRegistrationWizardModal.tsx", "utf8");
+  const editor = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
+  const booking = readFileSync("src/features/appointments/BookingForm.tsx", "utf8");
+
+  assert.match(patientForm, /const isMinorPatient = isMinorOnCivilDate\(birthDate, todayCivil\)/);
+  assert.match(patientForm, /const requiresGuardian = basis === "minor_without_document" \|\| isMinorPatient/);
+  assert.match(patientForm, /patient-form-optional/);
+  assert.match(patientForm, /Guardar y agendar cita/);
+  assert.match(modal, /<PatientForm\b[\s\S]*mode="quick"/);
+  assert.match(editor, /<PatientForm\b[\s\S]*mode="edit"/);
+  assert.match(booking, /<PatientForm\b[\s\S]*mode="quick"/);
 });

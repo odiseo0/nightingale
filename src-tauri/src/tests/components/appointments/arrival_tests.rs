@@ -188,7 +188,7 @@ fn migration_0039_defaults_existing_rows_to_not_arrived_and_preserves_local_inte
     let version: i64 = c
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 40);
+    assert_eq!(version, 41);
 
     let (arrival_status, arrived_at, started_at, out_at): (String, Option<String>, Option<String>, Option<String>) = c
         .query_row(
@@ -893,7 +893,9 @@ fn sse_changes_available_projects_arrival_status_and_triggers_callback() {
         .unwrap();
         assert_eq!(
             outcome,
-            crate::components::sync::events::StreamOutcome::Revoked
+            crate::components::sync::events::StreamOutcome::Revoked {
+                auth_invalidated: false,
+            }
         );
         assert_eq!(hits.load(Ordering::SeqCst), 1);
 

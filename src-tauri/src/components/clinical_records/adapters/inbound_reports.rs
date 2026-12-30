@@ -4,12 +4,15 @@ use super::super::domain::ClinicalError;
 use super::super::reports::{
     CorrectionInput, NewDiagnosticReport, NewDiagnosticResult, NewReportAttachment,
 };
-use super::inbound::{BaseDto, CreateRequest, EditRequest, EntityRequest, InvalidateRequest};
-use crate::components::identity::repository::SqliteAccessStore;
+use super::inbound::{
+    BaseDto, BatchCreateRequest, CreateRequest, EditRequest, EntityRequest, InvalidateRequest,
+};
+use crate::components::identity::{desktop::DesktopSession, repository::SqliteAccessStore};
+use crate::components::storage::blobs::app_blobs_dir;
 use crate::shared_kernel::{SystemClock, UuidV7Generator};
 use rusqlite::Connection;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 macro_rules! create {
     ($name:ident,$method:ident,$input:ty) => {
@@ -103,28 +106,87 @@ create!(
     add_diagnostic_result,
     NewDiagnosticResult
 );
-create!(
-    clinical_upload_report_attachment,
-    upload_report_attachment,
-    NewReportAttachment
-);
+
+#[tauri::command]
+pub fn clinical_add_diagnostic_report_results_batch(
+    connection: State<Mutex<Connection>>,
+    request: BatchCreateRequest,
+) -> std::result::Result<Vec<MutationOutcome>, ClinicalError> {
+    let inputs = request
+        .inputs
+        .into_iter()
+        .map(|val| {
+            serde_json::from_value::<NewDiagnosticResult>(val)
+                .map_err(|_| ClinicalError::validation())
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    with(&connection, |records| {
+        records.add_diagnostic_results_batch(inputs, &UuidV7Generator, &SystemClock)
+    })
+}
+#[tauri::command]
+pub fn clinical_upload_report_attachment(
+    app: AppHandle,
+    connection: State<Mutex<Connection>>,
+    request: CreateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let blobs_root = app_blobs_dir(&app).map_err(super::super::application::local_error)?;
+    let input = serde_json::from_value::<NewReportAttachment>(request.input)
+        .map_err(|_| ClinicalError::validation())?;
+    let outcome = with(&connection, |records| {
+        records.queue_report_attachment(&blobs_root, input, &UuidV7Generator, &SystemClock)
+    })?;
+    if let Some(session) = app.try_state::<DesktopSession>() {
+        session.notify_outbox_changed();
+    }
+    Ok(outcome)
+}
 update!(clinical_update_diagnostic_report, update_diagnostic_report);
 update!(
     clinical_update_diagnostic_report_result,
     update_diagnostic_result
 );
-invalidate!(
-    clinical_invalidate_diagnostic_report,
-    invalidate_diagnostic_report
-);
+#[tauri::command]
+pub fn clinical_invalidate_diagnostic_report(
+    app: AppHandle,
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let blobs_root = app_blobs_dir(&app).map_err(super::super::application::local_error)?;
+    with(&connection, |records| {
+        records.invalidate_diagnostic_report_with_blobs(
+            Some(&blobs_root),
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
 invalidate!(
     clinical_invalidate_diagnostic_report_result,
     invalidate_diagnostic_result
 );
-invalidate!(
-    clinical_invalidate_report_attachment,
-    invalidate_report_attachment
-);
+
+#[tauri::command]
+pub fn clinical_invalidate_report_attachment(
+    app: AppHandle,
+    connection: State<Mutex<Connection>>,
+    request: InvalidateRequest,
+) -> std::result::Result<MutationOutcome, ClinicalError> {
+    let blobs_root = app_blobs_dir(&app).map_err(super::super::application::local_error)?;
+    with(&connection, |records| {
+        records.invalidate_report_attachment_with_blobs(
+            Some(&blobs_root),
+            &request.entity_id,
+            request.base.base()?,
+            request.correction_reason,
+            &UuidV7Generator,
+            &SystemClock,
+        )
+    })
+}
 
 #[tauri::command]
 pub fn clinical_correct_diagnostic_report(

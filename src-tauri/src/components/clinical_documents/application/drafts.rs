@@ -219,6 +219,160 @@ fn resolve_update_base(
     Ok((expected_version, depends_on))
 }
 
+pub(crate) fn ensure_encounter_not_confidential(
+    connection: &Connection,
+    access: &AccountAccess,
+    encounter_id: Option<&str>,
+) -> Result<()> {
+    let Some(encounter_id) = encounter_id else {
+        return Ok(());
+    };
+    use crate::components::sync::domain::OperationStatus;
+    use rusqlite::OptionalExtension;
+
+    let accepted_row: Option<(Option<i64>, i64)> = connection
+        .query_row(
+            "SELECT CAST(json_extract(state, '$.isAdolescentConfidential') AS INTEGER), version
+             FROM clinical_encounter_view
+             WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+               AND entity_id = ?4",
+            rusqlite::params![
+                access.context.account_id.as_str(),
+                access.context.user_id.as_str(),
+                access.context.device_id.as_str(),
+                encounter_id,
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(storage_error)?;
+
+    let mut confirmed_version = accepted_row.map(|(_, version)| version);
+    let mut confirmed_confidential = matches!(accepted_row, Some((Some(flag), _)) if flag != 0);
+
+    let mut stmt = connection
+        .prepare(
+            "SELECT operation_id, expected_version,
+                    CAST(json_extract(draft, '$.isAdolescentConfidential') AS INTEGER)
+             FROM clinical_local
+             WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
+               AND entity_type = 'clinical_encounter' AND entity_id = ?4
+             ORDER BY created_at ASC, operation_id ASC",
+        )
+        .map_err(storage_error)?;
+    let local_rows = stmt
+        .query_map(
+            rusqlite::params![
+                access.context.account_id.as_str(),
+                access.context.user_id.as_str(),
+                access.context.device_id.as_str(),
+                encounter_id,
+            ],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                ))
+            },
+        )
+        .map_err(storage_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(storage_error)?;
+    drop(stmt);
+
+    let mut pending_local_flag: Option<bool> = None;
+    for (op_id_str, expected_version, draft_flag) in local_rows {
+        let Ok(op_id) = OperationId::try_from(op_id_str) else {
+            continue;
+        };
+        let op_result = SqliteOperationStore
+            .operation_result_any_epoch(connection, &access.context, &op_id)
+            .map_err(local_error)?;
+
+        let Some(flag) = draft_flag else {
+            continue;
+        };
+        let local_confidential = flag != 0;
+
+        match op_result.as_ref() {
+            None => {
+                if confirmed_version.is_none() {
+                    pending_local_flag = Some(local_confidential);
+                }
+            }
+            Some(res) => match res.status {
+                OperationStatus::Rejected | OperationStatus::Conflict => {}
+                OperationStatus::Accepted => {
+                    if res.review_code.is_some() {
+                        continue;
+                    }
+                    let op_confirmed_version = res
+                        .result
+                        .as_ref()
+                        .and_then(|value| value.get("entityVersion"))
+                        .and_then(Value::as_i64);
+                    match (op_confirmed_version, confirmed_version) {
+                        (Some(cv), Some(av)) if cv > av => {
+                            confirmed_version = Some(cv);
+                            confirmed_confidential = local_confidential;
+                            pending_local_flag = None;
+                        }
+                        (Some(cv), None) => {
+                            confirmed_version = Some(cv);
+                            confirmed_confidential = local_confidential;
+                            pending_local_flag = None;
+                        }
+                        (None, Some(av)) if av > expected_version => {}
+                        (None, _) => {
+                            pending_local_flag = Some(local_confidential);
+                        }
+                        _ => {}
+                    }
+                }
+                OperationStatus::Unknown
+                    if matches!(
+                        res.review_code,
+                        Some(
+                            crate::platform::http::APICode::NotFound
+                                | crate::platform::http::APICode::ResultExpired
+                        )
+                    ) => {}
+                OperationStatus::Pending
+                | OperationStatus::InFlight
+                | OperationStatus::Retryable
+                | OperationStatus::Unknown => {
+                    if confirmed_confidential
+                        && !local_confidential
+                        && confirmed_version.is_some_and(|cv| expected_version < cv)
+                    {
+                        continue;
+                    }
+                    pending_local_flag = Some(local_confidential);
+                }
+            },
+        }
+    }
+
+    let is_confidential = pending_local_flag.unwrap_or(confirmed_confidential);
+    if is_confidential {
+        return Err(ClinicalDocumentError::validation(
+            "no se pueden vincular documentos clínicos a una atención confidencial de adolescencia (D52)",
+        ));
+    }
+    Ok(())
+}
+
+fn resolve_effective_encounter_id<'a>(
+    patch_encounter_id: &'a Option<Option<String>>,
+    current_encounter_id: &'a Option<String>,
+) -> Option<&'a str> {
+    match patch_encounter_id {
+        Some(inner) => inner.as_deref(),
+        None => current_encounter_id.as_deref(),
+    }
+}
+
 fn attach_link_dependencies(
     connection: &Connection,
     access: &AccountAccess,
@@ -227,6 +381,7 @@ fn attach_link_dependencies(
     appointment_id: Option<&str>,
     encounter_id: Option<&str>,
 ) -> Result<()> {
+    ensure_encounter_not_confidential(connection, access, encounter_id)?;
     let extra = SqliteClinicalDocumentRepository::resolve_link_dependencies(
         connection,
         &access.context,
@@ -505,6 +660,9 @@ pub fn update_prescription_draft(
 
     let (expected_version, mut depends_on) =
         resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,
@@ -581,6 +739,9 @@ pub fn update_diagnostic_order_draft(
 
     let (expected_version, mut depends_on) =
         resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,
@@ -750,6 +911,9 @@ pub fn update_informed_consent_draft(
 
     let (expected_version, mut depends_on) =
         resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,
@@ -925,6 +1089,9 @@ pub fn update_parent_guidance_draft(
 
     let (expected_version, mut depends_on) =
         resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,
@@ -1104,6 +1271,9 @@ pub fn update_vaccination_certificate_draft(
 
     let (expected_version, mut depends_on) =
         resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,
@@ -1275,6 +1445,9 @@ pub fn update_medical_leave_draft(
         return Err(ClinicalDocumentError::invalid_state("solo se pueden editar documentos en estado borrador"));
     }
     let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,
@@ -1408,6 +1581,9 @@ pub fn update_medical_certificate_draft(
         return Err(ClinicalDocumentError::invalid_state("solo se pueden editar documentos en estado borrador"));
     }
     let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,
@@ -1529,6 +1705,9 @@ pub fn update_specialist_referral_draft(
         return Err(ClinicalDocumentError::invalid_state("solo se pueden editar documentos en estado borrador"));
     }
     let (expected_version, mut depends_on) = resolve_update_base(connection, access, &current, base)?;
+    let effective_encounter_id =
+        resolve_effective_encounter_id(&validated.encounter_id, &current.visible.encounter_id);
+    ensure_encounter_not_confidential(connection, access, effective_encounter_id)?;
     attach_link_dependencies(
         connection,
         access,

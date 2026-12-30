@@ -15,6 +15,7 @@ import {
   type UpdateVaccinationCertificateDraftInput,
 } from "../../shared/api/clinical-documents";
 import { formatDocumentError } from "./document-helpers";
+import { sanitizeDocumentEncounterId } from "./document-prefill";
 import { formatClinicalKnownDate } from "./record-helpers";
 
 interface Props {
@@ -28,6 +29,7 @@ interface Props {
   initialAppointmentId?: string | null;
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  canReadEncounters?: boolean;
   onClose: () => void;
   onSaved: (saved: DocumentDraftSaved, message: string) => void;
 }
@@ -48,6 +50,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
   initialAppointmentId,
   appointments,
   encounters,
+  canReadEncounters = false,
   onClose,
   onSaved,
 }: Props) {
@@ -59,6 +62,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
     locationCountry?.trim().toUpperCase() === "VE" ? "ve_pai_svpp" : "cdc_cdsi";
   const [appointmentId, setAppointmentId] = useState("");
   const [encounterId, setEncounterId] = useState("");
+  const [initialEncounterId, setInitialEncounterId] = useState("");
   const [scheduleProfile, setScheduleProfile] = useState<ScheduleProfile>(defaultProfile);
   const [generalInstructions, setGeneralInstructions] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +70,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const busyRef = useRef(false);
+  const wasOpenRef = useRef(false);
 
   const visibleAppointments = useMemo(
     () =>
@@ -88,13 +93,21 @@ export default function ClinicalVaccinationCertificateEditorModal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!opening) return;
     setError(null);
     setSaving(false);
     setConfirmDiscard(false);
+    const initEncounterId = sanitizeDocumentEncounterId(
+      sourceDoc?.encounterId,
+      encounters,
+      canReadEncounters,
+    );
+    setInitialEncounterId(initEncounterId);
     if (sourceDoc) {
       setAppointmentId(sourceDoc.appointmentId ?? "");
-      setEncounterId(sourceDoc.encounterId ?? "");
+      setEncounterId(initEncounterId);
       setScheduleProfile(sourceDoc.scheduleProfile ?? defaultProfile);
       setGeneralInstructions(sourceDoc.generalInstructions ?? "");
     } else {
@@ -103,7 +116,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
       setScheduleProfile(defaultProfile);
       setGeneralInstructions("");
     }
-  }, [open, sourceDoc, initialAppointmentId, defaultProfile]);
+  }, [open, sourceDoc, initialAppointmentId, defaultProfile, encounters, canReadEncounters]);
 
   function resolveEditBase(): DraftBaseInput | null {
     if (!editingView) return null;
@@ -178,7 +191,7 @@ export default function ClinicalVaccinationCertificateEditorModal({
     open &&
     (sourceDoc
       ? appointmentId !== (sourceDoc.appointmentId ?? "") ||
-        encounterId !== (sourceDoc.encounterId ?? "") ||
+        encounterId !== initialEncounterId ||
         scheduleProfile !== (sourceDoc.scheduleProfile ?? defaultProfile) ||
         generalInstructions !== (sourceDoc.generalInstructions ?? "")
       : appointmentId !== (initialAppointmentId ?? "") ||

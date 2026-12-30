@@ -44,6 +44,12 @@ pub struct CreateRequest {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BatchCreateRequest {
+    pub inputs: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EditRequest {
     pub entity_id: String,
     pub base: BaseDto,
@@ -253,6 +259,36 @@ create!(
     record_immunization,
     NewImmunization
 );
+
+#[tauri::command]
+pub fn clinical_record_measurements_batch(
+    connection: State<Mutex<Connection>>,
+    request: BatchCreateRequest,
+) -> std::result::Result<Vec<MutationOutcome>, ClinicalError> {
+    let inputs = request
+        .inputs
+        .into_iter()
+        .map(parse::<NewMeasurement>)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    with(&connection, |records| {
+        records.record_measurements_batch(inputs, &UuidV7Generator, &SystemClock)
+    })
+}
+
+#[tauri::command]
+pub fn clinical_record_immunizations_batch(
+    connection: State<Mutex<Connection>>,
+    request: BatchCreateRequest,
+) -> std::result::Result<Vec<MutationOutcome>, ClinicalError> {
+    let inputs = request
+        .inputs
+        .into_iter()
+        .map(parse::<NewImmunization>)
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    with(&connection, |records| {
+        records.record_immunizations_batch(inputs, &UuidV7Generator, &SystemClock)
+    })
+}
 update!(clinical_update_condition, update_condition);
 update!(clinical_update_allergy, update_allergy);
 update!(clinical_update_encounter, update_encounter);

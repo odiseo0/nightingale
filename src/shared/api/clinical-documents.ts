@@ -582,6 +582,20 @@ export const emitClinicalDocument = (request: {
   operationId?: string;
 }) => invoke<OnlineDocumentMutationResult>("clinical_documents_emit", { request });
 
+export const syncAndEmitClinicalDocument = (request: {
+  documentId: string;
+  selectedPatientIdentifierId?: string | null;
+  operationId?: string;
+}) => invoke<OnlineDocumentMutationResult>("clinical_documents_sync_and_emit", { request });
+
+export const createAndEmitClinicalDocument = (request: {
+  documentId?: string;
+  documentType: DocumentType;
+  draft: Record<string, unknown>;
+  selectedPatientIdentifierId?: string | null;
+  operationId?: string;
+}) => invoke<OnlineDocumentMutationResult>("clinical_documents_create_and_emit", { request });
+
 export const supersedeClinicalDocument = (request: {
   documentId: string;
   expectedVersion: number;
@@ -613,10 +627,23 @@ export const downloadClinicalDocumentArtifact = (request: {
   copyKind: CopyKind;
 }) => invoke<DownloadedDocumentArtifact>("clinical_documents_download_artifact", { request });
 
+export interface DischargeBundleItem {
+  documentId: string;
+  copyKind: CopyKind;
+}
+
 export const openClinicalDocumentArtifactPdf = (request: {
   documentId: string;
   copyKind: CopyKind;
 }) => invoke<OpenedDocumentArtifact>("clinical_documents_open_artifact_pdf", { request });
+
+export const openClinicalDocumentsDischargeBundlePdf = (request: {
+  items: DischargeBundleItem[];
+}) => invoke<OpenedDocumentArtifact>("clinical_documents_open_discharge_bundle_pdf", { request });
+
+export const downloadClinicalDocumentsDischargeBundlePdf = (request: {
+  items: DischargeBundleItem[];
+}) => invoke<DownloadedDocumentArtifact>("clinical_documents_download_discharge_bundle_pdf", { request });
 
 export const retryClinicalDocumentArtifact = (request: {
   documentId: string;

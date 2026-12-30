@@ -402,10 +402,9 @@ test("2D dosing calculator: 4-step math, 0.5 ml rounding, adult ceiling, bottles
   assert.match(reye[0], /Reye/);
   assert.match(formatPediatricDosageInstructions(5.5, 3, 7), /5\.5 ml cada 8 horas por 7 días/);
 
-  // Strict zero-vademecum isolation & DESIGN.md audit
+  // Strict zero-vademecum isolation in dosing calculator, preview & documents section (T16 integrates ClinicalVademecumMedicationField only in ClinicalPrescriptionEditorModal)
   for (const path of [
     "src/features/clinical/pediatric-dosing-helpers.ts",
-    "src/features/clinical/ClinicalPrescriptionEditorModal.tsx",
     "src/features/clinical/ClinicalPediatricDosingCalcFieldset.tsx",
     "src/features/clinical/ClinicalDocumentPreview.tsx",
     "src/features/clinical/ClinicalDocumentsSection.tsx",
@@ -417,6 +416,11 @@ test("2D dosing calculator: 4-step math, 0.5 ml rounding, adult ceiling, bottles
       `${path} must not import or invoke vademecum`,
     );
   }
+  assert.doesNotMatch(
+    readFileSync("src/features/clinical/ClinicalPrescriptionEditorModal.tsx", "utf8"),
+    /shared\/api\/vademecum|vademecum_/i,
+    "ClinicalPrescriptionEditorModal must only access Vademecum via ClinicalVademecumMedicationField",
+  );
 
   const rxModal = [
     readFileSync("src/features/clinical/ClinicalPrescriptionEditorModal.tsx", "utf8"),
@@ -564,7 +568,10 @@ test("T04: corrected age badge boundaries (<37w && <=730d) and dual encounterKin
   ]);
   assert.equal(found.length, 3);
 
-  const recordPage = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  const recordPage = [
+    readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8"),
+    readFileSync("src/features/clinical/clinical-record-loader.ts", "utf8"),
+  ].join("\n");
   assert.match(recordPage, /openEncounterOrPediatric\(null\)/);
   assert.match(recordPage, /<ClinicalPediatricVisitModal/);
 });
@@ -643,7 +650,7 @@ test("T06 & T07: dual visit payload, batch validation, HPI visible, Day-0 opt-in
   assert.match(examSrc, /reflexSuckingStatus: "not_examined"/);
   assert.match(examSrc, /reflexMoroStatus: "not_examined"/);
   assert.match(examSrc, /reflexPalmarGraspStatus: "not_examined"/);
-  assert.match(examSrc, /disabled=\{isUnexamined\}/);
+  assert.match(examSrc, /!isUnexamined &&/);
 
   // T07: All 7 antecedent categories, allergy severity, and medication category labels exist
   const visitHelpers = readFileSync("src/features/clinical/visit-helpers.ts", "utf8");
@@ -1204,7 +1211,10 @@ test("T11 regression: module deactivation preserves read-only history across ped
   const examPanel = readFileSync("src/features/clinical/ClinicalPediatricPhysicalExamPanel.tsx", "utf8");
   const adoPanel = readFileSync("src/features/clinical/ClinicalPediatricAdolescentPanel.tsx", "utf8");
   const docsSection = readFileSync("src/features/clinical/ClinicalDocumentsSection.tsx", "utf8");
-  const recordPage = readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8");
+  const recordPage = [
+    readFileSync("src/features/clinical/ClinicalRecordPage.tsx", "utf8"),
+    readFileSync("src/features/clinical/clinical-record-loader.ts", "utf8"),
+  ].join("\n");
   const dosingFieldset = readFileSync("src/features/clinical/ClinicalPediatricDosingCalcFieldset.tsx", "utf8");
   const dosingHelpers = readFileSync("src/features/clinical/pediatric-dosing-helpers.ts", "utf8");
 

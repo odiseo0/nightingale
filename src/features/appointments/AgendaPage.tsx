@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  CalendarBlank,
   CaretLeft,
   CaretRight,
   CircleNotch,
@@ -9,7 +8,6 @@ import {
   X,
 } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
-import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
 import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import { useKeyboardShortcuts } from "../../shared/ui/useKeyboardShortcuts";
@@ -61,16 +59,13 @@ import {
   type AgendaStatusFilter,
   type AgendaView,
 } from "./schedule-view";
-import { patientNameOf } from "./presentation";
 import { isStrictCivilDate } from "../../shared/ui/format";
-import AppointmentDetail from "./AppointmentDetail";
-import BookingForm from "./BookingForm";
+import AppointmentModalsHost, { type BookingModalRequest } from "./AppointmentModalsHost";
 import DailyQueuePanel from "./DailyQueuePanel";
 import { resolveAttendRoute } from "./daily-queue-helpers";
 import DailyTimeline from "./DailyTimeline";
 import MonthPage from "./MonthPage";
 import OnboardingBanner from "../onboarding/OnboardingBanner";
-import RescheduleForm from "./RescheduleForm";
 import WeekPage from "./WeekPage";
 
 interface Filters {
@@ -131,26 +126,15 @@ export default function AgendaPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [bookingDialog, setBookingDialog] = useState<{
-    date: string;
-    startClock?: string | null;
-    endClock?: string | null;
-  } | null>(null);
-  const [bookingDirty, setBookingDirty] = useState(false);
-  const [bookingDiscardConfirm, setBookingDiscardConfirm] = useState(false);
-  const [bookingModalTitle, setBookingModalTitle] = useState("Nueva cita");
-  const [rescheduleRow, setRescheduleRow] = useState<EntityRow<AppointmentState> | null>(null);
+  const [bookingDialog, setBookingDialog] = useState<BookingModalRequest | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
-  const [jumpOpen, setJumpOpen] = useState(false);
-  const [jumpDateValue, setJumpDateValue] = useState("");
 
   const generation = useRef(0);
   const contextGenRef = useRef(0);
   const rowsRef = useRef<EntityRow<AppointmentState>[] | null>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusReturnIdRef = useRef<string | null>(null);
-  const jumpInputRef = useRef<HTMLInputElement>(null);
 
   /* Restaurar fecha, vista, filtros y selección del ámbito de cuenta actual. */
   const restoreAgendaState = useCallback((key: string, resetFirst: boolean) => {
@@ -285,13 +269,7 @@ export default function AgendaPage() {
     setError(null);
     setNotice(null);
     setDetailId(null);
-    setRescheduleRow(null);
     setBookingDialog(null);
-    setBookingDirty(false);
-    setBookingDiscardConfirm(false);
-    setBookingModalTitle("Nueva cita");
-    setJumpOpen(false);
-    setJumpDateValue("");
     setInitialLoading(true);
   }, []);
 
@@ -524,21 +502,18 @@ export default function AgendaPage() {
     if (previous) rowRefs.current.get(previous)?.focus();
   }
 
-  function openNewBooking(date: string, startClock?: string | null, endClock?: string | null) {
-    setBookingDirty(false);
-    setBookingDiscardConfirm(false);
-    setBookingModalTitle("Nueva cita");
-    setBookingDialog({ date, startClock: startClock ?? null, endClock: endClock ?? null });
-  }
-
-  function requestCloseBooking() {
-    if (bookingDirty) {
-      setBookingDiscardConfirm(true);
-    } else {
-      setBookingDialog(null);
-      setBookingDiscardConfirm(false);
-      setBookingModalTitle("Nueva cita");
-    }
+  function openNewBooking(
+    date: string,
+    startClock?: string | null,
+    endClock?: string | null,
+    patientId?: string | null,
+  ) {
+    setBookingDialog({
+      date,
+      startClock: startClock ?? null,
+      endClock: endClock ?? null,
+      patientId: patientId ?? null,
+    });
   }
 
   function bookSlot(date: string, start: string, end: string) {
@@ -702,18 +677,16 @@ export default function AgendaPage() {
         </div>
 
         <div className="agenda-date-actions" data-onboarding-target="agenda-controls">
-          {view !== "day" && (
-            <label className="agenda-filter">
-              <span className="sr-only">Filtrar citas por estado</span>
-              <Select
-                id="agenda-filter"
-                className="select"
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value as AgendaStatusFilter)}
-                options={STATUS_FILTER_OPTIONS.map(([value, label]) => ({ value, label }))}
-              />
-            </label>
-          )}
+          <label className="agenda-filter">
+            <span className="sr-only">Filtrar citas por estado</span>
+            <Select
+              id="agenda-filter"
+              className="select"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value as AgendaStatusFilter)}
+              options={STATUS_FILTER_OPTIONS.map(([value, label]) => ({ value, label }))}
+            />
+          </label>
 
           {showProfessional && professionals.length > 0 && (
             <label className="agenda-filter">
@@ -767,18 +740,19 @@ export default function AgendaPage() {
             >
               <CaretRight size={16} aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Ir a una fecha"
-              title="Ir a una fecha"
-              onClick={() => {
-                setJumpDateValue(civil);
-                setJumpOpen(true);
-              }}
-            >
-              <CalendarBlank size={16} aria-hidden="true" />
-            </button>
+            <div className="agenda-jump-picker">
+              <DatePicker
+                id="agenda-jump-date"
+                timeZone={zone}
+                aria-label="Ir a una fecha"
+                value={civil}
+                onChange={(nextVal) => {
+                  if (/^\d{4}-\d{2}-\d{2}$/.test(nextVal)) {
+                    selectDate(nextVal);
+                  }
+                }}
+              />
+            </div>
             {civil !== today && (
               <button
                 type="button"
@@ -854,6 +828,11 @@ export default function AgendaPage() {
               onOpenAppointment={openAppointment}
               onBookSlot={(start, end) => bookSlot(civil, start, end)}
               onResetFilter={() => setStatusFilter("active")}
+              onQuickMutated={(message) => {
+                setNotice(message);
+                refreshAll();
+              }}
+              onQuickError={(message) => setNotice(message)}
             />
           )}
         </section>
@@ -902,129 +881,36 @@ export default function AgendaPage() {
         />
       )}
 
-      <Modal
-        open={jumpOpen}
-        onClose={() => setJumpOpen(false)}
-        title="Ir a una fecha"
-        maxWidth={400}
-        initialFocusRef={jumpInputRef}
-      >
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(jumpDateValue)) {
-              selectDate(jumpDateValue);
-              setJumpOpen(false);
-            }
-          }}
-          className="stack-grid-12"
-        >
-          <div className="field-label">
-            <label htmlFor="agenda-jump-date">Fecha</label>
-            <DatePicker
-              id="agenda-jump-date"
-              ref={jumpInputRef}
-              timeZone={zone}
-              required
-              value={jumpDateValue}
-              onChange={setJumpDateValue}
-            />
-          </div>
-          <div className="form-actions">
-            <button type="button" className="btn" onClick={() => setJumpOpen(false)}>
-              Cancelar
-            </button>
-            <button type="submit" className="btn btn--primary">
-              Ver agenda
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        open={bookingDialog !== null}
-        onClose={requestCloseBooking}
-        title={bookingModalTitle}
-        maxWidth={600}
-      >
-        {bookingDialog && (
-          <BookingForm
-            mode="dialog"
-            initialDate={bookingDialog.date}
-            initialStartClock={bookingDialog.startClock}
-            initialEndClock={bookingDialog.endClock}
-            confirmDiscard={bookingDiscardConfirm}
-            onCancelDiscard={() => setBookingDiscardConfirm(false)}
-            onConfirmDiscard={() => {
-              setBookingDiscardConfirm(false);
-              setBookingDirty(false);
-              setBookingModalTitle("Nueva cita");
-              setBookingDialog(null);
-            }}
-            onDirtyChange={setBookingDirty}
-            onTitleChange={setBookingModalTitle}
-            onRequestClose={requestCloseBooking}
-            onSaved={(newId, savedCivil) => {
-              setBookingDirty(false);
-              setBookingDiscardConfirm(false);
-              setBookingModalTitle("Nueva cita");
-              setBookingDialog(null);
-              if (newId) setSelectedId(newId);
-              setStatusFilter("active");
-              setCivil(savedCivil);
-              setNotice("Cita guardada.");
-              refreshAll();
-            }}
-          />
-        )}
-      </Modal>
-
-      <Modal
-        open={detailId !== null}
-        onClose={closeDetail}
-        title="Detalle de la cita"
-        maxWidth={576}
-      >
-        {detailId && (
-          <AppointmentDetail
-            appointmentId={detailId}
-            context={context}
-            showProfessional={showProfessional}
-            onReschedule={(row) => {
-              setDetailId(null);
-              setRescheduleRow(row);
-            }}
-            onMutated={refreshAll}
-            onNavigateAway={() => setDetailId(null)}
-          />
-        )}
-      </Modal>
-
-      <Modal
-        open={rescheduleRow !== null}
-        onClose={() => setRescheduleRow(null)}
-        title="Reprogramar cita"
-        maxWidth={576}
-      >
-        {rescheduleRow && visibleOf(rescheduleRow) && (
-          <RescheduleForm
-            row={rescheduleRow}
-            zone={zone}
-            patientName={patientNameOf(context, visibleOf(rescheduleRow)!.patientId)}
-            onCancel={() => setRescheduleRow(null)}
-            onSaved={(newCivil, newAppointmentId) => {
-              const targetId =
-                newAppointmentId ?? visibleOf(rescheduleRow)?.appointmentId ?? null;
-              setRescheduleRow(null);
-              if (targetId) setSelectedId(targetId);
-              setStatusFilter("active");
-              setCivil(newCivil);
-              setNotice("Nuevo horario guardado.");
-              refreshAll();
-            }}
-          />
-        )}
-      </Modal>
+      <AppointmentModalsHost
+        zone={zone}
+        context={context}
+        showProfessional={showProfessional}
+        bookingRequest={bookingDialog}
+        detailAppointmentId={detailId}
+        onCloseBooking={() => setBookingDialog(null)}
+        onCloseDetail={closeDetail}
+        onOpenBooking={(req) =>
+          openNewBooking(req.date ?? civil, req.startClock, req.endClock, req.patientId)
+        }
+        onMutated={(msg) => {
+          if (msg) setNotice(msg);
+          refreshAll();
+        }}
+        onBookingSaved={(newId, savedCivil) => {
+          if (newId) setSelectedId(newId);
+          setStatusFilter("active");
+          setCivil(savedCivil);
+          setNotice("Cita guardada.");
+          refreshAll();
+        }}
+        onRescheduleSaved={(newCivil, targetId) => {
+          if (targetId) setSelectedId(targetId);
+          setStatusFilter("active");
+          setCivil(newCivil);
+          setNotice("Nuevo horario guardado.");
+          refreshAll();
+        }}
+      />
     </>
   );
 }

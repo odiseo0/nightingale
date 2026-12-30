@@ -123,6 +123,33 @@
   border-color: transparent;
 }
 
+.agenda-jump-picker {
+  inline-size: 9.75rem;
+}
+
+.agenda-jump-picker .ng-date-hybrid {
+  border-color: transparent;
+  background: transparent;
+}
+
+.agenda-jump-picker .ng-date-input {
+  min-block-size: 32px;
+  padding-block: 4px;
+  font-size: var(--type-small);
+}
+
+.agenda-jump-picker .ng-date-cal-btn {
+  min-inline-size: 32px;
+  min-block-size: 32px;
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .agenda-jump-picker .ng-date-cal-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}
+
 .schedule {
   min-inline-size: 0;
   container: schedule / inline-size;
@@ -171,6 +198,30 @@
   block-size: 5px;
   border-radius: 50%;
   background: var(--color-text-disabled);
+}
+
+.time-row-visit {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.time-row-visit > .event {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.event-quick-action {
+  flex: none;
+  align-self: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 44rem), (pointer: coarse) {
+  .event-quick-action {
+    min-block-size: 44px;
+  }
 }
 
 .event {

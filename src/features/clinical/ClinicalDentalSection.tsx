@@ -20,6 +20,7 @@ import {
   DentalTreatmentEditorModal,
   type DentalInvalidateTarget,
 } from "./ClinicalDentalModals";
+import ClinicalDentalQuickFindingBar from "./ClinicalDentalQuickFindingBar";
 import ClinicalDentalSystemicBanner from "./ClinicalDentalSystemicBanner";
 import ClinicalPediatricDentistryPanel from "./ClinicalPediatricDentistryPanel";
 import ClinicalPeriodontogramPanel from "./ClinicalPeriodontogramPanel";
@@ -495,6 +496,7 @@ export default function ClinicalDentalSection({
           <ClinicalDentalSessionsPanel
             patientId={patientId}
             patientName={patientName}
+            patientBirthDate={patientBirthDate}
             zone={zone}
             writable={writable}
             moduleInactive={moduleInactive}
@@ -631,6 +633,16 @@ export default function ClinicalDentalSection({
               </button>
             )}
           </div>
+
+          {writable && (
+            <ClinicalDentalQuickFindingBar
+              patientId={patientId}
+              toothFdi={selectedTooth}
+              zone={zone}
+              disabled={moduleInactive}
+              onSaved={onChanged}
+            />
+          )}
 
           {toothValidFindings.length === 0 ? (
             <p className="muted">Sin hallazgos registrados para esta pieza.</p>

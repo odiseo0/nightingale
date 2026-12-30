@@ -73,17 +73,40 @@ fn administrative_baseline_matches_api_v1_3_manifest_and_catalog() {
     assert_eq!(manifest["modelRevision"], "api-v1.3");
     assert_eq!(
         manifest["sourceHead"],
-        "782c51751843dad2f59ad2de9c80036c8be2ffb2"
+        "bf668fe8e9c855f1123b000a6be5ede24dd0a027"
     );
     assert_eq!(
         manifest["sourceSha256"],
-        "47c6337176e4e9f4db8dc60516378cdc9c7970d5a4547fb38f3cd16d245bceb5"
+        "64fdf6c6679d82dc03d642c41204fe81b4154a98ce5040c3979b037c2057872d"
     );
     assert_eq!(capabilities["contractVersion"], 1);
     assert_eq!(capabilities["modelRevision"], "api-v1.3");
     assert_eq!(
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        192
+        193
+    );
+    for atomic_action in [
+        "CreateAndIssuePatientCharge",
+        "CreateAndEmitClinicalDocument",
+    ] {
+        assert!(
+            capabilities["operationCatalog"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(atomic_action))
+        );
+        assert!(
+            capabilities["onlineOnlyActions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(atomic_action))
+        );
+    }
+    assert!(
+        !capabilities["operationCatalog"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("UploadReportAttachment"))
     );
 
     for action in administrative_actions {
@@ -1248,7 +1271,6 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     let result_b = "019a1234-0000-7000-8000-000000000032";
     let template = "019a1234-0000-7000-8000-000000000040";
     let finding = "019a1234-0000-7000-8000-000000000050";
-    let sha256 = "b1f44d6c8a3e4f2a9c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6071";
     let fixtures = [
         // Declared medication: source and partial periods are preserved; review
         // is its own action with an empty payload.
@@ -1369,13 +1391,8 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
             1,
             json!({"correctionReason":"Synthetic invalidation"}),
         ),
-        // Attachments: exact contractual payload with lowercase SHA-256 and
-        // base64 content; reportId links the report when present.
-        (
-            "UploadReportAttachment",
-            0,
-            json!({"patientId":patient,"reportId":report,"fileName":"synthetic.txt","contentType":"text/plain","byteSize":11,"sha256":sha256,"contentBase64":"U3ludGhldGljIQ=="}),
-        ),
+        // Attachments: binary upload moved to multipart POST .../report-attachments (D66);
+        // invalidation stays in sync/operations.
         (
             "InvalidateReportAttachment",
             1,
@@ -1444,7 +1461,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
             json!({"correctionReason":"Synthetic invalidation"}),
         ),
     ];
-    assert_eq!(fixtures.len(), 38);
+    assert_eq!(fixtures.len(), 37);
 
     let mut actions = std::collections::BTreeSet::new();
     for (index, (action, expected_version, payload)) in fixtures.into_iter().enumerate() {
@@ -1667,6 +1684,10 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         "AddPatientEncounterAddendum",
     ];
     let ux_automation_api_phase1 = ["SetMemberPermissions"];
+    let ux_automation_api_phase2 = [
+        "CreateAndIssuePatientCharge",
+        "CreateAndEmitClinicalDocument",
+    ];
     for action in administrative
         .into_iter()
         .chain(previous_clinical)
@@ -1680,6 +1701,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
         .chain(pediatrics_ve)
         .chain(general_medicine_core)
         .chain(ux_automation_api_phase1)
+        .chain(ux_automation_api_phase2)
     {
         assert!(
             actions.insert(action.to_owned()),
@@ -1689,7 +1711,7 @@ fn stage3_actions_payload_models_and_online_boundary_match_fixed_bundle() {
     assert_eq!(
         actions.len(),
         capabilities["operationCatalog"].as_array().unwrap().len(),
-        "catalog must partition into 42 + 24 + 38 + 8 + 8 + 2 + 6 + 13 + 3 + 22 + 8 + 17 + 1 = 192 actions"
+        "catalog must partition into 42 + 24 + 37 + 8 + 8 + 2 + 6 + 13 + 3 + 22 + 8 + 17 + 1 + 2 = 193 actions"
     );
 }
 
@@ -3002,8 +3024,10 @@ fn general_medicine_wave1_actions_and_remote_models_match_exported_bundle() {
     let root = contract();
     let catalog = capabilities["operationCatalog"].as_array().unwrap();
     let online_only = capabilities["onlineOnlyActions"].as_array().unwrap();
-    assert_eq!(online_only.len(), 21);
+    assert_eq!(online_only.len(), 23);
     assert!(online_only.contains(&json!("SetMemberPermissions")));
+    assert!(online_only.contains(&json!("CreateAndIssuePatientCharge")));
+    assert!(online_only.contains(&json!("CreateAndEmitClinicalDocument")));
 
     let patient = "019a1234-0000-7000-8000-000000000010";
     let encounter = "019a1234-0000-7000-8000-000000000020";

@@ -13,6 +13,8 @@ export interface VademecumAutofillFields {
   doseDescription: string;
   frequencyDescription: string;
   routeDescription: string;
+  strength?: string;
+  dosageForm?: string;
 }
 
 export interface RankedPosologyOption {
@@ -135,12 +137,15 @@ function normalizeRouteLabel(rawRoute: string): string {
   return truncateClinicalField(clean, 180);
 }
 
-/** Extracts editable dose, frequency, and route strings from a monograph posology row. */
+/** Extracts editable dose, frequency, route, and form strings from a monograph posology row. */
 export function extractPosologyAutofill(posology: Posology): VademecumAutofillFields {
   return {
     doseDescription: truncateClinicalField(posology.usualDose ?? "", 180),
     frequencyDescription: truncateClinicalField(posology.maximumFrequency ?? "", 180),
     routeDescription: normalizeRouteLabel(posology.route ?? ""),
+    dosageForm: posology.pharmaceuticalForm
+      ? truncateClinicalField(formatMedicationText(posology.pharmaceuticalForm), 120)
+      : "",
   };
 }
 
@@ -193,14 +198,13 @@ export function rankMonographPosologies(
 /** Formats concentration and pharmaceutical form for monographs without posology rows. */
 export function extractFormPresentationAutofill(
   form: Form,
-): Pick<VademecumAutofillFields, "doseDescription"> {
-  const combined = [
-    formatMedicationText(form.concentration),
-    formatMedicationText(form.pharmaceuticalForm),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+): Pick<VademecumAutofillFields, "doseDescription" | "strength" | "dosageForm"> {
+  const strength = truncateClinicalField(formatMedicationText(form.concentration), 120);
+  const dosageForm = truncateClinicalField(formatMedicationText(form.pharmaceuticalForm), 120);
+  const combined = [strength, dosageForm].filter(Boolean).join(" · ");
   return {
     doseDescription: truncateClinicalField(combined, 180),
+    strength,
+    dosageForm,
   };
 }

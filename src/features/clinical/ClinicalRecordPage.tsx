@@ -8,11 +8,13 @@ import { formatPatientDisplayName } from "../../shared/ui/format";
 import { getAccountView, type AccountView, type ProfessionalProfileView, type SpecialtyModule } from "../../shared/api/account";
 import { listAppointments, type AppointmentState, type EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import * as api from "../../shared/api/clinical";
-import { listClinicalDocuments, type ClinicalDocumentView, type DocumentType } from "../../shared/api/clinical-documents";
+import type { ClinicalDocumentView, DocumentType } from "../../shared/api/clinical-documents";
 import { getPatient, listPatientContacts, listPatientIdentifiers, visibleOf as visiblePatientOf, type IdentifierState, type ProfileState } from "../../shared/api/patients";
-import { appointmentListWindow, civilToday } from "../appointments/presentation";
+import { appointmentListWindow } from "../appointments/presentation";
 import { relationshipKindLabel } from "../patients/presentation";
+import { ALL_LOADER_SECTIONS, loadClinicalSectionsInParallel } from "./clinical-record-loader";
 import { parseInitialCreateDocumentType } from "./document-helpers";
+import { saveClinicalDocumentPrefill } from "./document-prefill";
 import ClinicalGeneralConsultationModal from "./ClinicalGeneralConsultationModal";
 import ClinicalHistoryPrintModal from "./ClinicalHistoryPrintModal";
 import ClinicalPairTabs, { buildActivePairTabs } from "./ClinicalPairTabs";
@@ -131,7 +133,8 @@ export default function ClinicalRecordPage() {
   >("well_child");
   const [legalGuardianSummary, setLegalGuardianSummary] = useState<string | null>(null);
   const [informantLabels, setInformantLabels] = useState<Record<string, string>>({});
-  const loadGenRef = useRef(0);
+  const fullLoadGenRef = useRef(0);
+  const sectionGenRef = useRef<Partial<Record<ChartSectionId, number>>>({});
 
   const resetAllPatientState = useCallback(() => {
     setPatientProfile(null);
@@ -183,10 +186,74 @@ export default function ClinicalRecordPage() {
     setInformantLabels({});
   }, []);
 
-  const loadClinicalRecord = useCallback(async () => {
+  const sectionSetters = useRef({
+    setClinicalProfile,
+    setClinicalProfileView,
+    setConditions,
+    setConditionReview,
+    setAllergies,
+    setAllergyReview,
+    setEncounters,
+    setLastVisit,
+    setHasExtraPediatricHistory,
+    setMeasurementsSummary,
+    setMeasurements,
+    setNotes,
+    setAntecedents,
+    setImmunizations,
+    setDeclaredMedications,
+    setCarePlans,
+    setDiagnosticReports,
+    setSpecialtyTemplates,
+    setSpecialtyTemplateVersions,
+    setSpecialtyRecords,
+    setDentalFindings,
+    setHasExtraDentalHistory,
+    setClinicalDocuments,
+    setHistory,
+  }).current;
+
+  const loadClinicalRecord = useCallback(async (onlySections?: ChartSectionId[]) => {
     if (!patientId) return;
-    const gen = ++loadGenRef.current;
-    const stale = () => gen !== loadGenRef.current;
+
+    /* Refresco selectivo sin spinner global cuando ya hay ficha cargada y permisos conocidos. */
+    if (onlySections && onlySections.length > 0 && permissions) {
+      const fullGen = fullLoadGenRef.current;
+      const targets = Array.from(new Set<ChartSectionId>([...onlySections, "history"]));
+      const myGens: Partial<Record<ChartSectionId, number>> = {};
+      for (const sec of targets) {
+        const nextGen = (sectionGenRef.current[sec] ?? 0) + 1;
+        sectionGenRef.current[sec] = nextGen;
+        myGens[sec] = nextGen;
+      }
+      const stale = (sec: ChartSectionId) =>
+        fullGen !== fullLoadGenRef.current || sectionGenRef.current[sec] !== myGens[sec];
+      const nextErrors = await loadClinicalSectionsInParallel({
+        patientId,
+        perms: permissions,
+        docPerms: clinicalDocumentPermissions,
+        accountModules: enabledSpecialtyModules,
+        resolvedZone: zone,
+        stale,
+        setters: sectionSetters,
+        onlySections: targets,
+      });
+      if (fullGen !== fullLoadGenRef.current) return;
+      setSectionErrors((prev) => {
+        const merged = { ...prev };
+        for (const sec of targets) {
+          if (sectionGenRef.current[sec] !== myGens[sec]) continue;
+          if (nextErrors[sec]) merged[sec] = nextErrors[sec];
+          else delete merged[sec];
+        }
+        return merged;
+      });
+      return;
+    }
+
+    const fullGen = ++fullLoadGenRef.current;
+    sectionGenRef.current = {};
+    const isFullStale = () => fullGen !== fullLoadGenRef.current;
     setLoadState("loading");
     setFatalError(null);
 
@@ -204,7 +271,7 @@ export default function ClinicalRecordPage() {
           shows: 200,
         }).catch(() => ({ items: [] })),
       ]);
-      if (stale()) return;
+      if (isFullStale()) return;
       setAppointments(apptsRes.items);
       const activeGuardian = contactsRes
         .map((row) => visiblePatientOf(row))
@@ -253,254 +320,66 @@ export default function ClinicalRecordPage() {
         return;
       }
 
-      const nextErrors: Partial<Record<ChartSectionId, string>> = {};
+      const startSectionGens: Partial<Record<ChartSectionId, number>> = {};
+      for (const sec of ALL_LOADER_SECTIONS) {
+        const nextGen = (sectionGenRef.current[sec] ?? 0) + 1;
+        sectionGenRef.current[sec] = nextGen;
+        startSectionGens[sec] = nextGen;
+      }
+      const isSectionStale = (sec: ChartSectionId) =>
+        isFullStale() || sectionGenRef.current[sec] !== startSectionGens[sec];
       const resolvedZone = accountRes?.account?.timeZone ?? "UTC";
-      const todayIso = civilToday(resolvedZone);
+      const nextErrors = await loadClinicalSectionsInParallel({
+        patientId,
+        perms,
+        docPerms,
+        accountModules,
+        resolvedZone,
+        stale: isSectionStale,
+        setters: sectionSetters,
+      });
 
-      if (canReadSection(perms.clinicalProfile)) {
-        try {
-          const [prof, profView] = await Promise.all([
-            api.getClinicalProfile(patientId, todayIso) as Promise<api.ClinicalProfileState>,
-            api.getClinicalProfileView(patientId).catch(() => null),
-          ]);
-          if (stale()) return;
-          setClinicalProfile(prof);
-          setClinicalProfileView(profView);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.clinicalProfile = clinicalErrorMessage(err);
+      if (isFullStale()) return;
+      setSectionErrors((prev) => {
+        const merged: Partial<Record<ChartSectionId, string>> = {};
+        for (const [sec, err] of Object.entries(nextErrors) as [ChartSectionId, string][]) {
+          if (sectionGenRef.current[sec] === startSectionGens[sec]) {
+            merged[sec] = err;
+          }
         }
-      }
-
-      if (canReadSection(perms.conditions)) {
-        try {
-          const [condRows, condRev] = await Promise.all([
-            api.listConditions(patientId) as Promise<api.EntityView<api.ConditionState>[]>,
-            api.getSectionReview(patientId, "conditions"),
-          ]);
-          if (stale()) return;
-          setConditions(condRows);
-          setConditionReview(condRev);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.conditions = clinicalErrorMessage(err);
+        for (const [sec, err] of Object.entries(prev) as [ChartSectionId, string | undefined][]) {
+          if (err && sectionGenRef.current[sec] !== startSectionGens[sec]) {
+            merged[sec] = err;
+          }
         }
-      }
-
-      if (canReadSection(perms.allergies)) {
-        try {
-          const [allergyRows, allergyRev] = await Promise.all([
-            api.listAllergies(patientId) as Promise<api.EntityView<api.AllergyState>[]>,
-            api.getSectionReview(patientId, "allergies"),
-          ]);
-          if (stale()) return;
-          setAllergies(allergyRows);
-          setAllergyReview(allergyRev);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.allergies = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.encounters)) {
-        try {
-          const checkExtraPed = !isPediatricsModuleEnabled(accountModules) || !isAdolescentMedicineModuleEnabled(accountModules);
-          const [encRows, last, devRows, scrRows, adoRows, peRows] = await Promise.all([
-            api.listEncounters(patientId) as Promise<api.EntityView<api.EncounterState>[]>,
-            api.getLastVisit(patientId) as Promise<api.LastVisitState>,
-            checkExtraPed ? api.listPediatricDevelopment(patientId).catch(() => []) : Promise.resolve([]),
-            checkExtraPed ? api.listPediatricScreenings(patientId).catch(() => []) : Promise.resolve([]),
-            checkExtraPed ? api.listPediatricAdolescentAssessments(patientId).catch(() => []) : Promise.resolve([]),
-            checkExtraPed ? api.listPediatricPhysicalExams(patientId).catch(() => []) : Promise.resolve([]),
-          ]);
-          if (stale()) return;
-          setEncounters(encRows);
-          setLastVisit(last);
-          setHasExtraPediatricHistory(
-            devRows.length > 0 || scrRows.length > 0 || adoRows.length > 0 || peRows.length > 0,
-          );
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.encounters = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.measurements)) {
-        try {
-          const [summary, measViews] = await Promise.all([
-            api.getMeasurementSummary(patientId) as Promise<api.MeasurementState[]>,
-            api.listMeasurementViews(patientId).catch(() => []),
-          ]);
-          if (stale()) return;
-          setMeasurementsSummary(summary);
-          setMeasurements(measViews);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.measurements = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.notes)) {
-        try {
-          const noteRows = (await api.listNotes(patientId)) as api.EntityView<api.NoteState>[];
-          if (stale()) return;
-          setNotes(noteRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.notes = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.antecedents)) {
-        try {
-          const antRows = (await api.listAntecedents(
-            patientId,
-          )) as api.EntityView<api.AntecedentState>[];
-          if (stale()) return;
-          setAntecedents(antRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.antecedents = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.immunizations)) {
-        try {
-          const immRows = (await api.listImmunizations(
-            patientId,
-          )) as api.EntityView<api.ImmunizationState>[];
-          if (stale()) return;
-          setImmunizations(immRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.immunizations = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.declaredMedications)) {
-        try {
-          const medRows = (await api.listDeclaredMedications(
-            patientId,
-          )) as api.EntityView<api.DeclaredMedicationState>[];
-          if (stale()) return;
-          setDeclaredMedications(medRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.declaredMedications = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.carePlans)) {
-        try {
-          const planRows = (await api.listCarePlans(
-            patientId,
-          )) as api.EntityView<api.CarePlanState>[];
-          if (stale()) return;
-          setCarePlans(planRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.carePlans = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.diagnosticReports)) {
-        try {
-          const reportRows = (await api.listDiagnosticReports(
-            patientId,
-          )) as api.EntityView<api.DiagnosticReportState>[];
-          if (stale()) return;
-          setDiagnosticReports(reportRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.diagnosticReports = clinicalErrorMessage(err);
-        }
-      }
-
-      if (canReadSection(perms.specialtyTemplates)) {
-        try {
-          const [tplRows, tplVers, recRows] = await Promise.all([
-            api.listSpecialtyTemplates() as Promise<
-              api.EntityView<api.SpecialtyTemplateState>[]
-            >,
-            api.listSpecialtyTemplateVersions().catch(() => []),
-            api.listSpecialtyRecords(patientId) as Promise<
-              api.EntityView<api.SpecialtyRecordState>[]
-            >,
-          ]);
-          if (stale()) return;
-          setSpecialtyTemplates(tplRows);
-          setSpecialtyTemplateVersions(tplVers);
-          setSpecialtyRecords(recRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.specialtyTemplates = clinicalErrorMessage(err);
-        }
-
-        try {
-          const checkExtraDental = !isDentistryModuleEnabled(accountModules);
-          const [dentalRows, perioRows, sessionRows, labRows, prevRows] = await Promise.all([
-            api.listDentalFindings(patientId) as Promise<
-              api.EntityView<api.DentalFindingState>[]
-            >,
-            checkExtraDental ? api.listDentalPeriodontalCharts(patientId).catch(() => []) : Promise.resolve([]),
-            checkExtraDental ? api.listDentalSessionNotes(patientId).catch(() => []) : Promise.resolve([]),
-            checkExtraDental ? api.listDentalLabOrders(patientId).catch(() => []) : Promise.resolve([]),
-            checkExtraDental ? api.listPediatricDentalPreventive(patientId).catch(() => []) : Promise.resolve([]),
-          ]);
-          if (stale()) return;
-          setDentalFindings(dentalRows);
-          setHasExtraDentalHistory(
-            perioRows.length > 0 || sessionRows.length > 0 || labRows.length > 0 || prevRows.length > 0,
-          );
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.dental = clinicalErrorMessage(err);
-        }
-      }
-
-      if (docPerms?.clinicalDocumentsRead === "granted") {
-        try {
-          const docRows = await listClinicalDocuments({ patientId });
-          if (stale()) return;
-          setClinicalDocuments(docRows);
-        } catch (err: unknown) {
-          if (stale()) return;
-          nextErrors.clinicalDocuments = clinicalErrorMessage(err);
-        }
-      }
-
-      try {
-        const hist = (await api.getClinicalHistory({
-          patientId,
-          page: 1,
-          shows: 200,
-        })) as api.HistoryPage;
-        if (stale()) return;
-        // Conserva referencias tipadas (sourceSection) para estado actual local, no una historia completa.
-        const filteredItems = hist.items.filter((item) => Boolean(item.sourceSection));
-        setHistory({ ...hist, items: filteredItems });
-      } catch (err: unknown) {
-        if (stale()) return;
-        nextErrors.history = clinicalErrorMessage(err);
-      }
-
-      if (stale()) return;
-      setSectionErrors(nextErrors);
+        return merged;
+      });
       setLoadState("ready");
     } catch (err: unknown) {
-      if (stale()) return;
+      if (isFullStale()) return;
       setFatalError(clinicalErrorMessage(err));
       setLoadState("error");
     }
-  }, [patientId]);
+  }, [
+    patientId,
+    permissions,
+    clinicalDocumentPermissions,
+    enabledSpecialtyModules,
+    zone,
+    sectionSetters,
+  ]);
+
+  const loadRef = useRef(loadClinicalRecord);
+  loadRef.current = loadClinicalRecord;
 
   useEffect(() => {
     resetAllPatientState();
-    void loadClinicalRecord();
+    void loadRef.current();
     return () => {
-      loadGenRef.current += 1;
+      fullLoadGenRef.current += 1;
+      sectionGenRef.current = {};
     };
-  }, [patientId, resetAllPatientState, loadClinicalRecord]);
+  }, [patientId, resetAllPatientState]);
 
   if (!patientId) {
     return (
@@ -903,7 +782,7 @@ export default function ClinicalRecordPage() {
               setEditingNoteRow(null);
             }}
             onSaved={async () => {
-              await loadClinicalRecord();
+              await loadClinicalRecord(["notes"]);
             }}
           />
 
@@ -914,6 +793,10 @@ export default function ClinicalRecordPage() {
             identityLine={identityLine}
             zone={zone}
             canReadAllergies={canReadSection(permissions.allergies)}
+            canWriteMeasurements={canWriteMeasurements}
+            canDraftDocuments={
+              clinicalDocumentPermissions?.clinicalDocumentsDraft === "granted"
+            }
             canMarkConfidential={canMarkConfidential}
             pediatricsModuleActive={pediatricsModuleActive}
             allergies={allergies}
@@ -924,7 +807,21 @@ export default function ClinicalRecordPage() {
               setEditingEncounterRow(null);
             }}
             onSaved={async () => {
-              await loadClinicalRecord();
+              await loadClinicalRecord(["encounters", "measurements"]);
+            }}
+            onCreateDocumentDraft={(kind, indicationsText, encId) => {
+              saveClinicalDocumentPrefill({
+                patientId,
+                kind,
+                indications: indicationsText,
+                encounterId: encId ?? null,
+              });
+              setEncounterModalOpen(false);
+              setEditingEncounterRow(null);
+              const next = new URLSearchParams();
+              next.set("seccion", "clinicalDocuments");
+              next.set("crear", kind);
+              setSearchParams(next);
             }}
           />
 
@@ -945,7 +842,7 @@ export default function ClinicalRecordPage() {
             previousNextDate={latestPediatricVisit?.details.nextDate}
             onClose={() => setPediatricVisitModalOpen(false)}
             onSaved={async () => {
-              await loadClinicalRecord();
+              await loadClinicalRecord(["encounters", "measurements", "immunizations"]);
             }}
           />
 
@@ -955,7 +852,17 @@ export default function ClinicalRecordPage() {
             encounterId={gpModalEncounterId}
             initialAppointmentId={initialAppointmentId ?? ""}
             onClose={() => { const saved = gpSavedRef.current; gpSavedRef.current = false; setGpModalOpen(false); setGpModalEncounterId(null); if (saved && initialAppointmentId) clearCreateIntent(); }}
-            onSaved={async () => { gpSavedRef.current = true; await loadClinicalRecord(); }}
+            onSaved={async () => {
+              gpSavedRef.current = true;
+              await loadClinicalRecord([
+                "encounters",
+                "measurements",
+                "conditions",
+                "allergies",
+                "declaredMedications",
+                "clinicalDocuments",
+              ]);
+            }}
             onScheduleFollowUp={(url) => navigate(url)}
           />
 

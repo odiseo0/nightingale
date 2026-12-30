@@ -89,8 +89,7 @@ export const ALLOWED_ATTACHMENT_TYPES = [
   "text/plain",
 ] as const;
 
-export const MAX_OPERATION_BYTES = 64 * 1024;
-const PRECHECK_MAX_FILE_BYTES = 47 * 1024;
+export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 
 const DECIMAL_PATTERN = /^-?\d+(?:\.\d+)?$/;
 const UUID_V7_PATTERN =
@@ -530,64 +529,56 @@ export function validateAttachmentFile(input: {
   if (input.byteSize < 1) {
     return { ok: false, message: "El archivo está vacío." };
   }
-  if (input.byteSize > PRECHECK_MAX_FILE_BYTES) {
+  if (input.byteSize > MAX_ATTACHMENT_BYTES) {
     return {
       ok: false,
-      message:
-        "El archivo supera el límite por operación (aprox. 45 KB tras codificación).",
+      message: "El archivo supera el límite máximo de 15 MB.",
     };
   }
   return { ok: true };
 }
 
-export function estimateUploadEnvelopeBytes(input: {
-  patientId: string;
-  reportId: string | null;
-  fileName: string;
-  contentType: string;
-  byteSize: number;
-  sha256: string;
-  contentBase64: string;
-}): number {
-  const envelope = JSON.stringify({
-    operationId: "00000000-0000-7000-8000-000000000000",
-    contractVersion: 1,
-    action: "UploadReportAttachment",
-    entityKey: "00000000-0000-7000-8000-000000000000",
-    expectedVersion: 0,
-    payload: {
-      patientId: input.patientId,
-      reportId: input.reportId,
-      fileName: input.fileName,
-      contentType: input.contentType,
-      byteSize: input.byteSize,
-      sha256: input.sha256,
-      contentBase64: input.contentBase64,
-    },
-    dependsOn: [],
-  });
-  return new TextEncoder().encode(envelope).byteLength;
-}
-
 const BASE64_ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/** Strict RFC 4648 base64 without whitespace, matching `reports.rs::base64_decode`. */
+/** Strict RFC 4648 base64 without whitespace, chunked for 15 MiB attachments without O(n^2) string concats. */
 export function bytesToBase64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const has1 = i + 1 < bytes.length;
-    const has2 = i + 2 < bytes.length;
-    const b1 = has1 ? bytes[i + 1] : 0;
-    const b2 = has2 ? bytes[i + 2] : 0;
-    const n = (b0 << 16) | (b1 << 8) | b2;
-    out += BASE64_ALPHABET[(n >> 18) & 63];
-    out += BASE64_ALPHABET[(n >> 12) & 63];
-    out += has1 ? BASE64_ALPHABET[(n >> 6) & 63] : "=";
-    out += has2 ? BASE64_ALPHABET[n & 63] : "=";
+  if (bytes.length === 0) return "";
+  // Chunk size MUST be a multiple of 3 bytes so intermediate chunks emit zero '=' padding.
+  const CHUNK_BYTES = 24_576;
+  const parts: string[] = [];
+  if (typeof globalThis.btoa === "function") {
+    for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+      const slice = bytes.subarray(offset, Math.min(offset + CHUNK_BYTES, bytes.length));
+      let binary = "";
+      for (let i = 0; i < slice.length; i += 4096) {
+        const sub = slice.subarray(i, Math.min(i + 4096, slice.length));
+        binary += String.fromCharCode(...sub);
+      }
+      parts.push(globalThis.btoa(binary));
+    }
+    return parts.join("");
   }
-  return out;
+  for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+    const end = Math.min(offset + CHUNK_BYTES, bytes.length);
+    const chars: string[] = [];
+    for (let i = offset; i < end; i += 3) {
+      const b0 = bytes[i];
+      const has1 = i + 1 < bytes.length;
+      const has2 = i + 2 < bytes.length;
+      const b1 = has1 ? bytes[i + 1] : 0;
+      const b2 = has2 ? bytes[i + 2] : 0;
+      const n = (b0 << 16) | (b1 << 8) | b2;
+      chars.push(
+        BASE64_ALPHABET[(n >> 18) & 63],
+        BASE64_ALPHABET[(n >> 12) & 63],
+        has1 ? BASE64_ALPHABET[(n >> 6) & 63] : "=",
+        has2 ? BASE64_ALPHABET[n & 63] : "=",
+      );
+    }
+    parts.push(chars.join(""));
+  }
+  return parts.join("");
 }
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {

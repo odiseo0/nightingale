@@ -15,6 +15,7 @@ import {
   computeAppointmentActions,
   extractActiveAllergies,
   extractEncounterPreparation,
+  resolveQuickTimelineAction,
 } from "../../src/features/appointments/appointment-helpers.ts";
 import {
   evaluatePatientCompletionFromRows,
@@ -312,16 +313,18 @@ test("UI/UX upgrades: custom TimePicker, non-resizable booking textarea, fixed-f
   assert.match(templatesModal, /PAGE_SIZE/);
 
   const bookingForm = readFileSync("src/features/appointments/BookingForm.tsx", "utf8");
-  assert.match(bookingForm, /InlinePatientRegisterForm/);
+  assert.match(bookingForm, /PatientForm/);
+  assert.doesNotMatch(bookingForm, /InlinePatientRegisterForm/);
   assert.doesNotMatch(bookingForm, /\/pacientes\/nueva/);
   assert.match(bookingForm, /availabilityFresh/);
 
   const rescheduleForm = readFileSync("src/features/appointments/RescheduleForm.tsx", "utf8");
   assert.match(rescheduleForm, /availabilityFresh/);
 
-  const inlineRegister = readFileSync("src/features/appointments/InlinePatientRegisterForm.tsx", "utf8");
-  assert.match(inlineRegister, /onDirtyChange/);
-  assert.match(inlineRegister, /confirmLeaveOrphan/);
+  const patientForm = readFileSync("src/features/patients/PatientForm.tsx", "utf8");
+  assert.match(patientForm, /onDirtyChange/);
+  assert.match(patientForm, /confirmLeaveOrphan/);
+  assert.match(patientForm, /isMinorOnCivilDate/);
 
   const schedulePage = readFileSync("src/features/scheduling/ScheduleSettingsPage.tsx", "utf8");
   assert.match(schedulePage, /parseTimeValue/);
@@ -384,12 +387,20 @@ test("Draft patients can be selected/booked and PatientEditorPage loads & saves 
   assert.doesNotMatch(bookingForm, /Elige una ficha de paciente completa/);
 
   const editor = readFileSync("src/features/patients/PatientEditorPage.tsx", "utf8");
+  const unifiedForm = [
+    readFileSync("src/features/patients/PatientForm.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFields.tsx", "utf8"),
+    readFileSync("src/features/patients/PatientFormFooter.tsx", "utf8"),
+    readFileSync("src/features/patients/patient-form-persistence.ts", "utf8"),
+  ].join("\n");
   assert.match(editor, /listPatientContacts/);
-  assert.match(editor, /updateContactPerson/);
-  assert.match(editor, /updatePatientContactRelationship/);
-  assert.match(editor, /setPatientCompletion/);
+  assert.match(editor, /<PatientForm\b/);
   assert.match(editor, /patient-profile/);
   assert.match(editor, /contactLoadFailed/);
+  assert.match(unifiedForm, /updateContactPerson/);
+  assert.match(unifiedForm, /updatePatientContactRelationship/);
+  assert.match(unifiedForm, /setPatientCompletion/);
+  assert.match(unifiedForm, /contactLoadFailed/);
   assert.doesNotMatch(editor, /editor-summary/);
   assert.doesNotMatch(editor, /as EntityRow<RelationshipView>/);
 
@@ -577,4 +588,114 @@ test("Draft patients can be selected/booked and PatientEditorPage loads & saves 
     }),
     false,
   );
+});
+
+test("T13: matriz D62 en AppointmentDetail/DailyTimeline, filtro vista Día y modales unificados en Pacientes/Ficha", () => {
+  const start = Date.parse("2026-12-10T14:00:00.000Z");
+
+  // D62: cuando arrivalStatus === "waiting", NUNCA se ofrece CompleteAppointment ("attend"); se ofrece "start_consultation"
+  const waitingAfterStart = computeAppointmentActions({
+    status: "confirmed",
+    arrivalStatus: "waiting",
+    startsAt: "2026-12-10T14:00:00.000Z",
+    noShowGraceMinutes: 15,
+    nowMs: start + 25 * 60_000,
+    canReadEncounters: true,
+    canWriteEncounters: true,
+    hasLinkedEncounter: false,
+  });
+  assert.equal(waitingAfterStart.canAttend, false);
+  assert.equal(waitingAfterStart.canStartConsultation, true);
+  assert.equal(waitingAfterStart.primaryAdmin, "start_consultation");
+  assert.equal(
+    resolveQuickTimelineAction({
+      status: "confirmed",
+      arrivalStatus: "waiting",
+      startsAt: "2026-12-10T14:00:00.000Z",
+      needsReview: false,
+      nowMs: start + 25 * 60_000,
+    }),
+    "start_consultation",
+  );
+
+  // D62: cuando arrivalStatus === "in_consultation" incluso antes de startsAt (llegada temprana), sí se permite "attend"
+  const inConsultEarly = computeAppointmentActions({
+    status: "confirmed",
+    arrivalStatus: "in_consultation",
+    startsAt: "2026-12-10T14:00:00.000Z",
+    noShowGraceMinutes: 15,
+    nowMs: start - 5 * 60_000,
+    canReadEncounters: true,
+    canWriteEncounters: true,
+    hasLinkedEncounter: true,
+  });
+  assert.equal(inConsultEarly.canAttend, true);
+  assert.equal(inConsultEarly.primaryAdmin, "attend");
+  assert.equal(
+    resolveQuickTimelineAction({
+      status: "confirmed",
+      arrivalStatus: "in_consultation",
+      startsAt: "2026-12-10T14:00:00.000Z",
+      needsReview: false,
+      nowMs: start - 5 * 60_000,
+    }),
+    "attend",
+  );
+
+  // D62: cuando arrivalStatus === "in_consultation" y ya inició, sí se permite "attend"
+  const inConsult = computeAppointmentActions({
+    status: "confirmed",
+    arrivalStatus: "in_consultation",
+    startsAt: "2026-12-10T14:00:00.000Z",
+    noShowGraceMinutes: 15,
+    nowMs: start + 5 * 60_000,
+    canReadEncounters: true,
+    canWriteEncounters: true,
+    hasLinkedEncounter: true,
+  });
+  assert.equal(inConsult.canAttend, true);
+  assert.equal(inConsult.primaryAdmin, "attend");
+  assert.equal(
+    resolveQuickTimelineAction({
+      status: "confirmed",
+      arrivalStatus: "in_consultation",
+      startsAt: "2026-12-10T14:00:00.000Z",
+      needsReview: false,
+      nowMs: start + 5 * 60_000,
+    }),
+    "attend",
+  );
+
+  // En conflicto pendiente, DailyTimeline no expone acción rápida
+  assert.equal(
+    resolveQuickTimelineAction({
+      status: "scheduled",
+      arrivalStatus: "not_arrived",
+      startsAt: "2026-12-10T14:00:00.000Z",
+      needsReview: true,
+      nowMs: start - 10 * 60_000,
+    }),
+    null,
+  );
+
+  const lifecycle = readFileSync("src/features/appointments/LifecycleActions.tsx", "utf8");
+  const agenda = readFileSync("src/features/appointments/AgendaPage.tsx", "utf8");
+  const timeline = readFileSync("src/features/appointments/DailyTimeline.tsx", "utf8");
+  const patientsPage = readFileSync("src/features/patients/PatientsPage.tsx", "utf8");
+  const recordPage = readFileSync("src/features/patients/PatientRecordPage.tsx", "utf8");
+  const recordHeader = readFileSync("src/features/patients/PatientRecordHeader.tsx", "utf8");
+
+  assert.match(lifecycle, /Iniciar consulta/);
+  assert.match(lifecycle, /Agendar seguimiento/);
+  assert.match(lifecycle, /actions\.canReschedule && \(\s*<button/);
+  assert.doesNotMatch(agenda, /view !== "day" &&[\s\S]{0,120}id="agenda-filter"/);
+  assert.match(agenda, /agenda-jump-picker/);
+  assert.doesNotMatch(agenda, /jumpOpen/);
+  assert.match(timeline, /resolveQuickTimelineAction/);
+  assert.match(timeline, /event-quick-action/);
+  assert.match(patientsPage, /<AppointmentModalsHost\b/);
+  assert.doesNotMatch(patientsPage, /\/cita\/nueva/);
+  assert.match(recordPage, /<AppointmentModalsHost\b/);
+  assert.doesNotMatch(recordPage, /\/cita\/nueva/);
+  assert.match(recordHeader, /\{canReadClinical && \(\s*<nav className="record-tabs"/);
 });

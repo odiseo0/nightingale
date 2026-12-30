@@ -1103,48 +1103,50 @@ fn phase_2_regression_profile_auth_vitals_immunization_screening_limit_and_depen
             obj["reportId"].as_str().map(str::to_owned)
         })
         .unwrap();
-    let sha_dummy = format!("{:064x}", 0);
-    let empty_env_len = serde_json::to_string(&json!({
-        "operationId": "00000000-0000-7000-8000-000000000000",
-        "contractVersion": 1,
-        "action": "UploadReportAttachment",
-        "entityKey": "00000000-0000-7000-8000-000000000000",
-        "expectedVersion": 0,
-        "payload": {
-            "patientId": PATIENT,
-            "reportId": report_id,
-            "fileName": "a.bin",
-            "contentType": "application/octet-stream",
-            "byteSize": 99999,
-            "sha256": sha_dummy,
-            "contentBase64": "",
-        },
-        "dependsOn": [],
-    }))
-    .unwrap()
-    .len();
-    // Target raw bytes so envelope WITHOUT dependsOn <= 65536, WITH 38-char dependsOn entry > 65536.
-    let target_b64_len = (64 * 1024) - empty_env_len - 12;
-    let raw_len = (target_b64_len / 4) * 3;
-    let raw_bytes = vec![0x41u8; raw_len];
+    // 4. T17 local blob queue: ~50 KiB attachment links depends_on_operation_id to provisional
+    // report without hitting legacy 64 KiB outbox ceiling; >15 MiB fails with PAYLOAD_TOO_LARGE.
+    let blobs_root = std::env::temp_dir().join(format!(
+        "nightingale-ped-e2e-blobs-{}",
+        uuid::Uuid::now_v7()
+    ));
+    let mut raw_bytes = b"%PDF-1.4\n".to_vec();
+    raw_bytes.resize(50 * 1024, 0x41u8);
     let b64 = crate::tests::components::clinical_records::reports_support::encode(&raw_bytes);
     let sha = format!("{:x}", Sha256::digest(&raw_bytes));
-    let attach_err = imm_records
-        .upload_report_attachment(
+    imm_records
+        .queue_report_attachment(
+            &blobs_root,
             NewReportAttachment {
                 patient_id: PATIENT.into(),
-                report_id: Some(report_id),
-                file_name: "a.bin".into(),
-                content_type: "application/octet-stream".into(),
-                byte_size: raw_len as i64,
+                report_id: Some(report_id.clone()),
+                file_name: "a.pdf".into(),
+                content_type: "application/pdf".into(),
+                byte_size: raw_bytes.len() as i64,
                 sha256: sha,
                 content_base64: b64,
             },
             &UuidV7Generator,
             &SystemClock,
         )
+        .unwrap();
+    let attach_err = imm_records
+        .queue_report_attachment(
+            &blobs_root,
+            NewReportAttachment {
+                patient_id: PATIENT.into(),
+                report_id: Some(report_id),
+                file_name: "huge.pdf".into(),
+                content_type: "application/pdf".into(),
+                byte_size: (crate::components::storage::blobs::MAX_BLOB_BYTES + 1) as i64,
+                sha256: "a".repeat(64),
+                content_base64: "AAAA".into(),
+            },
+            &UuidV7Generator,
+            &SystemClock,
+        )
         .unwrap_err();
     assert_eq!(attach_err.code, "PAYLOAD_TOO_LARGE");
+    let _ = std::fs::remove_dir_all(&blobs_root);
 
     // 5. Causal depends_on chaining across patient_local (RegisterPatient),
     // appointment_local (CreateAppointment), and clinical_local (CreatePatientEncounter).

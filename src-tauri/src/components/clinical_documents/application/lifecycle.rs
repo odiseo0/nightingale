@@ -1,8 +1,8 @@
 use super::super::adapters::online::ClinicalDocumentOnlinePort;
 use super::super::domain::{
     ClinicalDocumentError, ClinicalDocumentHistoryEntry, ClinicalDocumentPage,
-    EmitClinicalDocumentInput, OnlineDocumentMutationResult, Result,
-    SupersedeClinicalDocumentInput, VoidClinicalDocumentInput, validate_uuid_v7,
+    CreateAndEmitClinicalDocumentInput, EmitClinicalDocumentInput, OnlineDocumentMutationResult,
+    Result, SupersedeClinicalDocumentInput, VoidClinicalDocumentInput, validate_uuid_v7,
 };
 use super::queries::require_read;
 use crate::components::identity::domain::{AccessRole, AccessStatus, AccountAccess};
@@ -42,9 +42,18 @@ async fn submit_online_document_operation(
     op: OnlineDocumentOp<'_>,
 ) -> Result<OnlineDocumentMutationResult> {
     let document_id = validate_uuid_v7(op.document_id, "El documento clínico")?;
-    if op.expected_version < 1 {
+    let expected_version_ok = if op.action == "CreateAndEmitClinicalDocument" {
+        op.expected_version == 0
+    } else {
+        op.expected_version >= 1
+    };
+    if !expected_version_ok {
         return Err(ClinicalDocumentError::validation(
-            "se requiere la versión aceptada del documento (expectedVersion >= 1)",
+            if op.action == "CreateAndEmitClinicalDocument" {
+                "CreateAndEmitClinicalDocument requiere expectedVersion == 0"
+            } else {
+                "se requiere la versión aceptada del documento (expectedVersion >= 1)"
+            },
         ));
     }
     require_owner_action(access, op.action)?;
@@ -97,6 +106,45 @@ async fn submit_online_document_operation(
     }
 
     unreachable!("the second attempt always returns")
+}
+
+pub async fn create_and_emit_clinical_document(
+    remote: &impl ClinicalDocumentOnlinePort,
+    access: &AccountAccess,
+    document_id: &str,
+    input: &CreateAndEmitClinicalDocumentInput,
+    operation_id: Option<OperationId>,
+    ids: &impl IdGenerator,
+    database: Option<&std::sync::Mutex<rusqlite::Connection>>,
+) -> Result<OnlineDocumentMutationResult> {
+    let validated = input.validate()?;
+    if let Some(db) = database {
+        let encounter_id = validated
+            .draft
+            .get("encounterId")
+            .and_then(Value::as_str);
+        if encounter_id.is_some() {
+            let conn = db
+                .lock()
+                .map_err(|_| ClinicalDocumentError::internal("base local no disponible"))?;
+            super::drafts::ensure_encounter_not_confidential(&conn, access, encounter_id)?;
+        }
+    }
+    let payload = serde_json::to_value(&validated)
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+    submit_online_document_operation(
+        remote,
+        access,
+        ids,
+        OnlineDocumentOp {
+            document_id,
+            expected_version: 0,
+            action: "CreateAndEmitClinicalDocument",
+            payload,
+            operation_id,
+        },
+    )
+    .await
 }
 
 pub async fn emit_clinical_document(

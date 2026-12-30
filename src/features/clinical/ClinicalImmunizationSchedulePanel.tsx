@@ -25,6 +25,7 @@ import {
 } from "../../shared/api/clinical";
 import { civilToday } from "../appointments/presentation";
 import { isStrictCivilDate } from "../../shared/ui/format";
+import ClinicalImmunizationBatchModal from "./ClinicalImmunizationBatchModal";
 import { shouldAcceptRemoteImmunizationSchedule } from "./pediatric-helpers";
 import { clinicalErrorMessage } from "./presentation";
 import { formatClinicalKnownDate } from "./record-helpers";
@@ -147,6 +148,7 @@ export default function ClinicalImmunizationSchedulePanel({
   const [doseError, setDoseError] = useState<string | null>(null);
   const [doseSaving, setDoseSaving] = useState(false);
   const [doseNotice, setDoseNotice] = useState<string | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
 
   const activeEncounters = useMemo(
     () =>
@@ -240,6 +242,7 @@ export default function ClinicalImmunizationSchedulePanel({
   useEffect(() => {
     filterTouchedRef.current = false;
     setActiveSeries(null);
+    setBatchOpen(false);
     setDoseError(null);
     setDoseNotice(null);
   }, [patientId]);
@@ -350,8 +353,12 @@ export default function ClinicalImmunizationSchedulePanel({
     scheduleProfile === "ve_pai_svpp"
       ? "PAI Venezuela + SVPP (2026)"
       : "CDC CDSi (2026)";
-  const pendingSeries = (data?.series ?? []).filter(
-    (item) => item.status !== "complete" && item.status !== "aged_out",
+  const pendingSeries = useMemo(
+    () =>
+      (data?.series ?? []).filter(
+        (item) => item.status !== "complete" && item.status !== "aged_out",
+      ),
+    [data],
   );
   const visibleSeries =
     filterMode === "pending" ? pendingSeries : (data?.series ?? []);
@@ -372,6 +379,16 @@ export default function ClinicalImmunizationSchedulePanel({
           </p>
         </div>
         <div className="group">
+          {canWriteImmunizations && !moduleInactive && pendingSeries.length > 0 && (
+            <button
+              type="button"
+              className="btn btn--primary small-button"
+              onClick={() => setBatchOpen(true)}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Vacunas de hoy en lote
+            </button>
+          )}
           {data && (
             <div className="clinical-filter" role="group" aria-label="Filtrar vacunas">
               <button
@@ -736,6 +753,27 @@ export default function ClinicalImmunizationSchedulePanel({
           </form>
         )}
       </Modal>
+
+      <ClinicalImmunizationBatchModal
+        open={batchOpen}
+        patientId={patientId}
+        birthDate={birthDate}
+        zone={zone}
+        pendingSeries={pendingSeries}
+        antigenDefaults={ANTIGEN_DEFAULTS}
+        activeEncounters={activeEncounters}
+        onClose={() => setBatchOpen(false)}
+        onSaved={async (count) => {
+          setDoseNotice(
+            `${count} vacuna${count === 1 ? "" : "s"} registrada${count === 1 ? "" : "s"} en lote.`,
+          );
+          if (onChanged) {
+            await onChanged();
+          } else {
+            await loadSchedule();
+          }
+        }}
+      />
     </section>
   );
 }

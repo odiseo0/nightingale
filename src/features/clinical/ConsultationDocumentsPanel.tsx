@@ -7,16 +7,14 @@ import {
   createMedicalLeaveDraft,
   createPrescriptionDraft,
   createSpecialistReferralDraft,
-  emitClinicalDocument,
-  getClinicalDocument,
   openClinicalDocumentArtifactPdf,
+  syncAndEmitClinicalDocument,
   type ClinicalDocumentView,
   type CopyKind,
   type DocumentType,
   type MedicalLeaveScope,
   type ReferralPriority,
 } from "../../shared/api/clinical-documents";
-import { syncNow } from "../../shared/api/identity";
 import type { IdentifierState } from "../../shared/api/patients";
 import { civilToday } from "../appointments/presentation";
 import { addDaysIso, computeInclusiveRestDays } from "./consultation-helpers";
@@ -31,6 +29,8 @@ interface ConsultationDocumentsPanelProps {
   encounterId: string | null;
   zone: string;
   primaryDiagnosisLabel?: string | null;
+  encounterIndications?: string | null;
+  isConfidentialEncounter?: boolean;
   documents: ClinicalDocumentView[];
   identifiers?: IdentifierState[];
   canRead: boolean;
@@ -78,6 +78,8 @@ export default function ConsultationDocumentsPanel({
   encounterId,
   zone,
   primaryDiagnosisLabel = null,
+  encounterIndications = null,
+  isConfidentialEncounter = false,
   documents,
   identifiers = [],
   canRead,
@@ -245,33 +247,35 @@ export default function ConsultationDocumentsPanel({
     documentId: string,
     opts?: { fromExisting?: boolean },
   ): Promise<{ ok: boolean; message: string }> {
-    await syncNow();
-    const latest = await getClinicalDocument(documentId);
-    const acceptedVersion = latest.accepted?.version ?? 0;
-    if (!latest.accepted || acceptedVersion < 1 || latest.hasPendingChanges) {
+    try {
+      const result = await syncAndEmitClinicalDocument({
+        documentId,
+        selectedPatientIdentifierId: selectedIdentifierId || identifiers[0]?.id || null,
+      });
+      if (result.status === "accepted") {
+        return { ok: true, message: "Documento emitido correctamente." };
+      }
       return {
         ok: false,
-        message: opts?.fromExisting
-          ? "Este borrador aún no está confirmado en el servidor; inténtalo nuevamente en unos instantes."
-          : "Borrador guardado. Aún no está confirmado en el servidor; podrás emitirlo en unos instantes desde esta misma lista.",
+        message: `No se pudo emitir el documento (estado: ${result.status}). El borrador permanece guardado en esta lista.`,
+      };
+    } catch (err: unknown) {
+      const msg = formatDocumentError(err);
+      return {
+        ok: false,
+        message: opts?.fromExisting ? msg : `Borrador guardado. ${msg}`,
       };
     }
-    const result = await emitClinicalDocument({
-      documentId,
-      expectedVersion: acceptedVersion,
-      selectedPatientIdentifierId: selectedIdentifierId || identifiers[0]?.id || null,
-    });
-    if (result.status === "accepted") {
-      return { ok: true, message: "Documento emitido correctamente." };
-    }
-    return {
-      ok: false,
-      message: `No se pudo emitir el documento (estado: ${result.status}). El borrador permanece guardado en esta lista.`,
-    };
   }
 
+  const effectiveCanDraft = canDraft && !isConfidentialEncounter;
+
   async function saveDraft(emitAfter: boolean) {
-    if (!canDraft || !activeKind || busyRef.current) return;
+    if (isConfidentialEncounter) {
+      setError("No se pueden vincular documentos clínicos a una atención confidencial de adolescencia (D52).");
+      return;
+    }
+    if (!effectiveCanDraft || !activeKind || busyRef.current) return;
     const validationError = validateActiveForm();
     if (validationError) {
       setError(validationError);
@@ -432,7 +436,13 @@ export default function ConsultationDocumentsPanel({
         </span>
       </div>
 
-      {canDraft && (
+      {isConfidentialEncounter && (
+        <p className="notice small" role="status">
+          Atención confidencial de adolescencia (LOPNNA): no se vinculan ni crean documentos clínicos desde esta consulta para preservar la confidencialidad.
+        </p>
+      )}
+
+      {effectiveCanDraft && (
         <div className="consultation-doc-tabs" role="group" aria-label="Crear documento clínico">
           {INLINE_DOC_TABS.map((tab) => (
             <button
@@ -455,7 +465,38 @@ export default function ConsultationDocumentsPanel({
         </div>
       )}
 
-      {canDraft && activeKind && (
+      {effectiveCanDraft && encounterIndications?.trim() && (
+        <div className="group" role="group" aria-label="Puente explícito desde indicaciones (A02)">
+          <button
+            type="button"
+            className="btn btn--subtle small-button"
+            disabled={disabled || busy}
+            onClick={() => {
+              const trimmed = encounterIndications.trim();
+              setMedNotes((prev) => prev.trim() || trimmed);
+              setActiveKind("prescription");
+              setError(null);
+            }}
+          >
+            Crear borrador de récipe con estas indicaciones
+          </button>
+          <button
+            type="button"
+            className="btn btn--subtle small-button"
+            disabled={disabled || busy}
+            onClick={() => {
+              const trimmed = encounterIndications.trim();
+              setExamNotes((prev) => prev.trim() || trimmed);
+              setActiveKind("diagnostic_order");
+              setError(null);
+            }}
+          >
+            Crear borrador de orden con estas indicaciones
+          </button>
+        </div>
+      )}
+
+      {effectiveCanDraft && activeKind && (
         <fieldset className="consultation-fieldset" disabled={disabled || busy}>
           <div className="consultation-doc-form">
             {activeKind === "prescription" && (

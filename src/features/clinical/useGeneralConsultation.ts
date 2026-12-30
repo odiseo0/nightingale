@@ -472,6 +472,7 @@ export function useGeneralConsultation({
 
   const gpMode = isGeneralMedicineMode(enabledModules);
   const encStateView = activeEncounterRow ? api.visibleClinical(activeEncounterRow) : null;
+  const isConfidentialEncounter = Boolean(encStateView?.isAdolescentConfidential);
   const isEncounterInvalidated = encStateView?.recordStatus === "entered-in-error";
   const isEncounterClosed = encStateView?.clinicalLockStatus === "closed";
   const isReadOnlyEncounter = Boolean(isEncounterInvalidated || isEncounterClosed);
@@ -969,6 +970,7 @@ export function useGeneralConsultation({
       markDirty();
     },
     gpMode,
+    isConfidentialEncounter,
     isEncounterInvalidated,
     isEncounterClosed,
     isReadOnlyEncounter,

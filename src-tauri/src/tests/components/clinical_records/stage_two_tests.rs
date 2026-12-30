@@ -717,3 +717,191 @@ fn immunizations_reject_another_patients_encounter_but_allow_reported_history() 
         .is_empty()
     );
 }
+
+#[test]
+fn batch_measurements_and_immunizations_are_atomic_all_or_nothing() {
+    let db = Database::new();
+    let mut connection = db.open();
+    seed(&connection);
+    let access = access();
+
+    // Empty batches rejected
+    assert!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .record_measurements_batch(vec![], &UuidV7Generator, &SystemClock)
+        .is_err()
+    );
+    assert!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .record_immunizations_batch(vec![], &UuidV7Generator, &SystemClock)
+        .is_err()
+    );
+
+    // Invalid second measurement rolls back the whole batch (0 rows persisted)
+    let bad_measurements = vec![
+        NewMeasurement {
+            patient_id: PATIENT.into(),
+            encounter: None,
+            kind: MeasurementKind::Weight,
+            measured_at: Some("2026-12-20T12:00:00Z".into()),
+            captured_at_local: None,
+            method: None,
+            body_site: None,
+            value: Some(18.5),
+            systolic_value: None,
+            diastolic_value: None,
+            unit: "kg".into(),
+        },
+        NewMeasurement {
+            patient_id: PATIENT.into(),
+            encounter: None,
+            kind: MeasurementKind::Temperature,
+            measured_at: Some("2026-12-20T12:00:00Z".into()),
+            captured_at_local: None,
+            method: None,
+            body_site: None,
+            value: Some(-5.0),
+            systolic_value: None,
+            diastolic_value: None,
+            unit: "Cel".into(),
+        },
+    ];
+    assert!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .record_measurements_batch(bad_measurements, &UuidV7Generator, &SystemClock)
+        .is_err()
+    );
+    assert!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .list(Section::Measurements, PATIENT)
+        .unwrap()
+        .is_empty()
+    );
+
+    // Valid batch of 2 measurements persists both in 1 transaction
+    let ok_measurements = vec![
+        NewMeasurement {
+            patient_id: PATIENT.into(),
+            encounter: None,
+            kind: MeasurementKind::Weight,
+            measured_at: Some("2026-12-20T12:00:00Z".into()),
+            captured_at_local: None,
+            method: None,
+            body_site: None,
+            value: Some(18.5),
+            systolic_value: None,
+            diastolic_value: None,
+            unit: "kg".into(),
+        },
+        NewMeasurement {
+            patient_id: PATIENT.into(),
+            encounter: None,
+            kind: MeasurementKind::HeartRate,
+            measured_at: Some("2026-12-20T12:00:00Z".into()),
+            captured_at_local: None,
+            method: None,
+            body_site: None,
+            value: Some(92.0),
+            systolic_value: None,
+            diastolic_value: None,
+            unit: "/min".into(),
+        },
+    ];
+    let outcomes = ClinicalRecords {
+        connection: &mut connection,
+        access: &access,
+    }
+    .record_measurements_batch(ok_measurements, &UuidV7Generator, &SystemClock)
+    .unwrap();
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .list(Section::Measurements, PATIENT)
+        .unwrap()
+        .len(),
+        2
+    );
+
+    // Invalid second immunization rolls back the whole batch (0 rows persisted)
+    let make_imm = |vaccine_name: &str| NewImmunization {
+        patient_id: PATIENT.into(),
+        vaccine_name: vaccine_name.into(),
+        occurrence_date: ClinicalDate::parse("2026-12-20").unwrap(),
+        encounter: None,
+        record_kind: RecordKind::Reported,
+        source_type: SourceType::Professional,
+        product_name: None,
+        dose_description: None,
+        lot_number: None,
+        route: None,
+        body_site: None,
+        location_text: None,
+        administrator_name: None,
+        cvx_code: None,
+        manufacturer: None,
+        expiration_date: None,
+        funding_source: None,
+        adverse_event_note: None,
+        contraindication_note: None,
+        captured_at_local: None,
+    };
+    assert!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .record_immunizations_batch(
+            vec![make_imm("Pentavalente"), make_imm("   ")],
+            &UuidV7Generator,
+            &SystemClock
+        )
+        .is_err()
+    );
+    assert!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .list(Section::Immunizations, PATIENT)
+        .unwrap()
+        .is_empty()
+    );
+
+    // Valid batch of 2 immunizations persists atomically
+    let imm_outcomes = ClinicalRecords {
+        connection: &mut connection,
+        access: &access,
+    }
+    .record_immunizations_batch(
+        vec![make_imm("Pentavalente"), make_imm("SRP")],
+        &UuidV7Generator,
+        &SystemClock,
+    )
+    .unwrap();
+    assert_eq!(imm_outcomes.len(), 2);
+    assert_eq!(
+        ClinicalRecords {
+            connection: &mut connection,
+            access: &access
+        }
+        .list(Section::Immunizations, PATIENT)
+        .unwrap()
+        .len(),
+        2
+    );
+}

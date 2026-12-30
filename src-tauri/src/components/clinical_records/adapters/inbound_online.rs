@@ -719,7 +719,9 @@ pub async fn clinical_download_report_attachment_content(
         .ok_or_else(ClinicalError::validation)?
         .to_owned();
 
-    let http = APITransport::new(config).map_err(remote_error)?;
+    let http = APITransport::for_large_transfer(config)
+        .map_err(remote_error)?
+        .with_response_limit(crate::components::storage::blobs::MAX_BLOB_BYTES);
     let online = ClinicalOnline {
         http: &http,
         token: &credential.token,

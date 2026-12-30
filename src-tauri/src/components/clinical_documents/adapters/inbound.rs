@@ -3,12 +3,12 @@ use super::super::{
     application::drafts::DraftEditBase,
     domain::{
         ClinicalDocumentArtifact, ClinicalDocumentError, ClinicalDocumentHistoryEntry,
-        ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateDiagnosticOrderDraftInput,
-        CreateInformedConsentDraftInput, CreateMedicalCertificateDraftInput,
-        CreateMedicalLeaveDraftInput, CreateParentGuidanceDraftInput,
-        CreatePrescriptionDraftInput, CreateSpecialistReferralDraftInput,
-        CreateVaccinationCertificateDraftInput,
-        DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
+        ClinicalDocumentPage, ClinicalDocumentView, CopyKind, CreateAndEmitClinicalDocumentInput,
+        CreateDiagnosticOrderDraftInput, CreateInformedConsentDraftInput,
+        CreateMedicalCertificateDraftInput, CreateMedicalLeaveDraftInput,
+        CreateParentGuidanceDraftInput, CreatePrescriptionDraftInput,
+        CreateSpecialistReferralDraftInput, CreateVaccinationCertificateDraftInput,
+        DischargeBundleItem, DocumentDraftSaved, DocumentGrant, DocumentGrantAction,
         DocumentGrantIssued, DocumentListFilter, DownloadedDocumentArtifact,
         EmitClinicalDocumentInput, OnlineDocumentMutationResult, OpenedDocumentArtifact, Result,
         SupersedeClinicalDocumentInput, UpdateDiagnosticOrderDraftInput,
@@ -19,7 +19,7 @@ use super::super::{
     },
 };
 use super::desktop::{self, LifecycleAction};
-use crate::shared_kernel::id::OperationId;
+use crate::shared_kernel::{IdGenerator, UuidV7Generator, id::OperationId};
 use serde::Deserialize;
 use tauri::AppHandle;
 
@@ -127,6 +127,35 @@ pub struct EmitClinicalDocumentRequest {
     pub selected_patient_identifier_id: Option<String>,
     #[serde(default)]
     pub operation_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SyncAndEmitClinicalDocumentRequest {
+    pub document_id: String,
+    #[serde(default)]
+    pub selected_patient_identifier_id: Option<String>,
+    #[serde(default)]
+    pub operation_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateAndEmitClinicalDocumentRequest {
+    #[serde(default)]
+    pub document_id: Option<String>,
+    pub document_type: super::super::domain::DocumentType,
+    pub draft: serde_json::Value,
+    #[serde(default)]
+    pub selected_patient_identifier_id: Option<String>,
+    #[serde(default)]
+    pub operation_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DischargeBundleRequest {
+    pub items: Vec<DischargeBundleItem>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -366,6 +395,48 @@ pub async fn clinical_documents_emit(
 }
 
 #[tauri::command]
+pub async fn clinical_documents_sync_and_emit(
+    app: AppHandle,
+    request: SyncAndEmitClinicalDocumentRequest,
+) -> Result<OnlineDocumentMutationResult> {
+    let operation_id = parse_optional_operation_id(request.operation_id)?;
+    desktop::sync_and_emit_document(
+        app,
+        request.document_id,
+        EmitClinicalDocumentInput {
+            selected_patient_identifier_id: request.selected_patient_identifier_id,
+        },
+        operation_id,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn clinical_documents_create_and_emit(
+    app: AppHandle,
+    request: CreateAndEmitClinicalDocumentRequest,
+) -> Result<OnlineDocumentMutationResult> {
+    let operation_id = parse_optional_operation_id(request.operation_id)?;
+    let document_id = request
+        .document_id
+        .unwrap_or_else(|| UuidV7Generator.new_id().to_string());
+    let input = CreateAndEmitClinicalDocumentInput {
+        document_type: request.document_type,
+        draft: request.draft,
+        selected_patient_identifier_id: request.selected_patient_identifier_id,
+    };
+    desktop::execute_lifecycle(
+        app,
+        LifecycleAction::CreateAndEmit {
+            document_id,
+            input,
+            operation_id,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn clinical_documents_supersede(
     app: AppHandle,
     request: SupersedeClinicalDocumentRequest,
@@ -444,6 +515,22 @@ pub async fn clinical_documents_open_artifact_pdf(
     request: DocumentArtifactRequest,
 ) -> Result<OpenedDocumentArtifact> {
     desktop::open_artifact_pdf(app, request.document_id, request.copy_kind).await
+}
+
+#[tauri::command]
+pub async fn clinical_documents_open_discharge_bundle_pdf(
+    app: AppHandle,
+    request: DischargeBundleRequest,
+) -> Result<OpenedDocumentArtifact> {
+    desktop::open_discharge_bundle_pdf(app, request.items).await
+}
+
+#[tauri::command]
+pub async fn clinical_documents_download_discharge_bundle_pdf(
+    app: AppHandle,
+    request: DischargeBundleRequest,
+) -> Result<DownloadedDocumentArtifact> {
+    desktop::download_discharge_bundle_pdf(app, request.items).await
 }
 
 #[tauri::command]

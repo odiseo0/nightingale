@@ -695,12 +695,20 @@ export default function ClinicalPediatricDevelopmentPanel({
                 ["ped-dev-social", "Social / adaptativo", socialAdaptive, setSocialAdaptive],
               ] as const).map(([id, label, value, setter]) => (
                 <div key={id} className="field">
-                  <label htmlFor={id}>{label}</label>
-                  <Select id={id} value={value} onChange={(e) => setter(e.target.value as SphereStatus)}>
+                  <span>{label}</span>
+                  <div className="clinical-filter" role="group" aria-label={label}>
                     {SPHERE_KEYS.map((k) => (
-                      <option key={k} value={k}>{SPHERE_STATUS_LABELS[k]}</option>
+                      <button
+                        key={k}
+                        type="button"
+                        className="btn small-button"
+                        aria-pressed={value === k}
+                        onClick={() => setter(k)}
+                      >
+                        {SPHERE_STATUS_LABELS[k]}
+                      </button>
                     ))}
-                  </Select>
+                  </div>
                 </div>
               ))}
             </div>

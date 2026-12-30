@@ -3,8 +3,8 @@ import { ArrowsClockwise, CircleNotch } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
   checkClinicalDocumentOperationResult,
-  emitClinicalDocument,
   supersedeClinicalDocument,
+  syncAndEmitClinicalDocument,
   voidClinicalDocument,
   type ClinicalDocumentCommandError,
   type ClinicalDocumentState,
@@ -37,9 +37,12 @@ export function EmitDocumentModal({
   const [pendingOpId, setPendingOpId] = useState<string | null>(null);
   const busyRef = useRef(false);
   const checkBusyRef = useRef(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!opening) return;
     setSelectedIdentifierId(identifiers[0]?.id ?? "");
     busyRef.current = false;
     checkBusyRef.current = false;
@@ -63,14 +66,13 @@ export function EmitDocumentModal({
 
   async function handleEmit(event: FormEvent) {
     event.preventDefault();
-    if (!view || !doc || needsSyncFirst || busyRef.current || busy) return;
+    if (!view || !doc || busyRef.current || busy) return;
     busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
-      const result = await emitClinicalDocument({
+      const result = await syncAndEmitClinicalDocument({
         documentId: view.documentId,
-        expectedVersion: acceptedVersion,
         selectedPatientIdentifierId: selectedIdentifierId || null,
         operationId: pendingOpId ?? undefined,
       });
@@ -112,7 +114,15 @@ export function EmitDocumentModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Emitir documento clínico" maxWidth={540}>
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!busy && !checkingOp) onClose();
+      }}
+      closedBy={busy || checkingOp ? "none" : "any"}
+      title="Emitir documento clínico"
+      maxWidth={540}
+    >
       {doc && (
         <form className="cd-form" onSubmit={(e) => void handleEmit(e)}>
           <p className="muted">
@@ -122,9 +132,8 @@ export function EmitDocumentModal({
           </p>
 
           {needsSyncFirst && (
-            <p className="notice small" role="alert">
-              Este borrador tiene cambios locales pendientes de sincronización. Sincronice antes
-              de emitir para evitar duplicar números oficiales.
+            <p className="notice small" role="status">
+              Este borrador se sincronizará automáticamente antes de emitir. Si falla la red, el borrador se conserva localmente.
             </p>
           )}
 
@@ -161,7 +170,7 @@ export function EmitDocumentModal({
                       name="selectedPatientIdentifierId"
                       value={opt.id}
                       checked={selectedIdentifierId === opt.id}
-                      disabled={needsSyncFirst || busy}
+                      disabled={busy}
                       onChange={() => setSelectedIdentifierId(opt.id)}
                     />
                     <label htmlFor={`${baseId}-ident-${opt.id || "none"}`}>{opt.label}</label>
@@ -177,7 +186,7 @@ export function EmitDocumentModal({
               <Select
                 id={`${baseId}-ident-select`}
                 value={selectedIdentifierId}
-                disabled={needsSyncFirst || busy}
+                disabled={busy}
                 onChange={(e) => setSelectedIdentifierId(e.target.value)}
               >
                 {identifierOptions.map((opt) => (
@@ -196,9 +205,15 @@ export function EmitDocumentModal({
             <button
               type="submit"
               className="btn btn--primary"
-              disabled={needsSyncFirst || busy}
+              disabled={busy}
             >
-              {busy ? "Emitiendo…" : "Confirmar emisión online"}
+              {busy
+                ? needsSyncFirst
+                  ? "Sincronizando y emitiendo…"
+                  : "Emitiendo…"
+                : needsSyncFirst
+                  ? "Sincronizar y emitir"
+                  : "Confirmar emisión online"}
             </button>
           </div>
         </form>

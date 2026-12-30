@@ -38,7 +38,7 @@ import {
   type AvailabilityState,
 } from "./booking-helpers";
 import BookingFields, { type ResponsibleState } from "./BookingFields";
-import InlinePatientRegisterForm from "./InlinePatientRegisterForm";
+import PatientForm from "../patients/PatientForm";
 
 type Phase = "loading" | "no-session" | "empty" | "ready";
 
@@ -81,6 +81,7 @@ export default function BookingForm({
   const [phase, setPhase] = useState<Phase>("loading");
   const [context, setContext] = useState<BookingContext | null>(null);
   const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
+  const [pediatricsActive, setPediatricsActive] = useState(false);
   const [extraPatient, setExtraPatient] = useState<ProfileState | null>(null);
   const [patientRegisteredNotice, setPatientRegisteredNotice] = useState<string | null>(() => {
     const message = sessionStorage.getItem(EDITOR_MESSAGE_KEY);
@@ -155,6 +156,10 @@ export default function BookingForm({
       ]);
       setContext(data);
       setViewerRole(account?.viewerRole ?? null);
+      const mods = account?.account?.enabledSpecialtyModules ?? [];
+      setPediatricsActive(
+        mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
+      );
       setCivil((current) => current || initialDate || civilToday(data.timeZone));
       setPhase("ready");
     } catch {
@@ -549,8 +554,11 @@ export default function BookingForm({
 
   if (registeringPatient) {
     return (
-      <InlinePatientRegisterForm
+      <PatientForm
+        mode="quick"
+        inlineInBooking
         zone={zone}
+        pediatricsActive={pediatricsActive}
         initialQuery={pendingPatientQuery}
         confirmDiscard={confirmDiscard}
         onCancelDiscard={onCancelDiscard}
@@ -561,7 +569,7 @@ export default function BookingForm({
           setRegisteringPatient(false);
           onTitleChange?.("Nueva cita");
         }}
-        onRegistered={(registered, createdResponsibleId) => {
+        onSaved={({ profile: registered, responsibleContactId: createdResponsibleId }) => {
           setInlineDirty(false);
           setExtraPatient(registered);
           setPatientId(registered.patientId);

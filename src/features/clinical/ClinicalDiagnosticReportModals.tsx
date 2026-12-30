@@ -4,10 +4,12 @@ import Modal from "../../components/primitives/Modal";
 import Select from "../../components/primitives/Select";
 import {
   addDiagnosticReportResult,
+  addDiagnosticReportResultsBatch,
   createDiagnosticReport,
   invalidateDiagnosticReport,
   invalidateDiagnosticReportResult,
   invalidateReportAttachment,
+  listDiagnosticReports,
   updateDiagnosticReport,
   updateDiagnosticReportResult,
   visibleClinical,
@@ -23,6 +25,12 @@ import {
   type SourceType,
 } from "../../shared/api/clinical";
 import { civilToday } from "../appointments/presentation";
+import { ClinicalInvalidateModal } from "./ClinicalInvalidateModal";
+import ClinicalReportInitialResultsFieldset, {
+  buildInitialReportResultInputs,
+  createEmptyInitialResultRow,
+  type InitialResultRowDraft,
+} from "./ClinicalReportInitialResultsFieldset";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -86,10 +94,15 @@ export function DiagnosticReportEditorModal({
   const [issuedDate, setIssuedDate] = useState("");
   const [encounterId, setEncounterId] = useState("");
   const [clinicalSummary, setClinicalSummary] = useState("");
+  const [initialResults, setInitialResults] = useState<InitialResultRowDraft[]>([]);
+  const nextResultKeyRef = useRef(1);
   const [invalidField, setInvalidField] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  const createdReportIdRef = useRef<string | null>(null);
+  const resultsSavedRef = useRef(false);
 
   const sourceNameRef = useRef<HTMLInputElement>(null);
   const teethFdiRef = useRef<HTMLInputElement>(null);
@@ -101,7 +114,16 @@ export function DiagnosticReportEditorModal({
     .filter((e): e is EncounterState => e !== null && e.recordStatus !== "entered-in-error" && !e.isAdolescentConfidential);
 
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open) {
+      createdReportIdRef.current = null;
+      resultsSavedRef.current = false;
+      return;
+    }
+    if (!opening) return;
+    createdReportIdRef.current = null;
+    resultsSavedRef.current = false;
     setError(null);
     setInvalidField(null);
     if (current) {
@@ -126,6 +148,7 @@ export function DiagnosticReportEditorModal({
       setIssuedDate(civilToday(zone));
       setEncounterId("");
       setClinicalSummary("");
+      setInitialResults([]);
     }
   }, [open, current]);
 
@@ -214,21 +237,69 @@ export function DiagnosticReportEditorModal({
         }
         await onSaved(current.reportId);
       } else {
-        await createDiagnosticReport({
+        const precheckBatch = buildInitialReportResultInputs({
+          rows: initialResults,
           patientId,
-          sourceName: trimmedSource,
-          sourceType: normalizedSourceType,
-          reportKind,
-          reportStatus,
-          imagingModality: normalizedModality,
-          teethFdi: normalizedTeethFdi,
-          encounterId: encounterId || null,
-          sampleDate: normalizedSampleDate,
-          issuedDate: normalizedIssuedDate,
-          clinicalSummary: normalizedSummary,
-          capturedAtLocal: new Date().toISOString(),
+          reportId: "019a0000-0000-7000-8000-000000000000",
         });
-        await onSaved();
+        if (precheckBatch.error) {
+          setError(precheckBatch.error);
+          return;
+        }
+        let createdReportId = createdReportIdRef.current ?? undefined;
+        if (!createdReportId) {
+          const existingIds = new Set(
+            ((await listDiagnosticReports(patientId).catch(() => [])) as EntityView<DiagnosticReportState>[])
+              .map((r) => visibleClinical(r)?.reportId)
+              .filter((id): id is string => Boolean(id)),
+          );
+          const createdOutcome = await createDiagnosticReport({
+            patientId,
+            sourceName: trimmedSource,
+            sourceType: normalizedSourceType,
+            reportKind,
+            reportStatus,
+            imagingModality: normalizedModality,
+            teethFdi: normalizedTeethFdi,
+            encounterId: encounterId || null,
+            sampleDate: normalizedSampleDate,
+            issuedDate: normalizedIssuedDate,
+            clinicalSummary: normalizedSummary,
+            capturedAtLocal: new Date().toISOString(),
+          });
+          if (createdOutcome !== "noChanges") {
+            const opId = createdOutcome.saved.operationId;
+            const allReports = (await listDiagnosticReports(patientId)) as EntityView<DiagnosticReportState>[];
+            const match =
+              allReports.find(
+                (r) =>
+                  r.provisional?.operationId === opId ||
+                  r.operations.some((op) => op.operationId === opId),
+              ) ??
+              allReports.find((r) => {
+                const st = visibleClinical(r);
+                return Boolean(st && !existingIds.has(st.reportId));
+              });
+            createdReportId = match ? visibleClinical(match)?.reportId : undefined;
+            if (createdReportId) {
+              createdReportIdRef.current = createdReportId;
+            }
+          }
+        }
+        if (precheckBatch.inputs.length > 0 && !resultsSavedRef.current) {
+          if (!createdReportId) {
+            setError(
+              "El estudio fue creado localmente, pero no se pudo localizar su identificador para guardar los analitos. Cierra y agrégalos desde el detalle del estudio.",
+            );
+            await onSaved(undefined);
+            return;
+          }
+          await addDiagnosticReportResultsBatch(
+            precheckBatch.inputs.map((item) => ({ ...item, reportId: createdReportId! })),
+          );
+          resultsSavedRef.current = true;
+        }
+        await onSaved(createdReportId);
       }
       onClose();
     } catch (err: unknown) {
@@ -243,6 +314,7 @@ export function DiagnosticReportEditorModal({
     <Modal
       open={open}
       title={isEditing ? "Editar metadatos del estudio" : "Registrar estudio diagnóstico"}
+      initialFocusRef={sourceNameRef}
       onClose={() => {
         if (!saving) onClose();
       }}
@@ -438,6 +510,26 @@ export function DiagnosticReportEditorModal({
           />
         </div>
 
+        {!isEditing && (
+          <ClinicalReportInitialResultsFieldset
+            formId={formId}
+            rows={initialResults}
+            disabled={saving}
+            onAddRow={() => {
+              const key = `init-res-${nextResultKeyRef.current++}`;
+              setInitialResults((prev) => [...prev, createEmptyInitialResultRow(key)]);
+            }}
+            onRemoveRow={(key) =>
+              setInitialResults((prev) => prev.filter((item) => item.key !== key))
+            }
+            onUpdateRow={(key, patch) =>
+              setInitialResults((prev) =>
+                prev.map((item) => (item.key === key ? { ...item, ...patch } : item)),
+              )
+            }
+          />
+        )}
+
         <p className="muted">
           Guardar confirma persistencia local, no aceptación remota.
         </p>
@@ -489,6 +581,9 @@ export function DiagnosticResultEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  const wasOpenRef = useRef(false);
+  const createdReportIdRef = useRef<string | null>(null);
+  const resultsSavedRef = useRef(false);
 
   const analyteRef = useRef<HTMLInputElement>(null);
   const valueRef = useRef<HTMLInputElement>(null);
@@ -498,7 +593,16 @@ export function DiagnosticResultEditorModal({
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open) {
+      createdReportIdRef.current = null;
+      resultsSavedRef.current = false;
+      return;
+    }
+    if (!opening) return;
+    createdReportIdRef.current = null;
+    resultsSavedRef.current = false;
     setError(null);
     setInvalidField(null);
     if (current) {
@@ -827,132 +931,33 @@ export function DiagnosticInvalidateModal({
   onClose,
   onInvalidated,
 }: InvalidateModalProps) {
-  const formId = useId();
-  const [reason, setReason] = useState("");
-  const [invalid, setInvalid] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const reasonRef = useRef<HTMLTextAreaElement>(null);
-  const cancelBtnRef = useRef<HTMLButtonElement>(null);
-  const busyRef = useRef(false);
-
-  useEffect(() => {
-    if (!target) return;
-    setReason("");
-    setInvalid(false);
-    setError(null);
-  }, [target]);
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!target || busyRef.current) return;
-
-    const trimmed = reason.trim();
-    if (!trimmed) {
-      setInvalid(true);
-      setError("Indique el motivo de invalidación.");
-      reasonRef.current?.focus();
-      return;
-    }
-
-    busyRef.current = true;
-    setSaving(true);
-    setError(null);
-    setInvalid(false);
-
-    try {
-      if (target.kind === "report") {
-        const base = baseOfClinical(target.row);
-        const state = visibleClinical(target.row);
-        if (!base || !state) {
-          setError("Base de edición no disponible.");
-          return;
-        }
-        await invalidateDiagnosticReport(state.reportId, base, trimmed);
-      } else if (target.kind === "result") {
-        const base = baseOfClinical(target.row);
-        const state = visibleClinical(target.row);
-        if (!base || !state) {
-          setError("Base de edición no disponible.");
-          return;
-        }
-        await invalidateDiagnosticReportResult(state.resultId, base, trimmed);
-      } else {
-        const base = baseOfClinical(target.row);
-        if (!base) {
-          setError("Base de edición no disponible.");
-          return;
-        }
-        await invalidateReportAttachment(target.attachmentId, base, trimmed);
-      }
-      await onInvalidated();
-      onClose();
-    } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
-    } finally {
-      busyRef.current = false;
-      setSaving(false);
-    }
-  }
-
   return (
-    <Modal
+    <ClinicalInvalidateModal
       open={Boolean(target)}
       title={target ? `Anular ${target.title}` : "Anular registro"}
-      onClose={() => {
-        if (!saving) onClose();
+      description="Esta acción es irreversible: el registro quedará anulado por error en el historial clínico, sin borrarse de la auditoría."
+      requireReason
+      confirmLabel="Anular por error"
+      onClose={onClose}
+      onConfirm={async (trimmed) => {
+        if (!target || !trimmed) return;
+        if (target.kind === "report") {
+          const base = baseOfClinical(target.row);
+          const state = visibleClinical(target.row);
+          if (!base || !state) throw new Error("Base de edición no disponible.");
+          await invalidateDiagnosticReport(state.reportId, base, trimmed);
+        } else if (target.kind === "result") {
+          const base = baseOfClinical(target.row);
+          const state = visibleClinical(target.row);
+          if (!base || !state) throw new Error("Base de edición no disponible.");
+          await invalidateDiagnosticReportResult(state.resultId, base, trimmed);
+        } else {
+          const base = baseOfClinical(target.row);
+          if (!base) throw new Error("Base de edición no disponible.");
+          await invalidateReportAttachment(target.attachmentId, base, trimmed);
+        }
+        await onInvalidated();
       }}
-      alert
-      initialFocusRef={cancelBtnRef}
-      maxWidth={520}
-    >
-      <form
-        id={`${formId}-invalidate`}
-        className="clinical-editor-form"
-        onSubmit={handleSubmit}
-        noValidate
-      >
-        {error && (
-          <p id={`${formId}-error`} className="notice" role="alert">
-            {error}
-          </p>
-        )}
-
-        <p className="muted">
-          Esta acción es irreversible: el registro quedará anulado por error en el historial clínico,
-          sin borrarse de la auditoría.
-        </p>
-
-        <div className="field">
-          <label htmlFor={`${formId}-reason`}>
-            Motivo de anulación <span aria-hidden="true">*</span>
-          </label>
-          <textarea
-            ref={reasonRef}
-            id={`${formId}-reason`}
-            name="correctionReason"
-            rows={3}
-            required
-            aria-invalid={invalid}
-            aria-describedby={invalid ? `${formId}-error` : undefined}
-            value={reason}
-            onChange={(e) => {
-              setReason(e.target.value);
-              if (invalid) setInvalid(false);
-            }}
-            placeholder="Ej. Estudio cargado en paciente equivocado o lectura duplicada"
-          />
-        </div>
-
-        <div className="dialog-actions">
-          <button ref={cancelBtnRef} type="button" className="btn" onClick={onClose} disabled={saving}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn--danger" disabled={saving}>
-            {saving ? "Anulando..." : "Anular por error"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+    />
   );
 }

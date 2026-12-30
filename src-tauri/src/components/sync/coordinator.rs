@@ -302,10 +302,24 @@ impl SyncEngine<'_> {
             Err(DispatchFailure::AccessChanged) => (CycleOutcome::RecoveryRequired, None, None),
             Err(DispatchFailure::Local(error)) => (CycleOutcome::Failed, None, Some(error.code)),
             Err(DispatchFailure::Remote(error)) => {
-                let outcome = if matches!(error.status, Some(401 | 403)) {
-                    CycleOutcome::AccessDenied
+                // Keep CycleReport.remote_code strictly consistent with
+                // OutboxDispatcher::deny (401 -> user-wide auth invalidation,
+                // 403 -> account-scoped denial) so downstream revocation
+                // handlers never mis-scope credential or PHI blob purges.
+                let (outcome, remote_code) = if error.status == Some(401) {
+                    (
+                        CycleOutcome::AccessDenied,
+                        Some(APICode::AuthenticationRequired),
+                    )
+                } else if error.status == Some(403) {
+                    let code = if error.code == APICode::AuthenticationRequired {
+                        APICode::PermissionDenied
+                    } else {
+                        error.code
+                    };
+                    (CycleOutcome::AccessDenied, Some(code))
                 } else if error.status.is_none() && error.code == APICode::TemporaryFailure {
-                    CycleOutcome::Offline
+                    (CycleOutcome::Offline, Some(error.code))
                 } else if matches!(error.status, Some(429 | 503))
                     || matches!(
                         error.code,
@@ -314,11 +328,11 @@ impl SyncEngine<'_> {
                             | APICode::DependencyUnavailable
                     )
                 {
-                    CycleOutcome::RetryWaiting
+                    (CycleOutcome::RetryWaiting, Some(error.code))
                 } else {
-                    CycleOutcome::Failed
+                    (CycleOutcome::Failed, Some(error.code))
                 };
-                (outcome, Some(error.code), None)
+                (outcome, remote_code, None)
             }
         };
         let report = CycleReport {

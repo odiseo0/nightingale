@@ -11,9 +11,7 @@ import { clinicalErrorMessage } from "./presentation";
 import {
   attachmentRowId,
   bytesToBase64,
-  estimateUploadEnvelopeBytes,
   formatByteSize,
-  MAX_OPERATION_BYTES,
   partitionReportAttachments,
   resolveAttachmentContentType,
   sha256Hex,
@@ -55,6 +53,8 @@ export default function ClinicalReportAttachmentsPanel({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
   const previewGenRef = useRef(0);
+  const reportIdRef = useRef(reportId);
+  reportIdRef.current = reportId;
 
   const [uploading, setUploading] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -101,43 +101,33 @@ export default function ClinicalReportAttachmentsPanel({
       return;
     }
 
+    const activeReportId = reportId;
     busyRef.current = true;
     setUploading(true);
     try {
       const buffer = await file.arrayBuffer();
+      if (reportIdRef.current !== activeReportId) return;
       const bytes = new Uint8Array(buffer);
       const contentBase64 = bytesToBase64(bytes);
       const sha256 = await sha256Hex(bytes);
-
-      const envelopeBytes = estimateUploadEnvelopeBytes({
-        patientId,
-        reportId,
-        fileName: file.name,
-        contentType: resolvedContentType,
-        byteSize: bytes.byteLength,
-        sha256,
-        contentBase64,
-      });
-      if (envelopeBytes > MAX_OPERATION_BYTES) {
-        setError(
-          "El archivo codificado supera el límite de 64 KB por operación.",
-        );
-        return;
-      }
+      if (reportIdRef.current !== activeReportId) return;
 
       await uploadReportAttachment({
         patientId,
-        reportId,
+        reportId: activeReportId,
         fileName: file.name,
         contentType: resolvedContentType,
         byteSize: bytes.byteLength,
         sha256,
         contentBase64,
       });
-      setStatusMessage(`Adjunto "${file.name}" guardado.`);
+      if (reportIdRef.current !== activeReportId) return;
+      setStatusMessage(`Adjunto "${file.name}" guardado en este equipo.`);
       await onChanged();
     } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
+      if (reportIdRef.current === activeReportId) {
+        setError(clinicalErrorMessage(err));
+      }
     } finally {
       busyRef.current = false;
       setUploading(false);
@@ -232,8 +222,8 @@ export default function ClinicalReportAttachmentsPanel({
           />
           <small id={`${inputId}-hint`} className="muted">
             {uploading
-              ? "Calculando huella SHA-256 y guardando adjunto..."
-              : "Solo PDF, PNG, JPEG o TXT (máximo aprox. 45 KB). No se extrae texto ni resultados automáticamente."}
+              ? "Calculando huella SHA-256 y guardando adjunto local…"
+              : "PDF, PNG, JPEG o TXT (hasta 15 MB). Se sube automáticamente al sincronizar el estudio. No se extrae texto ni resultados automáticamente."}
           </small>
         </div>
       )}
@@ -287,11 +277,11 @@ export default function ClinicalReportAttachmentsPanel({
                         {busy ? "Descargando..." : "Descargar"}
                       </button>
                     </>
-                  ) : (
-                    <span className="muted">
-                      Descarga disponible tras sincronizar
+                  ) : row.operations.some((op) => op.status === "failed") ? (
+                    <span className="badge" data-tone="amber">
+                      Error al subir adjunto
                     </span>
-                  )}
+                  ) : null}
 
                   {writable && reportValid && id && (
                     <button

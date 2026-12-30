@@ -78,9 +78,9 @@ export function PatientRecordHeader({
 
       {belowHeader}
 
-      <nav className="record-tabs" aria-label="Ficha del paciente">
-        {canReadClinical &&
-          (activeTab === "clinical" ? (
+      {canReadClinical && (
+        <nav className="record-tabs" aria-label="Ficha del paciente">
+          {activeTab === "clinical" ? (
             <span className="record-tab" aria-current="page">
               Registro clínico
             </span>
@@ -88,17 +88,18 @@ export function PatientRecordHeader({
             <Link className="record-tab" to={`/paciente/${patientId}/clinica`} state={tabLinkState}>
               Registro clínico
             </Link>
-          ))}
-        {activeTab === "administrative" ? (
-          <span className="record-tab" aria-current="page">
-            Datos y citas
-          </span>
-        ) : (
-          <Link className="record-tab" to={`/paciente/${patientId}?vista=datos`} state={tabLinkState}>
-            Datos y citas
-          </Link>
-        )}
-      </nav>
+          )}
+          {activeTab === "administrative" ? (
+            <span className="record-tab" aria-current="page">
+              Datos y citas
+            </span>
+          ) : (
+            <Link className="record-tab" to={`/paciente/${patientId}?vista=datos`} state={tabLinkState}>
+              Datos y citas
+            </Link>
+          )}
+        </nav>
+      )}
     </div>
   );
 }

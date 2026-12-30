@@ -13,6 +13,7 @@ import {
   type UpdateInformedConsentDraftInput,
 } from "../../shared/api/clinical-documents";
 import { formatDocumentError } from "./document-helpers";
+import { sanitizeDocumentEncounterId } from "./document-prefill";
 import { formatClinicalKnownDate } from "./record-helpers";
 import { parseTeethFdiInput } from "./report-helpers";
 import Select from "../../components/primitives/Select";
@@ -27,6 +28,7 @@ interface Props {
   initialAppointmentId?: string | null;
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  canReadEncounters?: boolean;
   onClose: () => void;
   onSaved: (saved: DocumentDraftSaved, message: string) => void;
 }
@@ -46,6 +48,7 @@ export default function ClinicalInformedConsentEditorModal({
   initialAppointmentId,
   appointments,
   encounters,
+  canReadEncounters = false,
   onClose,
   onSaved,
 }: Props) {
@@ -55,6 +58,7 @@ export default function ClinicalInformedConsentEditorModal({
 
   const [appointmentId, setAppointmentId] = useState("");
   const [encounterId, setEncounterId] = useState("");
+  const [initialEncounterId, setInitialEncounterId] = useState("");
   const [procedureName, setProcedureName] = useState("");
   const [teethFdiInput, setTeethFdiInput] = useState("");
   const [specificRisks, setSpecificRisks] = useState("");
@@ -69,6 +73,7 @@ export default function ClinicalInformedConsentEditorModal({
   const teethRef = useRef<HTMLInputElement>(null);
   const risksRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
+  const wasOpenRef = useRef(false);
 
   const visibleAppointments = useMemo(
     () =>
@@ -91,14 +96,22 @@ export default function ClinicalInformedConsentEditorModal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!opening) return;
     setError(null);
     setInvalidField(null);
     setSaving(false);
     setConfirmDiscard(false);
+    const initEncounterId = sanitizeDocumentEncounterId(
+      sourceDoc?.encounterId,
+      encounters,
+      canReadEncounters,
+    );
+    setInitialEncounterId(initEncounterId);
     if (sourceDoc) {
       setAppointmentId(sourceDoc.appointmentId ?? "");
-      setEncounterId(sourceDoc.encounterId ?? "");
+      setEncounterId(initEncounterId);
       setProcedureName(sourceDoc.procedureName ?? "");
       setTeethFdiInput(sourceDoc.teethFdi?.join(", ") ?? "");
       setSpecificRisks(sourceDoc.specificRisks ?? "");
@@ -113,7 +126,7 @@ export default function ClinicalInformedConsentEditorModal({
       setAlternativesDiscussed("");
       setGeneralInstructions("");
     }
-  }, [open, sourceDoc, initialAppointmentId]);
+  }, [open, sourceDoc, initialAppointmentId, encounters, canReadEncounters]);
 
   function resolveEditBase(): DraftBaseInput | null {
     if (!editingView) return null;
@@ -224,7 +237,7 @@ export default function ClinicalInformedConsentEditorModal({
     open &&
     (sourceDoc
       ? appointmentId !== (sourceDoc.appointmentId ?? "") ||
-        encounterId !== (sourceDoc.encounterId ?? "") ||
+        encounterId !== initialEncounterId ||
         procedureName !== (sourceDoc.procedureName ?? "") ||
         teethFdiInput !== (sourceDoc.teethFdi?.join(", ") ?? "") ||
         specificRisks !== (sourceDoc.specificRisks ?? "") ||

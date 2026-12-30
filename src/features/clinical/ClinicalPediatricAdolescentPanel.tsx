@@ -229,14 +229,16 @@ export default function ClinicalPediatricAdolescentPanel({
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     if (saving || busyRef.current) return;
+    const hideFemaleFields = sexAtBirth === "male";
+    const hideMaleFields = sexAtBirth === "female";
     const check = validatePediatricAdolescentDraft({
       tannerBreastGenital,
       tannerPubicHair,
-      tannerTesticularVolumeMl,
-      thelarcheAgeYears,
+      tannerTesticularVolumeMl: hideMaleFields ? "" : tannerTesticularVolumeMl,
+      thelarcheAgeYears: hideFemaleFields ? "" : thelarcheAgeYears,
       pubarcheAgeYears,
-      menarcheAgeYears,
-      lastMenstrualPeriodDate,
+      menarcheAgeYears: hideFemaleFields ? "" : menarcheAgeYears,
+      lastMenstrualPeriodDate: hideFemaleFields ? "" : lastMenstrualPeriodDate,
     });
     if (!check.ok) {
       setFormError(check.error);
@@ -252,12 +254,12 @@ export default function ClinicalPediatricAdolescentPanel({
         isConfidential: isOwner ? isConfidential : false,
         tannerBreastGenital: check.value.tannerBreastGenital,
         tannerPubicHair: check.value.tannerPubicHair,
-        tannerTesticularVolumeMl: check.value.tannerTesticularVolumeMl,
-        thelarcheAgeYears: check.value.thelarcheAgeYears,
+        tannerTesticularVolumeMl: hideMaleFields ? null : check.value.tannerTesticularVolumeMl,
+        thelarcheAgeYears: hideFemaleFields ? null : check.value.thelarcheAgeYears,
         pubarcheAgeYears: check.value.pubarcheAgeYears,
-        menarcheAgeYears: check.value.menarcheAgeYears,
-        lastMenstrualPeriodDate: check.value.lastMenstrualPeriodDate,
-        menstrualCycleNotes: cleanOpt(menstrualCycleNotes),
+        menarcheAgeYears: hideFemaleFields ? null : check.value.menarcheAgeYears,
+        lastMenstrualPeriodDate: hideFemaleFields ? null : check.value.lastMenstrualPeriodDate,
+        menstrualCycleNotes: hideFemaleFields ? null : cleanOpt(menstrualCycleNotes),
         headsssHome: cleanOpt(headsss.headsssHome),
         headsssEducation: cleanOpt(headsss.headsssEducation),
         headsssActivities: cleanOpt(headsss.headsssActivities),
@@ -576,35 +578,43 @@ export default function ClinicalPediatricAdolescentPanel({
                   ))}
                 </Select>
               </div>
-              <div className="field">
-                <label htmlFor={`${formId}-ttv`}>Vol. testicular (ml, 1–30)</label>
-                <input
-                  id={`${formId}-ttv`}
-                  type="number"
-                  min={1}
-                  max={30}
-                  className="tabular-nums"
-                  value={tannerTesticularVolumeMl}
-                  onChange={(e) => setTannerTesticularVolumeMl(e.target.value)}
-                />
-              </div>
+              {sexAtBirth !== "female" && (
+                <div className="field">
+                  <label htmlFor={`${formId}-ttv`}>Vol. testicular (ml, 1–30)</label>
+                  <input
+                    id={`${formId}-ttv`}
+                    type="number"
+                    min={1}
+                    max={30}
+                    className="tabular-nums"
+                    value={tannerTesticularVolumeMl}
+                    onChange={(e) => setTannerTesticularVolumeMl(e.target.value)}
+                  />
+                </div>
+              )}
             </div>
           </fieldset>
 
           <fieldset className="specialty-modules-group">
-            <legend>Hitos puberales y gineco-obstétricos</legend>
+            <legend>
+              {sexAtBirth === "male"
+                ? "Hitos puberales"
+                : "Hitos puberales y gineco-obstétricos"}
+            </legend>
             <div className="clinical-editor-grid">
-              <div className="field">
-                <label htmlFor={`${formId}-thel`}>Telarquia (años)</label>
-                <input
-                  id={`${formId}-thel`}
-                  type="text"
-                  inputMode="decimal"
-                  className="tabular-nums"
-                  value={thelarcheAgeYears}
-                  onChange={(e) => setThelarcheAgeYears(e.target.value)}
-                />
-              </div>
+              {sexAtBirth !== "male" && (
+                <div className="field">
+                  <label htmlFor={`${formId}-thel`}>Telarquia (años)</label>
+                  <input
+                    id={`${formId}-thel`}
+                    type="text"
+                    inputMode="decimal"
+                    className="tabular-nums"
+                    value={thelarcheAgeYears}
+                    onChange={(e) => setThelarcheAgeYears(e.target.value)}
+                  />
+                </div>
+              )}
               <div className="field">
                 <label htmlFor={`${formId}-pub`}>Pubarquia (años)</label>
                 <input
@@ -616,39 +626,45 @@ export default function ClinicalPediatricAdolescentPanel({
                   onChange={(e) => setPubarcheAgeYears(e.target.value)}
                 />
               </div>
+              {sexAtBirth !== "male" && (
+                <>
+                  <div className="field">
+                    <label htmlFor={`${formId}-men`}>Menarquia (años)</label>
+                    <input
+                      id={`${formId}-men`}
+                      type="text"
+                      inputMode="decimal"
+                      className="tabular-nums"
+                      value={menarcheAgeYears}
+                      onChange={(e) => setMenarcheAgeYears(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${formId}-lmp`}>Última menstruación (FUM)</label>
+                    <DatePicker
+                      id={`${formId}-lmp`}
+                      value={lastMenstrualPeriodDate}
+                      onChange={setLastMenstrualPeriodDate}
+                      timeZone={zone}
+                      placeholder="Seleccionar fecha (opcional)"
+                      className="tabular-nums"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            {sexAtBirth !== "male" && (
               <div className="field">
-                <label htmlFor={`${formId}-men`}>Menarquia (años)</label>
+                <label htmlFor={`${formId}-cycles`}>Características del ciclo (opcional)</label>
                 <input
-                  id={`${formId}-men`}
+                  id={`${formId}-cycles`}
                   type="text"
-                  inputMode="decimal"
-                  className="tabular-nums"
-                  value={menarcheAgeYears}
-                  onChange={(e) => setMenarcheAgeYears(e.target.value)}
+                  maxLength={2000}
+                  value={menstrualCycleNotes}
+                  onChange={(e) => setMenstrualCycleNotes(e.target.value)}
                 />
               </div>
-              <div className="field">
-                <label htmlFor={`${formId}-lmp`}>Última menstruación (FUM)</label>
-                <DatePicker
-                  id={`${formId}-lmp`}
-                  value={lastMenstrualPeriodDate}
-                  onChange={setLastMenstrualPeriodDate}
-                  timeZone={zone}
-                  placeholder="Seleccionar fecha (opcional)"
-                  className="tabular-nums"
-                />
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor={`${formId}-cycles`}>Características del ciclo (opcional)</label>
-              <input
-                id={`${formId}-cycles`}
-                type="text"
-                maxLength={2000}
-                value={menstrualCycleNotes}
-                onChange={(e) => setMenstrualCycleNotes(e.target.value)}
-              />
-            </div>
+            )}
           </fieldset>
 
           <fieldset className="specialty-modules-group">

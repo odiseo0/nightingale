@@ -1064,12 +1064,12 @@ pub struct NewImmunization {
 }
 
 impl ClinicalRecords<'_> {
-    pub fn record_measurement(
-        &mut self,
+    fn build_measurement_mutation(
+        &self,
         input: NewMeasurement,
         ids: &impl IdGenerator,
         clock: &impl Clock,
-    ) -> Result<MutationOutcome> {
+    ) -> Result<Mutation> {
         validate_measurement(
             input.kind,
             input.value,
@@ -1119,18 +1119,48 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
 
-        self.save(
-            Section::Measurements,
-            "RecordPatientMeasurement",
-            id,
-            measurement.patient_id.clone(),
-            None,
+        let payload = measurement_payload(&measurement);
+        let patient_id = measurement.patient_id.clone();
+        let draft = serde_json::to_value(measurement).map_err(|_| ClinicalError::validation())?;
+
+        Ok(Mutation {
+            section: Section::Measurements,
+            action: "RecordPatientMeasurement".into(),
+            entity_type: entity_type(Section::Measurements).into(),
+            entity_id: id,
+            patient_id: Some(patient_id),
+            review: None,
             depends_on,
-            measurement_payload(&measurement),
-            serde_json::to_value(measurement).map_err(|_| ClinicalError::validation())?,
-            ids,
-            clock,
-        )
+            base: None,
+            payload,
+            draft,
+        })
+    }
+
+    pub fn record_measurement(
+        &mut self,
+        input: NewMeasurement,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let mutation = self.build_measurement_mutation(input, ids, clock)?;
+        self.mutate(mutation, ids, clock)
+    }
+
+    pub fn record_measurements_batch(
+        &mut self,
+        inputs: Vec<NewMeasurement>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<Vec<MutationOutcome>> {
+        if inputs.is_empty() {
+            return Err(ClinicalError::validation());
+        }
+        let mutations = inputs
+            .into_iter()
+            .map(|input| self.build_measurement_mutation(input, ids, clock))
+            .collect::<Result<Vec<_>>>()?;
+        self.mutate_batch(mutations, ids, clock)
     }
 
     pub fn correct_measurement(
@@ -1304,12 +1334,12 @@ impl ClinicalRecords<'_> {
         Ok(latest.into_values().collect())
     }
 
-    pub fn record_immunization(
-        &mut self,
+    fn build_immunization_mutation(
+        &self,
         input: NewImmunization,
         ids: &impl IdGenerator,
         clock: &impl Clock,
-    ) -> Result<MutationOutcome> {
+    ) -> Result<Mutation> {
         validate_immunization(
             input.record_kind,
             &input.vaccine_name,
@@ -1369,18 +1399,48 @@ impl ClinicalRecords<'_> {
             version: 1,
         };
 
-        self.save(
-            Section::Immunizations,
-            "RecordPatientImmunization",
-            id,
-            immunization.patient_id.clone(),
-            None,
+        let payload = immunization_payload(&immunization);
+        let patient_id = immunization.patient_id.clone();
+        let draft = serde_json::to_value(immunization).map_err(|_| ClinicalError::validation())?;
+
+        Ok(Mutation {
+            section: Section::Immunizations,
+            action: "RecordPatientImmunization".into(),
+            entity_type: entity_type(Section::Immunizations).into(),
+            entity_id: id,
+            patient_id: Some(patient_id),
+            review: None,
             depends_on,
-            immunization_payload(&immunization),
-            serde_json::to_value(immunization).map_err(|_| ClinicalError::validation())?,
-            ids,
-            clock,
-        )
+            base: None,
+            payload,
+            draft,
+        })
+    }
+
+    pub fn record_immunization(
+        &mut self,
+        input: NewImmunization,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let mutation = self.build_immunization_mutation(input, ids, clock)?;
+        self.mutate(mutation, ids, clock)
+    }
+
+    pub fn record_immunizations_batch(
+        &mut self,
+        inputs: Vec<NewImmunization>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<Vec<MutationOutcome>> {
+        if inputs.is_empty() {
+            return Err(ClinicalError::validation());
+        }
+        let mutations = inputs
+            .into_iter()
+            .map(|input| self.build_immunization_mutation(input, ids, clock))
+            .collect::<Result<Vec<_>>>()?;
+        self.mutate_batch(mutations, ids, clock)
     }
 
     pub fn update_immunization(

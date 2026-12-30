@@ -29,6 +29,7 @@ import {
   CLINICAL_LIFECYCLE_LABELS,
   TREATMENT_PHASE_LABELS,
 } from "./care-helpers";
+import { ClinicalInvalidateModal } from "./ClinicalInvalidateModal";
 import { clinicalErrorMessage } from "./presentation";
 import {
   baseOfClinical,
@@ -52,6 +53,7 @@ interface PlanModalProps {
   canReadEncounters: boolean;
   canReadConditions: boolean;
   dentistryModuleActive?: boolean;
+  existingPlans?: EntityView<CarePlanState>[];
   editingRow: EntityView<CarePlanState> | null;
   onClose: () => void;
   onSaved: (planId?: string) => Promise<void>;
@@ -82,6 +84,7 @@ export function CarePlanEditorModal({
   canReadEncounters,
   canReadConditions,
   dentistryModuleActive = true,
+  existingPlans = [],
   editingRow,
   onClose,
   onSaved,
@@ -106,6 +109,25 @@ export function CarePlanEditorModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+
+  const existingAlternativeGroups = (() => {
+    const groups = new Map<string, string[]>();
+    for (const row of existingPlans) {
+      const p = visibleClinical(row);
+      if (!p || p.recordStatus === "entered-in-error" || !p.alternativeGroupId) continue;
+      if (current && p.planId === current.planId) continue;
+      const tag = p.alternativeLabel
+        ? `${ALTERNATIVE_LABEL_LABELS[p.alternativeLabel]}: ${p.title}`
+        : p.title;
+      const list = groups.get(p.alternativeGroupId) ?? [];
+      list.push(tag);
+      groups.set(p.alternativeGroupId, list);
+    }
+    return [...groups.entries()].map(([groupId, labels]) => ({
+      groupId,
+      label: labels.join(" / "),
+    }));
+  })();
 
   const validEncounters = encounters
     .map((r) => visibleClinical(r))
@@ -173,11 +195,10 @@ export function CarePlanEditorModal({
       setError("Indica una fecha límite de provisional válida (AAAA, AAAA-MM o AAAA-MM-DD).");
       return;
     }
-    const cleanGroup = alternativeGroupId.trim();
-    if ((alternativeLabel || isSelectedAlternative) && !cleanGroup) {
-      setError("Las alternativas Plan A/B/C requieren un identificador de grupo.");
-      return;
-    }
+    const cleanGroup =
+      alternativeLabel || isSelectedAlternative
+        ? alternativeGroupId.trim() || generateUuidV7()
+        : "";
     if (
       cleanProvDue &&
       clinicalLifecycleStatus &&
@@ -379,6 +400,9 @@ export function CarePlanEditorModal({
                     setAlternativeLabel(next);
                     if (!next) {
                       setIsSelectedAlternative(false);
+                      setAlternativeGroupId("");
+                    } else if (!alternativeGroupId) {
+                      setAlternativeGroupId(generateUuidV7());
                     }
                   }}
                 >
@@ -390,27 +414,29 @@ export function CarePlanEditorModal({
                   ))}
                 </Select>
               </label>
-              <div className="field">
-                <label htmlFor="care-plan-alt-group-id">
-                  Grupo de alternativas (UUIDv7) <small>(opcional)</small>
-                </label>
-                <div className="group">
-                  <input
-                    id="care-plan-alt-group-id"
-                    type="text"
-                    value={alternativeGroupId}
-                    onChange={(e) => setAlternativeGroupId(e.target.value)}
-                    placeholder="Ej. UUIDv7 del grupo"
-                  />
-                  <button
-                    type="button"
-                    className="btn small-button"
-                    onClick={() => setAlternativeGroupId(generateUuidV7())}
+              {alternativeLabel && (
+                <label className="field">
+                  <span>Grupo de alternativas</span>
+                  <Select
+                    value={
+                      existingAlternativeGroups.some((g) => g.groupId === alternativeGroupId)
+                        ? alternativeGroupId
+                        : "__new__"
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAlternativeGroupId(val === "__new__" ? generateUuidV7() : val);
+                    }}
                   >
-                    Generar UUIDv7
-                  </button>
-                </div>
-              </div>
+                    <option value="__new__">Nuevo grupo de alternativas</option>
+                    {existingAlternativeGroups.map((group) => (
+                      <option key={group.groupId} value={group.groupId}>
+                        Vincular con: {group.label}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
             </div>
             {alternativeLabel && (
               <label className="perio-check">
@@ -597,104 +623,30 @@ export function CareInvalidateModal({
   onClose: () => void;
   onInvalidated: (wasPlan: boolean) => Promise<void>;
 }) {
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const busyRef = useRef(false);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (target) {
-      setReason("");
-      setError(null);
-    }
-  }, [target]);
-
-  async function handleConfirm() {
-    if (!target || busyRef.current) return;
-    const base = baseOfClinical(target.row as EntityView<unknown>);
-    const state = visibleClinical(target.row as EntityView<unknown>) as Record<string, unknown> | null;
-    if (!base || !state) return;
-    busyRef.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      const cleanReason = reason.trim() || undefined;
-      if (target.kind === "plan") {
-        await invalidateCarePlan(String(state.planId), base, cleanReason);
-      } else if (target.kind === "goal") {
-        await invalidateCarePlanGoal(String(state.goalId), base, cleanReason);
-      } else if (target.kind === "action") {
-        await invalidateCarePlanAction(String(state.actionId), base, cleanReason);
-      } else {
-        await invalidateCarePlanReview(String(state.reviewId), base, cleanReason);
-      }
-      const wasPlan = target.kind === "plan";
-      onClose();
-      await onInvalidated(wasPlan);
-    } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
-    } finally {
-      busyRef.current = false;
-      setSaving(false);
-    }
-  }
-
   return (
-    <Modal
+    <ClinicalInvalidateModal
       open={target !== null}
-      onClose={() => {
-        if (!saving) onClose();
+      subject={target?.title ?? null}
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        if (!target) return;
+        const base = baseOfClinical(target.row as EntityView<unknown>);
+        const state = visibleClinical(target.row as EntityView<unknown>) as Record<
+          string,
+          unknown
+        > | null;
+        if (!base || !state) return;
+        if (target.kind === "plan") {
+          await invalidateCarePlan(String(state.planId), base, reason);
+        } else if (target.kind === "goal") {
+          await invalidateCarePlanGoal(String(state.goalId), base, reason);
+        } else if (target.kind === "action") {
+          await invalidateCarePlanAction(String(state.actionId), base, reason);
+        } else {
+          await invalidateCarePlanReview(String(state.reviewId), base, reason);
+        }
+        await onInvalidated(target.kind === "plan");
       }}
-      title="¿Anular este registro por error?"
-      alert
-      initialFocusRef={cancelBtnRef}
-    >
-      <div className="fields">
-        {target && (
-          <p>
-            <strong>{target.title}</strong>
-          </p>
-        )}
-        <p className="muted">
-          El registro quedará marcado como «Anulada por error» y no podrá volver a editarse.
-        </p>
-        <label className="field">
-          <span>
-            Motivo de anulación <small>(opcional)</small>
-          </span>
-          <input
-            type="text"
-            maxLength={300}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </label>
-        {error && (
-          <p className="field-error small" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="form-actions">
-          <button
-            ref={cancelBtnRef}
-            type="button"
-            className="btn"
-            disabled={saving}
-            onClick={onClose}
-          >
-            Conservar registro
-          </button>
-          <button
-            type="button"
-            className="btn btn--danger"
-            disabled={saving}
-            onClick={() => void handleConfirm()}
-          >
-            {saving ? "Anulando…" : "Anular por error"}
-          </button>
-        </div>
-      </div>
-    </Modal>
+    />
   );
 }

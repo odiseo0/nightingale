@@ -14,6 +14,8 @@ import {
   type ClinicalDocumentView,
   type CopyKind,
 } from "../../shared/api/clinical-documents";
+import { syncNow } from "../../shared/api/identity";
+import { subscribeSyncUpdates } from "../../shared/api/sync-events";
 import {
   ARTIFACT_STATUS_LABELS,
   COPY_KIND_LABELS,
@@ -56,7 +58,11 @@ export default function ClinicalDocumentPreview({
 
   const activeDocIdRef = useRef(doc.id);
   activeDocIdRef.current = doc.id;
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
   const activeObjectUrlsRef = useRef<string[]>([]);
+  const requestGenRef = useRef(0);
+  const busyRef = useRef(false);
   const [artifactBusy, setArtifactBusy] = useState<"open" | "download" | "retry" | null>(null);
   const [artifactNotice, setArtifactNotice] = useState<string | null>(null);
   const [artifactError, setArtifactError] = useState<string | null>(null);
@@ -69,10 +75,13 @@ export default function ClinicalDocumentPreview({
   };
 
   useEffect(() => {
+    requestGenRef.current += 1;
     setArtifactNotice(null);
     setArtifactError(null);
+    busyRef.current = false;
     setArtifactBusy(null);
     return () => {
+      requestGenRef.current += 1;
       revokeAllObjectUrls();
     };
   }, [doc.id]);
@@ -94,6 +103,42 @@ export default function ClinicalDocumentPreview({
                 : "diagnostic_order";
   const activeArtifact =
     doc.artifacts.find((item) => item.copyKind === activeCopyKind) ?? null;
+  const isPendingArtifact = !isDraft && (!activeArtifact || activeArtifact.status === "pending");
+
+  useEffect(() => {
+    if (!isPendingArtifact) return;
+    const unsubscribe = subscribeSyncUpdates(() => {
+      void onChangedRef.current();
+    });
+    const backoffMs = [2500, 5000, 10000];
+    let step = 0;
+    let timerId: number | null = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      if (cancelled || step >= backoffMs.length) return;
+      const delay = backoffMs[step++];
+      timerId = window.setTimeout(async () => {
+        if (cancelled) return;
+        try {
+          await syncNow();
+        } catch {
+          /* silent background refresh when offline */
+        }
+        if (!cancelled) {
+          await onChangedRef.current();
+          scheduleNext();
+        }
+      }, delay);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [isPendingArtifact, doc.id, activeCopyKind]);
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, current: "pharmacy" | "patient") {
     let next: "pharmacy" | "patient" | null = null;
@@ -112,8 +157,10 @@ export default function ClinicalDocumentPreview({
   }
 
   async function handleOpenPdf() {
-    if (artifactBusy) return;
+    if (busyRef.current || artifactBusy) return;
     const targetDocId = doc.id;
+    const reqGen = ++requestGenRef.current;
+    busyRef.current = true;
     setArtifactBusy("open");
     setArtifactError(null);
     setArtifactNotice(null);
@@ -122,23 +169,29 @@ export default function ClinicalDocumentPreview({
         documentId: targetDocId,
         copyKind: activeCopyKind,
       });
-      if (activeDocIdRef.current !== targetDocId) return;
+      if (requestGenRef.current !== reqGen || activeDocIdRef.current !== targetDocId) return;
       if (result.opened) {
         setArtifactNotice(`PDF abierto en el visor del sistema (${result.fileName}).`);
+        if (isPendingArtifact) {
+          void onChangedRef.current();
+        }
       }
     } catch (err: unknown) {
-      if (activeDocIdRef.current !== targetDocId) return;
+      if (requestGenRef.current !== reqGen || activeDocIdRef.current !== targetDocId) return;
       setArtifactError(formatDocumentError(err));
     } finally {
-      if (activeDocIdRef.current === targetDocId) {
+      if (requestGenRef.current === reqGen && activeDocIdRef.current === targetDocId) {
+        busyRef.current = false;
         setArtifactBusy(null);
       }
     }
   }
 
   async function handleDownloadPdf() {
-    if (artifactBusy) return;
+    if (busyRef.current || artifactBusy) return;
     const targetDocId = doc.id;
+    const reqGen = ++requestGenRef.current;
+    busyRef.current = true;
     setArtifactBusy("download");
     setArtifactError(null);
     setArtifactNotice(null);
@@ -147,7 +200,7 @@ export default function ClinicalDocumentPreview({
         documentId: targetDocId,
         copyKind: activeCopyKind,
       });
-      if (activeDocIdRef.current !== targetDocId) return;
+      if (requestGenRef.current !== reqGen || activeDocIdRef.current !== targetDocId) return;
       const blob = new Blob([new Uint8Array(file.bytes)], {
         type: file.contentType || "application/pdf",
       });
@@ -165,19 +218,25 @@ export default function ClinicalDocumentPreview({
         activeObjectUrlsRef.current = activeObjectUrlsRef.current.filter((item) => item !== url);
       }, 1000);
       setArtifactNotice(`PDF descargado (${file.fileName}).`);
+      if (isPendingArtifact) {
+        void onChangedRef.current();
+      }
     } catch (err: unknown) {
-      if (activeDocIdRef.current !== targetDocId) return;
+      if (requestGenRef.current !== reqGen || activeDocIdRef.current !== targetDocId) return;
       setArtifactError(formatDocumentError(err));
     } finally {
-      if (activeDocIdRef.current === targetDocId) {
+      if (requestGenRef.current === reqGen && activeDocIdRef.current === targetDocId) {
+        busyRef.current = false;
         setArtifactBusy(null);
       }
     }
   }
 
   async function handleRetryArtifact() {
-    if (artifactBusy) return;
+    if (busyRef.current || artifactBusy) return;
     const targetDocId = doc.id;
+    const reqGen = ++requestGenRef.current;
+    busyRef.current = true;
     setArtifactBusy("retry");
     setArtifactError(null);
     setArtifactNotice(null);
@@ -186,14 +245,15 @@ export default function ClinicalDocumentPreview({
         documentId: targetDocId,
         copyKind: activeCopyKind,
       });
-      if (activeDocIdRef.current !== targetDocId) return;
+      if (requestGenRef.current !== reqGen || activeDocIdRef.current !== targetDocId) return;
       setArtifactNotice("Se solicitó regenerar el PDF. Actualizando estado…");
       await onChanged();
     } catch (err: unknown) {
-      if (activeDocIdRef.current !== targetDocId) return;
+      if (requestGenRef.current !== reqGen || activeDocIdRef.current !== targetDocId) return;
       setArtifactError(formatDocumentError(err));
     } finally {
-      if (activeDocIdRef.current === targetDocId) {
+      if (requestGenRef.current === reqGen && activeDocIdRef.current === targetDocId) {
+        busyRef.current = false;
         setArtifactBusy(null);
       }
     }
@@ -258,7 +318,7 @@ export default function ClinicalDocumentPreview({
           </div>
 
           <div className="group">
-            {activeArtifact?.status === "ready" ? (
+            {activeArtifact?.status === "ready" || isPendingArtifact ? (
               <>
                 <button
                   type="button"
@@ -286,17 +346,18 @@ export default function ClinicalDocumentPreview({
                   )}
                   {artifactBusy === "download" ? "Descargando…" : "Descargar PDF"}
                 </button>
+                {isPendingArtifact && (
+                  <button
+                    type="button"
+                    className="btn btn--subtle small-button"
+                    disabled={artifactBusy !== null}
+                    onClick={() => void onChanged()}
+                  >
+                    <ArrowsClockwise size={14} aria-hidden="true" />
+                    Actualizar estado
+                  </button>
+                )}
               </>
-            ) : activeArtifact?.status === "pending" ? (
-              <button
-                type="button"
-                className="btn small-button"
-                disabled={artifactBusy !== null}
-                onClick={() => void onChanged()}
-              >
-                <ArrowsClockwise size={14} aria-hidden="true" />
-                Actualizar estado
-              </button>
             ) : (
               <button
                 type="button"

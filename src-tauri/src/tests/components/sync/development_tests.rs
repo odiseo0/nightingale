@@ -479,7 +479,9 @@ fn manual_c06_two_profiles_with_development_api() {
             eb.listen_once(&cred_b, &access_b.context, &())
                 .await
                 .unwrap(),
-            StreamOutcome::Revoked
+            StreamOutcome::Revoked {
+                auth_invalidated: false,
+            }
         );
         assert_eq!(
             SqliteOperationStore

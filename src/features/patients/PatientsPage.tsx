@@ -13,6 +13,7 @@ import {
 import { getAccountView } from "../../shared/api/account";
 import {
   getBookingContext,
+  type BookingContext,
 } from "../../shared/api/appointments";
 import {
   listPatientsDirectory,
@@ -33,7 +34,11 @@ import {
   civilToday,
   errorMessage,
   formatTime,
+  showsProfessionalColumn,
 } from "../appointments/presentation";
+import AppointmentModalsHost, {
+  type BookingModalRequest,
+} from "../appointments/AppointmentModalsHost";
 import Select from "../../components/primitives/Select";
 import {
   formatAdministrativeExactAge,
@@ -145,7 +150,11 @@ export default function PatientsPage() {
   const [zoneReady, setZoneReady] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [pediatricsActive, setPediatricsActive] = useState(false);
+  const [viewerRole, setViewerRole] = useState<"owner" | "assistant" | null>(null);
+  const [bookingContext, setBookingContext] = useState<BookingContext | null>(null);
   const [canBook, setCanBook] = useState(false);
+  const [bookingModal, setBookingModal] = useState<BookingModalRequest | null>(null);
+  const [detailAppointmentId, setDetailAppointmentId] = useState<string | null>(null);
   const [applied, setApplied] = useState<DirectoryState>(() => readStoredState(activeAccountId));
   const [queryInput, setQueryInput] = useState<string>(() => readStoredState(activeAccountId).q);
   const [items, setItems] = useState<PatientDirectoryItem[] | null>(null);
@@ -206,14 +215,17 @@ export default function PatientsPage() {
     contextAccountIdRef.current = screen?.account?.accountId ?? null;
     if (screen?.account) {
       setZone(screen.account.timeZone);
+      setViewerRole(screen.viewerRole ?? null);
       const mods = screen.account.enabledSpecialtyModules ?? [];
       setPediatricsActive(
         mods.includes("pediatrics") || mods.includes("pediatric_dentistry"),
       );
     } else {
+      setViewerRole(null);
       setPediatricsActive(false);
     }
     if (booking) {
+      setBookingContext(booking);
       setZone(booking.timeZone);
       const hasProf = booking.professionals.some((p) => (p.accepted ?? p.provisional) !== null);
       const hasOffer = booking.offers.some(
@@ -221,6 +233,7 @@ export default function PatientsPage() {
       );
       setCanBook(hasProf && hasOffer);
     } else {
+      setBookingContext(null);
       setCanBook(false);
     }
     setZoneReady(true);
@@ -247,6 +260,9 @@ export default function PatientsPage() {
       setNotice(null);
       setPediatricsActive(false);
       setCanBook(false);
+      setBookingContext(null);
+      setBookingModal(null);
+      setDetailAppointmentId(null);
       setRegisterModalOpen(false);
       setRegisterPrefillName("");
       setFilterOpen(false);
@@ -359,6 +375,9 @@ export default function PatientsPage() {
       setNotice(null);
       setPediatricsActive(false);
       setCanBook(false);
+      setBookingContext(null);
+      setBookingModal(null);
+      setDetailAppointmentId(null);
       setRegisterModalOpen(false);
       setRegisterPrefillName("");
       setFilterOpen(false);
@@ -702,16 +721,22 @@ export default function PatientsPage() {
                   const missingGuardian = pediatricsActive && isMinor && !hasActiveResponsible;
 
                   const nextCell = next ? (
-                    <span className="od-field">
-                      <time
-                        className={`tabular directory-next${nextIsToday ? " is-today" : ""}`}
-                        dateTime={next.startsAt}
-                      >
-                        {nextIsToday ? "Hoy" : formatShortDate(zone, next.startsAt)},{" "}
-                        {formatTime(zone, next.startsAt)}
-                      </time>
-                      <span className="small quiet-text">{next.serviceName}</span>
-                    </span>
+                    <button
+                      type="button"
+                      className="directory-next-btn"
+                      onClick={() => setDetailAppointmentId(next.appointmentId)}
+                    >
+                      <span className="od-field">
+                        <time
+                          className={`tabular directory-next${nextIsToday ? " is-today" : ""}`}
+                          dateTime={next.startsAt}
+                        >
+                          {nextIsToday ? "Hoy" : formatShortDate(zone, next.startsAt)},{" "}
+                          {formatTime(zone, next.startsAt)}
+                        </time>
+                        <span className="small quiet-text">{next.serviceName}</span>
+                      </span>
+                    </button>
                   ) : (
                     <span className="small quiet-text">Sin cita próxima</span>
                   );
@@ -860,7 +885,7 @@ export default function PatientsPage() {
                                   className="btn btn--subtle directory-menu-option"
                                   onClick={() => {
                                     setOpenRowMenuId(null);
-                                    navigate(`/cita/nueva?paciente=${state.patientId}`);
+                                    setBookingModal({ patientId: state.patientId });
                                   }}
                                 >
                                   Agendar cita
@@ -931,6 +956,7 @@ export default function PatientsPage() {
         open={registerModalOpen}
         zone={zone}
         pediatricsActive={pediatricsActive}
+        canBook={canBook}
         initialFullName={registerPrefillName}
         onClose={() => {
           setRegisterModalOpen(false);
@@ -940,6 +966,31 @@ export default function PatientsPage() {
           setRegisterModalOpen(false);
           setRegisterPrefillName("");
           navigate(`/paciente/${patientId}`);
+        }}
+        onRegisteredAndBook={(patientId) => {
+          setRegisterModalOpen(false);
+          setRegisterPrefillName("");
+          setBookingModal({ patientId });
+        }}
+      />
+
+      <AppointmentModalsHost
+        zone={zone}
+        context={bookingContext}
+        showProfessional={showsProfessionalColumn(
+          viewerRole,
+          (bookingContext?.professionals ?? []).filter(
+            (p) => (p.accepted ?? p.provisional) !== null,
+          ).length,
+        )}
+        bookingRequest={bookingModal}
+        detailAppointmentId={detailAppointmentId}
+        onCloseBooking={() => setBookingModal(null)}
+        onCloseDetail={() => setDetailAppointmentId(null)}
+        onOpenBooking={(req) => setBookingModal(req)}
+        onMutated={(msg) => {
+          if (msg) setNotice(msg);
+          setReloadTick((n) => n + 1);
         }}
       />
     </>

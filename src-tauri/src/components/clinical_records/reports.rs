@@ -2,9 +2,15 @@
 //! attachments (Clinical Stage 3). Attachments are metadata + explicit bytes
 //! only: no public URLs, no storage keys, no bytes in snapshots or logs.
 use super::application::{
-    ClinicalRecords, EditBase, Mutation, MutationOutcome, Section, apply_patch, next_version,
+    ClinicalRecords, EditBase, Mutation, MutationOutcome, OperationView, Provisional, Section,
+    apply_patch, next_version,
 };
 use super::domain::{ClinicalDate, ClinicalError, RecordStatus, Result, validate_present_text};
+use crate::components::storage::blobs::{
+    CancelBlobOutcome, EnqueueBlobInput, MAX_BLOB_BYTES, PendingBlobRow,
+    cancel_pending_blob_for_invalidation, delete_blob_for_attachment, enqueue_blob_upload,
+    get_pending_blob, list_pending_blobs_for_report, purge_blobs_for_report,
+};
 use crate::shared_kernel::{Clock, IdGenerator};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,9 +20,8 @@ pub use crate::components::sync::adapters::remote_models::{
     DiagnosticReportStatus as ReportStatus, DiagnosticResultKind as ResultKind,
 };
 
-/// Fixed contract ceiling for one encoded operation; larger attachment
-/// operations are rejected before anything is persisted.
-const MAX_OPERATION_BYTES: usize = 64 * 1024;
+/// Maximum RFC 4648 base64 length for a 15 MiB binary attachment.
+const MAX_ATTACHMENT_BASE64_BYTES: usize = MAX_BLOB_BYTES.div_ceil(3) * 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -273,11 +278,100 @@ fn result_payload(result: &DiagnosticResult) -> Value {
     })
 }
 
+fn validate_attachment_file_name(file_name: &str) -> Result<()> {
+    validate_present_text(Some(file_name))?;
+    if file_name.chars().any(|c| c.is_control()) {
+        return Err(ClinicalError::new(
+            "VALIDATION_ERROR",
+            "nombre de archivo inválido",
+        ));
+    }
+    let trimmed = file_name.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().count() > 255
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+    {
+        return Err(ClinicalError::new(
+            "VALIDATION_ERROR",
+            "nombre de archivo inválido",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_attachment_content_and_magic(content_type: &str, bytes: &[u8]) -> Result<()> {
+    let matches_magic = match content_type {
+        "application/pdf" => bytes.starts_with(b"%PDF-"),
+        "image/jpeg" => bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF,
+        "image/png" => bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+        "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        "image/tiff" => {
+            bytes.starts_with(&[b'I', b'I', 0x2A, 0x00])
+                || bytes.starts_with(&[b'M', b'M', 0x00, 0x2A])
+        }
+        "application/dicom" => bytes.len() >= 132 && &bytes[128..132] == b"DICM",
+        "text/plain" => !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok(),
+        _ => {
+            return Err(ClinicalError::new(
+                "VALIDATION_ERROR",
+                "tipo de archivo no permitido para adjuntos clínicos",
+            ));
+        }
+    };
+    if !matches_magic {
+        return Err(ClinicalError::new(
+            "INVALID_ATTACHMENT_CONTENT",
+            "el contenido binario no coincide con el tipo de archivo declarado",
+        ));
+    }
+    Ok(())
+}
+
 fn too_large() -> ClinicalError {
     ClinicalError::new(
         "PAYLOAD_TOO_LARGE",
-        "el adjunto supera el límite de operación",
+        "el adjunto supera el límite de 15 MB",
     )
+}
+
+fn pending_blob_to_entity_view(row: PendingBlobRow) -> super::application::EntityView {
+    let created_iso = chrono::DateTime::from_timestamp_millis(row.created_at_millis)
+        .map(|dt| dt.to_rfc3339())
+        .unwrap_or_default();
+    let updated_iso = chrono::DateTime::from_timestamp_millis(row.updated_at_millis)
+        .map(|dt| dt.to_rfc3339())
+        .unwrap_or_else(|| created_iso.clone());
+    let state = json!({
+        "attachmentId": row.attachment_id,
+        "patientId": row.patient_id,
+        "reportId": row.report_id,
+        "fileName": row.file_name,
+        "contentType": row.content_type,
+        "byteSize": row.byte_size,
+        "sha256": row.sha256,
+        "uploadedAt": created_iso,
+        "recordStatus": "valid",
+        "correctionReason": Value::Null,
+        "createdAt": created_iso,
+        "updatedAt": updated_iso,
+        "version": 1,
+    });
+    let op_id = row.attachment_id.clone();
+    super::application::EntityView {
+        accepted: None,
+        provisional: Some(Provisional {
+            state,
+            operation_id: op_id.clone(),
+            expected_version: 0,
+        }),
+        operations: vec![OperationView {
+            operation_id: op_id,
+            status: row.status,
+            error: row.last_error_code,
+            depends_on: row.depends_on_operation_id.into_iter().collect(),
+        }],
+    }
 }
 
 impl ClinicalRecords<'_> {
@@ -509,6 +603,18 @@ impl ClinicalRecords<'_> {
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
+        self.invalidate_diagnostic_report_with_blobs(None, id, base, reason, ids, clock)
+    }
+
+    pub fn invalidate_diagnostic_report_with_blobs(
+        &mut self,
+        blobs_root: Option<&std::path::Path>,
+        id: &str,
+        base: EditBase,
+        reason: Option<String>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
         let mut report = self.visible_report(id)?;
         ensure_report_editable(&report)?;
         validate_present_text(reason.as_deref())?;
@@ -516,7 +622,7 @@ impl ClinicalRecords<'_> {
         report.correction_reason = reason.clone();
         report.version = next_version(report.version, &Some(base.clone()))?;
 
-        self.mutate(
+        let outcome = self.mutate(
             Mutation {
                 section: Section::DiagnosticReports,
                 action: "InvalidateDiagnosticReport".into(),
@@ -531,15 +637,32 @@ impl ClinicalRecords<'_> {
             },
             ids,
             clock,
-        )
+        )?;
+
+        if let Some(root) = blobs_root {
+            let now_millis = clock
+                .now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            let _ = purge_blobs_for_report(
+                self.connection,
+                root,
+                &self.access.context,
+                id,
+                reason.as_deref(),
+                now_millis,
+            );
+        }
+
+        Ok(outcome)
     }
 
-    pub fn add_diagnostic_result(
-        &mut self,
+    fn build_diagnostic_result_mutation(
+        &self,
         input: NewDiagnosticResult,
         ids: &impl IdGenerator,
-        clock: &impl Clock,
-    ) -> Result<MutationOutcome> {
+    ) -> Result<Mutation> {
         validate_present_text(Some(&input.analyte_name))?;
         validate_present_text(input.reference_text.as_deref())?;
         validate_typed_result(
@@ -577,22 +700,44 @@ impl ClinicalRecords<'_> {
             .into_iter()
             .collect();
 
-        self.mutate(
-            Mutation {
-                section: Section::DiagnosticReports,
-                action: "AddDiagnosticReportResult".into(),
-                entity_type: "diagnostic_report_result".into(),
-                entity_id: id,
-                patient_id: Some(result.patient_id.clone()),
-                review: None,
-                depends_on,
-                base: None,
-                payload: result_payload(&result),
-                draft: draft(&result)?,
-            },
-            ids,
-            clock,
-        )
+        Ok(Mutation {
+            section: Section::DiagnosticReports,
+            action: "AddDiagnosticReportResult".into(),
+            entity_type: "diagnostic_report_result".into(),
+            entity_id: id,
+            patient_id: Some(result.patient_id.clone()),
+            review: None,
+            depends_on,
+            base: None,
+            payload: result_payload(&result),
+            draft: draft(&result)?,
+        })
+    }
+
+    pub fn add_diagnostic_result(
+        &mut self,
+        input: NewDiagnosticResult,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let mutation = self.build_diagnostic_result_mutation(input, ids)?;
+        self.mutate(mutation, ids, clock)
+    }
+
+    pub fn add_diagnostic_results_batch(
+        &mut self,
+        inputs: Vec<NewDiagnosticResult>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<Vec<MutationOutcome>> {
+        if inputs.is_empty() {
+            return Err(ClinicalError::validation());
+        }
+        let mutations = inputs
+            .into_iter()
+            .map(|input| self.build_diagnostic_result_mutation(input, ids))
+            .collect::<Result<Vec<_>>>()?;
+        self.mutate_batch(mutations, ids, clock)
     }
 
     pub fn update_diagnostic_result(
@@ -688,16 +833,23 @@ impl ClinicalRecords<'_> {
         )
     }
 
-    /// Durable attachment upload: metadata + bytes + hash persist in one
-    /// transaction. Size and hash violations return controlled errors before
-    /// any intention is written. Fictional bytes only; never logged.
-    pub fn upload_report_attachment(
+    /// Durable local blob queue upload (T17): validates size (<= 15 MiB) and
+    /// SHA-256, writes raw PHI bytes exclusively to `app_data_dir/blobs/` and
+    /// metadata to `pending_blob_uploads` (zero `contentBase64` in SQLite or
+    /// `sync_outbox`). Drained via multipart POST strictly after
+    /// `CreateDiagnosticReport` is confirmed accepted.
+    pub fn queue_report_attachment(
         &mut self,
+        blobs_root: &std::path::Path,
         input: NewReportAttachment,
         ids: &impl IdGenerator,
         clock: &impl Clock,
     ) -> Result<MutationOutcome> {
-        validate_present_text(Some(&input.file_name))?;
+        self.authorize(
+            Section::DiagnosticReports,
+            crate::components::identity::domain::ClinicalLevel::ReadWrite,
+        )?;
+        validate_attachment_file_name(&input.file_name)?;
         validate_present_text(Some(&input.content_type))?;
 
         if input.byte_size < 1
@@ -708,8 +860,8 @@ impl ClinicalRecords<'_> {
             return Err(ClinicalError::validation());
         }
 
-        if input.content_base64.len() > MAX_OPERATION_BYTES
-            || input.byte_size > MAX_OPERATION_BYTES as i64
+        if input.byte_size > MAX_BLOB_BYTES as i64
+            || input.content_base64.len() > MAX_ATTACHMENT_BASE64_BYTES
         {
             return Err(too_large());
         }
@@ -723,6 +875,8 @@ impl ClinicalRecords<'_> {
             ));
         }
 
+        validate_attachment_content_and_magic(&input.content_type, &bytes)?;
+
         use sha2::{Digest, Sha256};
 
         let digest = format!("{:x}", Sha256::digest(&bytes));
@@ -734,89 +888,66 @@ impl ClinicalRecords<'_> {
             ));
         }
 
-        if let Some(report_id) = &input.report_id {
+        let depends_on_op = if let Some(report_id) = &input.report_id {
             self.ensure_report_parent(report_id, &input.patient_id)?;
-        }
-
-        let depends_on: Vec<_> = self
-            .provisional_dependency_for_section(
+            self.provisional_dependency_for_section(
                 Section::DiagnosticReports,
-                input.report_id.as_deref(),
+                Some(report_id.as_str()),
             )?
-            .into_iter()
-            .collect();
+            .map(|id| id.as_str().to_owned())
+        } else {
+            super::adapters::outbound::provisional_patient_operation(
+                self.connection,
+                &self.access.context,
+                &input.patient_id,
+            )?
+        };
 
-        // Encoded-operation ceiling before persistence including real dependsOn.
-        let envelope = json!({
-            "operationId": "00000000-0000-7000-8000-000000000000",
-            "contractVersion": 1,
-            "action": "UploadReportAttachment",
-            "entityKey": "00000000-0000-7000-8000-000000000000",
-            "expectedVersion": 0,
-            "payload": {
-                "patientId": input.patient_id,
-                "reportId": input.report_id,
-                "fileName": input.file_name,
-                "contentType": input.content_type,
-                "byteSize": input.byte_size,
-                "sha256": input.sha256,
-                "contentBase64": input.content_base64,
-            },
-            "dependsOn": depends_on,
-        });
-
-        if serde_json::to_string(&envelope)
-            .map_err(|_| ClinicalError::validation())?
-            .len()
-            > MAX_OPERATION_BYTES
-        {
-            return Err(too_large());
-        }
         let attachment_id = ids.new_id().to_string();
-        let now = super::domain::now_rfc3339(clock);
+        let now_millis = clock
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
 
-        self.mutate(
-            Mutation {
-                section: Section::DiagnosticReports,
-                action: "UploadReportAttachment".into(),
-                entity_type: "report_attachment".into(),
-                entity_id: attachment_id.clone(),
-                patient_id: Some(input.patient_id.clone()),
-                review: None,
-                depends_on,
-                base: None,
-                payload: json!({
-                    "patientId": input.patient_id,
-                    "reportId": input.report_id,
-                    "fileName": input.file_name,
-                    "contentType": input.content_type,
-                    "byteSize": input.byte_size,
-                    "sha256": input.sha256,
-                    "contentBase64": input.content_base64,
-                }),
-                draft: json!({
-                    "attachmentId": attachment_id,
-                    "patientId": input.patient_id,
-                    "reportId": input.report_id,
-                    "fileName": input.file_name,
-                    "contentType": input.content_type,
-                    "byteSize": input.byte_size,
-                    "sha256": input.sha256,
-                    "uploadedAt": now,
-                    "recordStatus": "valid",
-                    "correctionReason": Value::Null,
-                    "createdAt": now,
-                    "updatedAt": now,
-                    "version": 1,
-                }),
+        let clean_file_name = input.file_name.trim();
+        enqueue_blob_upload(
+            self.connection,
+            blobs_root,
+            &self.access.context,
+            EnqueueBlobInput {
+                attachment_id: &attachment_id,
+                patient_id: &input.patient_id,
+                report_id: input.report_id.as_deref(),
+                file_name: clean_file_name,
+                content_type: &input.content_type,
+                sha256: &input.sha256,
+                depends_on_operation_id: depends_on_op.as_deref(),
+                bytes: &bytes,
+                now_millis,
             },
-            ids,
-            clock,
         )
+        .map_err(super::application::local_error)?;
+
+        Ok(MutationOutcome::Saved {
+            operation_id: attachment_id,
+        })
     }
 
     pub fn invalidate_report_attachment(
         &mut self,
+        id: &str,
+        base: EditBase,
+        reason: Option<String>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        self.invalidate_report_attachment_with_blobs(None, id, base, reason, ids, clock)
+    }
+
+    pub fn invalidate_report_attachment_with_blobs(
+        &mut self,
+        blobs_root: Option<&std::path::Path>,
         id: &str,
         base: EditBase,
         reason: Option<String>,
@@ -828,6 +959,35 @@ impl ClinicalRecords<'_> {
             crate::components::identity::domain::ClinicalLevel::ReadWrite,
         )?;
         validate_present_text(reason.as_deref())?;
+
+        // If the attachment is still queued locally (pending/failed) or currently
+        // in_flight, cancel or mark it `invalidating` so the completing drain cannot
+        // resurrect it as valid, and wipe local PHI bytes immediately.
+        if let Some(root) = blobs_root {
+            let now_millis = clock
+                .now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            match cancel_pending_blob_for_invalidation(
+                self.connection,
+                root,
+                &self.access.context,
+                id,
+                reason.as_deref(),
+                now_millis,
+            )
+            .map_err(super::application::local_error)?
+            {
+                CancelBlobOutcome::DeletedLocally | CancelBlobOutcome::MarkedInvalidating => {
+                    return Ok(MutationOutcome::Saved {
+                        operation_id: ids.new_id().to_string(),
+                    });
+                }
+                CancelBlobOutcome::NotFound => {}
+            }
+        }
+
         let view = super::adapters::outbound::stage_three_view("report_attachment")
             .ok_or_else(ClinicalError::validation)?;
         let current = super::application::read_entity_kind(
@@ -844,7 +1004,7 @@ impl ClinicalRecords<'_> {
         state["recordStatus"] = json!("entered-in-error");
         state["correctionReason"] = json!(reason);
 
-        self.mutate(
+        let outcome = self.mutate(
             Mutation {
                 section: Section::DiagnosticReports,
                 action: "InvalidateReportAttachment".into(),
@@ -864,7 +1024,13 @@ impl ClinicalRecords<'_> {
             },
             ids,
             clock,
-        )
+        )?;
+
+        if let Some(root) = blobs_root {
+            let _ = delete_blob_for_attachment(self.connection, root, &self.access.context, id);
+        }
+
+        Ok(outcome)
     }
 
     /// Lists results for one report with merged provisional rows.
@@ -899,7 +1065,7 @@ impl ClinicalRecords<'_> {
             .collect()
     }
 
-    /// Attachment metadata detail (never bytes).
+    /// Attachment metadata detail (never bytes), merging locally queued blobs.
     pub fn report_attachment_view(&self, id: &str) -> Result<super::application::EntityView> {
         self.authorize(
             Section::DiagnosticReports,
@@ -908,16 +1074,26 @@ impl ClinicalRecords<'_> {
         let view = super::adapters::outbound::stage_three_view("report_attachment")
             .ok_or_else(ClinicalError::validation)?;
 
-        super::application::read_entity_kind(
+        let entity_view = super::application::read_entity_kind(
             self.connection,
             &self.access.context,
             view.table,
             view.entity_type,
             id,
-        )
+        )?;
+        if entity_view.accepted.is_some() || entity_view.provisional.is_some() {
+            return Ok(entity_view);
+        }
+        if let Some(pending) = get_pending_blob(self.connection, &self.access.context, id)
+            .map_err(super::application::local_error)?
+        {
+            return Ok(pending_blob_to_entity_view(pending));
+        }
+        Ok(entity_view)
     }
 
-    /// Lists attachment metadata (never bytes) for one report with merged provisional rows.
+    /// Lists attachment metadata (never bytes) for one report with merged
+    /// provisional rows and locally queued `pending_blob_uploads`.
     pub fn list_report_attachments(
         &self,
         patient_id: &str,
@@ -936,7 +1112,9 @@ impl ClinicalRecords<'_> {
             Some(patient_id),
             Some(("reportId", report_id)),
         )?;
-        ids.into_iter()
+        let mut seen: std::collections::HashSet<String> = ids.iter().cloned().collect();
+        let mut results: Vec<super::application::EntityView> = ids
+            .into_iter()
             .map(|id| {
                 super::application::read_entity_kind(
                     self.connection,
@@ -946,7 +1124,17 @@ impl ClinicalRecords<'_> {
                     &id,
                 )
             })
-            .collect()
+            .collect::<Result<Vec<_>>>()?;
+
+        let pending_rows =
+            list_pending_blobs_for_report(self.connection, &self.access.context, patient_id, report_id)
+                .map_err(super::application::local_error)?;
+        for row in pending_rows {
+            if seen.insert(row.attachment_id.clone()) {
+                results.push(pending_blob_to_entity_view(row));
+            }
+        }
+        Ok(results)
     }
 }
 

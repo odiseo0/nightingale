@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CaretLeft, CaretRight, CircleNotch, CloudArrowDown, Plus } from "@phosphor-icons/react";
+import Modal from "../../components/primitives/Modal";
 import {
   getMeasurementSeries,
   getRemoteMeasurementHistory,
+  recordMeasurementsBatch,
   visibleClinical,
   type EncounterState,
   type EntityView,
@@ -12,6 +14,12 @@ import {
   ClinicalMeasurementEditorModal,
   ClinicalMeasurementInvalidateModal,
 } from "./ClinicalMeasurementModals";
+import ClinicalVitalsBatchFieldset, {
+  buildBatchVitalsInputs,
+  EMPTY_BATCH_VITALS,
+  hasAnyBatchVital,
+  type BatchVitalsDraft,
+} from "./ClinicalVitalsBatchFieldset";
 import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
 import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
@@ -60,11 +68,21 @@ export default function ClinicalMeasurementsSection({
   onJumpToRecord,
   onChanged,
 }: Props) {
-  const [kind, setKind] = useState<MeasurementKind>("blood_pressure");
+  const [kind, setKind] = useState<MeasurementKind>(() => {
+    const firstValid = rows
+      .map((r) => visibleClinical(r))
+      .find((m): m is MeasurementState => m !== null && m.recordStatus !== "entered-in-error");
+    return (firstValid?.kind as MeasurementKind | undefined) ?? "blood_pressure";
+  });
   const [windowFilter, setWindowFilter] = useState<MeasurementWindow>("all");
   const [page, setPage] = useState(1);
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchDraft, setBatchDraft] = useState<BatchVitalsDraft>(EMPTY_BATCH_VITALS);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const batchBusyRef = useRef(false);
   const [editingRow, setEditingRow] = useState<EntityView<MeasurementState> | null>(null);
   const [invalidateOpen, setInvalidateOpen] = useState(false);
 
@@ -79,6 +97,14 @@ export default function ClinicalMeasurementsSection({
   const selectedRow =
     rows.find((row) => visibleClinical(row)?.measurementId === selectedId) ?? null;
   const selectedState = selectedRow ? visibleClinical(selectedRow) : null;
+
+  useEffect(() => {
+    setBatchOpen(false);
+    setBatchError(null);
+    setBatchDraft(EMPTY_BATCH_VITALS);
+    setEditorOpen(false);
+    setInvalidateOpen(false);
+  }, [patientId]);
 
   useEffect(() => {
     setRecordHistory(null);
@@ -148,6 +174,41 @@ export default function ClinicalMeasurementsSection({
     }
   }
 
+  async function handleSaveBatch(event: FormEvent) {
+    event.preventDefault();
+    if (batchBusyRef.current) return;
+    setBatchError(null);
+    if (!hasAnyBatchVital(batchDraft)) {
+      setBatchError("Ingresa al menos un signo vital antes de guardar.");
+      return;
+    }
+    const { inputs, error: validationErr } = buildBatchVitalsInputs({
+      draft: batchDraft,
+      patientId,
+      measuredAtIso: new Date().toISOString(),
+    });
+    if (validationErr || inputs.length === 0) {
+      setBatchError(validationErr ?? "Revisa los valores ingresados.");
+      return;
+    }
+    batchBusyRef.current = true;
+    setBatchSaving(true);
+    try {
+      await recordMeasurementsBatch(inputs);
+      setBatchOpen(false);
+      setBatchDraft(EMPTY_BATCH_VITALS);
+      setKind(inputs[0].kind as MeasurementKind);
+      setWindowFilter("all");
+      setPage(1);
+      await onChanged();
+    } catch (err: unknown) {
+      setBatchError(clinicalErrorMessage(err));
+    } finally {
+      batchBusyRef.current = false;
+      setBatchSaving(false);
+    }
+  }
+
   return (
     <section className="chart-section-panel card" aria-labelledby="clinical-section-title">
       <div className="clinical-history-head">
@@ -164,17 +225,31 @@ export default function ClinicalMeasurementsSection({
           </button>
         ) : (
           writable && (
-            <button
-              type="button"
-              className="btn btn--primary small-button"
-              onClick={() => {
-                setEditingRow(null);
-                setEditorOpen(true);
-              }}
-            >
-              <Plus size={14} aria-hidden="true" />
-              Registrar medición
-            </button>
+            <div className="group">
+              <button
+                type="button"
+                className="btn small-button"
+                onClick={() => {
+                  setBatchDraft(EMPTY_BATCH_VITALS);
+                  setBatchError(null);
+                  setBatchOpen(true);
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                Signos vitales en lote
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary small-button"
+                onClick={() => {
+                  setEditingRow(null);
+                  setEditorOpen(true);
+                }}
+              >
+                <Plus size={14} aria-hidden="true" />
+                Registrar medición
+              </button>
+            </div>
           )
         )}
       </div>
@@ -586,6 +661,41 @@ export default function ClinicalMeasurementsSection({
           if (savedId) onSelectId(savedId);
         }}
       />
+
+      <Modal
+        open={batchOpen}
+        onClose={() => {
+          if (!batchSaving) setBatchOpen(false);
+        }}
+        title="Signos vitales en lote"
+        maxWidth={560}
+      >
+        <form className="fields" onSubmit={(e) => void handleSaveBatch(e)}>
+          <ClinicalVitalsBatchFieldset
+            draft={batchDraft}
+            disabled={batchSaving}
+            onChange={setBatchDraft}
+          />
+          {batchError && (
+            <p className="field-error small" role="alert">
+              {batchError}
+            </p>
+          )}
+          <div className="form-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={batchSaving}
+              onClick={() => setBatchOpen(false)}
+            >
+              Cancelar
+            </button>
+            <button type="submit" className="btn btn--primary" disabled={batchSaving}>
+              {batchSaving ? "Guardando…" : "Guardar signos vitales"}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <ClinicalMeasurementInvalidateModal
         open={invalidateOpen}

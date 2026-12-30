@@ -59,6 +59,9 @@ pub enum APICode {
     SubscriptionSuspended,
     RequestTooLarge,
     EncounterClosed,
+    InvalidAttachmentContent,
+    Sha256Mismatch,
+    UnsupportedMediaType,
     #[serde(other)]
     Unknown,
 }
@@ -128,7 +131,9 @@ fn fallback_code(status: reqwest::StatusCode) -> APICode {
         401 => APICode::AuthenticationRequired,
         403 => APICode::PermissionDenied,
         404 => APICode::NotFound,
+        409 => APICode::IdempotencyConflict,
         413 => APICode::PayloadTooLarge,
+        415 => APICode::UnsupportedMediaType,
         422 => APICode::ValidationError,
         429 => APICode::ConnectionLimit,
         503 => APICode::ServiceUnavailable,
@@ -159,6 +164,10 @@ static CLIENT_POOL: OnceLock<Mutex<HashMap<ClientPoolKey, (Client, Client)>>> = 
 impl APITransport {
     pub fn new(config: APIConfig) -> APIResult<Self> {
         Self::with_timeout(config, Duration::from_secs(30))
+    }
+
+    pub fn for_large_transfer(config: APIConfig) -> APIResult<Self> {
+        Self::with_timeout(config, Duration::from_secs(120))
     }
 
     pub(crate) fn with_timeout(config: APIConfig, timeout: Duration) -> APIResult<Self> {
@@ -601,10 +610,113 @@ impl APITransport {
                 .body(body);
         }
 
-        let mut response = request
+        let response = request
             .send()
             .await
             .map_err(|_| APIFailure::local(APICode::TemporaryFailure))?;
+        self.read_raw_response(response).await
+    }
+
+    pub(crate) async fn post_multipart<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        token: &Secret,
+        form: reqwest::multipart::Form,
+    ) -> APIResult<APIResponse<T>> {
+        let started = std::time::Instant::now();
+        let result = self.post_multipart_inner(path, token, form).await;
+
+        use super::observability::{Event, Kind, Outcome, emit};
+
+        let mut event = Event::new(
+            Kind::Http,
+            if result.is_ok() {
+                Outcome::Success
+            } else {
+                Outcome::Failed
+            },
+            started.elapsed(),
+        );
+        match &result {
+            Ok(response) => event.correlation_id = response.correlation_id.clone(),
+            Err(error) => {
+                event.correlation_id = error.correlation_id.clone();
+                event.code = Some(error.code);
+            }
+        }
+        emit(&event);
+        result
+    }
+
+    async fn post_multipart_inner<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        token: &Secret,
+        form: reqwest::multipart::Form,
+    ) -> APIResult<APIResponse<T>> {
+        let invalid = || APIFailure::local(APICode::ValidationError);
+
+        if !path.starts_with("v1/") {
+            return Err(invalid());
+        }
+        let url = self.config.base_url().join(path).map_err(|_| invalid())?;
+        if url.origin() != self.config.base_url().origin()
+            || !url
+                .path()
+                .starts_with(&format!("{}v1/", self.config.base_url().path()))
+        {
+            return Err(invalid());
+        }
+
+        let mut bearer = header::HeaderValue::from_str(&format!("Bearer {}", token.expose()))
+            .map_err(|_| invalid())?;
+        bearer.set_sensitive(true);
+
+        let response = self
+            .client
+            .post(url)
+            .header(header::ACCEPT, "application/json")
+            .header(header::AUTHORIZATION, bearer)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|_| APIFailure::local(APICode::TemporaryFailure))?;
+        let raw = self.read_raw_response(response).await?;
+
+        let fail = |code| APIFailure {
+            status: Some(raw.status.as_u16()),
+            code,
+            correlation_id: raw.correlation_id.clone(),
+            retry_after_seconds: raw.retry_after_seconds,
+        };
+
+        if !raw.status.is_success() {
+            let error = serde_json::from_slice::<RemoteError>(&raw.bytes).ok();
+            return Err(match error {
+                Some(error) => APIFailure {
+                    status: Some(raw.status.as_u16()),
+                    code: error.code,
+                    correlation_id: Some(error.correlation_id),
+                    retry_after_seconds: raw.retry_after_seconds,
+                },
+                None => fail(fallback_code(raw.status)),
+            });
+        }
+
+        let value = serde_json::from_slice(if raw.status == reqwest::StatusCode::NO_CONTENT {
+            b"null"
+        } else {
+            &raw.bytes
+        })
+        .map_err(|_| fail(APICode::InvalidResponse))?;
+
+        Ok(APIResponse {
+            value,
+            correlation_id: raw.correlation_id,
+        })
+    }
+
+    async fn read_raw_response(&self, mut response: reqwest::Response) -> APIResult<RawResponse> {
         let status = response.status();
         let correlation_id = response
             .headers()

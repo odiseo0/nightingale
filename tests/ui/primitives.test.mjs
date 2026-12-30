@@ -101,7 +101,7 @@ test("T10: DatePicker, TimePicker, Combobox, Modal y ToastHost cumplen contratos
   const settingsCss = readFileSync("src/styles/settings.css", "utf8");
   const responsiveCss = readFileSync("src/styles/responsive.css", "utf8");
   const shellCss = readFileSync("src/styles/shell.css", "utf8");
-  const wizard = readFileSync("src/features/patients/PatientRegistrationWizardModal.tsx", "utf8");
+  const patientForm = readFileSync("src/features/patients/PatientForm.tsx", "utf8");
   const chargesTab = readFileSync("src/features/billing/ChargesTab.tsx", "utf8");
 
   assert.match(dp, /data-ymd=\{cell\.ymd\}/);
@@ -195,9 +195,9 @@ test("T10: DatePicker, TimePicker, Combobox, Modal y ToastHost cumplen contratos
   assert.match(shellCss, /margin-block:\s*6px;/);
   assert.match(shellCss, /@supports \(position-area: block-end\)/);
   assert.match(shellCss, /@supports not \(position-area: block-end\)/);
-  assert.match(wizard, /checkDateInput\(birthDateRef\)/);
-  assert.match(wizard, /checkDateInput\(validFromRef\)/);
-  assert.match(wizard, /checkDateInput\(validUntilRef\)/);
+  assert.match(patientForm, /checkDateInput\(birthDateRef\)/);
+  assert.match(patientForm, /checkDateInput\(validFromRef/);
+  assert.match(patientForm, /checkDateInput\(validUntilRef/);
   const paginationIdx = chargesTab.indexOf("billing-pagination");
   assert.ok(paginationIdx > chargesTab.indexOf("filteredCharges.map"), "ChargesTab debe renderizar paginación fuera del bloque vacío");
 });

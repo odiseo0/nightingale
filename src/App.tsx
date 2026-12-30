@@ -56,7 +56,7 @@ const router = createHashRouter([
           { index: true, element: <Navigate to="/agenda" replace /> },
           { path: "/agenda", element: <AgendaPage /> },
           { path: "/pacientes", element: <PatientsPage /> },
-          { path: "/pacientes/nueva", element: <PatientEditorPage /> },
+          { path: "/pacientes/nueva", element: <Navigate to="/pacientes?registrar=1" replace /> },
           { path: "/paciente/:patientId/editar", element: <PatientEditorPage /> },
           { path: "/paciente/:patientId/clinica", element: <ClinicalRecordPage /> },
           { path: "/paciente/:patientId/clinica/consulta/nueva", element: <ClinicalConsultationWorkspace /> },

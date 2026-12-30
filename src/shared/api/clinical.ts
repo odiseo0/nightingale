@@ -210,9 +210,11 @@ export const createAntecedent = (input: NewAntecedentInput) => create("clinical_
 export const updateAntecedent = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_antecedent", id, base, patch);
 export const invalidateAntecedent = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_antecedent", id, base, reason ?? null);
 export const recordMeasurement = (input: NewMeasurementInput) => create("clinical_record_measurement", input);
+export const recordMeasurementsBatch = (inputs: NewMeasurementInput[]) => invoke<MutationOutcome[]>("clinical_record_measurements_batch", { request: { inputs } });
 export const correctMeasurement = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_correct_measurement", id, base, patch);
 export const invalidateMeasurement = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_measurement", id, base, reason ?? null);
 export const recordImmunization = (input: NewImmunizationInput) => create("clinical_record_immunization", input);
+export const recordImmunizationsBatch = (inputs: NewImmunizationInput[]) => invoke<MutationOutcome[]>("clinical_record_immunizations_batch", { request: { inputs } });
 export const updateImmunization = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_immunization", id, base, patch);
 export const invalidateImmunization = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_immunization", id, base, reason ?? null);
 export const declareMedication = (input: NewDeclaredMedicationInput) => create("clinical_declare_medication", input);
@@ -359,6 +361,7 @@ export const invalidateDiagnosticReport = (id: string, base: EditBase, reason?: 
 export const listDiagnosticReports = (patientId: string) => list("clinical_list_diagnostic_reports", patientId);
 export const getDiagnosticReport = (patientId: string, reportId: string) => invoke<EntityView<unknown>>("clinical_get_diagnostic_report", { request: { patientId, entityId: reportId } });
 export const addDiagnosticReportResult = (input: NewDiagnosticReportResultInput) => create("clinical_add_diagnostic_report_result", input);
+export const addDiagnosticReportResultsBatch = (inputs: NewDiagnosticReportResultInput[]) => invoke<MutationOutcome[]>("clinical_add_diagnostic_report_results_batch", { request: { inputs } });
 export const updateDiagnosticReportResult = (id: string, base: EditBase, patch: Record<string, unknown>) => update("clinical_update_diagnostic_report_result", id, base, patch);
 export const invalidateDiagnosticReportResult = (id: string, base: EditBase, reason?: string) => invalidate("clinical_invalidate_diagnostic_report_result", id, base, reason ?? null);
 export const listDiagnosticReportResults = (patientId: string, reportId: string) => invoke<EntityView<unknown>[]>("clinical_list_diagnostic_report_results", { request: { patientId, reportId } });

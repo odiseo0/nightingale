@@ -1896,6 +1896,113 @@ impl UpdateSpecialistReferralDraftInput {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DischargeBundleItem {
+    pub document_id: String,
+    pub copy_kind: CopyKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CreateAndEmitClinicalDocumentInput {
+    pub document_type: DocumentType,
+    pub draft: serde_json::Value,
+    #[serde(default)]
+    pub selected_patient_identifier_id: Option<String>,
+}
+
+impl CreateAndEmitClinicalDocumentInput {
+    pub fn validate(&self) -> Result<Self> {
+        let selected_patient_identifier_id = validate_optional_uuid_v7(
+            &self.selected_patient_identifier_id,
+            "El identificador del paciente",
+        )?;
+        let validated_draft = match self.document_type {
+            DocumentType::Prescription => {
+                let parsed: CreatePrescriptionDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de récipe inválido: {err}"
+                        ))
+                    })?;
+                serde_json::to_value(parsed.validate()?)
+            }
+            DocumentType::DiagnosticOrder => {
+                let parsed: CreateDiagnosticOrderDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de orden diagnóstica inválido: {err}"
+                        ))
+                    })?;
+                serde_json::to_value(parsed.validate()?)
+            }
+            DocumentType::InformedConsent => {
+                let parsed: CreateInformedConsentDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de consentimiento informado inválido: {err}"
+                        ))
+                    })?;
+                serde_json::to_value(parsed.validate()?)
+            }
+            DocumentType::ParentGuidance => {
+                let parsed: CreateParentGuidanceDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de guía para padres inválido: {err}"
+                        ))
+                    })?;
+                serde_json::to_value(parsed.validate()?)
+            }
+            DocumentType::VaccinationCertificate => {
+                let parsed: CreateVaccinationCertificateDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de certificado de vacunación inválido: {err}"
+                        ))
+                    })?;
+                serde_json::to_value(parsed.validate()?)
+            }
+            DocumentType::MedicalLeave => {
+                let parsed: CreateMedicalLeaveDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de reposo médico inválido: {err}"
+                        ))
+                    })?;
+                let (validated, _rest_days) = parsed.validate()?;
+                serde_json::to_value(validated)
+            }
+            DocumentType::MedicalCertificate => {
+                let parsed: CreateMedicalCertificateDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de constancia médica inválido: {err}"
+                        ))
+                    })?;
+                serde_json::to_value(parsed.validate()?)
+            }
+            DocumentType::SpecialistReferral => {
+                let parsed: CreateSpecialistReferralDraftInput =
+                    serde_json::from_value(self.draft.clone()).map_err(|err| {
+                        ClinicalDocumentError::validation(format!(
+                            "borrador de referencia a especialista inválido: {err}"
+                        ))
+                    })?;
+                serde_json::to_value(parsed.validate()?)
+            }
+        }
+        .map_err(|err| ClinicalDocumentError::internal(err.to_string()))?;
+
+        Ok(Self {
+            document_type: self.document_type,
+            draft: validated_draft,
+            selected_patient_identifier_id,
+        })
+    }
+}
+
 #[cfg(test)]
 mod pediatrics_2d_tests {
     use super::*;

@@ -25,6 +25,7 @@ import {
   type EntityView,
   type SourceType,
 } from "../../shared/api/clinical";
+import { ClinicalInvalidateModal } from "./ClinicalInvalidateModal";
 import { clinicalErrorMessage } from "./presentation";
 import {
   ALLERGY_CLINICAL_STATUS_LABELS,
@@ -470,98 +471,22 @@ export function ClinicalRiskInvalidateModal({
   onClose,
   onInvalidated,
 }: InvalidateModalProps) {
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const busyRef = useRef(false);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setReason("");
-      setError(null);
-    }
-  }, [open]);
-
-  async function handleInvalidate() {
-    if (!row || busyRef.current) return;
-    const base = baseOfClinical(row as EntityView<ConditionState | AllergyState>);
-    const state = visibleClinical(row as EntityView<ConditionState | AllergyState>);
-    if (!base || !state) return;
-
-    busyRef.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      const cleanReason = reason.trim() || undefined;
-      if ("allergyId" in state) {
-        await invalidateAllergy(state.allergyId, base, cleanReason);
-      } else {
-        await invalidateCondition(state.conditionId, base, cleanReason);
-      }
-      onClose();
-      await onInvalidated();
-    } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
-    } finally {
-      busyRef.current = false;
-      setSaving(false);
-    }
-  }
-
   return (
-    <Modal
+    <ClinicalInvalidateModal
       open={open}
-      onClose={() => {
-        if (!saving) onClose();
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        if (!row) return;
+        const base = baseOfClinical(row as EntityView<ConditionState | AllergyState>);
+        const state = visibleClinical(row as EntityView<ConditionState | AllergyState>);
+        if (!base || !state) return;
+        if ("allergyId" in state) {
+          await invalidateAllergy(state.allergyId, base, reason);
+        } else {
+          await invalidateCondition(state.conditionId, base, reason);
+        }
+        await onInvalidated();
       }}
-      title="¿Anular este registro por error?"
-      alert
-      initialFocusRef={cancelBtnRef}
-    >
-      <div className="fields">
-        <p className="muted">
-          El registro quedará marcado como «Anulada por error» y no podrá volver a editarse.
-        </p>
-
-        <label className="field">
-          <span>
-            Motivo de anulación <small>(opcional)</small>
-          </span>
-          <input
-            type="text"
-            maxLength={300}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </label>
-
-        {error && (
-          <p className="field-error small" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="form-actions">
-          <button
-            ref={cancelBtnRef}
-            type="button"
-            className="btn"
-            disabled={saving}
-            onClick={onClose}
-          >
-            Conservar registro
-          </button>
-          <button
-            type="button"
-            className="btn btn--danger"
-            disabled={saving}
-            onClick={() => void handleInvalidate()}
-          >
-            {saving ? "Anulando…" : "Anular por error"}
-          </button>
-        </div>
-      </div>
-    </Modal>
+    />
   );
 }

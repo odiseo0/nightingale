@@ -13,6 +13,7 @@ import {
   type UpdateParentGuidanceDraftInput,
 } from "../../shared/api/clinical-documents";
 import { formatDocumentError } from "./document-helpers";
+import { sanitizeDocumentEncounterId } from "./document-prefill";
 import {
   ageDaysOn,
   PARENT_GUIDANCE_PRESETS,
@@ -34,6 +35,7 @@ interface Props {
   initialAppointmentId?: string | null;
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  canReadEncounters?: boolean;
   onClose: () => void;
   onSaved: (saved: DocumentDraftSaved, message: string) => void;
 }
@@ -54,6 +56,7 @@ export default function ClinicalParentGuidanceEditorModal({
   initialAppointmentId,
   appointments,
   encounters,
+  canReadEncounters = false,
   onClose,
   onSaved,
 }: Props) {
@@ -63,6 +66,7 @@ export default function ClinicalParentGuidanceEditorModal({
 
   const [appointmentId, setAppointmentId] = useState("");
   const [encounterId, setEncounterId] = useState("");
+  const [initialEncounterId, setInitialEncounterId] = useState("");
   const [safetyNettingNotes, setSafetyNettingNotes] = useState("");
   const [anticipatoryGuidanceNotes, setAnticipatoryGuidanceNotes] = useState("");
   const [generalInstructions, setGeneralInstructions] = useState("");
@@ -77,6 +81,7 @@ export default function ClinicalParentGuidanceEditorModal({
 
   const safetyRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
+  const wasOpenRef = useRef(false);
 
   const visibleAppointments = useMemo(
     () =>
@@ -99,15 +104,23 @@ export default function ClinicalParentGuidanceEditorModal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!opening) return;
     setError(null);
     setInvalidField(null);
     setSaving(false);
     setConfirmDiscard(false);
     setSelectedPresetId(recommendedGuidancePresetId(ageDays));
+    const initEncounterId = sanitizeDocumentEncounterId(
+      sourceDoc?.encounterId,
+      encounters,
+      canReadEncounters,
+    );
+    setInitialEncounterId(initEncounterId);
     if (sourceDoc) {
       setAppointmentId(sourceDoc.appointmentId ?? "");
-      setEncounterId(sourceDoc.encounterId ?? "");
+      setEncounterId(initEncounterId);
       setSafetyNettingNotes(sourceDoc.safetyNettingNotes ?? "");
       setAnticipatoryGuidanceNotes(sourceDoc.anticipatoryGuidanceNotes ?? "");
       setGeneralInstructions(sourceDoc.generalInstructions ?? "");
@@ -118,7 +131,7 @@ export default function ClinicalParentGuidanceEditorModal({
       setAnticipatoryGuidanceNotes("");
       setGeneralInstructions("");
     }
-  }, [open, sourceDoc, initialAppointmentId, ageDays]);
+  }, [open, sourceDoc, initialAppointmentId, ageDays, encounters, canReadEncounters]);
 
   function resolveEditBase(): DraftBaseInput | null {
     if (!editingView) return null;
@@ -210,7 +223,7 @@ export default function ClinicalParentGuidanceEditorModal({
     open &&
     (sourceDoc
       ? appointmentId !== (sourceDoc.appointmentId ?? "") ||
-        encounterId !== (sourceDoc.encounterId ?? "") ||
+        encounterId !== initialEncounterId ||
         safetyNettingNotes !== (sourceDoc.safetyNettingNotes ?? "") ||
         anticipatoryGuidanceNotes !== (sourceDoc.anticipatoryGuidanceNotes ?? "") ||
         generalInstructions !== (sourceDoc.generalInstructions ?? "")

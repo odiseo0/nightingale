@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type KeyboardEvent,
 } from "react";
 import { Plus, Trash, Warning, WarningCircle } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
@@ -30,7 +29,13 @@ import {
 import { civilToday } from "../appointments/presentation";
 import ClinicalDentalSystemicBanner from "./ClinicalDentalSystemicBanner";
 import { ClinicalPediatricDosingCalcFieldset } from "./ClinicalPediatricDosingCalcFieldset";
+import ClinicalVademecumMedicationField from "./ClinicalVademecumMedicationField";
 import { extractPlannedAnalgesicQuery, formatDocumentError } from "./document-helpers";
+import type { VademecumAutofillFields } from "./vademecum-medication-helpers";
+import {
+  consumeClinicalDocumentPrefill,
+  sanitizeDocumentEncounterId,
+} from "./document-prefill";
 import {
   ageMonthsOn,
   extractLatestValidWeight,
@@ -51,6 +56,7 @@ interface Props {
   initialAppointmentId?: string | null;
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  canReadEncounters?: boolean;
   measurements?: ClinicalEntityView<MeasurementState>[];
   dentistryModuleActive?: boolean;
   onClose: () => void;
@@ -180,12 +186,6 @@ function toPayloadItems(rows: RxRowDraft[]): PrescriptionItemInput[] {
   });
 }
 
-function imeSafeEnter(event: KeyboardEvent<HTMLElement>) {
-  if (event.nativeEvent.isComposing || event.keyCode === 229) {
-    event.stopPropagation();
-  }
-}
-
 export default function ClinicalPrescriptionEditorModal({
   open,
   patientId,
@@ -197,6 +197,7 @@ export default function ClinicalPrescriptionEditorModal({
   initialAppointmentId,
   appointments,
   encounters,
+  canReadEncounters = false,
   measurements = [],
   dentistryModuleActive = false,
   onClose,
@@ -243,41 +244,71 @@ export default function ClinicalPrescriptionEditorModal({
   const [appointmentId, setAppointmentId] = useState(
     sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
   );
-  const [encounterId, setEncounterId] = useState(sourceDoc?.encounterId ?? "");
+  const [encounterId, setEncounterId] = useState(() =>
+    sanitizeDocumentEncounterId(sourceDoc?.encounterId, encounters, canReadEncounters),
+  );
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [statusMessage, setStatusMessage] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-
-  const initialSnapshot = useMemo(
-    () =>
-      JSON.stringify({
-        rows: fromStateRows(sourceDoc, defaultWeightForNew).map(({ key: _k, ...rest }) => rest),
-        generalInstructions: sourceDoc?.generalInstructions ?? "",
-        safetyNettingNotes: sourceDoc?.safetyNettingNotes ?? "",
-        anticipatoryGuidanceNotes: sourceDoc?.anticipatoryGuidanceNotes ?? "",
-        appointmentId: sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
-        encounterId: sourceDoc?.encounterId ?? "",
-      }),
-    [sourceDoc, initialAppointmentId, defaultWeightForNew],
+  const wasOpenRef = useRef(false);
+  const [initialSnapshot, setInitialSnapshot] = useState(() =>
+    JSON.stringify({
+      rows: fromStateRows(sourceDoc, defaultWeightForNew).map(({ key: _k, ...rest }) => rest),
+      generalInstructions: sourceDoc?.generalInstructions ?? "",
+      safetyNettingNotes: sourceDoc?.safetyNettingNotes ?? "",
+      anticipatoryGuidanceNotes: sourceDoc?.anticipatoryGuidanceNotes ?? "",
+      appointmentId: sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
+      encounterId: sanitizeDocumentEncounterId(
+        sourceDoc?.encounterId,
+        encounters,
+        canReadEncounters,
+      ),
+    }),
   );
 
   useEffect(() => {
-    if (!open) return;
-    setRows(fromStateRows(sourceDoc, defaultWeightForNew));
-    setGeneralInstructions(sourceDoc?.generalInstructions ?? "");
-    setSafetyNettingNotes(sourceDoc?.safetyNettingNotes ?? "");
-    setAnticipatoryGuidanceNotes(sourceDoc?.anticipatoryGuidanceNotes ?? "");
-    setAppointmentId(sourceDoc?.appointmentId ?? initialAppointmentId ?? "");
-    setEncounterId(sourceDoc?.encounterId ?? "");
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!opening) return;
+    const prefill =
+      mode === "create" && !sourceDoc
+        ? consumeClinicalDocumentPrefill(patientId, "prescription")
+        : null;
+    const initRows = fromStateRows(sourceDoc, defaultWeightForNew);
+    const initGeneral = sourceDoc?.generalInstructions ?? prefill?.indications ?? "";
+    const initSafety = sourceDoc?.safetyNettingNotes ?? "";
+    const initAnticipatory = sourceDoc?.anticipatoryGuidanceNotes ?? "";
+    const initAppointmentId = sourceDoc?.appointmentId ?? initialAppointmentId ?? "";
+    const initEncounterId = sanitizeDocumentEncounterId(
+      sourceDoc?.encounterId ?? prefill?.encounterId,
+      encounters,
+      canReadEncounters,
+    );
+    setRows(initRows);
+    setGeneralInstructions(initGeneral);
+    setSafetyNettingNotes(initSafety);
+    setAnticipatoryGuidanceNotes(initAnticipatory);
+    setAppointmentId(initAppointmentId);
+    setEncounterId(initEncounterId);
+    setInitialSnapshot(
+      JSON.stringify({
+        rows: initRows.map(({ key: _k, ...rest }) => rest),
+        generalInstructions: initGeneral,
+        safetyNettingNotes: initSafety,
+        anticipatoryGuidanceNotes: initAnticipatory,
+        appointmentId: initAppointmentId,
+        encounterId: initEncounterId,
+      }),
+    );
     setErrors({});
     setStatusMessage("");
     setSubmitError(null);
     setSubmitting(false);
     setConfirmDiscard(false);
-  }, [open, sourceDoc, initialAppointmentId, defaultWeightForNew]);
+  }, [open, mode, patientId, sourceDoc, initialAppointmentId, defaultWeightForNew, encounters, canReadEncounters]);
 
   const currentSnapshot = JSON.stringify({
     rows: rows.map(({ key: _k, ...rest }) => rest),
@@ -522,39 +553,48 @@ export default function ClinicalPrescriptionEditorModal({
                   )}
                 </div>
 
-                <div className="field">
-                  <label htmlFor={`${formId}-${medKey}`}>
-                    Medicamento <span aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id={`${formId}-${medKey}`}
-                    name={`medicationName-${idx}`}
-                    type="text"
-                    required
-                    maxLength={240}
-                    value={row.medicationName}
-                    aria-invalid={medErr ? true : undefined}
-                    aria-describedby={medErr ? `${formId}-${medKey}-err` : undefined}
-                    onKeyDown={imeSafeEnter}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      updateRow(idx, { medicationName: val });
-                      clearFieldErrorIfValid(medKey, val);
-                    }}
-                    onBlur={(e) => handleFieldBlur(medKey, e.target.value)}
-                  />
-                  {medErr && (
-                    <p id={`${formId}-${medKey}-err`} className="field-error small">
-                      {medErr}
-                    </p>
-                  )}
-                  {pediatricAgeSafetyNotices(row.medicationName, patientAgeMonths).map((msg, ni) => (
-                    <p key={ni} className="notice small" role="status">
-                      <Warning size={14} aria-hidden="true" />
-                      <span>{msg}</span>
-                    </p>
-                  ))}
-                </div>
+                <ClinicalVademecumMedicationField
+                  inputId={`${formId}-${medKey}`}
+                  value={row.medicationName}
+                  birthDate={birthDate}
+                  disabled={submitting}
+                  requiredMark
+                  invalid={Boolean(medErr)}
+                  describedBy={medErr ? `${formId}-${medKey}-err` : undefined}
+                  onValueChange={(val) => {
+                    updateRow(idx, { medicationName: val });
+                    clearFieldErrorIfValid(medKey, val);
+                  }}
+                  onBlur={(val) => handleFieldBlur(medKey, val)}
+                  onApplyAutofill={(fields: Partial<VademecumAutofillFields>, applyMode) => {
+                    const shouldSet = (current: string, next?: string) =>
+                      Boolean(next) && (applyMode === "replace" || !current.trim());
+                    const patch: Partial<RxRowDraft> = {};
+                    if (shouldSet(row.strength, fields.strength)) patch.strength = fields.strength!;
+                    if (shouldSet(row.dosageForm, fields.dosageForm)) patch.dosageForm = fields.dosageForm!;
+                    if (shouldSet(row.route, fields.routeDescription)) patch.route = fields.routeDescription!;
+                    if (shouldSet(row.frequency, fields.frequencyDescription)) patch.frequency = fields.frequencyDescription!;
+                    const combinedDosage = [fields.doseDescription, fields.frequencyDescription]
+                      .filter(Boolean)
+                      .join(" · ");
+                    if (shouldSet(row.dosageInstructions, combinedDosage)) {
+                      patch.dosageInstructions = combinedDosage;
+                      clearFieldErrorIfValid(dosKey, combinedDosage);
+                    }
+                    if (Object.keys(patch).length > 0) updateRow(idx, patch);
+                  }}
+                />
+                {medErr && (
+                  <p id={`${formId}-${medKey}-err`} className="field-error small">
+                    {medErr}
+                  </p>
+                )}
+                {pediatricAgeSafetyNotices(row.medicationName, patientAgeMonths).map((msg, ni) => (
+                  <p key={ni} className="notice small" role="status">
+                    <Warning size={14} aria-hidden="true" />
+                    <span>{msg}</span>
+                  </p>
+                ))}
 
                 <div className="field">
                   <label htmlFor={`${formId}-${dosKey}`}>

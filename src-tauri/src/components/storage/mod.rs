@@ -1,3 +1,5 @@
+pub mod blobs;
+
 use crate::shared_kernel::{NightingaleError, Result};
 use rusqlite::Connection;
 use serde::Serialize;

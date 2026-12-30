@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   CaretLeft,
@@ -152,16 +152,23 @@ export default function ClinicalHistoryPanel({
   const [sourceInput, setSourceInput] = useState("all");
   const [fromInput, setFromInput] = useState("");
   const [toInput, setToInput] = useState("");
-
-  const [applied, setApplied] = useState({
-    query: "",
-    sourceSection: "all",
-    from: "",
-    to: "",
-  });
-  const [rangeError, setRangeError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  const rangeError =
+    fromInput && toInput && fromInput > toInput
+      ? "La fecha final debe ser igual o posterior a la inicial."
+      : null;
+
+  const applied = useMemo(
+    () => ({
+      query: queryInput.trim(),
+      sourceSection: sourceInput,
+      from: rangeError ? "" : fromInput,
+      to: rangeError ? "" : toInput,
+    }),
+    [queryInput, sourceInput, fromInput, toInput, rangeError],
+  );
 
   const [remoteItems, setRemoteItems] = useState<HistoryReference[] | null>(null);
   const [remoteLoading, setRemoteLoading] = useState(false);
@@ -185,14 +192,17 @@ export default function ClinicalHistoryPanel({
     setSourceInput("all");
     setFromInput("");
     setToInput("");
-    setRangeError(null);
-    setApplied({ query: "", sourceSection: "all", from: "", to: "" });
     setPage(1);
     setSelectedKey(null);
     setRemoteItems(null);
     setRemoteLoading(false);
     setRemoteError(null);
   }, [patientId]);
+
+  useEffect(() => {
+    setPage(1);
+    setSelectedKey(null);
+  }, [queryInput, sourceInput, fromInput, toInput]);
 
   useEffect(() => {
     if (!canReadChartSection(permissions, "encounters")) {
@@ -288,30 +298,11 @@ export default function ClinicalHistoryPanel({
 
   const selected = visibleRows.find(({ item }) => keyOf(item) === selectedKey) ?? null;
 
-  function applyFilters(event: FormEvent) {
-    event.preventDefault();
-    if (fromInput && toInput && fromInput > toInput) {
-      setRangeError("La fecha final debe ser igual o posterior a la inicial.");
-      return;
-    }
-    setRangeError(null);
-    setApplied({
-      query: queryInput.trim(),
-      sourceSection: sourceInput,
-      from: fromInput,
-      to: toInput,
-    });
-    setPage(1);
-    setSelectedKey(null);
-  }
-
   function clearFilters() {
     setQueryInput("");
     setSourceInput("all");
     setFromInput("");
     setToInput("");
-    setRangeError(null);
-    setApplied({ query: "", sourceSection: "all", from: "", to: "" });
     setPage(1);
     setSelectedKey(null);
   }
@@ -401,7 +392,7 @@ export default function ClinicalHistoryPanel({
         </p>
       )}
 
-      <form className="chart-date-filter" onSubmit={applyFilters}>
+      <search className="chart-date-filter" aria-label="Filtrar historial clínico">
         <label className="field field--search">
           <span>Buscar en el historial</span>
           <input
@@ -449,11 +440,8 @@ export default function ClinicalHistoryPanel({
           />
         </div>
 
-        <div className="chart-date-actions">
-          <button type="submit" className="btn small-button">
-            Aplicar filtros
-          </button>
-          {hasFilters && (
+        {hasFilters && (
+          <div className="chart-date-actions">
             <button
               type="button"
               className="btn btn--subtle small-button"
@@ -461,15 +449,15 @@ export default function ClinicalHistoryPanel({
             >
               Limpiar filtros
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {rangeError && (
           <p className="field-error small" role="alert">
             {rangeError}
           </p>
         )}
-      </form>
+      </search>
 
       {hasFilters && (
         <p className="clinical-history-count small muted tabular" role="status">
@@ -534,9 +522,19 @@ export default function ClinicalHistoryPanel({
                             {formatClinicalKnownDate(item.occurredAt, zone)}
                           </time>
                         </span>
-                        {entry.preview && (
-                          <span className="history-item-preview">{entry.preview}</span>
-                        )}
+                        {(() => {
+                          const excerpt =
+                            entry.preview ||
+                            (!entry.isConfidential && entry.details.length > 0
+                              ? entry.details
+                                  .slice(0, 2)
+                                  .map((d) => `${d.label}: ${d.value}`)
+                                  .join(" · ")
+                              : "");
+                          return excerpt ? (
+                            <span className="history-item-preview">{excerpt}</span>
+                          ) : null;
+                        })()}
                       </span>
                     </button>
                   </li>

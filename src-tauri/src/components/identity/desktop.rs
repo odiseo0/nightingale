@@ -78,6 +78,7 @@ pub struct DesktopSession {
     watch: Mutex<Option<Watch>>,
     outbox_notify: Arc<tokio::sync::Notify>,
     outbox_event_notify: Arc<tokio::sync::Notify>,
+    blob_drain_gate: tokio::sync::Mutex<()>,
     last: Mutex<Option<CycleReport>>,
     last_success: Mutex<Option<(crate::shared_kernel::id::OperationContext, u64)>>,
     http_pool: Mutex<Option<(String, Arc<APITransport>)>>,
@@ -103,6 +104,11 @@ pub fn install_outbox_listener(app: AppHandle) {
 }
 
 impl DesktopSession {
+    pub fn notify_outbox_changed(&self) {
+        self.outbox_notify.notify_one();
+        self.outbox_event_notify.notify_one();
+    }
+
     fn transport(&self, config: &APIConfig) -> Result<Arc<APITransport>> {
         let key = config.base_url().as_str().to_owned();
         let mut pool = self.http_pool.lock().map_err(|_| locked())?;
@@ -1126,16 +1132,44 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     let access = match activation_result {
         Ok(access) => access,
         Err(error) => {
-            let was_denied = matches!(
+            let was_auth_denied = matches!(
                 &error,
-                ActivationFailure::AccountUnavailable
-                    | ActivationFailure::Credential(CredentialFailure::RecoveryRequired)
+                ActivationFailure::Credential(CredentialFailure::RecoveryRequired)
             ) || matches!(
                 &error,
                 ActivationFailure::Remote(err)
                     | ActivationFailure::Credential(CredentialFailure::Remote(err))
-                    if matches!(err.status, Some(401 | 403))
+                    if err.status == Some(401)
             );
+            let was_denied = was_auth_denied
+                || matches!(&error, ActivationFailure::AccountUnavailable)
+                || matches!(
+                    &error,
+                    ActivationFailure::Remote(err)
+                        | ActivationFailure::Credential(CredentialFailure::Remote(err))
+                        if err.status == Some(403)
+                );
+            if was_denied {
+                if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(&app)
+                    && let Ok(mut conn) = c.lock()
+                {
+                    if was_auth_denied {
+                        let _ = crate::components::storage::blobs::purge_blobs_for_user(
+                            &mut conn,
+                            &blobs_root,
+                            context.user_id.as_str(),
+                        );
+                    } else {
+                        let _ = crate::components::storage::blobs::purge_blobs_for_account_user(
+                            &mut conn,
+                            &blobs_root,
+                            account_id.as_str(),
+                            context.user_id.as_str(),
+                        );
+                    }
+                }
+                crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
+            }
             let still_active = c
                 .lock()
                 .ok()
@@ -1155,6 +1189,18 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     *state.last_success.lock().map_err(|_| locked())? = None;
 
     if access.status != AccessStatus::Active {
+        if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(&app)
+            && let Ok(mut conn) = c.lock()
+        {
+            let _ = crate::components::storage::blobs::purge_blobs_for_scope(
+                &mut conn,
+                &blobs_root,
+                access.context.account_id.as_str(),
+                access.context.user_id.as_str(),
+                access.context.device_id.as_str(),
+            );
+        }
+        crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
         let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
         return Err(NightingaleError::validation(
             "cuenta o instalación sin acceso",
@@ -1162,6 +1208,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     }
 
     invalidate_credential_cache();
+    crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
     let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     start_watch(app.clone())?;
 
@@ -1268,6 +1315,7 @@ pub async fn identity_switch_account(
     state.pending_identity.lock().map_err(|_| locked())?.take();
     let _ = tokio::time::timeout(std::time::Duration::ZERO, state.outbox_notify.notified()).await;
     invalidate_credential_cache();
+    crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
     let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     if APIConfig::from_environment().is_ok() {
         let _ = start_watch(app.clone());
@@ -1319,7 +1367,17 @@ pub async fn identity_logout(app: AppHandle) -> Result<()> {
         SqliteAccessStore.deactivate_user_cached_access(&tx, &ctx.user_id, now_millis)?;
         SqliteAccessStore.clear_context(&tx)?;
         tx.commit().map_err(failed)?;
+        if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(&app) {
+            let _ = crate::components::storage::blobs::purge_blobs_for_user(
+                &mut conn,
+                &blobs_root,
+                ctx.user_id.as_str(),
+            );
+        }
+    } else if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(&app) {
+        crate::components::storage::blobs::purge_directory_tree(&blobs_root);
     }
+    crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
 
     *state.last.lock().map_err(|_| locked())? = None;
     state.last_success.lock().map_err(|_| locked())?.take();
@@ -1338,6 +1396,8 @@ pub async fn sync_now(app: AppHandle) -> Result<CycleReport> {
 
     if result.outcome == CycleOutcome::Complete {
         start_watch(app.clone())?;
+    } else if result.outcome == CycleOutcome::AccessDenied {
+        stop_watch(&app);
     }
 
     Ok(result)
@@ -1360,7 +1420,7 @@ async fn run_cycle(app: &AppHandle, trigger: CycleTrigger) -> Result<CycleReport
     };
     let http = app.state::<DesktopSession>().transport(&config)?;
     let coordinator = app.state::<SyncCoordinator>();
-    let report = SyncEngine {
+    let mut report = SyncEngine {
         coordinator: &coordinator,
         http: &http,
         database: &c,
@@ -1374,25 +1434,203 @@ async fn run_cycle(app: &AppHandle, trigger: CycleTrigger) -> Result<CycleReport
         &DesktopProjector,
     )
     .await?;
+
+    if report.outcome == CycleOutcome::Complete {
+        let mut blob_access_revoked = false;
+        let mut blob_auth_invalidated = false;
+        if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(app) {
+            let session = app.state::<DesktopSession>();
+            let _blob_guard = session.blob_drain_gate.lock().await;
+            let blob_http = APITransport::for_large_transfer(config);
+            let upload_http: &APITransport = blob_http.as_ref().unwrap_or(&http);
+            let force_due = matches!(trigger, CycleTrigger::Manual);
+            if let Ok(drain) =
+                crate::components::storage::blobs::drain_pending_blob_uploads_scheduled(
+                    &c,
+                    &blobs_root,
+                    upload_http,
+                    &credential.token,
+                    &report.status.context,
+                    force_due,
+                )
+                .await
+            {
+                if drain.invalidations_enqueued > 0 {
+                    session.notify_outbox_changed();
+                }
+                if drain.access_revoked {
+                    blob_access_revoked = true;
+                    blob_auth_invalidated = drain.auth_invalidated;
+                }
+            }
+        }
+        if blob_access_revoked {
+            if let Ok(mut conn) = c.lock() {
+                let _ = apply_blob_access_revocation(
+                    &mut conn,
+                    &mut report,
+                    blob_auth_invalidated,
+                );
+            } else {
+                if blob_auth_invalidated {
+                    invalidate_credential_cache();
+                }
+                report.outcome = CycleOutcome::AccessDenied;
+                report.remote_code = Some(if blob_auth_invalidated {
+                    APICode::AuthenticationRequired
+                } else {
+                    APICode::PermissionDenied
+                });
+            }
+            crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
+            let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+        } else if let Some(time) = crate::platform::observability::timestamp() {
+            *app.state::<DesktopSession>()
+                .last_success
+                .lock()
+                .map_err(|_| locked())? = Some((report.status.context.clone(), time));
+        }
+    } else if report.outcome == CycleOutcome::AccessDenied {
+        let auth_invalidated = report.remote_code == Some(APICode::AuthenticationRequired);
+        if auth_invalidated {
+            invalidate_credential_cache();
+        }
+        if let Ok(blobs_root) = crate::components::storage::blobs::app_blobs_dir(app)
+            && let Ok(mut conn) = c.lock()
+        {
+            if auth_invalidated {
+                let _ = crate::components::storage::blobs::purge_blobs_for_user(
+                    &mut conn,
+                    &blobs_root,
+                    context.user_id.as_str(),
+                );
+            } else {
+                let _ = crate::components::storage::blobs::purge_blobs_for_scope(
+                    &mut conn,
+                    &blobs_root,
+                    context.account_id.as_str(),
+                    context.user_id.as_str(),
+                    context.device_id.as_str(),
+                );
+            }
+        }
+        crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
+        let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
+    }
     *app.state::<DesktopSession>()
         .last
         .lock()
         .map_err(|_| locked())? = Some(report.clone());
-
-    if report.outcome == CycleOutcome::Complete
-        && let Some(time) = crate::platform::observability::timestamp()
-    {
-        *app.state::<DesktopSession>()
-            .last_success
-            .lock()
-            .map_err(|_| locked())? = Some((report.status.context.clone(), time));
-    }
-    if report.outcome == CycleOutcome::AccessDenied {
-        let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
-    }
     let _ = app.emit(SYNC_UPDATED_EVENT, ());
 
     Ok(report)
+}
+
+fn apply_blob_access_revocation(
+    conn: &mut Connection,
+    report: &mut CycleReport,
+    auth_invalidated: bool,
+) -> Result<()> {
+    let scope = &report.status.context;
+    let tx = conn.transaction().map_err(failed)?;
+    SqliteAccessStore.deny_cached_access(
+        &tx,
+        &scope.user_id,
+        &scope.device_id,
+        if auth_invalidated {
+            None
+        } else {
+            Some(&scope.account_id)
+        },
+    )?;
+    tx.commit().map_err(failed)?;
+    if auth_invalidated {
+        invalidate_credential_cache();
+        report.remote_code = Some(APICode::AuthenticationRequired);
+    } else {
+        report.remote_code = Some(APICode::PermissionDenied);
+    }
+    report.outcome = CycleOutcome::AccessDenied;
+    Ok(())
+}
+
+fn apply_stream_revocation(
+    conn: &mut Connection,
+    blobs_root: &std::path::Path,
+    watched_context: &crate::shared_kernel::id::OperationContext,
+    auth_invalidated: bool,
+) -> Result<usize> {
+    if auth_invalidated {
+        invalidate_credential_cache();
+    }
+    crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
+    if auth_invalidated {
+        crate::components::storage::blobs::purge_blobs_for_user(
+            conn,
+            blobs_root,
+            watched_context.user_id.as_str(),
+        )
+    } else {
+        crate::components::storage::blobs::purge_blobs_for_scope(
+            conn,
+            blobs_root,
+            watched_context.account_id.as_str(),
+            watched_context.user_id.as_str(),
+            watched_context.device_id.as_str(),
+        )
+    }
+}
+
+fn same_scope_identity(
+    a: &crate::shared_kernel::id::OperationContext,
+    b: &crate::shared_kernel::id::OperationContext,
+) -> bool {
+    a.account_id == b.account_id && a.user_id == b.user_id && a.device_id == b.device_id
+}
+
+fn resolve_stream_revocation_context(
+    conn: &Connection,
+    watched_context: &crate::shared_kernel::id::OperationContext,
+) -> crate::shared_kernel::id::OperationContext {
+    SqliteAccessStore
+        .access(
+            conn,
+            &watched_context.account_id,
+            &watched_context.user_id,
+            &watched_context.device_id,
+        )
+        .ok()
+        .flatten()
+        .map(|access| access.context)
+        .unwrap_or_else(|| watched_context.clone())
+}
+
+fn record_stream_revocation_last(
+    last: &Mutex<Option<CycleReport>>,
+    watched_context: &crate::shared_kernel::id::OperationContext,
+    status: Option<SyncStatus>,
+    auth_invalidated: bool,
+) {
+    let Ok(mut guard) = last.lock() else {
+        return;
+    };
+    let should_update = auth_invalidated
+        || guard
+            .as_ref()
+            .is_none_or(|prev| same_scope_identity(&prev.status.context, watched_context));
+    if !should_update {
+        return;
+    }
+    *guard = status.map(|status| CycleReport {
+        outcome: CycleOutcome::AccessDenied,
+        status,
+        remote_code: Some(if auth_invalidated {
+            APICode::AuthenticationRequired
+        } else {
+            APICode::PermissionDenied
+        }),
+        local_code: None,
+    });
 }
 
 pub fn stop_watch(app: &AppHandle) {
@@ -1435,28 +1673,18 @@ async fn stop_watch_join(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-enum OutboxDispatchState {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OutboxDispatchState {
     Ready,
     WaitUntil(i64),
     Idle,
 }
 
-fn outbox_dispatch_state(app: &AppHandle) -> OutboxDispatchState {
-    let c = app.state::<Mutex<Connection>>();
-    let Ok(conn) = c.lock() else {
-        return OutboxDispatchState::Idle;
-    };
-    let Ok(Some(access)) = SqliteAccessStore.selected_access(&conn) else {
-        return OutboxDispatchState::Idle;
-    };
-    if access.status != AccessStatus::Active {
-        return OutboxDispatchState::Idle;
-    }
-    let now_millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
-    let s = &access.context;
+pub(crate) fn compute_outbox_dispatch_state(
+    conn: &Connection,
+    s: &crate::shared_kernel::id::OperationContext,
+    now_millis: i64,
+) -> OutboxDispatchState {
     let has_due: bool = conn
         .query_row(
             "SELECT EXISTS(
@@ -1483,7 +1711,31 @@ fn outbox_dispatch_state(app: &AppHandle) -> OutboxDispatchState {
     if has_due {
         return OutboxDispatchState::Ready;
     }
-    let next_retry: Option<i64> = conn
+
+    let mut min_wait: Option<i64> = None;
+    if let Ok(pending_blobs) =
+        crate::components::storage::blobs::list_pending_blobs_for_scope(conn, s)
+    {
+        for blob in &pending_blobs {
+            match crate::components::storage::blobs::check_blob_dependency(conn, s, blob) {
+                Ok(crate::components::storage::blobs::DependencyState::Failed) => {
+                    return OutboxDispatchState::Ready;
+                }
+                Ok(crate::components::storage::blobs::DependencyState::Ready) => {
+                    match blob.next_attempt_at_millis {
+                        None => return OutboxDispatchState::Ready,
+                        Some(ts) if ts <= now_millis => return OutboxDispatchState::Ready,
+                        Some(ts) => {
+                            min_wait = Some(min_wait.map_or(ts, |cur| cur.min(ts)));
+                        }
+                    }
+                }
+                Ok(crate::components::storage::blobs::DependencyState::Waiting) | Err(_) => {}
+            }
+        }
+    }
+
+    let next_outbox_retry: Option<i64> = conn
         .query_row(
             "SELECT MIN(next_attempt_at) FROM sync_outbox
              WHERE account_id = ?1 AND user_id = ?2 AND device_id = ?3
@@ -1504,10 +1756,31 @@ fn outbox_dispatch_state(app: &AppHandle) -> OutboxDispatchState {
         )
         .ok()
         .flatten();
-    match next_retry {
+    if let Some(ts) = next_outbox_retry {
+        min_wait = Some(min_wait.map_or(ts, |cur| cur.min(ts)));
+    }
+    match min_wait {
         Some(ts) => OutboxDispatchState::WaitUntil(ts),
         None => OutboxDispatchState::Idle,
     }
+}
+
+fn outbox_dispatch_state(app: &AppHandle) -> OutboxDispatchState {
+    let c = app.state::<Mutex<Connection>>();
+    let Ok(conn) = c.lock() else {
+        return OutboxDispatchState::Idle;
+    };
+    let Ok(Some(access)) = SqliteAccessStore.selected_access(&conn) else {
+        return OutboxDispatchState::Idle;
+    };
+    if access.status != AccessStatus::Active {
+        return OutboxDispatchState::Idle;
+    }
+    let now_millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    compute_outbox_dispatch_state(&conn, &access.context, now_millis)
 }
 
 pub fn start_watch(app: AppHandle) -> Result<()> {
@@ -1620,14 +1893,20 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
             // Runs on SyncCoordinator's flight.gate without interrupting the live SSE stream.
             match run_cycle(&outbox_app, CycleTrigger::Outbox).await {
                 Ok(report) if report.outcome == CycleOutcome::AccessDenied => {
-                    invalidate_credential_cache();
+                    if report.remote_code == Some(APICode::AuthenticationRequired) {
+                        invalidate_credential_cache();
+                    }
                     *outbox_signal.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
                     outbox_signal.1.notify_all();
                     stop_watch_if(&outbox_app, &outbox_signal);
                     break;
                 }
                 Ok(report) if report.outcome == CycleOutcome::Complete => {
-                    ready_retry_attempt = 0;
+                    if matches!(outbox_dispatch_state(&outbox_app), OutboxDispatchState::Ready) {
+                        ready_retry_attempt = ready_retry_attempt.saturating_add(1);
+                    } else {
+                        ready_retry_attempt = 0;
+                    }
                 }
                 Ok(_) | Err(_) => {
                     ready_retry_attempt = ready_retry_attempt.saturating_add(1);
@@ -1660,14 +1939,20 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
                 .await
             };
 
-            if matches!(
-                result.as_ref().map(|r| r.outcome),
-                Ok(CycleOutcome::AccessDenied)
-            ) {
-                invalidate_credential_cache();
+            if let Ok(report) = &result
+                && report.outcome == CycleOutcome::AccessDenied
+            {
+                if report.remote_code == Some(APICode::AuthenticationRequired) {
+                    invalidate_credential_cache();
+                }
                 *signal.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
                 signal.1.notify_all();
                 task_outbox_notify.notify_one();
+                stop_watch_if(&app, &signal);
+                break;
+            }
+
+            if *signal.0.lock().unwrap_or_else(|e| e.into_inner()) {
                 break;
             }
 
@@ -1678,26 +1963,63 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
                 let access = SqliteAccessStore
                     .selected_access(&*c.lock().map_err(|_| locked())?)?
                     .ok_or_else(|| NightingaleError::validation("sin cuenta activa"))?;
+                if access.status != AccessStatus::Active {
+                    return Err(NightingaleError::validation("cuenta sin acceso activo"));
+                }
+                let watched_context = access.context.clone();
                 let http = app.state::<DesktopSession>().transport(&config)?;
                 let coord = app.state::<SyncCoordinator>();
                 let app_for_emit = app.clone();
-                SyncEngine {
+                let outcome = SyncEngine {
                     coordinator: &coord,
                     http: &http,
                     database: &c,
                 }
-                .listen_once_with(&cred, &access.context, &DesktopProjector, move || {
+                .listen_once_with(&cred, &watched_context, &DesktopProjector, move || {
                     let _ = app_for_emit.emit(SYNC_UPDATED_EVENT, ());
                 })
-                .await
+                .await?;
+                Ok::<_, NightingaleError>((watched_context, outcome))
             }
             .await;
 
-            if matches!(connection, Ok(StreamOutcome::Revoked)) {
-                invalidate_credential_cache();
+            if let Ok((watched_context, StreamOutcome::Revoked { auth_invalidated })) = connection {
+                let effective_context = if let Ok(blobs_root) =
+                    crate::components::storage::blobs::app_blobs_dir(&app)
+                    && let Ok(mut conn) = app.state::<Mutex<Connection>>().lock()
+                {
+                    let _ = apply_stream_revocation(
+                        &mut conn,
+                        &blobs_root,
+                        &watched_context,
+                        auth_invalidated,
+                    );
+                    resolve_stream_revocation_context(&conn, &watched_context)
+                } else {
+                    if auth_invalidated {
+                        invalidate_credential_cache();
+                    }
+                    crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
+                    app.state::<Mutex<Connection>>()
+                        .lock()
+                        .ok()
+                        .map(|conn| resolve_stream_revocation_context(&conn, &watched_context))
+                        .unwrap_or_else(|| watched_context.clone())
+                };
+                let revoked_status = app
+                    .state::<SyncCoordinator>()
+                    .status(&app.state::<Mutex<Connection>>(), &effective_context)
+                    .ok();
+                record_stream_revocation_last(
+                    &app.state::<DesktopSession>().last,
+                    &effective_context,
+                    revoked_status,
+                    auth_invalidated,
+                );
                 *signal.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
                 signal.1.notify_all();
                 task_outbox_notify.notify_one();
+                stop_watch_if(&app, &signal);
                 let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
                 let _ = app.emit(SYNC_UPDATED_EVENT, ());
                 break;
@@ -1856,8 +2178,13 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    static CREDENTIAL_CACHE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn credential_cache_hits_and_invalidates() {
+        let _guard = CREDENTIAL_CACHE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let user_id: UserId =
             serde_json::from_value(json!("019a1234-0000-7000-8000-000000000002")).unwrap();
         let device_id: DeviceId =
@@ -1911,5 +2238,470 @@ mod tests {
             .unwrap()
             .is_none()
         );
+    }
+
+    #[test]
+    fn blob_access_revocation_denies_sqlite_access_and_sets_remote_code() {
+        let _guard = CREDENTIAL_CACHE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let path = std::env::temp_dir().join(format!(
+            "nightingale-blob-revocation-{}.sqlite",
+            uuid::Uuid::now_v7()
+        ));
+        let mut conn = crate::platform::sqlite::open(&path).unwrap();
+        let account_a: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000011")).unwrap();
+        let account_b: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000012")).unwrap();
+        let user_id: UserId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000021")).unwrap();
+        let device_id: DeviceId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000031")).unwrap();
+
+        let make_access = |account_id: AccountId| AccountAccess {
+            context: OperationContext {
+                account_id,
+                user_id: user_id.clone(),
+                device_id: device_id.clone(),
+                permission_epoch: 3,
+            },
+            role: AccessRole::Owner,
+            status: AccessStatus::Active,
+            allowed_actions: vec!["CreateDiagnosticReport".into()],
+            clinical_permissions: None,
+            clinical_document_permissions: None,
+            inventory_permissions: None,
+            billing_permissions: None,
+            checked_at_millis: 1000,
+        };
+
+        let tx = conn.transaction().unwrap();
+        SqliteAccessStore
+            .save_access(&tx, &make_access(account_a.clone()))
+            .unwrap();
+        SqliteAccessStore
+            .save_access(&tx, &make_access(account_b.clone()))
+            .unwrap();
+        tx.commit().unwrap();
+
+        let coord = SyncCoordinator::default();
+        let db = Mutex::new(conn);
+        let scope_a = OperationContext {
+            account_id: account_a.clone(),
+            user_id: user_id.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 3,
+        };
+        let status_a = coord.status(&db, &scope_a).unwrap();
+        let mut conn = db.into_inner().unwrap();
+
+        // (1) Account-scoped 403 denies only account_a and preserves account_b as Active.
+        let mut report_403 = CycleReport {
+            outcome: CycleOutcome::Complete,
+            status: status_a.clone(),
+            remote_code: None,
+            local_code: None,
+        };
+        apply_blob_access_revocation(&mut conn, &mut report_403, false).unwrap();
+        assert_eq!(report_403.outcome, CycleOutcome::AccessDenied);
+        assert_eq!(report_403.remote_code, Some(APICode::PermissionDenied));
+        let acc_a_after_403 = SqliteAccessStore
+            .access(&conn, &account_a, &user_id, &device_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(acc_a_after_403.status, AccessStatus::Inactive);
+        assert!(acc_a_after_403.allowed_actions.is_empty());
+        assert_eq!(
+            SqliteAccessStore
+                .access(&conn, &account_b, &user_id, &device_id)
+                .unwrap()
+                .unwrap()
+                .status,
+            AccessStatus::Active
+        );
+
+        // (2) User-wide 401 denies remaining account_b, clears credential cache, and sets AuthenticationRequired.
+        let cred = DeviceCredential::from_cached(
+            device_id.clone(),
+            user_id.clone(),
+            Secret::new("tok_blob_401".into()).unwrap(),
+        );
+        cache_credential("https://api.example", "https://iss.example", "sub-401", &cred).unwrap();
+        let mut report_401 = CycleReport {
+            outcome: CycleOutcome::Complete,
+            status: status_a,
+            remote_code: None,
+            local_code: None,
+        };
+        apply_blob_access_revocation(&mut conn, &mut report_401, true).unwrap();
+        assert_eq!(report_401.outcome, CycleOutcome::AccessDenied);
+        assert_eq!(
+            report_401.remote_code,
+            Some(APICode::AuthenticationRequired)
+        );
+        let acc_b_after_401 = SqliteAccessStore
+            .access(&conn, &account_b, &user_id, &device_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(acc_b_after_401.status, AccessStatus::Inactive);
+        assert!(acc_b_after_401.allowed_actions.is_empty());
+        assert!(
+            cached_credential("https://api.example", "https://iss.example", "sub-401", &user_id)
+                .unwrap()
+                .is_none()
+        );
+
+        drop(conn);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn stream_revocation_isolates_account_blobs_and_invalidates_only_on_401() {
+        use crate::components::storage::blobs::{
+            EnqueueBlobInput, enqueue_blob_upload, get_pending_blob,
+        };
+        use sha2::{Digest, Sha256};
+
+        let _guard = CREDENTIAL_CACHE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        invalidate_credential_cache();
+
+        let id = uuid::Uuid::now_v7();
+        let db_path = std::env::temp_dir().join(format!("nightingale-stream-rev-{id}.sqlite"));
+        let blobs_root = std::env::temp_dir().join(format!("nightingale-stream-blobs-{id}"));
+        std::fs::create_dir_all(&blobs_root).unwrap();
+        let mut conn = crate::platform::sqlite::open(&db_path).unwrap();
+
+        let account_a: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000101")).unwrap();
+        let account_b: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000102")).unwrap();
+        let account_other_user: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000103")).unwrap();
+        let user_1: UserId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000201")).unwrap();
+        let user_2: UserId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000202")).unwrap();
+        let device_id: DeviceId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000301")).unwrap();
+
+        let scope_a = OperationContext {
+            account_id: account_a.clone(),
+            user_id: user_1.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 1,
+        };
+        let scope_b = OperationContext {
+            account_id: account_b.clone(),
+            user_id: user_1.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 1,
+        };
+        let scope_other_user = OperationContext {
+            account_id: account_other_user.clone(),
+            user_id: user_2.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 1,
+        };
+
+        let patient_id = "019a1234-0000-7000-8000-000000000401";
+        let report_id = "019a1234-0000-7000-8000-000000000501";
+        let att_a = "019a1234-0000-7000-8000-000000000601";
+        let att_b = "019a1234-0000-7000-8000-000000000602";
+        let att_other = "019a1234-0000-7000-8000-000000000603";
+        let bytes_a = b"%PDF-1.4 account A phi payload";
+        let bytes_b = b"%PDF-1.4 account B phi payload";
+        let bytes_other = b"%PDF-1.4 other user phi payload";
+        let sha_a = format!("{:x}", Sha256::digest(bytes_a));
+        let sha_b = format!("{:x}", Sha256::digest(bytes_b));
+        let sha_other = format!("{:x}", Sha256::digest(bytes_other));
+
+        enqueue_blob_upload(
+            &mut conn,
+            &blobs_root,
+            &scope_a,
+            EnqueueBlobInput {
+                attachment_id: att_a,
+                patient_id,
+                report_id: Some(report_id),
+                file_name: "a.pdf",
+                content_type: "application/pdf",
+                sha256: &sha_a,
+                depends_on_operation_id: None,
+                bytes: bytes_a,
+                now_millis: 1000,
+            },
+        )
+        .unwrap();
+        enqueue_blob_upload(
+            &mut conn,
+            &blobs_root,
+            &scope_b,
+            EnqueueBlobInput {
+                attachment_id: att_b,
+                patient_id,
+                report_id: Some(report_id),
+                file_name: "b.pdf",
+                content_type: "application/pdf",
+                sha256: &sha_b,
+                depends_on_operation_id: None,
+                bytes: bytes_b,
+                now_millis: 1000,
+            },
+        )
+        .unwrap();
+        enqueue_blob_upload(
+            &mut conn,
+            &blobs_root,
+            &scope_other_user,
+            EnqueueBlobInput {
+                attachment_id: att_other,
+                patient_id,
+                report_id: Some(report_id),
+                file_name: "other.pdf",
+                content_type: "application/pdf",
+                sha256: &sha_other,
+                depends_on_operation_id: None,
+                bytes: bytes_other,
+                now_millis: 1000,
+            },
+        )
+        .unwrap();
+
+        let file_a = blobs_root
+            .join(account_a.as_str())
+            .join(format!("{att_a}.bin"));
+        let file_b = blobs_root
+            .join(account_b.as_str())
+            .join(format!("{att_b}.bin"));
+        let file_other = blobs_root
+            .join(account_other_user.as_str())
+            .join(format!("{att_other}.bin"));
+        let orphan_tmp_b = blobs_root.join(account_b.as_str()).join("crash.tmp");
+        std::fs::write(&orphan_tmp_b, b"stale partial phi").unwrap();
+        assert!(file_a.exists());
+        assert!(file_b.exists());
+        assert!(orphan_tmp_b.exists());
+        assert!(file_other.exists());
+
+        let cred = DeviceCredential::from_cached(
+            device_id.clone(),
+            user_1.clone(),
+            Secret::new("tok_sse_multi".into()).unwrap(),
+        );
+        cache_credential("https://api.example", "https://iss.example", "sub-sse", &cred).unwrap();
+
+        // (1) Account-scoped revocation (403 / Notice::Revoked): purges only account_a,
+        // preserves account_b, other user's blobs, and valid CREDENTIAL_CACHE.
+        let purged_scoped =
+            apply_stream_revocation(&mut conn, &blobs_root, &scope_a, false).unwrap();
+        assert_eq!(purged_scoped, 1);
+        assert!(get_pending_blob(&conn, &scope_a, att_a).unwrap().is_none());
+        assert!(!file_a.exists());
+        assert!(get_pending_blob(&conn, &scope_b, att_b).unwrap().is_some());
+        assert!(file_b.exists());
+        assert!(orphan_tmp_b.exists());
+        assert_eq!(std::fs::read(&file_b).unwrap(), bytes_b);
+        assert!(
+            get_pending_blob(&conn, &scope_other_user, att_other)
+                .unwrap()
+                .is_some()
+        );
+        assert!(file_other.exists());
+        assert!(
+            cached_credential("https://api.example", "https://iss.example", "sub-sse", &user_1)
+                .unwrap()
+                .is_some(),
+            "account-scoped SSE revocation must not invalidate valid device credentials"
+        );
+
+        // (2) Auth invalidation (401): purges all remaining blobs and residual .tmp files for
+        // user_1 across accounts and invalidates CREDENTIAL_CACHE, while preserving user_2's blobs.
+        let purged_auth =
+            apply_stream_revocation(&mut conn, &blobs_root, &scope_a, true).unwrap();
+        assert_eq!(purged_auth, 1);
+        assert!(get_pending_blob(&conn, &scope_b, att_b).unwrap().is_none());
+        assert!(!file_b.exists());
+        assert!(
+            !orphan_tmp_b.exists(),
+            "401 purge must sweep residual temp files in user_1's emptied account directory even when user_2 has blobs"
+        );
+        assert!(
+            cached_credential("https://api.example", "https://iss.example", "sub-sse", &user_1)
+                .unwrap()
+                .is_none(),
+            "401 auth invalidation must clear CREDENTIAL_CACHE"
+        );
+        assert!(
+            get_pending_blob(&conn, &scope_other_user, att_other)
+                .unwrap()
+                .is_some()
+        );
+        assert!(file_other.exists());
+
+        // (3) DesktopSession.last updates stale Complete -> AccessDenied on SSE revocation
+        // without clobbering another active account's report during account-scoped revocation.
+        let coord = SyncCoordinator::default();
+        let db = Mutex::new(conn);
+        let status_a = coord.status(&db, &scope_a).unwrap();
+        let status_b = coord.status(&db, &scope_b).unwrap();
+        let last = Mutex::new(Some(CycleReport {
+            outcome: CycleOutcome::Complete,
+            status: status_a.clone(),
+            remote_code: None,
+            local_code: None,
+        }));
+        record_stream_revocation_last(&last, &scope_a, Some(status_a.clone()), false);
+        let after_a = last.lock().unwrap().clone().unwrap();
+        assert_eq!(after_a.outcome, CycleOutcome::AccessDenied);
+        assert_eq!(after_a.remote_code, Some(APICode::PermissionDenied));
+
+        *last.lock().unwrap() = Some(CycleReport {
+            outcome: CycleOutcome::Complete,
+            status: status_b.clone(),
+            remote_code: None,
+            local_code: None,
+        });
+        record_stream_revocation_last(&last, &scope_a, Some(status_a.clone()), false);
+        assert_eq!(
+            last.lock().unwrap().as_ref().unwrap().outcome,
+            CycleOutcome::Complete,
+            "account_a scoped revocation must not overwrite account_b's cycle report"
+        );
+        record_stream_revocation_last(&last, &scope_a, Some(status_a), true);
+        let after_401 = last.lock().unwrap().clone().unwrap();
+        assert_eq!(after_401.outcome, CycleOutcome::AccessDenied);
+        assert_eq!(after_401.remote_code, Some(APICode::AuthenticationRequired));
+
+        drop(db);
+        let _ = std::fs::remove_file(&db_path);
+        let _ = std::fs::remove_dir_all(&blobs_root);
+    }
+
+    #[test]
+    fn stream_revocation_reloads_drifted_permission_epoch_and_updates_last() {
+        let id = uuid::Uuid::now_v7();
+        let db_path = std::env::temp_dir().join(format!("nightingale-stream-epoch-{id}.sqlite"));
+        let mut conn = crate::platform::sqlite::open(&db_path).unwrap();
+
+        let account_a: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000701")).unwrap();
+        let account_b: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000702")).unwrap();
+        let account_missing: AccountId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000703")).unwrap();
+        let user_id: UserId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000801")).unwrap();
+        let device_id: DeviceId =
+            serde_json::from_value(json!("019a1234-0000-7000-8000-000000000901")).unwrap();
+
+        let watched_epoch_1 = OperationContext {
+            account_id: account_a.clone(),
+            user_id: user_id.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 1,
+        };
+        let sqlite_epoch_2 = OperationContext {
+            account_id: account_a.clone(),
+            user_id: user_id.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 2,
+        };
+        let scope_b = OperationContext {
+            account_id: account_b.clone(),
+            user_id: user_id.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 1,
+        };
+        let missing_context = OperationContext {
+            account_id: account_missing,
+            user_id: user_id.clone(),
+            device_id: device_id.clone(),
+            permission_epoch: 1,
+        };
+
+        let tx = conn.transaction().unwrap();
+        SqliteAccessStore
+            .save_access(
+                &tx,
+                &AccountAccess {
+                    context: sqlite_epoch_2.clone(),
+                    role: AccessRole::Owner,
+                    status: AccessStatus::Active,
+                    allowed_actions: vec!["UploadReportAttachment".into()],
+                    clinical_permissions: None,
+                    clinical_document_permissions: None,
+                    inventory_permissions: None,
+                    billing_permissions: None,
+                    checked_at_millis: 2000,
+                },
+            )
+            .unwrap();
+        SqliteAccessStore
+            .deny_cached_access(&tx, &user_id, &device_id, Some(&account_a))
+            .unwrap();
+        tx.commit().unwrap();
+
+        // Reloading from SQLite picks up permission_epoch 2 even though SSE opened on epoch 1.
+        let effective_context = resolve_stream_revocation_context(&conn, &watched_epoch_1);
+        assert_eq!(effective_context, sqlite_epoch_2);
+        assert_eq!(
+            resolve_stream_revocation_context(&conn, &missing_context),
+            missing_context,
+            "missing SQLite access row must fall back to watched_context"
+        );
+
+        let coord = SyncCoordinator::default();
+        let db = Mutex::new(conn);
+        let status_epoch_1 = coord.status(&db, &watched_epoch_1).unwrap();
+        let status_epoch_2 = coord.status(&db, &effective_context).unwrap();
+        let status_b = coord.status(&db, &scope_b).unwrap();
+
+        // (1) DesktopSession.last held epoch 1; effective_context drifted to epoch 2.
+        let last = Mutex::new(Some(CycleReport {
+            outcome: CycleOutcome::Complete,
+            status: status_epoch_1,
+            remote_code: None,
+            local_code: None,
+        }));
+        record_stream_revocation_last(&last, &effective_context, Some(status_epoch_2.clone()), false);
+        let updated = last.lock().unwrap().clone().unwrap();
+        assert_eq!(updated.outcome, CycleOutcome::AccessDenied);
+        assert_eq!(updated.remote_code, Some(APICode::PermissionDenied));
+        assert_eq!(
+            updated.status.context, sqlite_epoch_2,
+            "revoked CycleReport must carry the current SQLite permission_epoch for DesktopView"
+        );
+
+        // (2) DesktopSession.last held epoch 2; caller still passes watched_epoch_1.
+        *last.lock().unwrap() = Some(CycleReport {
+            outcome: CycleOutcome::Complete,
+            status: status_epoch_2.clone(),
+            remote_code: None,
+            local_code: None,
+        });
+        record_stream_revocation_last(&last, &watched_epoch_1, Some(status_epoch_2.clone()), false);
+        let updated_reverse = last.lock().unwrap().clone().unwrap();
+        assert_eq!(updated_reverse.outcome, CycleOutcome::AccessDenied);
+        assert_eq!(updated_reverse.remote_code, Some(APICode::PermissionDenied));
+        assert_eq!(updated_reverse.status.context, sqlite_epoch_2);
+
+        // (3) Different account in DesktopSession.last is still untouched on account-scoped revocation.
+        *last.lock().unwrap() = Some(CycleReport {
+            outcome: CycleOutcome::Complete,
+            status: status_b,
+            remote_code: None,
+            local_code: None,
+        });
+        record_stream_revocation_last(&last, &effective_context, Some(status_epoch_2), false);
+        assert_eq!(
+            last.lock().unwrap().as_ref().unwrap().outcome,
+            CycleOutcome::Complete
+        );
+
+        drop(db);
+        let _ = std::fs::remove_file(&db_path);
     }
 }

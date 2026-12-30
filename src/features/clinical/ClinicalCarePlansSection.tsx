@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, CircleNotch, Clock, Plus } from "@phosphor-icons/react";
+import { ArrowRight, Check, CircleNotch, Clock, Plus } from "@phosphor-icons/react";
 import {
+  completeCarePlanAction,
   getRemoteCarePlanHistory,
   listCarePlanActions,
   listCarePlanGoals,
@@ -42,7 +43,7 @@ import {
 } from "./ClinicalCarePlanModals";
 import { civilToday } from "../appointments/presentation";
 import { clinicalErrorMessage } from "./presentation";
-import { formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
+import { baseOfClinical, formatClinicalKnownDate, type ChartSectionId } from "./record-helpers";
 
 interface Props {
   patientId: string;
@@ -106,6 +107,8 @@ export default function ClinicalCarePlansSection({
     useState<EntityView<CarePlanActionState> | null>(null);
   const [completingActionRow, setCompletingActionRow] =
     useState<EntityView<CarePlanActionState> | null>(null);
+  const [inlineCompletingId, setInlineCompletingId] = useState<string | null>(null);
+  const inlineBusyRef = useRef(false);
 
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [invalidateTarget, setInvalidateTarget] = useState<CareInvalidateTarget | null>(null);
@@ -180,6 +183,24 @@ export default function ClinicalCarePlansSection({
       if (gen === historyGenRef.current && activePatientIdRef.current === targetPatient) {
         setHistoryLoading(false);
       }
+    }
+  }
+
+  async function handleInlineCompleteAction(actRow: EntityView<CarePlanActionState>, actionId: string) {
+    if (inlineBusyRef.current || inlineCompletingId !== null) return;
+    const base = baseOfClinical(actRow);
+    if (!base) return;
+    inlineBusyRef.current = true;
+    setInlineCompletingId(actionId);
+    setChildrenError(null);
+    try {
+      await completeCarePlanAction(actionId, base, new Date().toISOString(), null);
+      await loadChildren();
+    } catch (err: unknown) {
+      setChildrenError(clinicalErrorMessage(err));
+    } finally {
+      inlineBusyRef.current = false;
+      setInlineCompletingId(null);
     }
   }
 
@@ -640,10 +661,20 @@ export default function ClinicalCarePlansSection({
                           </button>
                           <button
                             type="button"
-                            className="btn small-button"
+                            className="btn btn--primary small-button"
+                            disabled={inlineCompletingId !== null}
+                            onClick={() => void handleInlineCompleteAction(actRow, a.actionId)}
+                          >
+                            <Check size={14} aria-hidden="true" />
+                            {inlineCompletingId === a.actionId ? "Completando…" : "Completar"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--subtle small-button"
+                            disabled={inlineCompletingId !== null}
                             onClick={() => setCompletingActionRow(actRow)}
                           >
-                            Completar
+                            Con nota…
                           </button>
                           <button
                             type="button"
@@ -841,6 +872,7 @@ export default function ClinicalCarePlansSection({
         canReadEncounters={canReadEncounters}
         canReadConditions={canReadConditions}
         dentistryModuleActive={dentistryModuleActive}
+        existingPlans={rows}
         editingRow={editingPlanRow}
         onClose={() => setPlanModalOpen(false)}
         onSaved={async (savedId) => {

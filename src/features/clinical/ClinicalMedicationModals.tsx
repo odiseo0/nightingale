@@ -18,6 +18,7 @@ import {
   MEDICATION_SOURCE_LABELS,
   validateMedicationDates,
 } from "./care-helpers";
+import { ClinicalInvalidateModal } from "./ClinicalInvalidateModal";
 import { clinicalErrorMessage } from "./presentation";
 import { baseOfClinical, formatClinicalKnownDate } from "./record-helpers";
 import Select from "../../components/primitives/Select";
@@ -486,89 +487,19 @@ export function DeclaredMedicationInvalidateModal({
   onClose,
   onInvalidated,
 }: InvalidateProps) {
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const busyRef = useRef(false);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setReason("");
-      setError(null);
-    }
-  }, [open]);
-
-  async function handleInvalidate() {
-    if (!row || busyRef.current) return;
-    const base = baseOfClinical(row);
-    const state = visibleClinical(row);
-    if (!base || !state) return;
-    busyRef.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      await invalidateDeclaredMedication(state.medicationId, base, reason.trim() || undefined);
-      onClose();
-      await onInvalidated();
-    } catch (err: unknown) {
-      setError(clinicalErrorMessage(err));
-    } finally {
-      busyRef.current = false;
-      setSaving(false);
-    }
-  }
-
   return (
-    <Modal
+    <ClinicalInvalidateModal
       open={open}
-      onClose={() => {
-        if (!saving) onClose();
-      }}
       title="¿Anular este medicamento por error?"
-      alert
-      initialFocusRef={cancelBtnRef}
-    >
-      <div className="fields">
-        <p className="muted">
-          El registro quedará marcado como «Anulada por error» y no podrá volver a editarse.
-        </p>
-        <label className="field">
-          <span>
-            Motivo de anulación <small>(opcional)</small>
-          </span>
-          <input
-            type="text"
-            maxLength={300}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </label>
-        {error && (
-          <p className="field-error small" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="form-actions">
-          <button
-            ref={cancelBtnRef}
-            type="button"
-            className="btn"
-            disabled={saving}
-            onClick={onClose}
-          >
-            Conservar registro
-          </button>
-          <button
-            type="button"
-            className="btn btn--danger"
-            disabled={saving}
-            onClick={() => void handleInvalidate()}
-          >
-            {saving ? "Anulando…" : "Anular por error"}
-          </button>
-        </div>
-      </div>
-    </Modal>
+      onClose={onClose}
+      onConfirm={async (reason) => {
+        if (!row) return;
+        const base = baseOfClinical(row);
+        const state = visibleClinical(row);
+        if (!base || !state) return;
+        await invalidateDeclaredMedication(state.medicationId, base, reason);
+        await onInvalidated();
+      }}
+    />
   );
 }

@@ -20,6 +20,7 @@ import {
 import { civilToday } from "../appointments/presentation";
 import { addDaysIso, computeInclusiveRestDays } from "./consultation-helpers";
 import { formatDocumentError } from "./document-helpers";
+import { sanitizeDocumentEncounterId } from "./document-prefill";
 import { formatClinicalKnownDate } from "./record-helpers";
 
 export type GeneralDocumentKind =
@@ -37,6 +38,7 @@ interface Props {
   prefillFrom: ClinicalDocumentState | null;
   initialAppointmentId?: string | null;
   encounters: ClinicalEntityView<EncounterState>[];
+  canReadEncounters?: boolean;
   onClose: () => void;
   onSaved: (saved: DocumentDraftSaved, message: string) => void;
 }
@@ -69,6 +71,7 @@ export default function ClinicalGeneralDocumentEditorModal({
   prefillFrom,
   initialAppointmentId = null,
   encounters,
+  canReadEncounters = false,
   onClose,
   onSaved,
 }: Props) {
@@ -112,7 +115,9 @@ export default function ClinicalGeneralDocumentEditorModal({
     lastResetKeyRef.current = resetKey;
     setError(null);
     const source = mode === "edit" ? editingView?.visible ?? null : prefillFrom;
-    setEncounterId(source?.encounterId ?? "");
+    setEncounterId(
+      sanitizeDocumentEncounterId(source?.encounterId, encounters, canReadEncounters),
+    );
     if (kind === "medical_leave") {
       const ml = source?.medicalLeave;
       setScope(ml?.scope ?? "work");
@@ -135,12 +140,15 @@ export default function ClinicalGeneralDocumentEditorModal({
       setClinicalSummary(sr?.clinicalSummary ?? "");
       setStudiesSummary(sr?.studiesSummary ?? "");
     }
-  }, [open, resetKey, kind, mode, editingView, prefillFrom, today]);
+  }, [open, resetKey, kind, mode, editingView, prefillFrom, today, encounters, canReadEncounters]);
 
   const restDays = computeInclusiveRestDays(startDate, endDate);
   const validEncounters = encounters
     .map((r) => visibleClinical(r))
-    .filter((e): e is EncounterState => e !== null && e.recordStatus === "valid")
+    .filter(
+      (e): e is EncounterState =>
+        e !== null && e.recordStatus === "valid" && !e.isAdolescentConfidential,
+    )
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 
   async function handleSubmit(event: FormEvent) {

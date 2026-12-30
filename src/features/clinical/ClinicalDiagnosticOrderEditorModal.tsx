@@ -1,7 +1,6 @@
 import {
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -22,6 +21,10 @@ import {
   type UpdateDiagnosticOrderDraftInput,
 } from "../../shared/api/clinical-documents";
 import { formatDocumentError } from "./document-helpers";
+import {
+  consumeClinicalDocumentPrefill,
+  sanitizeDocumentEncounterId,
+} from "./document-prefill";
 import { formatClinicalKnownDate } from "./record-helpers";
 import Select from "../../components/primitives/Select";
 
@@ -35,6 +38,7 @@ interface Props {
   initialAppointmentId?: string | null;
   appointments: AppointmentRow<AppointmentState>[];
   encounters: ClinicalEntityView<EncounterState>[];
+  canReadEncounters?: boolean;
   onClose: () => void;
   onSaved: (saved: DocumentDraftSaved, message: string) => void;
 }
@@ -88,6 +92,7 @@ export default function ClinicalDiagnosticOrderEditorModal({
   initialAppointmentId,
   appointments,
   encounters,
+  canReadEncounters = false,
   onClose,
   onSaved,
 }: Props) {
@@ -106,7 +111,9 @@ export default function ClinicalDiagnosticOrderEditorModal({
   const [appointmentId, setAppointmentId] = useState(
     sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
   );
-  const [encounterId, setEncounterId] = useState(sourceDoc?.encounterId ?? "");
+  const [encounterId, setEncounterId] = useState(() =>
+    sanitizeDocumentEncounterId(sourceDoc?.encounterId, encounters, canReadEncounters),
+  );
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [statusMessage, setStatusMessage] = useState("");
@@ -114,32 +121,58 @@ export default function ClinicalDiagnosticOrderEditorModal({
   const [submitting, setSubmitting] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const busyRef = useRef(false);
-
-  const initialSnapshot = useMemo(
-    () =>
-      JSON.stringify({
-        clinicalReason: sourceDoc?.clinicalReason ?? "",
-        rows: fromStateRows(sourceDoc).map(({ key: _k, ...rest }) => rest),
-        generalInstructions: sourceDoc?.generalInstructions ?? "",
-        appointmentId: sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
-        encounterId: sourceDoc?.encounterId ?? "",
-      }),
-    [sourceDoc, initialAppointmentId],
+  const wasOpenRef = useRef(false);
+  const [initialSnapshot, setInitialSnapshot] = useState(() =>
+    JSON.stringify({
+      clinicalReason: sourceDoc?.clinicalReason ?? "",
+      rows: fromStateRows(sourceDoc).map(({ key: _k, ...rest }) => rest),
+      generalInstructions: sourceDoc?.generalInstructions ?? "",
+      appointmentId: sourceDoc?.appointmentId ?? initialAppointmentId ?? "",
+      encounterId: sanitizeDocumentEncounterId(
+        sourceDoc?.encounterId,
+        encounters,
+        canReadEncounters,
+      ),
+    }),
   );
 
   useEffect(() => {
-    if (!open) return;
-    setClinicalReason(sourceDoc?.clinicalReason ?? "");
-    setRows(fromStateRows(sourceDoc));
-    setGeneralInstructions(sourceDoc?.generalInstructions ?? "");
-    setAppointmentId(sourceDoc?.appointmentId ?? initialAppointmentId ?? "");
-    setEncounterId(sourceDoc?.encounterId ?? "");
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!opening) return;
+    const prefill =
+      mode === "create" && !sourceDoc
+        ? consumeClinicalDocumentPrefill(patientId, "diagnostic_order")
+        : null;
+    const initReason = sourceDoc?.clinicalReason ?? "";
+    const initRows = fromStateRows(sourceDoc);
+    const initGeneral = sourceDoc?.generalInstructions ?? prefill?.indications ?? "";
+    const initAppointmentId = sourceDoc?.appointmentId ?? initialAppointmentId ?? "";
+    const initEncounterId = sanitizeDocumentEncounterId(
+      sourceDoc?.encounterId ?? prefill?.encounterId,
+      encounters,
+      canReadEncounters,
+    );
+    setClinicalReason(initReason);
+    setRows(initRows);
+    setGeneralInstructions(initGeneral);
+    setAppointmentId(initAppointmentId);
+    setEncounterId(initEncounterId);
+    setInitialSnapshot(
+      JSON.stringify({
+        clinicalReason: initReason,
+        rows: initRows.map(({ key: _k, ...rest }) => rest),
+        generalInstructions: initGeneral,
+        appointmentId: initAppointmentId,
+        encounterId: initEncounterId,
+      }),
+    );
     setErrors({});
     setStatusMessage("");
     setSubmitError(null);
     setSubmitting(false);
     setConfirmDiscard(false);
-  }, [open, sourceDoc, initialAppointmentId]);
+  }, [open, mode, patientId, sourceDoc, initialAppointmentId, encounters, canReadEncounters]);
 
   const currentSnapshot = JSON.stringify({
     clinicalReason,

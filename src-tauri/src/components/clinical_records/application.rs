@@ -142,6 +142,13 @@ pub enum MutationOutcome {
     NoChanges,
 }
 
+struct PreparedMutation {
+    mutation: Mutation,
+    expected_version: i64,
+    base_operation_id: Option<String>,
+    depends_on: Vec<OperationId>,
+}
+
 pub struct ClinicalRecords<'a> {
     pub connection: &'a mut Connection,
     pub access: &'a AccountAccess,
@@ -328,12 +335,7 @@ impl ClinicalRecords<'_> {
         super::adapters::outbound::list_templates(self.connection, &self.access.context)
     }
 
-    pub fn mutate(
-        &mut self,
-        mutation: Mutation,
-        ids: &impl IdGenerator,
-        clock: &impl Clock,
-    ) -> Result<MutationOutcome> {
+    fn prepare_mutation(&self, mutation: Mutation) -> Result<Option<PreparedMutation>> {
         self.authorize(mutation.section, ClinicalLevel::ReadWrite)?;
         if !self.access.allows_offline(&mutation.action) {
             return Err(ClinicalError::new(
@@ -397,7 +399,7 @@ impl ClinicalRecords<'_> {
         };
 
         if current.visible() == Some(&mutation.draft) {
-            return Ok(MutationOutcome::NoChanges);
+            return Ok(None);
         }
 
         let (expected_version, base_operation_id, mut depends_on) =
@@ -447,6 +449,23 @@ impl ClinicalRecords<'_> {
             }
         }
 
+        Ok(Some(PreparedMutation {
+            mutation,
+            expected_version,
+            base_operation_id,
+            depends_on,
+        }))
+    }
+
+    pub fn mutate(
+        &mut self,
+        mutation: Mutation,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<MutationOutcome> {
+        let Some(prepared) = self.prepare_mutation(mutation)? else {
+            return Ok(MutationOutcome::NoChanges);
+        };
         let context = self.access.context.clone();
         let tx = self
             .connection
@@ -464,12 +483,12 @@ impl ClinicalRecords<'_> {
             clock,
             NewOperation {
                 context,
-                depends_on: depends_on.clone(),
-                action: mutation.action.clone(),
-                entity_type: mutation.entity_type.clone(),
-                entity_key: Value::String(mutation.entity_id.clone()),
-                expected_version,
-                payload: mutation.payload.clone(),
+                depends_on: prepared.depends_on.clone(),
+                action: prepared.mutation.action.clone(),
+                entity_type: prepared.mutation.entity_type.clone(),
+                entity_key: Value::String(prepared.mutation.entity_id.clone()),
+                expected_version: prepared.expected_version,
+                payload: prepared.mutation.payload.clone(),
                 occurred_at_local: None,
             },
         )
@@ -477,11 +496,11 @@ impl ClinicalRecords<'_> {
         super::adapters::outbound::insert_intent(
             &tx,
             &self.access.context,
-            &mutation,
+            &prepared.mutation,
             &operation_id.to_string(),
-            expected_version,
-            base_operation_id,
-            &depends_on,
+            prepared.expected_version,
+            prepared.base_operation_id,
+            &prepared.depends_on,
             created_at,
         )?;
         tx.commit().map_err(storage_error)?;
@@ -489,6 +508,76 @@ impl ClinicalRecords<'_> {
         Ok(MutationOutcome::Saved {
             operation_id: operation_id.to_string(),
         })
+    }
+
+    /// Validates and persists multiple clinical mutations atomically in a single SQLite transaction.
+    pub fn mutate_batch(
+        &mut self,
+        mutations: Vec<Mutation>,
+        ids: &impl IdGenerator,
+        clock: &impl Clock,
+    ) -> Result<Vec<MutationOutcome>> {
+        if mutations.is_empty() || mutations.len() > 50 {
+            return Err(ClinicalError::validation());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut prepared_list = Vec::with_capacity(mutations.len());
+        for mutation in mutations {
+            if !seen.insert((mutation.entity_type.clone(), mutation.entity_id.clone())) {
+                return Err(ClinicalError::validation());
+            }
+            let Some(prepared) = self.prepare_mutation(mutation)? else {
+                return Err(ClinicalError::validation());
+            };
+            prepared_list.push(prepared);
+        }
+
+        let context = self.access.context.clone();
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        let created_at = clock
+            .now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| ClinicalError::new("INTERNAL_ERROR", "reloj local no disponible"))?
+            .as_millis() as i64;
+        let mut outcomes = Vec::with_capacity(prepared_list.len());
+        for prepared in prepared_list {
+            let operation_id = record_operation(
+                &tx,
+                &SqliteOperationStore,
+                ids,
+                clock,
+                NewOperation {
+                    context: context.clone(),
+                    depends_on: prepared.depends_on.clone(),
+                    action: prepared.mutation.action.clone(),
+                    entity_type: prepared.mutation.entity_type.clone(),
+                    entity_key: Value::String(prepared.mutation.entity_id.clone()),
+                    expected_version: prepared.expected_version,
+                    payload: prepared.mutation.payload.clone(),
+                    occurred_at_local: None,
+                },
+            )
+            .map_err(local_error)?;
+            super::adapters::outbound::insert_intent(
+                &tx,
+                &self.access.context,
+                &prepared.mutation,
+                &operation_id.to_string(),
+                prepared.expected_version,
+                prepared.base_operation_id,
+                &prepared.depends_on,
+                created_at,
+            )?;
+            outcomes.push(MutationOutcome::Saved {
+                operation_id: operation_id.to_string(),
+            });
+        }
+        tx.commit().map_err(storage_error)?;
+
+        Ok(outcomes)
     }
 
     pub(crate) fn visible<T: serde::de::DeserializeOwned>(

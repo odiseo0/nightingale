@@ -1,7 +1,7 @@
 # Especificación Funcional y Arquitectónica: Voz Local (`whisper.cpp`) y Asistente de IA Híbrido
 
 **Versión:** 0.2  
-**Fecha:** 2026-12-29  
+**Fecha:** 2026-12-30
 **Estado:** Propuesta para revisión (no autoriza implementación, dependencias ni migraciones).  
 **Documentos relacionados:** [Plan Maestro de Desarrollo](../master-plan.md) · [SRS](../srs.md) · [Plan Maestro de Diseño](../design-master-plan.md) · [Registro de decisiones (API)](../../../nightingale-api/docs/decisions.md) · [Plan Desktop](../../tasks/P-20261227-02-ux-automation-ai-desktop/plan.md) · [Plan API](../../../nightingale-api/tasks/P-20261227-02-ux-automation-ai-api/plan.md)
 
@@ -39,10 +39,10 @@ Esta especificación respeta íntegramente los invariantes vigentes de Nightinga
 
 ### 3.1 Captura Nativa, Empaquetado y Modelos
 - **Puerto hexagonal y captura nativa:** `SpeechToTextPort` en `src-tauri/src/components/voice/` con captura de micrófono **nativa en Rust** (`cpal`, PCM/WAV 16 kHz mono) para evitar pasar buffers grandes por IPC del WebView, diferencias de códecs o gestión frágil de permisos en WebView2.
-- **Empaquetado sidecar:** `WhisperSidecarAdapter` usa `tauri-plugin-shell` y `bundle.externalBin` de Tauri (el binario ligero `whisper-cli` va empaquetado en el instalador; los pesos cuantizados no inflan el instalador base).
-- **Descarga *opt-in* verificada:** los pesos cuantizados (`GGUF`/`ggml`) se descargan bajo demanda desde el módulo de Voz/IA y se verifican con **SHA-256**:
-  - **Perfil Ligero (`small-q5`, ~190 MB):** recomendado para equipos sin GPU dedicada o dictado rápido.
-  - **Perfil Preciso (`large-v3-turbo-q5`, ~550 MB):** mayor precisión en terminología médica en español cuando el hardware lo permite.
+- **Empaquetado sidecar y configuración «1 clic»:** `WhisperSidecarAdapter` usa `tauri-plugin-shell` y `bundle.externalBin` de Tauri (el binario ligero `whisper-cli` va empaquetado en todos los equipos; los pesos cuantizados no inflan el instalador base). Al activar dictado por primera vez, Nightingale descarga, verifica y deja listo el modelo en `app_data_dir` (persistente entre actualizaciones, cero terminal para el médico).
+- **Modelos multilingües obligatorios (español, prohibidas variantes `.en`):** solo se permiten pesos cuantizados multilingües (`GGUF`/`ggml`) verificados con **SHA-256**, **prohibiendo explícitamente variantes solo-inglés (`*.en`)**. `whisper-cli` debe invocarse siempre con **`-l es`** y un **`--prompt` inicial clínico en español** para mejorar ortografía de fármacos y términos médicos:
+  - **Perfil Ligero (`ggml-small-q5_1.bin`, ~190 MB):** multilingüe (entiende español); recomendado para equipos modestos sin GPU dedicada o dictado rápido.
+  - **Perfil Preciso (`ggml-large-v3-turbo-q5_0.bin`, ~574 MB):** multilingüe (recomendado en equipos con ≥8 GB RAM para máxima precisión en terminología médica y fármacos en español).
 
 ### 3.2 Tres Modalidades de Uso
 1. **Dictado directo en campo (estilo Wispr Flow):** atajo global / botón de micrófono (*push-to-talk*) en cualquier campo narrativo o en `CommandPalette` (`Ctrl+K`). Transcribe localmente e inserta texto limpio en el cursor. **No requiere LLM externo.**
@@ -78,11 +78,14 @@ Pensada para médicos que ya pagan un proveedor de IA o requieren ejecución loc
 Pensada para médicos en Venezuela/LATAM que desean **cero configuración** y pago local:
 - **Infraestructura:** componente `ai_credits` en `nightingale-api` actuando como **proxy stateless** hacia OpenRouter con enrutamiento **Zero Data Retention estricto** en cada petición (`provider: { "data_collection": "deny", "zdr": true, "allow_fallbacks": false }`) más enforcement ZDR-only a nivel de cuenta/guardrail en OpenRouter (excluyendo *Safety Retention*).
 - **Gestión comercial, reservas y recargas:**
-  - Ledger inmutable en **micro-USD** (`1 USD = 1_000_000 micro_usd`) con reserva atómica previa *worst-case* (`SELECT ... FOR UPDATE`, estado `pending` con `expires_at` para TTL/reconciliación automática ante caídas en vuelo) y liquidación exacta al recibir el consumo real de tokens.
-  - Gobernanza de gasto por rol configurable según cierre de `AI-O07` (`owner`-only por defecto vs. habilitación opt-in con límite para asistentes).
-  - Recargas prepago en **USD o VES a tasa BCV vigente** reutilizando el flujo probado de reporte y verificación manual de `subscriptions` (`D15`, `D22`, `D24`).
-- **UX sin sobrecarga cognitiva (Ley de Hick):**
-  - Dos perfiles por defecto: **Rápido / Diario** (estructurar notas, vitales, comandos; costo mínimo por consulta) y **Profundo / Resúmenes** (historiales extensos), más un selector avanzado colapsado con el catálogo curado de **slugs públicos exactos de OpenRouter** (`provider/model-slug` con `zdr: true` verificado en `/api/v1/models`) a definir en `AI-O02`.
+  - Ledger inmutable en **micro-USD** (`1 USD = 1_000_000 micro_usd`) con saldo prepago 100% gastable (ej. \$20 cargados = \$20 visibles), reserva atómica previa *worst-case* (`SELECT ... FOR UPDATE`, estado `pending` con `expires_at` para TTL/reconciliación automática ante caídas en vuelo) y liquidación exacta al recibir el consumo real de tokens, registrando `model_slug`, `provider_preference`, `task_kind`, `provider_cost_micro_usd` (costo real de OpenRouter), `billed_micro_usd` (débito al saldo del usuario) y `margin_micro_usd = billed_micro_usd - provider_cost_micro_usd`.
+  - **Sin cuotas ni topes de gasto por rol** (`AI-O07` cerrada el `2026-12-30`): el uso de IA corre directamente sobre el saldo de la cuenta médica, manteniendo siempre los permisos clínicos vigentes y `D52` al armar contexto.
+  - Recargas prepago en **USD o VES a tasa BCV vigente** con **+20% de spread cambiario VES configurable** (`AI_CREDITS_VES_SPREAD_BPS = 2000`) para cubrir el costo real de compra de USD, y margen operativo extra configurable sobre consumo de tokens (**+20%**, `AI_CREDITS_MARKUP_BPS = 2000`), reutilizando el flujo probado de reporte y verificación manual de `subscriptions` (`D15`, `D22`, `D24`).
+- **UX transparente sin jerga de modelos (Ley de Hick, `AI-O02` cerrada el `2026-12-30`):**
+  - El médico solo elige la **familia de proveedor** (**OpenAI**, **Google** o **DeepSeek**), sin exponer slugs ni nombres técnicos de modelos. `nightingale-api` enruta de forma configurable en servidor `(provider_preference, task_kind)` hacia slugs fijos con `zdr: true` verificado (sin aliases `~*-latest` que reportan `zdr=0`; MedGemma 2 no existe en OpenRouter y queda disponible solo vía Opción 1 local/Ollama):
+    - **OpenAI:** `fast` → `openai/gpt-6-luna` (\$0.10/\$0.50 por 1M) · `deep` → `openai/gpt-6-luna-pro` (\$0.10/\$0.50 por 1M).
+    - **Google:** `fast` → `google/gemma-4-31b-it` (\$0.06/\$0.10 por 1M) · `deep` → `google/gemini-helium` (\$1.50/\$7.50 por 1M).
+    - **DeepSeek:** `fast` → `deepseek/deepseek-v4.1-flash` (\$0.05/\$0.24 por 1M) · `deep` → `deepseek/deepseek-v4.1-flash-1214` (\$0.15/\$0.60 por 1M).
   - Saldo visible en formato comprensible: **saldo en USD + estimado de consultas disponibles** (ej. `\$4.80 · ~350 consultas`).
 
 ### 4.3 Opción 3 · Plan Tarifa Plana con IA Incluida (Descartada)
@@ -110,9 +113,9 @@ Al pulsar **«Aplicar seleccionados»**, Rust valida permisos y ejecuta los caso
 | ID | Decisión pendiente | Opciones / Criterio |
 |---|---|---|
 | `AI-O01` | **Cerrada (2026-12-27):** sin micro-bono de bienvenida | Decidido por el usuario: **no** habrá micro-bono único de bienvenida en Créditos IA. |
-| `AI-O02` | **Abierta (antes de `API T09` / `Desktop T29`):** catálogo ZDR exacto y margen operativo | Definir los **slugs públicos exactos de OpenRouter** (`provider/model-slug` con `zdr: true` verificado en `/api/v1/models`) para los perfiles *Rápido* y *Profundo* —en sustitución de las etiquetas informales previas— y el margen operativo transparente sobre OpenRouter. |
+| `AI-O02` | **Cerrada (2026-12-30):** selector transparente, catálogo ZDR, spread VES y margen | Selector visible solo por proveedor (**OpenAI**, **Google**, **DeepSeek**). Enrutamiento configurable en servidor `(provider_preference, task_kind)` a slugs fijos ZDR (`openai`: `gpt-6-luna` / `gpt-6-luna-pro`; `google`: `gemma-4-31b-it` / `gemini-helium`; `deepseek`: `deepseek-v4.1-flash` / `deepseek-v4.1-flash-1214`; sin aliases `~*-latest`; MedGemma 2 solo vía Ollama/local). Saldo 100% gastable con trazabilidad exacta (`provider_cost_micro_usd`, `billed_micro_usd`, `margin_micro_usd`), **+20% spread VES sobre BCV** (`AI_CREDITS_VES_SPREAD_BPS = 2000`) y **+20% margen operativo extra** (`AI_CREDITS_MARKUP_BPS = 2000`). |
 | `AI-O03` | Distribución y manifiesto SHA-256 de adaptadores ACP | Repositorio/CDN de manifiesto verificado para descarga guiada sin terminal de `agy acp` / adapters. |
 | `AI-O04` | Texto de aviso de consentimiento en escucha ambiental | Redacción breve visible en pantalla para informar al paciente antes de activar micrófono continuo. |
 | `AI-O05` | Tiempo máximo y silencio automático en grabación | Límite por sesión (ej. 30–45 min) y pausa automática ante silencio prolongado para proteger memoria. |
 | `AI-O06` | Texto de advertencia de retención y aislamiento ACP | Aclarar diferencia legal/privacidad entre cuenta personal de consumo vs. Workspace/Enterprise o OpenRouter ZDR y límites del subproceso bajo el usuario del SO. |
-| `AI-O07` | **Abierta (antes de `API T09` / `Desktop T29`):** política de gasto de `ai_credits` por rol | Definir si solo el `owner` puede consumir saldo prepago o si se habilita acceso opt-in para asistentes con cuota diaria/mensual configurable. |
+| `AI-O07` | **Cerrada (2026-12-30):** sin cuotas ni topes de gasto por rol | Decidido por el usuario: sin límites ni cuotas diarias/mensuales por rol; el consumo corre directamente sobre el saldo de la cuenta médica, manteniendo permisos clínicos vigentes y `D52` al armar contexto. |

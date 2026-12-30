@@ -23,6 +23,10 @@ interface Props {
   value: string;
   birthDate?: string | null;
   disabled?: boolean;
+  requiredMark?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+  onBlur?: (value: string) => void;
   onValueChange: (nextName: string) => void;
   onApplyAutofill: (
     fields: Partial<VademecumAutofillFields>,
@@ -38,6 +42,10 @@ export default function ClinicalVademecumMedicationField({
   value,
   birthDate,
   disabled = false,
+  requiredMark = false,
+  invalid = false,
+  describedBy,
+  onBlur,
   onValueChange,
   onApplyAutofill,
 }: Props) {
@@ -131,15 +139,22 @@ export default function ClinicalVademecumMedicationField({
       setMonograph(res.monograph);
 
       const ranked = rankMonographPosologies(res.monograph.posology, isPediatric);
+      const firstForm = res.monograph.forms[0]
+        ? extractFormPresentationAutofill(res.monograph.forms[0])
+        : null;
       if (ranked.length > 0) {
         setSelectedPosologyIdx(String(ranked[0].index));
-        onApplyAutofillRef.current(ranked[0].fields, "fill_empty");
-      } else if (res.monograph.forms.length > 0) {
-        setSelectedFormIdx("0");
         onApplyAutofillRef.current(
-          extractFormPresentationAutofill(res.monograph.forms[0]),
+          {
+            ...ranked[0].fields,
+            strength: ranked[0].fields.strength || firstForm?.strength || "",
+            dosageForm: ranked[0].fields.dosageForm || firstForm?.dosageForm || "",
+          },
           "fill_empty",
         );
+      } else if (firstForm) {
+        setSelectedFormIdx("0");
+        onApplyAutofillRef.current(firstForm, "fill_empty");
       }
     } catch {
       if (gen !== monographGenRef.current) return;
@@ -183,26 +198,33 @@ export default function ClinicalVademecumMedicationField({
 
   return (
     <div className="field">
-      <label htmlFor={inputId}>Medicamento</label>
+      <label htmlFor={inputId}>
+        Medicamento {requiredMark && <span aria-hidden="true">*</span>}
+      </label>
       <div className="med-vademecum-combobox">
         <div className="med-vademecum-input-wrap">
           <input
             id={inputId}
             type="text"
-            maxLength={180}
+            maxLength={240}
             required
             disabled={disabled}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={showListbox}
             aria-controls={listboxId}
+            aria-invalid={invalid ? true : undefined}
+            aria-describedby={describedBy}
             aria-activedescendant={
               showListbox && activeOption ? `${listboxId}-${activeOption.key}` : undefined
             }
             placeholder="Busca en el Vademécum o escribe el nombre…"
             value={value}
             onFocus={() => setIsOpen(true)}
-            onBlur={() => setIsOpen(false)}
+            onBlur={(e) => {
+              setIsOpen(false);
+              onBlur?.(e.target.value);
+            }}
             onChange={(e) => {
               const next = e.target.value;
               userEditedRef.current = true;
@@ -224,6 +246,7 @@ export default function ClinicalVademecumMedicationField({
                 setIsOpen(true);
                 setActiveIndex((prev) => (prev <= 0 ? options.length - 1 : prev - 1));
               } else if (e.key === "Enter" && showListbox && activeOption) {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 e.preventDefault();
                 handleSelectOption(activeOption);
               } else if (e.key === "Escape" && showListbox) {

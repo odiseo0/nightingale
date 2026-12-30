@@ -17,6 +17,7 @@ const SENSITIVE_EXACT_KEYS = [
   "cita:mensaje",
   "semana:scroll",
   "nightingale.registration.role",
+  "nightingale:clinical:doc-prefill",
 ];
 
 const TRANSIENT_UI_KEYS = [
@@ -24,6 +25,7 @@ const TRANSIENT_UI_KEYS = [
   "agenda:mensaje",
   "cita:mensaje",
   "semana:scroll",
+  "nightingale:clinical:doc-prefill",
 ];
 
 /** Removes unscoped transient confirmation banners and scroll markers on account switch. */

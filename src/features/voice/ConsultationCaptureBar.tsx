@@ -6,11 +6,19 @@ import {
   Pause,
   Play,
   Plus,
+  ShieldCheck,
   SlidersHorizontal,
+  Sparkle,
   Stop,
   Warning,
 } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
+import { subscribeAccountChanges } from "../../shared/api/sync-events";
+import {
+  getAiStatus,
+  privacyBadgeMeta,
+  type AiPrivacyBadgeKind,
+} from "../../shared/api/ai";
 import {
   VOICE_CONSULTATION_CONSENT_NOTICE,
   extendVoiceSession,
@@ -42,6 +50,8 @@ interface ConsultationCaptureBarProps {
   onInsertHpi: (text: string) => boolean | { changed: boolean; truncated: boolean } | void;
   onInsertAssessment: (text: string) => boolean | { changed: boolean; truncated: boolean } | void;
   onInsertIndications: (text: string) => boolean | { changed: boolean; truncated: boolean } | void;
+  onRequestAiStructure?: (combinedText: string) => void | Promise<void>;
+  aiStructuring?: boolean;
 }
 
 /**
@@ -62,6 +72,8 @@ export default function ConsultationCaptureBar({
   onInsertHpi,
   onInsertAssessment,
   onInsertIndications,
+  onRequestAiStructure,
+  aiStructuring = false,
 }: ConsultationCaptureBarProps) {
   const baseId = useId();
   const [snapshot, setSnapshot] = useState<VoiceSessionSnapshot | null>(null);
@@ -73,6 +85,7 @@ export default function ConsultationCaptureBar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showHybridPanel, setShowHybridPanel] = useState(false);
+  const [aiPrivacyBadge, setAiPrivacyBadge] = useState<AiPrivacyBadgeKind>("none");
 
   const ownsConsultationRef = useRef(false);
   const setupReturnToConsentRef = useRef(false);
@@ -101,6 +114,18 @@ export default function ConsultationCaptureBar({
     patientId,
     encounterId: encounterId ?? null,
   });
+
+  useEffect(() => {
+    const refreshAiStatus = () => {
+      void getAiStatus()
+        .then((status) => {
+          if (mountedRef.current) setAiPrivacyBadge(status.privacyBadge);
+        })
+        .catch(() => {});
+    };
+    refreshAiStatus();
+    return subscribeAccountChanges(refreshAiStatus);
+  }, []);
 
   // Strictly reset/abort when switching account, patient, or another saved encounter.
   // Preserve active recording and draft when `/consulta/nueva` promotes to a saved encounterId.
@@ -444,6 +469,10 @@ export default function ConsultationCaptureBar({
               este equipo.
             </p>
           )}
+          <span className="badge" data-tone={privacyBadgeMeta(aiPrivacyBadge).tone}>
+            <ShieldCheck size={14} aria-hidden="true" />
+            {privacyBadgeMeta(aiPrivacyBadge).label}
+          </span>
         </div>
 
         <div className="consultation-voice-head__actions">
@@ -473,7 +502,7 @@ export default function ConsultationCaptureBar({
             }}
           >
             <SlidersHorizontal size={14} aria-hidden="true" />
-            Motor de voz
+            Opciones de voz
           </button>
           <button
             type="button"
@@ -690,6 +719,21 @@ export default function ConsultationCaptureBar({
             >
               Insertar en Plan e indicaciones
             </button>
+            {onRequestAiStructure && !isConfidentialEncounter && (
+              <button
+                type="button"
+                className="btn btn--primary small-button"
+                disabled={!canInsert || aiStructuring}
+                onClick={() => void onRequestAiStructure(combinedTextForInsert())}
+              >
+                {aiStructuring ? (
+                  <CircleNotch size={14} className="spin" aria-hidden="true" />
+                ) : (
+                  <Sparkle size={14} aria-hidden="true" />
+                )}
+                Estructurar con IA
+              </button>
+            )}
             <button
               type="button"
               className="btn btn--subtle small-button"
@@ -749,7 +793,7 @@ export default function ConsultationCaptureBar({
             if (openConsent) {
               setConsentOpen(true);
             } else {
-              showToast("Motor de voz local actualizado.", { tone: "success" });
+              showToast("Opciones de voz actualizadas.", { tone: "success" });
             }
           }}
         />

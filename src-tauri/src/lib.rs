@@ -33,6 +33,7 @@ pub fn run() {
             app.manage(components::sync::coordinator::SyncCoordinator::default());
             app.manage(components::identity::desktop::DesktopSession::default());
             app.manage(components::voice::VoiceManager::default());
+            app.manage(components::ai_assistant::AiManager::default());
             components::identity::desktop::install_outbox_listener(app.handle().clone());
             let has_identity = {
                 let c = app.state::<std::sync::Mutex<rusqlite::Connection>>();
@@ -475,6 +476,7 @@ pub fn run() {
             components::billing::adapters::inbound::billing_register_exchange_rate,
             components::billing::adapters::inbound::billing_get_metrics,
             components::subscriptions::inbound::subscriptions_get_status,
+            components::subscriptions::inbound::subscriptions_get_payment_config,
             components::subscriptions::inbound::subscriptions_create_quote,
             components::subscriptions::inbound::subscriptions_list_reports,
             components::subscriptions::inbound::subscriptions_get_report,
@@ -494,8 +496,24 @@ pub fn run() {
             components::voice::ipc::voice_resume_session,
             components::voice::ipc::voice_extend_session,
             components::voice::ipc::voice_stop_session,
+            components::ai_assistant::ipc::ai_get_status,
+            components::ai_assistant::ipc::ai_save_config,
+            components::ai_assistant::ipc::ai_set_byok_key,
+            components::ai_assistant::ipc::ai_detect_acp_adapters,
+            components::ai_assistant::ipc::ai_test_acp_adapter,
+            components::ai_assistant::ipc::ai_list_ollama_models,
+            components::ai_assistant::ipc::ai_credits_get_balance,
+            components::ai_assistant::ipc::ai_credits_list_ledger,
+            components::ai_assistant::ipc::ai_credits_get_quote,
+            components::ai_assistant::ipc::ai_credits_submit_topup_report,
+            components::ai_assistant::ipc::ai_credits_list_topup_reports,
+            components::ai_assistant::ipc::ai_credits_upload_topup_evidence,
+            components::ai_assistant::ipc::ai_credits_download_topup_evidence,
+            components::ai_assistant::ipc::ai_generate_consultation_draft,
+            components::ai_assistant::ipc::ai_generate_pre_visit_briefing,
+            components::ai_assistant::ipc::ai_interpret_command,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app,event|{if matches!(event,tauri::RunEvent::Exit){components::voice::stop_and_purge_ephemeral_audio(app);components::identity::desktop::stop_watch(app);}});
+        .run(|app,event|{if matches!(event,tauri::RunEvent::Exit){components::voice::stop_and_purge_ephemeral_audio(app);components::ai_assistant::abort_and_cleanup(app);components::identity::desktop::stop_watch(app);}});
 }

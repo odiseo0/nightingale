@@ -62,6 +62,16 @@ pub enum APICode {
     InvalidAttachmentContent,
     Sha256Mismatch,
     UnsupportedMediaType,
+    InsufficientAiCredits,
+    RequestInFlight,
+    AiProviderNotConfigured,
+    AiProviderRateLimited,
+    AiProviderZdrUnavailable,
+    AiProviderTimeout,
+    AiProviderError,
+    RateUnavailable,
+    EvidenceTooLarge,
+    StorageUnavailable,
     #[serde(other)]
     Unknown,
 }

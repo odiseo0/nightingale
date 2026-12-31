@@ -102,6 +102,9 @@ test("T24 · Suscripciones, dispositivos propios, Vademécum paralelo y ACL sim�
   assert.match(subPage, /URL\.revokeObjectURL/);
   assert.match(subPage, /createSubscriptionQuote/);
   assert.match(subPage, /uploadSubscriptionReportEvidence/);
+  assert.match(subPage, /PlatformPaymentDetailsCard/);
+  assert.match(subPage, /MultiCurrencyEquivalents/);
+  assert.match(subPage, /reconcileSelectedPaymentMethod/);
 
   const vadPage = readFileSync("src/features/vademecum/VademecumPage.tsx", "utf8");
   assert.match(vadPage, /Promise\.allSettled\(\[/);
@@ -120,6 +123,7 @@ test("T24 · Suscripciones, dispositivos propios, Vademécum paralelo y ACL sim�
     ["identity_revoke_own_device", "allow-identity-revoke-own-device"],
     ["identity_rotate_own_device_token", "allow-identity-rotate-own-device-token"],
     ["subscriptions_get_status", "allow-subscriptions-get-status"],
+    ["subscriptions_get_payment_config", "allow-subscriptions-get-payment-config"],
     ["subscriptions_create_quote", "allow-subscriptions-create-quote"],
     ["subscriptions_list_reports", "allow-subscriptions-list-reports"],
     ["subscriptions_get_report", "allow-subscriptions-get-report"],

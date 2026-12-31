@@ -29,6 +29,7 @@ const DevicesSettingsPage = lazy(() => import("./features/settings/DevicesSettin
 const ExportSettingsPage = lazy(() => import("./features/settings/ExportSettingsPage"));
 const AuditLogSettingsPage = lazy(() => import("./features/settings/AuditLogSettingsPage"));
 const SubscriptionSettingsPage = lazy(() => import("./features/settings/SubscriptionSettingsPage"));
+const AiSettingsPage = lazy(() => import("./features/settings/AiSettingsPage"));
 const VademecumMonographPage = lazy(() => import("./features/vademecum/VademecumMonographPage"));
 const VademecumPage = lazy(() => import("./features/vademecum/VademecumPage"));
 const VademecumProductPage = lazy(() => import("./features/vademecum/VademecumProductPage"));
@@ -95,6 +96,7 @@ const router = createHashRouter([
               { path: "exportacion", element: <ExportSettingsPage /> },
               { path: "auditoria", element: <AuditLogSettingsPage /> },
               { path: "suscripcion", element: <SubscriptionSettingsPage /> },
+              { path: "inteligencia-artificial", element: <AiSettingsPage /> },
             ],
           },
           ...(DevelopmentPage

@@ -18,6 +18,7 @@ import {
   type ProfileState,
 } from "../../shared/api/patients";
 import { formatPatientDisplayName } from "../../shared/ui/format";
+import type { SoapDraftOverrides } from "../../shared/api/ai";
 import { showToast } from "../../shared/ui/toast";
 import { appointmentListWindow, civilToday } from "../appointments/presentation";
 import { useLinkedAppointmentCheckout } from "./useLinkedAppointmentCheckout";
@@ -53,7 +54,12 @@ import {
   isPediatricsModuleEnabled,
 } from "./record-helpers";
 import { validateSpecialtyRecordValues } from "./specialty-helpers";
-import { eligibleAppointmentsForEncounter, fromLocalDateTimeInput, toLocalDateTimeInput } from "./visit-helpers";
+import {
+  eligibleAppointmentsForEncounter,
+  fromLocalDateTimeInput,
+  hasEncounterClinicalContent,
+  toLocalDateTimeInput,
+} from "./visit-helpers";
 
 export interface UseGeneralConsultationOptions {
   patientId: string;
@@ -476,7 +482,8 @@ export function useGeneralConsultation({
   const isEncounterInvalidated = encStateView?.recordStatus === "entered-in-error";
   const isEncounterClosed = encStateView?.clinicalLockStatus === "closed";
   const isReadOnlyEncounter = Boolean(isEncounterInvalidated || isEncounterClosed);
-  const canWriteEncounters = Boolean(permissions && canWriteChartSection(permissions, "encounters") && !isReadOnlyEncounter);
+  const hasEncounterWritePermission = Boolean(permissions && canWriteChartSection(permissions, "encounters"));
+  const canWriteEncounters = Boolean(hasEncounterWritePermission && !isReadOnlyEncounter);
   const canWriteMeasurements = Boolean(permissions && canWriteChartSection(permissions, "measurements") && !isReadOnlyEncounter);
   const canWriteConditions = Boolean(permissions && canWriteChartSection(permissions, "conditions"));
   const canCloseEncounter = Boolean(
@@ -537,16 +544,61 @@ export function useGeneralConsultation({
     return null;
   }
 
-  async function saveConsultationCore(opts?: { silentToast?: boolean }): Promise<string | null> {
+  async function saveConsultationCore(opts?: {
+    silentToast?: boolean;
+    soapOverrides?: SoapDraftOverrides;
+    allowEmptyEncounterForLinkedRecord?: boolean;
+  }): Promise<string | null> {
     if (inFlightSaveRef.current) return inFlightSaveRef.current;
     if (!permissions || !canWriteEncounters) {
       setSaveError("No tienes permiso para guardar esta atención clínica.");
       return null;
     }
+    const effReason = opts?.soapOverrides?.reason ?? reason;
+    const effHpi = opts?.soapOverrides?.hpi ?? hpi;
+    const effFindings = opts?.soapOverrides?.findings ?? findings;
+    const effAssessment = opts?.soapOverrides?.assessment ?? assessment;
+    const effIndications = opts?.soapOverrides?.indications ?? indications;
     const step0Error = validateStepZero();
     if (step0Error) {
       setSaveError(step0Error);
       return null;
+    }
+    if (!activeEncounterRowRef.current && !opts?.allowEmptyEncounterForLinkedRecord) {
+      const serializedIndications = serializeEncounterIndications(effIndications, structuredMeds);
+      const hasPendingVitals =
+        gpMode && canWriteMeasurements && changedVitalsToRecord(vitalsDraft, vitalSources).length > 0;
+      const hasPendingExam = gpMode && hasAnyGeneralExamFinding(examDraft);
+      const hasPendingTemplates = Boolean(
+        gpMode &&
+          canWriteChartSection(permissions, "specialtyTemplates") &&
+          generalTemplates.some(
+            (tpl) =>
+              !tpl.readOnly &&
+              Object.values(templateValues[tpl.templateId] ?? {}).some((v) => v.trim().length > 0),
+          ),
+      );
+      if (
+        !hasEncounterClinicalContent({
+          reason: effReason,
+          historyPresentIllness: effHpi,
+          findings: effFindings,
+          assessment: effAssessment,
+          indications: serializedIndications,
+          iceIdeas,
+          iceConcerns,
+          iceExpectations,
+          whyNowNote,
+          socratesSummary,
+          hasMeasurements: hasPendingVitals,
+          hasExtraClinicalData: hasPendingExam || hasPendingTemplates,
+        })
+      ) {
+        setSaveError(
+          "Registra al menos un dato clínico (motivo, historia, valoración, indicaciones, signos vitales o examen físico) antes de guardar.",
+        );
+        return null;
+      }
     }
 
     const work = (async (): Promise<string | null> => {
@@ -559,7 +611,7 @@ export function useGeneralConsultation({
       try {
         const occurredIso = occurredAtLocal ? fromLocalDateTimeInput(occurredAtLocal, zone) : new Date().toISOString();
         const endedIso = endedAtLocal ? fromLocalDateTimeInput(endedAtLocal, zone) : null;
-        const serializedIndications = serializeEncounterIndications(indications, structuredMeds);
+        const serializedIndications = serializeEncounterIndications(effIndications, structuredMeds);
         const activeProfRow = bookingContext?.professionals.find((p) => (p.accepted?.status ?? "active") === "active");
         const defaultProfId = activeProfRow?.accepted?.professionalId ?? activeProfRow?.provisional?.professionalId ?? "";
 
@@ -571,11 +623,11 @@ export function useGeneralConsultation({
           if (base) {
             // Rust `update_encounter` no admite `appointmentId` en el patch.
             const encPatch: Record<string, unknown> = {
-              reason: reason.trim() || null,
+              reason: effReason.trim() || null,
               reasonSourceType,
-              historyPresentIllness: hpi.trim() || null,
-              findings: findings.trim() || null,
-              assessment: assessment.trim() || null,
+              historyPresentIllness: effHpi.trim() || null,
+              findings: effFindings.trim() || null,
+              assessment: effAssessment.trim() || null,
               indications: serializedIndications,
               endedAt: endedIso,
               iceIdeas: iceIdeas.trim() || null,
@@ -612,11 +664,11 @@ export function useGeneralConsultation({
             occurredAt: occurredIso,
             endedAt: endedIso,
             capturedAtLocal: new Date().toISOString(),
-            reason: reason.trim() || null,
+            reason: effReason.trim() || null,
             reasonSourceType,
-            historyPresentIllness: hpi.trim() || null,
-            findings: findings.trim() || null,
-            assessment: assessment.trim() || null,
+            historyPresentIllness: effHpi.trim() || null,
+            findings: effFindings.trim() || null,
+            assessment: effAssessment.trim() || null,
             indications: serializedIndications,
             encounterKind: "general",
             isAdolescentConfidential: false,
@@ -836,14 +888,27 @@ export function useGeneralConsultation({
   }
 
   /** Guarda primero la consulta (si hay cambios o aún no existe) y luego abre el agendamiento del seguimiento. */
-  async function handleFollowUp(days: number | null) {
+  async function handleFollowUp(
+    days: number | null,
+    opts?: {
+      soapOverrides?: SoapDraftOverrides;
+      preferredDate?: string | null;
+      preferredTime?: string | null;
+    },
+  ) {
     if (savingRef.current) return;
     if (docsDirtyRef.current) {
       setSaveError("Tienes un borrador de documento sin guardar. Guárdalo o cancélalo antes de agendar el seguimiento.");
       return;
     }
-    if (canWriteEncounters && (dirty || !activeEncounterIdRef.current)) {
-      const savedId = await saveConsultationCore({ silentToast: true });
+    if (
+      canWriteEncounters &&
+      (dirty || !activeEncounterIdRef.current || Boolean(opts?.soapOverrides))
+    ) {
+      const savedId = await saveConsultationCore({
+        silentToast: true,
+        soapOverrides: opts?.soapOverrides,
+      });
       if (!savedId) return;
       showToast("Consulta guardada. Completa el agendamiento del seguimiento.", { tone: "success" });
     }
@@ -854,8 +919,15 @@ export function useGeneralConsultation({
       motivo: reasonText,
       origen: "clinica",
     });
-    if (days !== null) {
+    const prefDate = opts?.preferredDate?.trim();
+    if (prefDate && /^\d{4}-\d{2}-\d{2}$/.test(prefDate)) {
+      params.set("fecha", prefDate);
+    } else if (days !== null) {
       params.set("fecha", addDaysIso(civilToday(zone), days));
+    }
+    const prefTime = opts?.preferredTime?.trim();
+    if (prefTime && /^\d{2}:\d{2}$/.test(prefTime)) {
+      params.set("desde", prefTime);
     }
     savedExitRef.current = true;
     onScheduleFollowUpRef.current?.(`/cita/nueva?${params.toString()}`);
@@ -974,6 +1046,7 @@ export function useGeneralConsultation({
     isEncounterInvalidated,
     isEncounterClosed,
     isReadOnlyEncounter,
+    hasEncounterWritePermission,
     canWriteEncounters,
     canWriteMeasurements,
     canWriteConditions,

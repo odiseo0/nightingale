@@ -2,8 +2,8 @@
 
 use super::domain::{
     EVIDENCE_MAX_BYTES, EVIDENCE_UPLOAD_FIELD, PaymentReportDetailResponse, PaymentReportResponse,
-    QuoteResponse, Result, SubscriptionBinaryContent, SubscriptionError, SubscriptionPage,
-    SubscriptionResponse, sniff_evidence_mime, validate_currency, validate_iso_date,
+    PlatformPaymentConfigView, QuoteResponse, Result, SubscriptionBinaryContent, SubscriptionError,
+    SubscriptionPage, SubscriptionResponse, sniff_evidence_mime, validate_currency, validate_iso_date,
     validate_money, validate_periodicity, validate_plan_code, validate_reference_last4,
     validate_report_status, validate_uuid,
 };
@@ -35,7 +35,15 @@ pub(crate) fn subscription_error_from_api(error: APIFailure) -> SubscriptionErro
             "Ya existe una operación con el mismo identificador y datos distintos."
         }
         APICode::EvidenceAlreadyPresent => "Este reporte ya tiene un comprobante adjunto.",
-        APICode::ReportNotPending => "Este reporte ya fue resuelto y no admite cambios.",
+        APICode::ReportNotPending | APICode::InvalidStateTransition => {
+            "Este reporte ya fue resuelto y no admite cambios."
+        }
+        APICode::RateUnavailable => {
+            "La tasa BCV vigente no está disponible temporalmente. Intenta en unos minutos."
+        }
+        APICode::StorageUnavailable => {
+            "El almacenamiento temporal de comprobantes no está disponible. Inténtalo de nuevo en unos momentos."
+        }
         APICode::SubscriptionSuspended => {
             "La suscripción se encuentra suspendida. Regulariza el pago para reactivarla."
         }
@@ -77,6 +85,20 @@ impl OnlineSubscriptions<'_> {
         let res = self
             .http
             .request::<SubscriptionResponse>(Method::GET, &self.base(), Some(self.token), None)
+            .await
+            .map_err(subscription_error_from_api)?;
+        Ok(res.value)
+    }
+
+    pub async fn get_payment_config(&self) -> Result<PlatformPaymentConfigView> {
+        let res = self
+            .http
+            .request::<PlatformPaymentConfigView>(
+                Method::GET,
+                &format!("{}/payment-methods", self.base()),
+                Some(self.token),
+                None,
+            )
             .await
             .map_err(subscription_error_from_api)?;
         Ok(res.value)

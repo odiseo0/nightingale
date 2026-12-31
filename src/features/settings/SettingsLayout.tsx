@@ -10,6 +10,7 @@ import {
   FileText,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkle,
   UsersThree,
   type IconProps,
 } from "@phosphor-icons/react";
@@ -34,6 +35,7 @@ const BASE_GROUPS: SettingsSectionGroup[] = [
       { to: "/configuracion/cuenta", label: "Cuenta y preferencias", Icon: SlidersHorizontal },
       { to: "/configuracion/servicios", label: "Servicios", Icon: Briefcase },
       { to: "/configuracion/horarios", label: "Horarios y bloqueos", Icon: Clock },
+      { to: "/configuracion/inteligencia-artificial", label: "Inteligencia artificial", Icon: Sparkle },
     ],
   },
   {

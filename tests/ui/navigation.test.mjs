@@ -101,6 +101,10 @@ test("breadcrumbFor devuelve la jerarquía esperada de Consulta", () => {
     parent: { label: "Configuración", to: "/configuracion" },
     current: "Auditoría",
   });
+  assert.deepEqual(breadcrumbFor("/configuracion/inteligencia-artificial"), {
+    parent: { label: "Configuración", to: "/configuracion" },
+    current: "Inteligencia artificial",
+  });
   assert.deepEqual(breadcrumbFor("/cambios"), { current: "Por revisar" });
   assert.deepEqual(breadcrumbFor("/acceso"), { current: "Acceso y preparación" });
   assert.deepEqual(breadcrumbFor("/registro"), { current: "Crear cuenta" });

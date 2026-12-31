@@ -1,4 +1,5 @@
 pub mod account;
+pub mod ai_assistant;
 pub mod appointments;
 pub mod billing;
 pub mod clinical_documents;

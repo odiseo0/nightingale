@@ -1,8 +1,8 @@
 # Especificación Funcional y Arquitectónica: Voz Local (`TinyASR` + `whisper.cpp`) y Asistente de IA Híbrido
 
-**Versión:** 0.4
+**Versión:** 0.5
 **Fecha:** 2026-12-30
-**Estado:** Fase 5 (`T25`, `T26` y `T26b` implementadas: `TinyASR` como motor primario / de fábrica y `whisper.cpp` como alternativa opcional) autorizada el `2026-12-30` tras cerrar `AI-O04` y `AI-O05`; Fase 6 (`T27`–`T30`) permanece como propuesta bloqueada hasta cerrar `AI-O03` y `AI-O06`.
+**Estado:** Fases 5 (`T25`, `T26`, `T26b`) y 6 (`T27`–`T30`) autorizadas el `2026-12-30` tras cerrar `AI-O01`–`AI-O07`.
 **Documentos relacionados:** [Plan Maestro de Desarrollo](../master-plan.md) · [SRS](../srs.md) · [Plan Maestro de Diseño](../design-master-plan.md) · [Registro de decisiones (API)](../../../nightingale-api/docs/decisions.md) · [Plan Desktop](../../tasks/P-20261227-02-ux-automation-ai-desktop/plan.md) · [Plan API](../../../nightingale-api/tasks/P-20261227-02-ux-automation-ai-api/plan.md)
 
 ---
@@ -71,7 +71,7 @@ Fuera del alcance inicial de `T26b`, se contemplan dos vías incrementales para 
 Pensada para médicos que ya pagan un proveedor de IA o requieren ejecución local:
 
 1. **Conectar suscripción existente vía ACP (`Agent Client Protocol`):**
-   - Nightingale Desktop actúa como **Cliente ACP** (`JSON-RPC 2.0` sobre `stdio`, crate `agent-client-protocol`) lanzando el adaptador oficial elegido por el médico:
+   - Nightingale Desktop actúa como **Cliente ACP** (`JSON-RPC 2.0` sobre `stdio`, implementado directamente en Rust sin dependencias externas adicionales) lanzando el adaptador oficial elegido por el médico:
      - **Google:** `agy acp` (Antigravity / Google AI Pro / Google Workspace / Gemini Enterprise) o Gemini CLI.
      - **Anthropic:** Claude Code ACP.
      - **OpenAI:** Codex ACP.
@@ -80,8 +80,8 @@ Pensada para médicos que ya pagan un proveedor de IA o requieren ejecución loc
      - El Cliente ACP de Nightingale **deniega automáticamente** cualquier solicitud `fs/*` o `terminal/*` del agente para leer/escribir archivos locales o ejecutar comandos de terminal.
      - Además, **cada adaptador CLI se lanza con sus flags/configuración estricta de solo-MCP** deshabilitando herramientas nativas de archivo y shell, dado que el subproceso se ejecuta bajo el mismo usuario del sistema operativo que Nightingale y el SO por sí solo no bloquea el acceso a `%APPDATA%` si el binario conserva herramientas locales activas.
      - En `session/new`, Nightingale inyecta únicamente su **servidor MCP interno (`stdio`)** con herramientas tipadas, seudonimizadas y acotadas a los permisos de la sesión.
-     - La instalación y autenticación se gestionan desde una interfaz gráfica guiada en *Configuración → Inteligencia Artificial* (**cero terminal** para el médico).
-   - **Aviso de gobernanza:** al conectar una cuenta personal de consumo (frente a Workspace/Enterprise o ZDR), la interfaz informará claramente las implicaciones de retención del proveedor elegido y los límites de aislamiento del subproceso en el SO (`AI-O06`).
+     - La detección en `PATH`/rutas estándar, selección manual de binario, prueba de *handshake* ACP en vivo y guía de instalación oficial se gestionan desde *Configuración → Inteligencia Artificial* (**cero terminal** para el médico, `AI-O03`).
+   - **Aviso de gobernanza (`AI-O06`):** al activar cualquier adaptador ACP se exige confirmar explícitamente el consentimiento de retención y aislamiento bajo el usuario del SO, y la UI muestra un indicador persistente por modo (**Local**, **Zero Data Retention**, **Externo**).
 2. **BYOK (API Key propia):** ingreso de API key propia (Gemini API de pago, OpenAI, Anthropic u OpenRouter) almacenada de forma segura en el `keyring` del sistema operativo (ya presente en `Cargo.toml`). Se advierte explícitamente no usar claves de tiers gratuitos que entrenen con los datos.
 3. **LLM Local (Ollama / LM Studio):** conexión por `http://localhost` para consultorios que exijan 100% procesamiento local offline (modelos abiertos compatibles como Qwen, Llama, Gemma/MedGemma).
 
@@ -125,8 +125,8 @@ Al pulsar **«Aplicar seleccionados»**, Rust valida permisos y ejecuta los caso
 |---|---|---|
 | `AI-O01` | **Cerrada (2026-12-27):** sin micro-bono de bienvenida | Decidido por el usuario: **no** habrá micro-bono único de bienvenida en Créditos IA. |
 | `AI-O02` | **Cerrada (2026-12-30):** selector transparente, catálogo ZDR, spread VES y margen | Selector visible solo por proveedor (**OpenAI**, **Google**, **DeepSeek**). Enrutamiento configurable en servidor `(provider_preference, task_kind)` a slugs fijos ZDR (`openai`: `gpt-6-luna` / `gpt-6-luna-pro`; `google`: `gemma-4-31b-it` / `gemini-helium`; `deepseek`: `deepseek-v4.1-flash` / `deepseek-v4.1-flash-1214`; sin aliases `~*-latest`; MedGemma 2 solo vía Ollama/local). Saldo 100% gastable con trazabilidad exacta (`provider_cost_micro_usd`, `billed_micro_usd`, `margin_micro_usd`), **+20% spread VES sobre BCV** (`API_AI_CREDITS_VES_SPREAD_BPS = 2000`) y **+20% margen operativo extra** (`API_AI_CREDITS_MARKUP_BPS = 2000`). |
-| `AI-O03` | Distribución y manifiesto SHA-256 de adaptadores ACP | Repositorio/CDN de manifiesto verificado para descarga guiada sin terminal de `agy acp` / adapters. |
+| `AI-O03` | **Cerrada (2026-12-30):** detección local de adaptadores ACP | Detección local en `PATH` y rutas estándar del sistema + selector manual de ruta de binario en UI + verificación en vivo del *handshake* ACP `initialize` + enlace a documentación oficial de instalación (sin CDN propio en v1; extensible luego a manifiesto remoto firmado Ed25519 + SHA-256). Quien prefiera cero instalación cuenta con **Créditos Nightingale (OpenRouter ZDR)** y **BYOK**. |
 | `AI-O04` | **Cerrada (2026-12-30):** texto de aviso de consentimiento en «Modo consulta» | Al activar: *«Modo consulta (transcripción local): informe al paciente antes de iniciar la escucha. El audio se procesa únicamente en este equipo y cada segmento se elimina al instante tras transcribirse.»* Indicador persistente: *«Modo consulta activo · MM:SS / MM:SS · Audio local efímero · Recuerde informar al paciente»* (icono + texto + cronómetro `tabular-nums`, nunca solo color). |
 | `AI-O05` | **Cerrada (2026-12-30):** duración extensible, compresión VAD y pausa por silencio | «Modo consulta»: **60 min (`3600 s`) base**, botón explícito **`+15 min` (`900 s`) por clic**, aviso suave a **`-5 min` (`300 s`)**, tope duro de **`180 min` (`10800 s`)**, y pausa automática tras **`5 min` (`300 s`) de silencio continuo** (los silencios normales son descartados/comprimidos por `earshot 2.1.0` con 0 invocaciones al motor de transcripción). Dictado *push-to-talk*: tope **`5 min` (`300 s`)** y pausa automática a **`30 s`** de silencio continuo. |
-| `AI-O06` | Texto de advertencia de retención y aislamiento ACP | Aclarar diferencia legal/privacidad entre cuenta personal de consumo vs. Workspace/Enterprise o OpenRouter ZDR y límites del subproceso bajo el usuario del SO. |
+| `AI-O06` | **Cerrada (2026-12-30):** consentimiento ACP y badge de privacidad | Confirmación explícita obligatoria al activar ACP con texto: *«Conexión con agente externo (ACP): Nightingale seudonimiza los campos estructurados del paciente, aplica redacción best-effort sobre texto libre y excluye registros confidenciales LOPNNA por defecto. Las cuentas personales de consumo pueden estar sujetas a retención o entrenamiento según la política de su proveedor; para uso clínico sin retención se recomienda una cuenta Workspace/Enterprise con retención cero, Créditos Nightingale (OpenRouter ZDR) o un modelo local (Ollama). Aunque el adaptador corre en una carpeta aislada con herramientas de archivo y terminal desactivadas, se ejecuta bajo su mismo usuario del sistema operativo.»* Además, indicador persistente (icono + texto) diferenciando **Local (Ollama)**, **Zero Data Retention (Créditos Nightingale)** y **Externo (ACP/BYOK · sujeto a su proveedor)**. |
 | `AI-O07` | **Cerrada (2026-12-30):** sin cuotas ni topes de gasto por rol | Decidido por el usuario: sin límites ni cuotas diarias/mensuales por rol; el consumo corre directamente sobre el saldo de la cuenta médica, manteniendo permisos clínicos vigentes y `D52` al armar contexto. |

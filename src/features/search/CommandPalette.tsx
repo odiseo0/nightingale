@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CircleNotch, ArrowRight, UserPlus } from "@phosphor-icons/react";
+import { CircleNotch, ArrowRight, Sparkle, UserPlus } from "@phosphor-icons/react";
 import { useOptionalSessionAccess } from "../../app/SessionAccessContext";
 import Modal from "../../components/primitives/Modal";
 import { listPatientsDirectory } from "../../shared/api/patients";
 import { civilToday, errorMessage } from "../appointments/presentation";
+import AiCommandAssistPanel from "../ai/AiCommandAssistPanel";
 import { VoiceFieldHeader } from "../voice/VoiceDictationButton";
 import {
   filterQuickActions,
@@ -82,7 +83,8 @@ function saveRecentPatient(
 type PaletteEntry =
   | { kind: "action"; key: string; action: PaletteQuickAction }
   | { kind: "patient"; key: string; patient: PatientSearchItem; isRecent: boolean }
-  | { kind: "create-cta"; key: string; label: string; to: string };
+  | { kind: "create-cta"; key: string; label: string; to: string }
+  | { kind: "ai-command"; key: string; query: string };
 
 interface Props {
   open: boolean;
@@ -115,6 +117,7 @@ export default function CommandPalette({
   const [error, setError] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [navigating, setNavigating] = useState(false);
+  const [aiAssistQuery, setAiAssistQuery] = useState<string | null>(null);
   const generation = useRef(0);
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -157,6 +160,9 @@ export default function CommandPalette({
     for (const action of matchingActions) {
       list.push({ kind: "action", key: `action:${action.id}`, action });
     }
+    if (trimmedQuery.length >= 6) {
+      list.push({ kind: "ai-command", key: "ai-command-assist", query: trimmedQuery });
+    }
     return list;
   }, [canSearch, trimmedQuery, matchingActions, recents, results, state, canCreate]);
 
@@ -176,6 +182,7 @@ export default function CommandPalette({
       setState("idle");
       setError(null);
       setNavigating(false);
+      setAiAssistQuery(null);
     }
   }, [open, userId, accountId]);
 
@@ -233,6 +240,10 @@ export default function CommandPalette({
   }, [trimmedQuery, open, canSearch, search]);
 
   function openEntry(entry: PaletteEntry) {
+    if (entry.kind === "ai-command") {
+      setAiAssistQuery(entry.query);
+      return;
+    }
     setNavigating(true);
     if (entry.kind === "patient") {
       setRecents(saveRecentPatient(userId, accountId, entry.patient));
@@ -282,6 +293,7 @@ export default function CommandPalette({
   const actionEntries = entries.filter((entry) => entry.kind === "action");
   const patientEntries = entries.filter((entry) => entry.kind === "patient");
   const ctaEntry = entries.find((entry) => entry.kind === "create-cta") ?? null;
+  const aiEntry = entries.find((entry) => entry.kind === "ai-command") ?? null;
 
   let renderIdx = 0;
 
@@ -380,65 +392,97 @@ export default function CommandPalette({
       initialFocusRef={inputRef}
       restoreFocus={!navigating}
     >
-      <div onKeyDown={onPaletteKeyDown} className="palette-shell">
-        <div className="field-label">
-          <VoiceFieldHeader
-            htmlFor={inputId}
-            label="Nombre, teléfono, documento o acción"
-            targetId="command-palette-search"
-            targetKind="command_palette"
-            fieldLabel="Búsqueda rápida"
-            value={query}
-            onChangeValue={setQuery}
-            inputRef={inputRef}
-            disabled={!canSearch || !open}
-          />
-          <input
-            id={inputId}
-            ref={inputRef}
-            type="search"
-            className="input-text"
-            autoComplete="off"
-            placeholder="Nombre, teléfono, documento o acción"
-            value={query}
-            disabled={!canSearch}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <div
-          ref={listRef}
-          className="callback-list palette-list"
-          aria-live="polite"
-        >
-          {!canSearch && (
-            <p className="muted">Inicia sesión con una cuenta activa para buscar pacientes.</p>
-          )}
-          {canSearch && state === "loading" && (
-            <p className="muted" role="status">
-              <CircleNotch size={16} className="spin" aria-hidden="true" /> Buscando…
-            </p>
-          )}
-          {canSearch && state === "error" && (
-            <p className="notice" role="alert">
-              No se pudo buscar. {error}
-            </p>
-          )}
+      {aiAssistQuery !== null ? (
+        <AiCommandAssistPanel
+          open
+          query={aiAssistQuery}
+          timeZone={timeZone}
+          onBack={() => setAiAssistQuery(null)}
+          onClosePalette={onClose}
+        />
+      ) : (
+        <div onKeyDown={onPaletteKeyDown} className="palette-shell">
+          <div className="field-label">
+            <VoiceFieldHeader
+              htmlFor={inputId}
+              label="Nombre, teléfono, documento o acción"
+              targetId="command-palette-search"
+              targetKind="command_palette"
+              fieldLabel="Búsqueda rápida"
+              value={query}
+              onChangeValue={setQuery}
+              inputRef={inputRef}
+              disabled={!canSearch || !open}
+            />
+            <input
+              id={inputId}
+              ref={inputRef}
+              type="search"
+              className="input-text"
+              autoComplete="off"
+              placeholder="Nombre, teléfono, documento o acción"
+              value={query}
+              disabled={!canSearch}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
+          <div
+            ref={listRef}
+            className="callback-list palette-list"
+            aria-live="polite"
+          >
+            {!canSearch && (
+              <p className="muted">Inicia sesión con una cuenta activa para buscar pacientes.</p>
+            )}
+            {canSearch && state === "loading" && (
+              <p className="muted" role="status">
+                <CircleNotch size={16} className="spin" aria-hidden="true" /> Buscando…
+              </p>
+            )}
+            {canSearch && state === "error" && (
+              <p className="notice" role="alert">
+                No se pudo buscar. {error}
+              </p>
+            )}
 
-          {canSearch && !trimmedQuery && (
-            <>
-              {renderActionSection()}
-              {renderPatientSection()}
-            </>
-          )}
-          {canSearch && Boolean(trimmedQuery) && (
-            <>
-              {renderPatientSection()}
-              {renderCtaSection()}
-              {renderActionSection()}
-            </>
-          )}
+            {canSearch && !trimmedQuery && (
+              <>
+                {renderActionSection()}
+                {renderPatientSection()}
+              </>
+            )}
+            {canSearch && Boolean(trimmedQuery) && (
+              <>
+                {renderPatientSection()}
+                {renderCtaSection()}
+                {renderActionSection()}
+                {aiEntry && (() => {
+                  const idx = renderIdx++;
+                  const isActive = idx === activeIndex;
+                  return (
+                    <button
+                      key={aiEntry.key}
+                      type="button"
+                      className={`btn btn--subtle palette-item${isActive ? " is-active" : ""}`}
+                      data-active={isActive ? "true" : undefined}
+                      onClick={() => openEntry(aiEntry)}
+                      onFocus={() => setActiveIndex(idx)}
+                    >
+                      <Sparkle size={16} aria-hidden="true" />
+                      <span className="palette-item-copy">
+                        <strong>Interpretar con IA: «{aiEntry.query}»</strong>
+                        <span className="small muted block-text">
+                          Prepara una propuesta revisable antes de abrir o agendar.
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })()}
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </Modal>
   );
 }

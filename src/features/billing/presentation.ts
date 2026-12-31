@@ -75,6 +75,11 @@ export function formatMoney(amount: string, currency: BillingCurrency): string {
   return currency === "VES" ? `Bs. ${safe}` : `$${safe} USD`;
 }
 
+export function formatEur(amount: string): string {
+  const safe = amount?.trim() || "0.00";
+  return `€${safe}`;
+}
+
 export function formatIsoDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
@@ -147,13 +152,40 @@ export function generateUuidV7(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function expandDecimalString(raw: string): string | null {
+  const trimmed = raw.trim().replace(",", ".");
+  const match = /^([+-])?(\d+(?:\.\d+)?)(?:[eE]([+-]?\d+))?$/.exec(trimmed);
+  if (!match || match[1] === "-") return null;
+  const mantissa = match[2];
+  const exp = match[3] ? Number.parseInt(match[3], 10) : 0;
+  if (!Number.isFinite(exp) || Math.abs(exp) > 30) return null;
+
+  const dotIdx = mantissa.indexOf(".");
+  const digits = dotIdx === -1 ? mantissa : mantissa.slice(0, dotIdx) + mantissa.slice(dotIdx + 1);
+  const fracLen = dotIdx === -1 ? 0 : mantissa.length - dotIdx - 1;
+  const shift = exp - fracLen;
+
+  if (shift >= 0) {
+    return `${digits}${"0".repeat(shift)}`;
+  }
+  const split = digits.length + shift;
+  if (split <= 0) {
+    return `0.${"0".repeat(-split)}${digits}`;
+  }
+  return `${digits.slice(0, split)}.${digits.slice(split)}`;
+}
+
 function parseScaledBigInt(raw: string, decimals: number): bigint | null {
-  const normalized = raw.trim().replace(",", ".");
-  if (!/^\d+(?:\.\d+)?$/.test(normalized)) return null;
-  const [wholeRaw, fracRaw = ""] = normalized.split(".");
-  if (fracRaw.length > decimals) return null;
-  const scaled = `${wholeRaw}${fracRaw.padEnd(decimals, "0")}`;
-  return BigInt(scaled);
+  const expanded = expandDecimalString(raw);
+  if (!expanded) return null;
+  const [wholeRaw, fracRaw = ""] = expanded.split(".");
+  if (fracRaw.length <= decimals) {
+    return BigInt(`${wholeRaw}${fracRaw.padEnd(decimals, "0")}`);
+  }
+  const kept = fracRaw.slice(0, decimals);
+  const nextDigit = Number.parseInt(fracRaw[decimals] ?? "0", 10);
+  const base = BigInt(`${wholeRaw}${kept}`);
+  return nextDigit >= 5 ? base + 1n : base;
 }
 
 /** Exact fixed-point VES -> USD conversion using ROUND_HALF_UP (no IEEE-754 float math). */
@@ -180,6 +212,94 @@ export function convertUsdToVesExact(amountUsd: string, rateVesPerUsd: string): 
   const quotient = product / divisor;
   const remainder = product % divisor;
   const roundedCents = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  const whole = roundedCents / 100n;
+  const frac = String(roundedCents % 100n).padStart(2, "0");
+  return `${whole}.${frac}`;
+}
+
+/** Exact fixed-point USD -> EUR conversion via BCV USD/VES and EUR/VES rates (ROUND_HALF_UP). */
+export function convertUsdToEurExact(
+  amountUsd: string,
+  rateVesPerUsd: string,
+  rateVesPerEur: string,
+): string | null {
+  const usdCents = parseScaledBigInt(amountUsd, 2);
+  const usdRateMicro = parseScaledBigInt(rateVesPerUsd, 6);
+  const eurRateMicro = parseScaledBigInt(rateVesPerEur, 6);
+  if (
+    usdCents === null ||
+    usdRateMicro === null ||
+    eurRateMicro === null ||
+    usdRateMicro <= 0n ||
+    eurRateMicro <= 0n
+  ) {
+    return null;
+  }
+  const numerator = usdCents * usdRateMicro;
+  const quotient = numerator / eurRateMicro;
+  const remainder = numerator % eurRateMicro;
+  const roundedCents = remainder * 2n >= eurRateMicro ? quotient + 1n : quotient;
+  const whole = roundedCents / 100n;
+  const frac = String(roundedCents % 100n).padStart(2, "0");
+  return `${whole}.${frac}`;
+}
+
+/** Exact fixed-point micro-USD -> VES conversion (ROUND_HALF_UP, zero float pre-rounding). */
+export function convertMicroUsdToVesExact(
+  microUsd: number,
+  rateVesPerUsd: string,
+): string | null {
+  if (!Number.isFinite(microUsd) || microUsd < 0) return null;
+  const rateMicro = parseScaledBigInt(rateVesPerUsd, 6);
+  if (rateMicro === null || rateMicro <= 0n) return null;
+  const micro = BigInt(Math.trunc(microUsd));
+  const product = micro * rateMicro;
+  const divisor = 10_000_000_000n;
+  const quotient = product / divisor;
+  const remainder = product % divisor;
+  const roundedCents = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  const whole = roundedCents / 100n;
+  const frac = String(roundedCents % 100n).padStart(2, "0");
+  return `${whole}.${frac}`;
+}
+
+/** Exact fixed-point micro-USD -> EUR conversion via BCV USD/VES and EUR/VES rates (ROUND_HALF_UP). */
+export function convertMicroUsdToEurExact(
+  microUsd: number,
+  rateVesPerUsd: string,
+  rateVesPerEur: string,
+): string | null {
+  if (!Number.isFinite(microUsd) || microUsd < 0) return null;
+  const usdRateMicro = parseScaledBigInt(rateVesPerUsd, 6);
+  const eurRateMicro = parseScaledBigInt(rateVesPerEur, 6);
+  if (
+    usdRateMicro === null ||
+    eurRateMicro === null ||
+    usdRateMicro <= 0n ||
+    eurRateMicro <= 0n
+  ) {
+    return null;
+  }
+  const micro = BigInt(Math.trunc(microUsd));
+  const numerator = micro * usdRateMicro;
+  const divisor = eurRateMicro * 10_000n;
+  const quotient = numerator / divisor;
+  const remainder = numerator % divisor;
+  const roundedCents = remainder * 2n >= divisor ? quotient + 1n : quotient;
+  const whole = roundedCents / 100n;
+  const frac = String(roundedCents % 100n).padStart(2, "0");
+  return `${whole}.${frac}`;
+}
+
+/** Exact fixed-point VES -> EUR conversion via BCV EUR/VES rate (ROUND_HALF_UP). */
+export function convertVesToEurExact(amountVes: string, rateVesPerEur: string): string | null {
+  const vesCents = parseScaledBigInt(amountVes, 2);
+  const eurRateMicro = parseScaledBigInt(rateVesPerEur, 6);
+  if (vesCents === null || eurRateMicro === null || eurRateMicro <= 0n) return null;
+  const numerator = vesCents * 1_000_000n;
+  const quotient = numerator / eurRateMicro;
+  const remainder = numerator % eurRateMicro;
+  const roundedCents = remainder * 2n >= eurRateMicro ? quotient + 1n : quotient;
   const whole = roundedCents / 100n;
   const frac = String(roundedCents % 100n).padStart(2, "0");
   return `${whole}.${frac}`;

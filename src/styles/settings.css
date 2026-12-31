@@ -794,3 +794,275 @@
     transition: none;
   }
 }
+
+/* Configuración de Inteligencia Artificial y Créditos (T28/T29) */
+.ai-mode-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.ai-mode-option {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  text-align: start;
+  padding: 14px 16px;
+  min-block-size: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+@media (hover: hover) {
+  .ai-mode-option:hover:not([aria-checked="true"]) {
+    background: var(--color-surface-interaction);
+    border-color: var(--color-border-strong, var(--color-border));
+  }
+}
+
+.ai-mode-option[aria-checked="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.ai-mode-option:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.ai-mode-option__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-size: var(--type-base);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.ai-mode-option[aria-checked="true"] .ai-mode-option__head {
+  color: var(--color-on-accent-soft);
+}
+
+.ai-mode-option__desc {
+  font-size: var(--type-small);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.ai-subpanel {
+  display: grid;
+  gap: 16px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.ai-credits-panel,
+.ai-acp-section,
+.ai-byok-section,
+.ai-ollama-section,
+.ai-topup-section,
+.ai-credits-history {
+  display: grid;
+  gap: 12px;
+}
+
+.ai-own-subtabs,
+.ai-topup-presets,
+.ai-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.ai-credits-summary {
+  display: grid;
+  gap: 16px;
+  align-items: center;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  padding: 16px;
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.ai-credits-metric {
+  display: grid;
+  gap: 4px;
+}
+
+.ai-credits-metric__value {
+  font-family: var(--font-sans);
+  font-size: var(--type-section);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ai-credits-zdr-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--color-text-secondary);
+}
+
+.ai-credits-zdr-note > svg {
+  flex: none;
+  margin-block-start: 2px;
+}
+
+.ai-credits-selector-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.ai-topup-form {
+  display: grid;
+  gap: 12px;
+}
+
+.ai-consent-box {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--color-status-amber-tint);
+  border: 1px solid var(--color-status-amber-border);
+  border-radius: var(--radius-card);
+}
+
+.section-divider {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  margin: 4px 0;
+}
+
+/* Equivalencias multi-moneda y datos para transferir (Créditos IA y Suscripción) */
+.payment-equivalents,
+.payment-method-block {
+  display: grid;
+  gap: 10px;
+}
+
+.payment-equivalents__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.payment-currency-strip {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.payment-currency-tile {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-secondary);
+}
+
+.payment-currency-tile--primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.payment-currency-tile__value {
+  font-family: var(--font-sans);
+  font-size: var(--type-mid);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+}
+
+.payment-currency-tile--primary .payment-currency-tile__value {
+  color: var(--color-on-accent-soft);
+}
+
+.payment-currency-meta {
+  margin: 0;
+}
+
+.payment-currency-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-status-red-border);
+  border-radius: var(--radius-control);
+  background: var(--color-status-red-bg);
+  color: var(--color-status-red);
+}
+
+.payment-details-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-secondary);
+}
+
+.payment-details-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.payment-details-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.payment-details-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.payment-details-row:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+
+.payment-details-row dt {
+  margin: 0;
+}
+
+.payment-details-row__value {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.payment-copy-btn {
+  flex: none;
+}
+
+.payment-details-note {
+  margin: 0;
+}

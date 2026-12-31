@@ -16,11 +16,14 @@ import {
   changeSubscriptionPlan,
   createSubscriptionQuote,
   downloadSubscriptionReportEvidence,
+  getPlatformPaymentConfig,
   getSubscriptionReport,
   getSubscriptionStatus,
   listSubscriptionReports,
   submitSubscriptionReport,
   uploadSubscriptionReportEvidence,
+  type PlatformPaymentConfigView,
+  type PlatformPaymentMethodCode,
   type SubscriptionCurrency,
   type SubscriptionError,
   type SubscriptionPeriodicity,
@@ -33,7 +36,21 @@ import {
 } from "../../shared/api/subscriptions";
 import { subscribeAccountChanges } from "../../shared/api/sync-events";
 import { civilToday } from "../appointments/presentation";
-import { formatIsoDate, formatMoney, generateUuidV7, todayIsoDate } from "../billing/presentation";
+import {
+  convertUsdToEurExact,
+  convertUsdToVesExact,
+  formatEur,
+  formatIsoDate,
+  formatMoney,
+  generateUuidV7,
+  todayIsoDate,
+} from "../billing/presentation";
+import {
+  MultiCurrencyEquivalents,
+  PlatformPaymentDetailsCard,
+  reconcileSelectedPaymentMethod,
+  type PaymentMethodOption,
+} from "./PlatformPaymentDetailsCard";
 import SubscriptionModals from "./SubscriptionModals";
 
 const MAX_EVIDENCE_BYTES = 6 * 1024 * 1024;
@@ -112,21 +129,24 @@ export default function SubscriptionSettingsPage() {
 
   const [status, setStatus] = useState<SubscriptionStatusView | null>(null);
   const [reports, setReports] = useState<SubscriptionReportView[]>([]);
+  const [paymentConfig, setPaymentConfig] = useState<PlatformPaymentConfigView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [quotePlan, setQuotePlan] = useState<SubscriptionPlanCode>("independent");
-  const [quotePeriodicity, setQuotePeriodicity] = useState<SubscriptionPeriodicity>("days_30");
   const [quote, setQuote] = useState<SubscriptionQuoteView | null>(null);
   const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoteRefreshTick, setQuoteRefreshTick] = useState(0);
 
   const [reportPlan, setReportPlan] = useState<SubscriptionPlanCode>("independent");
   const [reportPeriodicity, setReportPeriodicity] = useState<SubscriptionPeriodicity>("days_30");
   const [paidOn, setPaidOn] = useState(() => todayIsoDate());
   const [reportAmount, setReportAmount] = useState("");
+  const [selectedMethodCode, setSelectedMethodCode] =
+    useState<PlatformPaymentMethodCode>("pago_movil");
   const [reportCurrency, setReportCurrency] = useState<SubscriptionCurrency>("VES");
-  const [method, setMethod] = useState("Pago Móvil");
+  const [method, setMethod] = useState("Pago móvil");
   const [refLast4, setRefLast4] = useState("");
   const [note, setNote] = useState("");
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
@@ -146,7 +166,14 @@ export default function SubscriptionSettingsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
-  const quoteOpRef = useRef<{ key: string; id: string } | null>(null);
+  const quoteReqRef = useRef(0);
+  const quoteRef = useRef<SubscriptionQuoteView | null>(null);
+  quoteRef.current = quote;
+  const amountEditedManuallyRef = useRef(false);
+  const reportCurrencyRef = useRef<SubscriptionCurrency>("VES");
+  reportCurrencyRef.current = reportCurrency;
+  const selectedMethodCodeRef = useRef<PlatformPaymentMethodCode>("pago_movil");
+  selectedMethodCodeRef.current = selectedMethodCode;
   const reportOpRef = useRef<{ key: string; id: string } | null>(null);
   const commercialOpRef = useRef<{ key: string; id: string } | null>(null);
   const detailReqRef = useRef(0);
@@ -169,13 +196,16 @@ export default function SubscriptionSettingsPage() {
     genRef.current += 1;
     detailReqRef.current += 1;
     clearEvidenceUrl();
-    quoteOpRef.current = null;
+    quoteReqRef.current += 1;
     reportOpRef.current = null;
     commercialOpRef.current = null;
     initializedAccountRef.current = null;
+    amountEditedManuallyRef.current = false;
     setStatus(null);
     setReports([]);
+    setPaymentConfig(null);
     setQuote(null);
+    setQuoteError(null);
     setDetail(null);
     setDetailOpen(false);
     setDetailError(null);
@@ -185,7 +215,10 @@ export default function SubscriptionSettingsPage() {
     setError(null);
     setEvidenceFile(null);
     setReportAmount("");
+    setSelectedMethodCode("pago_movil");
     setReportCurrency("VES");
+    setMethod("Pago móvil");
+    setQuoteRefreshTick((t) => t + 1);
     setRefLast4("");
     setNote("");
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -213,17 +246,39 @@ export default function SubscriptionSettingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [sub, repPage] = await Promise.all([
+      const [sub, repPage, cfg] = await Promise.all([
         getSubscriptionStatus(),
         listSubscriptionReports({ page: 1, shows: 25 }),
+        getPlatformPaymentConfig().catch(() => null),
       ]);
       if (req !== genRef.current) return;
       setStatus(sub);
       setReports(repPage.items);
+      setPaymentConfig(cfg);
+      if (cfg?.methods && cfg.methods.length > 0) {
+        const reconciled = reconcileSelectedPaymentMethod(
+          selectedMethodCodeRef.current,
+          cfg.methods,
+        );
+        if (reconciled.currency !== reportCurrencyRef.current) {
+          amountEditedManuallyRef.current = false;
+          if (quoteRef.current) {
+            setReportAmount(
+              reconciled.currency === "USD"
+                ? quoteRef.current.amountUsd
+                : quoteRef.current.amountVes,
+            );
+          } else {
+            setReportAmount("");
+          }
+        }
+        setSelectedMethodCode(reconciled.code);
+        setMethod(reconciled.label);
+        setReportCurrency(reconciled.currency);
+      }
       const acctKey = activeAccountId ?? "__current__";
       if (initializedAccountRef.current !== acctKey) {
         initializedAccountRef.current = acctKey;
-        setQuotePlan(sub.plan.code);
         setReportPlan(sub.plan.code);
         setTargetPlan(sub.plan.code);
       }
@@ -266,38 +321,56 @@ export default function SubscriptionSettingsPage() {
     };
   }, []);
 
-  async function handleQuote() {
-    if (quoting) return;
-    setError(null);
-    setNotice(null);
-    const key = `${quotePlan}:${quotePeriodicity}`;
-    if (!quoteOpRef.current || quoteOpRef.current.key !== key) {
-      quoteOpRef.current = { key, id: generateUuidV7() };
-    }
-    setQuoting(true);
-    try {
-      const res = await createSubscriptionQuote({
-        operationId: quoteOpRef.current.id,
-        planCode: quotePlan,
-        periodicity: quotePeriodicity,
-      });
-      quoteOpRef.current = null;
-      setQuote(res);
-      setNotice("Cotización calculada a tasa BCV vigente.");
-    } catch (err: unknown) {
-      setError(subErrorMessage(err));
-    } finally {
-      setQuoting(false);
-    }
-  }
+  const fetchQuoteFor = useCallback(
+    async (planCode: SubscriptionPlanCode, periodicity: SubscriptionPeriodicity) => {
+      const req = ++quoteReqRef.current;
+      setQuote(null);
+      setQuoteError(null);
+      setQuoting(true);
+      try {
+        const res = await createSubscriptionQuote({
+          operationId: generateUuidV7(),
+          planCode,
+          periodicity,
+        });
+        if (req !== quoteReqRef.current) return;
+        setQuote(res);
+        setQuoteError(null);
+        if (!amountEditedManuallyRef.current) {
+          setReportAmount(
+            reportCurrencyRef.current === "USD" ? res.amountUsd : res.amountVes,
+          );
+        }
+      } catch (err: unknown) {
+        if (req === quoteReqRef.current) {
+          setQuote(null);
+          setQuoteError(subErrorMessage(err));
+        }
+      } finally {
+        if (req === quoteReqRef.current) setQuoting(false);
+      }
+    },
+    [],
+  );
 
-  function applyQuoteToReport() {
-    if (!quote) return;
-    setReportPlan(quote.planCode);
-    setReportPeriodicity(quote.periodicity);
-    setReportCurrency("VES");
-    setReportAmount(quote.amountVes);
-    setNotice("Cotización aplicada al formulario de reporte de pago.");
+  useEffect(() => {
+    if (sessionLoading || !isOwner) return;
+    void fetchQuoteFor(reportPlan, reportPeriodicity);
+  }, [fetchQuoteFor, isOwner, quoteRefreshTick, reportPeriodicity, reportPlan, sessionLoading]);
+
+  function handleSelectPaymentMethod(
+    code: PlatformPaymentMethodCode,
+    option: PaymentMethodOption,
+  ) {
+    setSelectedMethodCode(code);
+    setMethod(option.label);
+    setReportCurrency(option.currency);
+    amountEditedManuallyRef.current = false;
+    if (quote) {
+      setReportAmount(option.currency === "USD" ? quote.amountUsd : quote.amountVes);
+    } else {
+      setReportAmount("");
+    }
   }
 
   async function uploadEvidenceFor(reportId: string, file: File) {
@@ -379,7 +452,10 @@ export default function SubscriptionSettingsPage() {
       } else {
         setNotice("Reporte de pago enviado. Puedes adjuntar el comprobante desde el historial.");
       }
-      setReportAmount("");
+      amountEditedManuallyRef.current = false;
+      setReportAmount(
+        quote ? (reportCurrency === "USD" ? quote.amountUsd : quote.amountVes) : "",
+      );
       setRefLast4("");
       setNote("");
       setEvidenceFile(null);
@@ -561,6 +637,44 @@ export default function SubscriptionSettingsPage() {
                   <dt>Tarifa referencia (30 días / 1 año)</dt>
                   <dd className="tabular-nums">
                     ${status.planVersion.price30DUsd} / ${status.planVersion.priceYearUsd} USD
+                    {(() => {
+                      const rate = paymentConfig?.exchangeRate;
+                      if (!rate) return null;
+                      const ves30 = convertUsdToVesExact(
+                        status.planVersion.price30DUsd,
+                        rate.rateVesPerUsd,
+                      );
+                      const vesYr = convertUsdToVesExact(
+                        status.planVersion.priceYearUsd,
+                        rate.rateVesPerUsd,
+                      );
+                      const eur30 = rate.rateVesPerEur
+                        ? convertUsdToEurExact(
+                            status.planVersion.price30DUsd,
+                            rate.rateVesPerUsd,
+                            rate.rateVesPerEur,
+                          )
+                        : null;
+                      const eurYr = rate.rateVesPerEur
+                        ? convertUsdToEurExact(
+                            status.planVersion.priceYearUsd,
+                            rate.rateVesPerUsd,
+                            rate.rateVesPerEur,
+                          )
+                        : null;
+                      if (!ves30 && !eur30) return null;
+                      return (
+                        <div className="small muted tabular-nums">
+                          {ves30 && vesYr
+                            ? `${formatMoney(ves30, "VES")} / ${formatMoney(vesYr, "VES")}`
+                            : ""}
+                          {ves30 && vesYr && eur30 && eurYr ? " · " : ""}
+                          {eur30 && eurYr
+                            ? `${formatEur(eur30)} / ${formatEur(eurYr)}`
+                            : ""}
+                        </div>
+                      );
+                    })()}
                   </dd>
                 </div>
                 <div>
@@ -616,64 +730,6 @@ export default function SubscriptionSettingsPage() {
             </section>
           )}
 
-          <section className="settings-panel" aria-label="Cotizador BCV">
-            <h2>Cotización en VES (tasa BCV)</h2>
-            <div className="billing-form-grid">
-              <div className="field">
-                <label htmlFor="sub-quote-plan">Plan</label>
-                <Select
-                  id="sub-quote-plan"
-                  value={quotePlan}
-                  onChange={(e) => setQuotePlan(e.target.value as SubscriptionPlanCode)}
-                >
-                  <option value="independent">Independiente</option>
-                  <option value="small_practice">Consultorio pequeño</option>
-                  <option value="medical_center">Centro médico</option>
-                </Select>
-              </div>
-              <div className="field">
-                <label htmlFor="sub-quote-period">Periodicidad</label>
-                <Select
-                  id="sub-quote-period"
-                  value={quotePeriodicity}
-                  onChange={(e) => setQuotePeriodicity(e.target.value as SubscriptionPeriodicity)}
-                >
-                  <option value="days_30">30 días</option>
-                  <option value="year_1">1 año</option>
-                </Select>
-              </div>
-              <div className="billing-actions-row">
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={quoting}
-                  onClick={() => void handleQuote()}
-                >
-                  {quoting ? (
-                    <>
-                      <CircleNotch size={16} className="spin" aria-hidden="true" /> Calculando…
-                    </>
-                  ) : (
-                    "Calcular cotización BCV"
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {quote && (
-              <div className="billing-notice billing-balance-hint" role="status">
-                <span className="tabular-nums">
-                  {PLAN_LABELS[quote.planCode]} ({PERIODICITY_LABELS[quote.periodicity]}):{" "}
-                  <strong>${quote.amountUsd} USD</strong> = <strong>Bs. {quote.amountVes}</strong>{" "}
-                  (tasa {quote.bcvRateSource} {quote.bcvRate} · {quote.bcvRateDate})
-                </span>
-                <button type="button" className="btn small-button" onClick={applyQuoteToReport}>
-                  Reportar pago con esta cotización
-                </button>
-              </div>
-            )}
-          </section>
-
           <section className="settings-panel" aria-label="Reportar pago">
             <h2>Reportar pago de suscripción</h2>
             <form className="billing-stack" noValidate onSubmit={(e) => void handleSubmitReport(e)}>
@@ -683,7 +739,11 @@ export default function SubscriptionSettingsPage() {
                   <Select
                     id="sub-rep-plan"
                     value={reportPlan}
-                    onChange={(e) => setReportPlan(e.target.value as SubscriptionPlanCode)}
+                    onChange={(e) => {
+                      amountEditedManuallyRef.current = false;
+                      setReportAmount("");
+                      setReportPlan(e.target.value as SubscriptionPlanCode);
+                    }}
                   >
                     <option value="independent">Independiente</option>
                     <option value="small_practice">Consultorio pequeño</option>
@@ -695,7 +755,11 @@ export default function SubscriptionSettingsPage() {
                   <Select
                     id="sub-rep-period"
                     value={reportPeriodicity}
-                    onChange={(e) => setReportPeriodicity(e.target.value as SubscriptionPeriodicity)}
+                    onChange={(e) => {
+                      amountEditedManuallyRef.current = false;
+                      setReportAmount("");
+                      setReportPeriodicity(e.target.value as SubscriptionPeriodicity);
+                    }}
                   >
                     <option value="days_30">30 días</option>
                     <option value="year_1">1 año</option>
@@ -711,41 +775,48 @@ export default function SubscriptionSettingsPage() {
                   />
                 </div>
               </div>
+
+              <MultiCurrencyEquivalents
+                amountUsd={quote?.amountUsd}
+                amountVes={quote?.amountVes}
+                amountEur={quote?.amountEur}
+                activeCurrency={reportCurrency}
+                bcvRateUsd={quote?.bcvRate ?? paymentConfig?.exchangeRate?.rateVesPerUsd}
+                bcvRateEur={quote?.bcvRateEur ?? paymentConfig?.exchangeRate?.rateVesPerEur}
+                bcvRateDate={quote?.bcvRateDate ?? paymentConfig?.exchangeRate?.rateDate}
+                loading={quoting}
+                quoteError={quoteError}
+                onRetryQuote={() => setQuoteRefreshTick((t) => t + 1)}
+              />
+
+              <PlatformPaymentDetailsCard
+                methods={paymentConfig?.methods}
+                selectedCode={selectedMethodCode}
+                onSelectCode={handleSelectPaymentMethod}
+                loading={loading}
+                selectId="sub-rep-method"
+              />
+
               <div className="billing-form-grid">
                 <div className="field">
-                  <label htmlFor="sub-rep-amount">Monto declarado</label>
+                  <label htmlFor="sub-rep-amount">Monto declarado ({reportCurrency})</label>
                   <input
                     id="sub-rep-amount"
                     type="text"
                     inputMode="decimal"
                     className="tabular-nums"
-                    placeholder="Ej. 1200.00"
+                    placeholder={
+                      reportCurrency === "USD"
+                        ? quote?.amountUsd ?? "18.00"
+                        : quote?.amountVes ?? "1200.00"
+                    }
                     value={reportAmount}
-                    onChange={(e) => setReportAmount(e.target.value)}
+                    onChange={(e) => {
+                      amountEditedManuallyRef.current = true;
+                      setReportAmount(e.target.value);
+                    }}
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor="sub-rep-currency">Moneda</label>
-                  <Select
-                    id="sub-rep-currency"
-                    value={reportCurrency}
-                    onChange={(e) => setReportCurrency(e.target.value as SubscriptionCurrency)}
-                  >
-                    <option value="VES">VES</option>
-                    <option value="USD">USD</option>
-                  </Select>
-                </div>
-                <div className="field">
-                  <label htmlFor="sub-rep-method">Método de pago</label>
-                  <input
-                    id="sub-rep-method"
-                    type="text"
-                    value={method}
-                    onChange={(e) => setMethod(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="billing-form-grid">
                 <div className="field">
                   <label htmlFor="sub-rep-ref">Últimos 4 dígitos (opcional)</label>
                   <input
@@ -767,6 +838,8 @@ export default function SubscriptionSettingsPage() {
                     onChange={(e) => setNote(e.target.value)}
                   />
                 </div>
+              </div>
+              <div className="billing-form-grid">
                 <div className="field">
                   <label htmlFor="sub-rep-file">Comprobante (PNG, JPEG, WebP o PDF · máx. 6 MB)</label>
                   <input

@@ -4,6 +4,10 @@
   "description": "Capability for the main window",
   "windows": ["main"],
   "permissions": [
+    "opener:allow-open-url",
+    "opener:allow-default-urls",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
     "allow-get-diagnostics",
     "allow-storage-get-status",
     "allow-sync-list-pending",
@@ -434,6 +438,7 @@
     "allow-billing-register-exchange-rate",
     "allow-billing-get-metrics",
     "allow-subscriptions-get-status",
+    "allow-subscriptions-get-payment-config",
     "allow-subscriptions-create-quote",
     "allow-subscriptions-list-reports",
     "allow-subscriptions-get-report",
@@ -452,6 +457,22 @@
     "allow-voice-pause-session",
     "allow-voice-resume-session",
     "allow-voice-extend-session",
-    "allow-voice-stop-session"
+    "allow-voice-stop-session",
+    "allow-ai-get-status",
+    "allow-ai-save-config",
+    "allow-ai-set-byok-key",
+    "allow-ai-detect-acp-adapters",
+    "allow-ai-test-acp-adapter",
+    "allow-ai-list-ollama-models",
+    "allow-ai-credits-get-balance",
+    "allow-ai-credits-list-ledger",
+    "allow-ai-credits-get-quote",
+    "allow-ai-credits-submit-topup-report",
+    "allow-ai-credits-list-topup-reports",
+    "allow-ai-credits-upload-topup-evidence",
+    "allow-ai-credits-download-topup-evidence",
+    "allow-ai-generate-consultation-draft",
+    "allow-ai-generate-pre-visit-briefing",
+    "allow-ai-interpret-command"
 ]
 }

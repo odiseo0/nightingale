@@ -250,13 +250,62 @@ pub struct QuoteResponse {
     pub periodicity: String,
     pub amount_usd: String,
     pub bcv_rate: String,
+    #[serde(default)]
+    pub bcv_rate_eur: Option<String>,
     pub bcv_rate_date: String,
     pub bcv_rate_source: String,
     pub bcv_rate_fetched_at: String,
     pub amount_ves: String,
+    #[serde(default)]
+    pub amount_eur: Option<String>,
     pub quoted_at: String,
     #[serde(default)]
     pub rounding_rule: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformPaymentField {
+    pub key: String,
+    pub label: String,
+    pub value: String,
+    #[serde(default)]
+    pub copyable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformPaymentMethodView {
+    pub code: String,
+    pub label: String,
+    pub currency: String,
+    pub display_order: i64,
+    pub is_active: bool,
+    pub is_test_data: bool,
+    pub fields: Vec<PlatformPaymentField>,
+    #[serde(default)]
+    pub instructions: Option<String>,
+    pub version: i64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformExchangeRateView {
+    pub rate_date: String,
+    pub rate_ves_per_usd: String,
+    #[serde(default)]
+    pub rate_ves_per_eur: Option<String>,
+    pub source: String,
+    pub fetched_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformPaymentConfigView {
+    pub methods: Vec<PlatformPaymentMethodView>,
+    #[serde(default)]
+    pub exchange_rate: Option<PlatformExchangeRateView>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

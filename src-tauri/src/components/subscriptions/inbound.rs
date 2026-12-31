@@ -2,8 +2,9 @@
 
 use super::{
     domain::{
-        PaymentReportDetailResponse, PaymentReportResponse, QuoteResponse, Result,
-        SubscriptionBinaryContent, SubscriptionError, SubscriptionPage, SubscriptionResponse,
+        PaymentReportDetailResponse, PaymentReportResponse, PlatformPaymentConfigView,
+        QuoteResponse, Result, SubscriptionBinaryContent, SubscriptionError, SubscriptionPage,
+        SubscriptionResponse,
     },
     online::{OnlineSubscriptions, subscription_error_from_api},
 };
@@ -171,6 +172,22 @@ pub async fn subscriptions_get_status(app: AppHandle) -> Result<SubscriptionResp
         scope: &access.context,
     }
     .get_status()
+    .await
+}
+
+#[tauri::command]
+pub async fn subscriptions_get_payment_config(
+    app: AppHandle,
+) -> Result<PlatformPaymentConfigView> {
+    let session = app.state::<DesktopSession>();
+    let _gate = session.gate.read().await;
+    let (http, cred, access) = load_owner_online(&app, false)?;
+    OnlineSubscriptions {
+        http: &http,
+        token: &cred.token,
+        scope: &access.context,
+    }
+    .get_payment_config()
     .await
 }
 

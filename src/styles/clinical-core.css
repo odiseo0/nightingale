@@ -3278,3 +3278,101 @@
     min-inline-size: 44px;
   }
 }
+
+/* Asistente de IA Híbrido: Tarjeta HITL y Resumen Pre-consulta (T30) */
+.ai-draft-card,
+.ai-briefing-card,
+.ai-draft-sections,
+.ai-draft-section,
+.ai-draft-checklist,
+.ai-briefing-body,
+.ai-command-review {
+  display: grid;
+  gap: 12px;
+}
+
+.ai-draft-card__head,
+.ai-briefing-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ai-draft-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-draft-soap-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.ai-draft-list {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.ai-draft-fallback {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  white-space: pre-wrap;
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+}
+
+.ai-draft-inline-row,
+.ai-draft-bp-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-draft-inline-row > input[type="number"],
+.ai-draft-bp-inputs > input[type="number"] {
+  inline-size: 6rem;
+}
+
+.ai-draft-inline-row > input[type="text"] {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.ai-draft-doc-item {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--color-surface-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+}
+
+.ai-encounter-inline-review {
+  display: grid;
+  gap: 12px;
+  inline-size: 100%;
+}
+
+.ai-encounter-inline-review__panel,
+.ai-command-review__body {
+  display: grid;
+  gap: 12px;
+}
+
+.ai-command-review__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

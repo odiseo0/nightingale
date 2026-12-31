@@ -446,16 +446,16 @@ export default function PatientsPage() {
     }
   }, [items, activeAccountId]);
 
-  /* Abrir wizard al llegar desde un enlace directo con ?registrar=1 (y ?nombre=). */
+  /* Abrir wizard (?registrar=1&nombre=) o aplicar filtro (?q=) desde enlaces directos. */
   useEffect(() => {
-    if (phase === "ready" && searchParams.get("registrar") === "1") {
-      setRegisterPrefillName(searchParams.get("nombre") ?? "");
-      setRegisterModalOpen(true);
-      const next = new URLSearchParams(searchParams);
-      next.delete("registrar");
-      next.delete("nombre");
-      setSearchParams(next, { replace: true });
-    }
+    if (phase !== "ready") return;
+    const reg = searchParams.get("registrar") === "1";
+    const qParam = searchParams.get("q");
+    if (!reg && qParam === null) return;
+    const next = new URLSearchParams(searchParams);
+    if (reg) { setRegisterPrefillName(searchParams.get("nombre") ?? ""); setRegisterModalOpen(true); next.delete("registrar"); next.delete("nombre"); }
+    if (qParam !== null) { setQueryInput(qParam); setApplied((prev) => ({ ...prev, q: qParam, page: 1 })); next.delete("q"); }
+    setSearchParams(next, { replace: true });
   }, [phase, searchParams, setSearchParams]);
 
   function submit(event: FormEvent<HTMLFormElement>) {

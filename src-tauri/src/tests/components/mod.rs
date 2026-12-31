@@ -1,4 +1,5 @@
 pub(crate) mod account;
+pub(crate) mod ai_assistant;
 pub(crate) mod appointments;
 pub(crate) mod billing;
 pub(crate) mod clinical_documents;

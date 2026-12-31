@@ -1123,6 +1123,7 @@ async fn clear_local_session_locked(app: &AppHandle, state: &DesktopSession) -> 
     }
     crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
     crate::components::voice::stop_and_purge_ephemeral_audio_async(app).await;
+    crate::components::ai_assistant::abort_and_cleanup_async(app).await;
 
     *state.last.lock().map_err(|_| locked())? = None;
     state.last_success.lock().map_err(|_| locked())?.take();
@@ -1435,6 +1436,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
                 }
                 crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
                 crate::components::voice::stop_and_purge_ephemeral_audio_async(&app).await;
+                crate::components::ai_assistant::abort_and_cleanup_async(&app).await;
             }
             let still_active = c
                 .lock()
@@ -1468,6 +1470,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
         }
         crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
         crate::components::voice::stop_and_purge_ephemeral_audio_async(&app).await;
+        crate::components::ai_assistant::abort_and_cleanup_async(&app).await;
         let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
         return Err(NightingaleError::validation(
             "cuenta o instalación sin acceso",
@@ -1477,6 +1480,7 @@ pub async fn identity_activate_account(app: AppHandle, account_id: AccountId) ->
     invalidate_credential_cache();
     crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
     crate::components::voice::stop_and_purge_ephemeral_audio_async(&app).await;
+    crate::components::ai_assistant::abort_and_cleanup_async(&app).await;
     let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     start_watch(app.clone())?;
 
@@ -1543,6 +1547,7 @@ pub async fn identity_switch_account(
     app: AppHandle,
     account_id: AccountId,
 ) -> Result<super::repository::LocalAccountSummary> {
+    crate::components::ai_assistant::abort_and_cleanup_async(&app).await;
     let state = app.state::<DesktopSession>();
     let _gate = state.gate.write().await;
 
@@ -1585,6 +1590,7 @@ pub async fn identity_switch_account(
     invalidate_credential_cache();
     crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
     crate::components::voice::stop_and_purge_ephemeral_audio_async(&app).await;
+    crate::components::ai_assistant::abort_and_cleanup_async(&app).await;
     let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     if APIConfig::from_environment().is_ok() {
         let _ = start_watch(app.clone());
@@ -1595,6 +1601,7 @@ pub async fn identity_switch_account(
 
 #[tauri::command]
 pub async fn identity_logout(app: AppHandle) -> Result<()> {
+    crate::components::ai_assistant::abort_and_cleanup_async(&app).await;
     let state = app.state::<DesktopSession>();
     let _gate = state.gate.write().await;
     clear_local_session_locked(&app, &state).await
@@ -1696,6 +1703,7 @@ async fn run_cycle(app: &AppHandle, trigger: CycleTrigger) -> Result<CycleReport
             }
             crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
             crate::components::voice::stop_and_purge_ephemeral_audio_async(app).await;
+            crate::components::ai_assistant::abort_and_cleanup_async(app).await;
             let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
         } else if let Some(time) = crate::platform::observability::timestamp() {
             *app.state::<DesktopSession>()
@@ -1729,6 +1737,7 @@ async fn run_cycle(app: &AppHandle, trigger: CycleTrigger) -> Result<CycleReport
         }
         crate::components::clinical_documents::application::artifacts_grants::purge_ephemeral_pdf_temp_dir();
         crate::components::voice::stop_and_purge_ephemeral_audio_async(app).await;
+        crate::components::ai_assistant::abort_and_cleanup_async(app).await;
         let _ = app.emit(ACCOUNT_CHANGED_EVENT, ());
     }
     *app.state::<DesktopSession>()
@@ -2221,6 +2230,7 @@ pub fn start_watch(app: AppHandle) -> Result<()> {
                         .unwrap_or_else(|| watched_context.clone())
                 };
                 crate::components::voice::stop_and_purge_ephemeral_audio_async(&app).await;
+                crate::components::ai_assistant::abort_and_cleanup_async(&app).await;
                 let revoked_status = app
                     .state::<SyncCoordinator>()
                     .status(&app.state::<Mutex<Connection>>(), &effective_context)

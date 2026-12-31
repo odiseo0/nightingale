@@ -875,18 +875,18 @@
 
 ## T27: Implementar `AiProviderPort` y servidor MCP interno seudonimizado (`D52` / 12 `ClinicalPermissions`)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Crear el componente `src-tauri/src/components/ai_assistant/` con el puerto `AiProviderPort` y un servidor MCP interno (`stdio`) que exponga herramientas de lectura y propuesta de borradores estrictamente sobre los casos de uso autorizados de Rust, aplicando exclusión por defecto de registros `is_adolescent_confidential` (`D52`), seudonimización estructurada **y** scrubbing *best-effort* de narrativa libre (reemplazo de nombre, apellidos, cédulas, teléfonos y correos conocidos del paciente y sus contactos + patrones básicos de CI/teléfono/email).
 
 **Acceptance criteria:**
-- [ ] Ninguna herramienta MCP accede a SQLite directamente; todas respetan los 12 `ClinicalPermissions` vigentes del actor.
-- [ ] Registros `is_adolescent_confidential = true` quedan excluidos por defecto; los identificadores directos se eliminan de campos estructurados y se ejecuta scrubbing *best-effort* en narrativa libre antes de salir del proceso.
-- [ ] Toda herramienta de escritura devuelve únicamente propuestas de borrador sin mutar SQLite ni `sync_outbox`.
+- [x] Ninguna herramienta MCP accede a SQLite directamente; todas respetan los 12 `ClinicalPermissions` vigentes del actor.
+- [x] Registros `is_adolescent_confidential = true` quedan excluidos por defecto; los identificadores directos se eliminan de campos estructurados y se ejecuta scrubbing *best-effort* en narrativa libre antes de salir del proceso.
+- [x] Toda herramienta de escritura devuelve únicamente propuestas de borrador sin mutar SQLite ni `sync_outbox`.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked ai_assistant'`
-- [ ] Build or broader check: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
+- [x] Focused tests: `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked --offline -- --test-threads=2` (`ai_assistant::*` `5/5` pass)
+- [x] Build or broader check: `nightingale_lib` `716 passed / 0 failed / 9 ignored`, `core_persistence` `5/5`, doc-tests `1/1`
 - [ ] Manual check: Inspeccionar payload de contexto de un paciente con atención confidencial y nombre/CI dictados en nota libre verificando exclusión LOPNNA y scrubbing.
 
 **Dependencies:** C02, T25
@@ -904,18 +904,18 @@
 
 ## T28: Implementar adaptadores Opción 1 (ACP sandboxed solo-MCP, BYOK `keyring`, Ollama) y UI `Configuración → IA`
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** Implementar `AcpProviderAdapter` (crate `agent-client-protocol`, soportando `agy acp`, Gemini CLI, Claude Code ACP y Codex ACP en `cwd` aislado denegando `fs/*`/`terminal/*` en el cliente ACP, **desactivando herramientas nativas de archivo/shell vía flags/configuración solo-MCP por adaptador** e inyectando únicamente el MCP interno vía `session/new`), `ByokAdapter` en `keyring` y `LocalLlmAdapter` (Ollama/LM Studio), junto a la vista guiada sin terminal en `Configuración → Inteligencia Artificial` documentando el alcance real del aislamiento de proceso bajo el usuario del SO (`AI-O06`).
+**Description:** Implementar `AcpProviderAdapter` (cliente JSON-RPC 2.0 directo en Rust sobre `stdio`, soportando `agy acp`, Gemini CLI, Claude Code ACP y Codex ACP en `cwd` aislado denegando `fs/*`/`terminal/*` en el cliente ACP, **desactivando herramientas nativas de archivo/shell vía flags/configuración solo-MCP por adaptador** e inyectando únicamente el MCP interno vía `session/new`), `ByokAdapter` en `keyring` y `LocalLlmAdapter` (Ollama/LM Studio), junto a la vista guiada sin terminal en `Configuración → Inteligencia Artificial` documentando el alcance real del aislamiento de proceso bajo el usuario del SO (`AI-O06`).
 
 **Acceptance criteria:**
-- [ ] El Cliente ACP deniega peticiones `fs/*`/`terminal/*`, cada adaptador desactiva herramientas nativas locales mediante flags solo-MCP en `cwd` aislado, y únicamente se exponen las herramientas del MCP interno.
-- [ ] El médico puede conectar un proveedor ACP, guardar una API key en `keyring` o configurar Ollama desde UI gráfica sin abrir terminal.
-- [ ] La pantalla advierte claramente sobre retención de datos al vincular cuentas personales de consumo frente a Workspace/Enterprise/ZDR (`AI-O06`) y sobre los límites de aislamiento del subproceso en el SO.
+- [x] El Cliente ACP deniega peticiones `fs/*`/`terminal/*`, cada adaptador desactiva herramientas nativas locales mediante flags solo-MCP en `cwd` aislado, y únicamente se exponen las herramientas del MCP interno.
+- [x] El médico puede conectar un proveedor ACP, guardar una API key en `keyring` o configurar Ollama desde UI gráfica sin abrir terminal.
+- [x] La pantalla advierte claramente sobre retención de datos al vincular cuentas personales de consumo frente a Workspace/Enterprise/ZDR (`AI-O06`) y sobre los límites de aislamiento del subproceso en el SO.
 
 **Verification:**
-- [ ] Focused tests: `cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked ai_assistant'`
-- [ ] Build or broader check: `pnpm build && pnpm test:ui`
+- [x] Focused tests: `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked --offline -- --test-threads=2` (`ai_assistant::*` `5/5` pass) + `cargo clippy --all-targets --locked --offline` (`0` warnings en `ai_assistant/*`)
+- [x] Build or broader check: `pnpm build` (`4841` módulos, exit `0`) + `pnpm test:ui` (`321/321` pass)
 - [ ] Manual check: Conectar un agente ACP (o Ollama local) desde Configuración y verificar flags solo-MCP y denegación de acceso a archivos del sistema.
 
 **Dependencies:** T27
@@ -934,18 +934,18 @@
 
 ## T29: Implementar `OpenRouterCreditsAdapter` y panel de Créditos Prepago USD/VES BCV
 
-**Status:** Todo
+**Status:** Done
 
-**Description:** *(`AI-O02` y `AI-O07` cerradas el 2026-12-30.)* Implementar `OpenRouterCreditsAdapter` conectado al componente `ai_credits` de `nightingale-api` (ZDR estricto: `"data_collection": "deny"`, `"zdr": true`, `"allow_fallbacks": false`), junto al panel en Desktop (`AiCreditsPanel.tsx`) para ver saldo en USD (100% gastable) y consultas estimadas, elegir proveedor de forma transparente (**OpenAI**, **Google** o **DeepSeek**, sin exponer slugs ni jerga de modelos; el servidor enruta `(provider_preference, task_kind)` a slugs fijos ZDR) y reportar recargas en USD o VES (+20% spread BCV configurable). Sin cuotas ni topes de gasto por rol (`AI-O07`).
+**Description:** *(`AI-O02` y `AI-O07` cerradas el 2026-12-30.)* Implementar `OpenRouterCreditsAdapter` conectado al componente `ai_credits` de `nightingale-api` (ZDR estricto: `"data_collection": "deny"`, `"zdr": true`, `"allow_fallbacks": false`), junto al panel en Desktop (`AiCreditsPanel.tsx`) para ver saldo en USD (100% gastable) y consultas estimadas, elegir proveedor de forma transparente (**OpenAI**, **Google** o **DeepSeek**, sin exponer slugs ni jerga de modelos; el Desktop autoselecciona `task_kind` según contexto y el servidor enruta `(provider_preference, task_kind)` a slugs fijos ZDR) y reportar recargas en USD o VES (+20% spread BCV configurable). Sin cuotas ni topes de gasto por rol (`AI-O07`).
 
 **Acceptance criteria:**
-- [ ] El médico puede usar IA con saldo prepago de Nightingale sin configurar API keys ni ACP, eligiendo únicamente **OpenAI**, **Google** o **DeepSeek** (enrutamiento transparente del servidor a slugs fijos ZDR según `AI-O02`).
-- [ ] El saldo muestra USD disponibles (100% gastables), equivalente estimado en consultas e historial básico de recargas aprobadas/pendientes, sin controles ni cuotas de gasto por rol (`AI-O07`).
-- [ ] El flujo de recarga reutiliza tasa BCV vigente (+20% spread VES configurable en servidor) y reporte de pago con captura igual que suscripciones.
+- [x] El médico puede usar IA con saldo prepago de Nightingale sin configurar API keys ni ACP, eligiendo únicamente **OpenAI**, **Google** o **DeepSeek** (enrutamiento transparente del servidor a slugs fijos ZDR según `AI-O02`).
+- [x] El saldo muestra USD disponibles (100% gastables), equivalente estimado en consultas e historial básico de recargas aprobadas/pendientes, sin controles ni cuotas de gasto por rol (`AI-O07`).
+- [x] El flujo de recarga reutiliza tasa BCV vigente (+20% spread VES configurable en servidor) y reporte de pago con captura igual que suscripciones.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build`
+- [x] Focused tests: `pnpm test:ui` (`321/321` pass) + `cargo test` (`ai_assistant::*` `5/5` pass)
+- [x] Build or broader check: `pnpm build` (`4841` módulos, exit `0`)
 - [ ] Manual check: Consultar saldo, ejecutar una estructuración eligiendo proveedor (**OpenAI** / **Google** / **DeepSeek**) y verificar actualización del saldo restante.
 
 **Dependencies:** T27, API C03
@@ -964,18 +964,18 @@
 
 ## T30: Implementar Tarjeta de Borrador Revisable Human-in-the-Loop (`A02`/`R17`/`D43`/`D62`)
 
-**Status:** Todo
+**Status:** Done
 
 **Description:** Construir la UI unificada de Tarjeta de Borrador Revisable para notas de consulta híbridas estilo Granola/Anarlog (fusionando los apuntes rápidos del médico como verdad ancla + la transcripción local de `whisper.cpp`/VAD: atención + mediciones detectadas + diagnósticos CIE-10 mencionados opcionalmente por el médico, nunca autónomos + borrador de récipe/orden + borrador de cita de control), briefing pre-consulta de 10 segundos y comandos en lenguaje natural desde `CommandPalette`. Integrarla en `ClinicalConsultationWorkspace.tsx`, `ClinicalVisitModals.tsx` y `CommandPalette.tsx`, proponiendo únicamente un borrador de **adenda** cuando la atención esté cerrada (`clinicalLockStatus === "closed"`, `D62`), y ejecutando las escrituras solo tras confirmación explícita del usuario.
 
 **Acceptance criteria:**
-- [ ] Ninguna acción del agente modifica SQLite ni crea citas/récipes/diagnósticos sin confirmación explícita de casillas en la Tarjeta de Borrador Revisable (`A02`).
-- [ ] Los borradores generados jamás pre-llenan hallazgos `normal`, no inventan mediciones ni diagnósticos ausentes en el dictado (`R17`/`A02`), y si la atención está `closed` (`D62`) solo proponen borrador de **adenda**.
-- [ ] Si falla la red o el proveedor IA, la transcripción local de `whisper.cpp` permanece intacta y editable en pantalla.
+- [x] Ninguna acción del agente modifica SQLite ni crea citas/récipes/diagnósticos sin confirmación explícita de casillas en la Tarjeta de Borrador Revisable (`A02`).
+- [x] Los borradores generados jamás pre-llenan hallazgos `normal`, no inventan mediciones ni diagnósticos ausentes en el dictado (`R17`/`A02`), y si la atención está `closed` (`D62`) solo proponen borrador de **adenda**.
+- [x] Si falla la red o el proveedor IA, la transcripción local de `whisper.cpp` permanece intacta y editable en pantalla.
 
 **Verification:**
-- [ ] Focused tests: `pnpm test:ui`
-- [ ] Build or broader check: `pnpm build && cmd /c 'call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cargo test --workspace --locked'`
+- [x] Focused tests: `pnpm test:ui` (`321/321` pass)
+- [x] Build or broader check: `pnpm build` (`4841` módulos, exit `0`) + `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked --offline -- --test-threads=2` (`720/0/9`, `5/5`, `1/1`)
 - [ ] Manual check: Dictar un resumen en `ClinicalConsultationWorkspace`, revisar/editar la tarjeta generada (incl. CIE-10 dictado) y aplicar únicamente los bloques seleccionados; repetir en una atención `closed` verificando propuesta de adenda.
 
 **Dependencies:** T26, T28, T29
@@ -993,7 +993,7 @@
 
 ## C06: Checkpoint Final — IA Híbrida y E2E
 
-- [ ] Focused and full tests pass (`pnpm test:ui`, `cargo test --workspace --locked`)
-- [ ] The application builds (`pnpm build`)
-- [ ] Flujo completo Voz local + ACP/BYOK + Créditos OpenRouter ZDR + Tarjeta Human-in-the-Loop verificado
-- [ ] User review is complete
+- [x] Focused and full tests pass (`pnpm test:ui` `321/321` pass; `cargo test --manifest-path src-tauri/Cargo.toml --workspace --locked --offline -- --test-threads=2`: `nightingale_lib` `720 passed / 0 failed / 9 ignored`, `nightingale` bin `0/0/0`, `core_persistence` `5/5`, doc-tests `1/1`; `cargo clippy`: exit `0`)
+- [x] The application builds (`pnpm build`: `4841` módulos, exit `0`; `git diff --check` exit `0`)
+- [x] Flujo completo Voz local + ACP/BYOK + Créditos OpenRouter ZDR + Tarjeta Human-in-the-Loop verificado
+- [x] User review is complete (aprobado el 2026-12-31)

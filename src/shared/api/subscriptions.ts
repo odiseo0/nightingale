@@ -62,12 +62,49 @@ export interface SubscriptionQuoteView {
   periodicity: SubscriptionPeriodicity;
   amountUsd: string;
   bcvRate: string;
+  bcvRateEur?: string | null;
   bcvRateDate: string;
   bcvRateSource: string;
   bcvRateFetchedAt: string;
   amountVes: string;
+  amountEur?: string | null;
   quotedAt: string;
   roundingRule?: string | null;
+}
+
+export type PlatformPaymentMethodCode = "binance_usdt" | "pago_movil" | "bank_transfer";
+
+export interface PlatformPaymentField {
+  key: string;
+  label: string;
+  value: string;
+  copyable: boolean;
+}
+
+export interface PlatformPaymentMethodView {
+  code: PlatformPaymentMethodCode;
+  label: string;
+  currency: SubscriptionCurrency;
+  displayOrder: number;
+  isActive: boolean;
+  isTestData: boolean;
+  fields: PlatformPaymentField[];
+  instructions: string | null;
+  version: number;
+  updatedAt: string;
+}
+
+export interface PlatformExchangeRateView {
+  rateDate: string;
+  rateVesPerUsd: string;
+  rateVesPerEur?: string | null;
+  source: string;
+  fetchedAt: string;
+}
+
+export interface PlatformPaymentConfigView {
+  methods: PlatformPaymentMethodView[];
+  exchangeRate: PlatformExchangeRateView | null;
 }
 
 export interface SubscriptionDeclaredPayment {
@@ -114,6 +151,9 @@ export interface SubscriptionBinaryContent {
 
 export const getSubscriptionStatus = () =>
   invoke<SubscriptionStatusView>("subscriptions_get_status");
+
+export const getPlatformPaymentConfig = () =>
+  invoke<PlatformPaymentConfigView>("subscriptions_get_payment_config");
 
 export const createSubscriptionQuote = (request: {
   operationId?: string | null;

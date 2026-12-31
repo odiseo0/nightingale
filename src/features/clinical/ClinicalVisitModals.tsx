@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Lock, ShieldWarning } from "@phosphor-icons/react";
 import DatePicker from "../../components/primitives/DatePicker";
 import Modal from "../../components/primitives/Modal";
+import AiEncounterDraftTrigger from "../ai/AiEncounterDraftTrigger";
 import Select from "../../components/primitives/Select";
 import { getBookingContext, type AppointmentState, type EntityRow as AppointmentRow } from "../../shared/api/appointments";
 import {
@@ -37,6 +38,7 @@ import {
   eligibleAppointmentsForEncounter,
   encounterLinkFromRow,
   fromLocalDateTimeInput,
+  hasEncounterClinicalContent,
   toLocalDateTimeInput,
 } from "./visit-helpers";
 
@@ -468,6 +470,28 @@ export function ClinicalEncounterModal({
       return { ok: false };
     }
 
+    if (
+      !createdEncounterRef.current &&
+      !hasEncounterClinicalContent({
+        reason,
+        historyPresentIllness,
+        findings,
+        assessment,
+        indications: generalIndications,
+        iceIdeas,
+        iceConcerns,
+        iceExpectations,
+        whyNowNote,
+        socratesSummary,
+        hasMeasurements: batchVitals.inputs.length > 0,
+      })
+    ) {
+      setError(
+        "Registra al menos un dato clínico (motivo, historia, hallazgos, valoración, indicaciones o signos vitales) antes de guardar.",
+      );
+      return { ok: false };
+    }
+
     busyRef.current = true;
     setSaving(true);
     try {
@@ -881,6 +905,22 @@ export function ClinicalEncounterModal({
         )}
 
         <div className="dialog-actions">
+          <AiEncounterDraftTrigger
+            patientId={patientId}
+            encounterId={current?.encounterId ?? editingEncounterId ?? null}
+            clinicianInput={[reason, historyPresentIllness, findings, assessment, generalIndications]
+              .filter(Boolean)
+              .join("\n")}
+            disabled={!open || saving || isClosedEncounter || isInvalidatedEncounter}
+            isConfidentialEncounter={isAdolescentConfidential}
+            onApplyEncounterDraft={(d) => {
+              if (d.reason) setReason(d.reason);
+              if (d.hpi) setHistoryPresentIllness(d.hpi);
+              if (d.findings) setFindings(d.findings);
+              if (d.assessment) setAssessment(d.assessment);
+              if (d.indications) setGeneralIndications(d.indications);
+            }}
+          />
           {confirmDiscard && (
             <button
               type="button"

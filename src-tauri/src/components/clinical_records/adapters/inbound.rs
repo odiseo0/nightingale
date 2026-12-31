@@ -310,6 +310,13 @@ pub fn clinical_invalidate_encounter(
     request: InvalidateRequest,
 ) -> std::result::Result<MutationOutcome, ClinicalError> {
     let (outcome, account_id, patient_id) = with(&connection, |records| {
+        let patient_before = records
+            .read(Section::Encounters, &request.entity_id)
+            .ok()
+            .and_then(|view| {
+                view.visible()
+                    .and_then(|state| state["patientId"].as_str().map(str::to_owned))
+            });
         let outcome = records.invalidate_encounter(
             &request.entity_id,
             request.base.base()?,
@@ -318,13 +325,15 @@ pub fn clinical_invalidate_encounter(
             &SystemClock,
         )?;
         let account_id = records.access.context.account_id.as_str().to_owned();
-        let patient_id = records
-            .read(Section::Encounters, &request.entity_id)
-            .ok()
-            .and_then(|view| {
-                view.visible()
-                    .and_then(|state| state["patientId"].as_str().map(str::to_owned))
-            });
+        let patient_id = patient_before.or_else(|| {
+            records
+                .read(Section::Encounters, &request.entity_id)
+                .ok()
+                .and_then(|view| {
+                    view.visible()
+                        .and_then(|state| state["patientId"].as_str().map(str::to_owned))
+                })
+        });
         Ok((outcome, account_id, patient_id))
     })?;
     crate::components::voice::stop_session_for_encounter(
@@ -1104,6 +1113,13 @@ pub fn clinical_close_encounter(
     request: CloseEncounterRequest,
 ) -> std::result::Result<MutationOutcome, ClinicalError> {
     let (outcome, account_id, patient_id) = with(&connection, |records| {
+        let patient_before = records
+            .read(Section::Encounters, &request.entity_id)
+            .ok()
+            .and_then(|view| {
+                view.visible()
+                    .and_then(|state| state["patientId"].as_str().map(str::to_owned))
+            });
         let outcome = records.close_encounter(
             &request.entity_id,
             request.base.base()?,
@@ -1111,13 +1127,15 @@ pub fn clinical_close_encounter(
             &SystemClock,
         )?;
         let account_id = records.access.context.account_id.as_str().to_owned();
-        let patient_id = records
-            .read(Section::Encounters, &request.entity_id)
-            .ok()
-            .and_then(|view| {
-                view.visible()
-                    .and_then(|state| state["patientId"].as_str().map(str::to_owned))
-            });
+        let patient_id = patient_before.or_else(|| {
+            records
+                .read(Section::Encounters, &request.entity_id)
+                .ok()
+                .and_then(|view| {
+                    view.visible()
+                        .and_then(|state| state["patientId"].as_str().map(str::to_owned))
+                })
+        });
         Ok((outcome, account_id, patient_id))
     })?;
     crate::components::voice::stop_session_for_encounter(

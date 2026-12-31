@@ -249,6 +249,11 @@ export default function VoiceDictationButton({
         ownsSessionRef.current = false;
         void stopVoiceSession({ discardPending: true }).catch(() => {});
       }
+      void getSharedVoiceSnapshot().then((snap) => {
+        if (!mountedRef.current || !snap) return;
+        const projected = projectState(snap, scopeRef.current, anchoredScopeRef.current);
+        setUiState((prev) => (sameButtonState(prev, projected) ? prev : projected));
+      });
     }
   }, [scope]);
 

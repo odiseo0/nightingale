@@ -714,7 +714,6 @@ where
     F: FnMut(VoiceDownloadProgressEvent),
 {
     if resolve_tinyasr_model_paths(app_data_dir, resource_dir).is_none() {
-        let tmp_dir = voice_tmp_dir(app_data_dir);
         let models_parent = voice_models_dir(app_data_dir);
         fs::create_dir_all(&models_parent)
             .map_err(|_| VoiceError::internal("No se pudo crear la carpeta local de modelos."))?;

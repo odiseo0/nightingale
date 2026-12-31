@@ -322,15 +322,22 @@ test("T26b: TinyASR como motor primario / de fábrica y whisper.cpp como alterna
   assert.match(setupModal, /!model\.bundled &&/);
   assert.match(setupModal, /0 archivos temporales en disco/);
   assert.match(setupModal, /busyModelRef\.current === null/);
+  assert.match(setupModal, /showMissingWhisperSidecar/);
+  assert.match(setupModal, /status\?\.activeEngine === "whisper_cpp"/);
   assert.doesNotMatch(setupModal, /\bfetch\s*\(|style=\{\{|#fff\b|#ffffff\b/i);
 
   const bar = read("src/features/voice/ConsultationCaptureBar.tsx");
   assert.match(bar, /Motor de voz/);
+  assert.match(bar, /disabled=\{busy \|\| isOurSession \|\| isOtherSessionActive\}/);
   assert.match(bar, /setupReturnToConsentRef/);
+
+  const dictateBtn = read("src/features/voice/VoiceDictationButton.tsx");
+  assert.match(dictateBtn, /if \(changed\) \{[\s\S]*getSharedVoiceSnapshot\(\)/);
 
   const accountSettings = read("src/features/settings/AccountSettingsPage.tsx");
   assert.match(accountSettings, /Voz local offline/);
   assert.match(accountSettings, /Configurar voz local/);
+  assert.match(accountSettings, /subscribeVoiceDownloadProgress/);
   assert.match(accountSettings, /<VoiceSetupModal/);
   assert.doesNotMatch(accountSettings, /\bfetch\s*\(|style=\{\{|#fff\b|#ffffff\b/i);
   assert.ok(

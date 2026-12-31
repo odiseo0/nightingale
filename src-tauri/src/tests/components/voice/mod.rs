@@ -715,10 +715,21 @@ fn resolve_and_remove_tinyasr_prioritize_bundled_and_protect_factory_files() {
     let app_data = fresh_temp_dir("tinyasr-app");
     let res_dir = fresh_temp_dir("tinyasr-res");
 
+    let valid_tzf = b"TZF7\0\0\0\0tinyasr-stub-payload-1234";
+    let valid_onnx: [u8; 20] = [
+        0x08, 0x07, b's', b'i', b'l', b'e', b'r', b'o', b'-', b'v', b'a', b'd', b'-', b's', b't',
+        b'u', b'b', 0, 0, 0,
+    ];
+
     let user_dir = voice_tinyasr_dir(&app_data);
     fs::create_dir_all(&user_dir).unwrap();
-    fs::write(user_dir.join(TINYASR_ES_ASR_SPEC.extracted_name), b"user-asr").unwrap();
-    fs::write(user_dir.join(TINYASR_ES_VAD_SPEC.extracted_name), b"user-vad").unwrap();
+    // Truncated / invalid magic headers must be rejected.
+    fs::write(user_dir.join(TINYASR_ES_ASR_SPEC.extracted_name), b"BAD1\0\0\0\0too-short").unwrap();
+    fs::write(user_dir.join(TINYASR_ES_VAD_SPEC.extracted_name), b"bad").unwrap();
+    assert!(resolve_tinyasr_model_paths(&app_data, None).is_none());
+
+    fs::write(user_dir.join(TINYASR_ES_ASR_SPEC.extracted_name), valid_tzf).unwrap();
+    fs::write(user_dir.join(TINYASR_ES_VAD_SPEC.extracted_name), valid_onnx).unwrap();
 
     let resolved_user = resolve_tinyasr_model_paths(&app_data, Some(&res_dir)).unwrap();
     assert!(!resolved_user.bundled);
@@ -726,8 +737,8 @@ fn resolve_and_remove_tinyasr_prioritize_bundled_and_protect_factory_files() {
 
     let bundled_dir = res_dir.join("voice").join("tinyasr");
     fs::create_dir_all(&bundled_dir).unwrap();
-    fs::write(bundled_dir.join(TINYASR_ES_ASR_SPEC.extracted_name), b"factory-asr").unwrap();
-    fs::write(bundled_dir.join(TINYASR_ES_VAD_SPEC.extracted_name), b"factory-vad").unwrap();
+    fs::write(bundled_dir.join(TINYASR_ES_ASR_SPEC.extracted_name), valid_tzf).unwrap();
+    fs::write(bundled_dir.join(TINYASR_ES_VAD_SPEC.extracted_name), valid_onnx).unwrap();
 
     let resolved_bundled = resolve_tinyasr_model_paths(&app_data, Some(&res_dir)).unwrap();
     assert!(resolved_bundled.bundled);
@@ -745,6 +756,86 @@ fn resolve_and_remove_tinyasr_prioritize_bundled_and_protect_factory_files() {
 
     let _ = fs::remove_dir_all(&app_data);
     let _ = fs::remove_dir_all(&res_dir);
+}
+
+#[test]
+fn voice_config_preserves_existing_whisper_selection_and_defaults_fresh_install_to_tinyasr() {
+    use crate::components::voice::ephemeral::voice_models_dir;
+    use crate::components::voice::installer::{VoiceConfig, list_model_info, save_voice_config};
+
+    let app_data = fresh_temp_dir("cfg-compat");
+    let valid_tzf = b"TZF7\0\0\0\0tinyasr-stub-payload-1234";
+    let valid_onnx: [u8; 20] = [
+        0x08, 0x07, b's', b'i', b'l', b'e', b'r', b'o', b'-', b'v', b'a', b'd', b'-', b's', b't',
+        b'u', b'b', 0, 0, 0,
+    ];
+
+    // Install both TinyASR and whisper SmallQ5_1.
+    let tiny_dir = voice_tinyasr_dir(&app_data);
+    fs::create_dir_all(&tiny_dir).unwrap();
+    fs::write(tiny_dir.join(TINYASR_ES_ASR_SPEC.extracted_name), valid_tzf).unwrap();
+    fs::write(tiny_dir.join(TINYASR_ES_VAD_SPEC.extracted_name), valid_onnx).unwrap();
+
+    let whisper_path = voice_models_dir(&app_data).join(VoiceModelId::SmallQ5_1.spec().filename);
+    let whisper_file = File::create(&whisper_path).unwrap();
+    whisper_file.set_len(VoiceModelId::SmallQ5_1.spec().size_bytes).unwrap();
+    drop(whisper_file);
+
+    // Without config.json, TinyASR is prioritized.
+    let (_, fresh_active) = list_model_info(&app_data, None);
+    assert_eq!(fresh_active, Some(VoiceModelId::TinyAsrEs));
+
+    // Existing config.json pointing to SmallQ5_1 is preserved.
+    save_voice_config(
+        &app_data,
+        &VoiceConfig {
+            active_model_id: Some(VoiceModelId::SmallQ5_1),
+        },
+    )
+    .unwrap();
+    let (models, preserved_active) = list_model_info(&app_data, None);
+    assert_eq!(preserved_active, Some(VoiceModelId::SmallQ5_1));
+    assert!(models.iter().any(|m| m.id == VoiceModelId::SmallQ5_1 && m.active));
+
+    let _ = fs::remove_dir_all(&app_data);
+}
+
+#[test]
+fn tinyasr_adapter_rejects_whisper_models_handles_empty_or_cancelled_and_cache_evict() {
+    use crate::components::voice::tinyasr_adapter::{TinyAsrAdapter, TinyAsrCache};
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    let cache = Arc::new(TinyAsrCache::new());
+    let cancel = Arc::new(AtomicBool::new(false));
+    let adapter = TinyAsrAdapter::new(
+        Arc::clone(&cache),
+        PathBuf::from("nonexistent.tzf"),
+        PathBuf::from("nonexistent.onnx"),
+        Arc::clone(&cancel),
+    );
+
+    assert!(
+        adapter
+            .transcribe_pcm16_mono(&[100_i16; 32], VoiceModelId::SmallQ5_1, "")
+            .is_err()
+    );
+    assert_eq!(
+        adapter
+            .transcribe_pcm16_mono(&[], VoiceModelId::TinyAsrEs, "")
+            .unwrap(),
+        ""
+    );
+
+    cancel.store(true, Ordering::Relaxed);
+    assert_eq!(
+        adapter
+            .transcribe_pcm16_mono(&[100_i16; 64], VoiceModelId::TinyAsrEs, "")
+            .unwrap(),
+        ""
+    );
+
+    cache.evict();
 }
 
 struct InMemoryMockStt {
@@ -765,7 +856,7 @@ impl SpeechToTextPort for InMemoryMockStt {
 }
 
 #[test]
-fn in_memory_tinyasr_pipeline_creates_zero_wav_files_in_tmp_dir() {
+fn in_memory_tinyasr_pipeline_handles_short_ptt_and_creates_zero_wav_files_in_tmp_dir() {
     let app_data = fresh_temp_dir("tinyasr-no-wav");
     let tmp_dir = voice_tmp_dir(&app_data);
     fs::create_dir_all(&tmp_dir).unwrap();
@@ -773,23 +864,26 @@ fn in_memory_tinyasr_pipeline_creates_zero_wav_files_in_tmp_dir() {
         calls: AtomicUsize::new(0),
     };
     let mut chunker = SpeechChunker::new(VadCompressionConfig::default());
+    // ~512 ms short utterance (32 frames < 1 s), simulating push-to-talk "120/80".
     let mut pattern = Vec::new();
-    pattern.extend(std::iter::repeat_n(false, 20));
-    pattern.extend(std::iter::repeat_n(true, 100));
-    pattern.extend(std::iter::repeat_n(false, 300));
+    pattern.extend(std::iter::repeat_n(false, 10));
+    pattern.extend(std::iter::repeat_n(true, 32));
+    pattern.extend(std::iter::repeat_n(false, 10));
     let mut vad = ScriptedVad { pattern, cursor: 0 };
     let silent = [0_i16; FRAME_SAMPLES];
     let voiced = [900_i16; FRAME_SAMPLES];
 
-    for i in 0..420usize {
-        let frame = if (20..120).contains(&i) { &voiced } else { &silent };
-        if let Some(chunk) = chunker.push_frame(frame, &mut vad) {
-            let text = stt
-                .transcribe_pcm16_mono(&chunk.samples, VoiceModelId::TinyAsrEs, CLINICAL_SPANISH_PROMPT)
-                .unwrap();
-            assert!(!text.is_empty());
-        }
+    for i in 0..52usize {
+        let frame = if (10..42).contains(&i) { &voiced } else { &silent };
+        assert!(chunker.push_frame(frame, &mut vad).is_none());
     }
+    let flushed = chunker
+        .flush_remaining()
+        .expect("short <1s push-to-talk utterance must flush cleanly");
+    let text = stt
+        .transcribe_pcm16_mono(&flushed.samples, VoiceModelId::TinyAsrEs, CLINICAL_SPANISH_PROMPT)
+        .unwrap();
+    assert!(!text.is_empty());
     assert_eq!(stt.calls.load(Ordering::SeqCst), 1);
     assert_eq!(count_entries(&tmp_dir), 0, "TinyASR path must create zero temp WAV files");
     let _ = fs::remove_dir_all(&app_data);

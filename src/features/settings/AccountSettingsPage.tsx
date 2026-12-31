@@ -18,7 +18,11 @@ import {
 } from "../../shared/api/sync-events";
 import { showToast } from "../../shared/ui/toast";
 import Select from "../../components/primitives/Select";
-import { getVoiceStatus, type VoiceStatusView } from "../../shared/api/voice";
+import {
+  getVoiceStatus,
+  subscribeVoiceDownloadProgress,
+  type VoiceStatusView,
+} from "../../shared/api/voice";
 import VoiceSetupModal from "../voice/VoiceSetupModal";
 import AccountCommunicationsSection from "./AccountCommunicationsSection";
 import NoActiveAccountState, { isNoActiveAccountError } from "./NoActiveAccountState";
@@ -57,13 +61,22 @@ export default function AccountSettingsPage() {
 
   useEffect(() => {
     let active = true;
-    void getVoiceStatus()
-      .then((view) => {
-        if (active) setVoiceStatus(view);
-      })
-      .catch(() => {});
+    const refreshVoice = () => {
+      void getVoiceStatus()
+        .then((view) => {
+          if (active) setVoiceStatus(view);
+        })
+        .catch(() => {});
+    };
+    refreshVoice();
+    const unsub = subscribeVoiceDownloadProgress((evt) => {
+      if (active && evt.phase === "ready") {
+        refreshVoice();
+      }
+    });
     return () => {
       active = false;
+      unsub();
     };
   }, []);
 
@@ -751,7 +764,12 @@ export default function AccountSettingsPage() {
                 <h3 className="voice-engine-section__title">Voz local offline</h3>
                 <p className="small muted">
                   {voiceStatus?.ready
-                    ? `Motor activo: ${voiceStatus.activeEngine === "tiny_asr" ? "TinyASR Español (en RAM)" : "whisper.cpp"}`
+                    ? `Motor activo: ${
+                        voiceStatus.models.find((m) => m.active)?.label ??
+                        (voiceStatus.activeEngine === "tiny_asr"
+                          ? "TinyASR Español (en RAM)"
+                          : "whisper.cpp")
+                      }`
                     : "Configura TinyASR Español (de fábrica / ~33 MB) o whisper.cpp como alternativa opcional."}
                 </p>
               </div>

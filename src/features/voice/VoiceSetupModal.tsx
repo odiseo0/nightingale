@@ -149,7 +149,11 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
   const anyBusy = busyModel !== null || Boolean(status?.installing);
   const tinyAsrModels = status?.models.filter((m) => m.engine === "tiny_asr") ?? [];
   const whisperModels = status?.models.filter((m) => m.engine === "whisper_cpp") ?? [];
-  const hasInstalledWhisperModel = whisperModels.some((m) => m.installed);
+  const showMissingWhisperSidecar =
+    Boolean(status && !status.sidecarAvailable) &&
+    (status?.activeEngine === "whisper_cpp" ||
+      busyModel === "small_q5_1" ||
+      busyModel === "large_v3_turbo_q5_0");
 
   const phaseLabel =
     progress?.phase === "extracting"
@@ -309,7 +313,7 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
                   Recomendado en equipos con ≥8 GB RAM que prioricen mayor vocabulario médico y
                   farmacológico sin usar LLM.
                 </p>
-                {!status.sidecarAvailable && hasInstalledWhisperModel && (
+                {showMissingWhisperSidecar && (
                   <div className="notice voice-alert-row" role="status">
                     <span className="small">
                       Falta el motor local whisper-cli para los modelos whisper.cpp.

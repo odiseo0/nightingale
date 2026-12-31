@@ -94,6 +94,7 @@ impl ActiveSessionInner {
 struct DrainingEntry {
     session_id: String,
     scope: VoiceSessionScope,
+    snapshot: VoiceSessionSnapshot,
     cancel_flag: Arc<AtomicBool>,
 }
 
@@ -184,6 +185,17 @@ impl VoiceManager {
                 .as_ref()
                 .filter(|s| active_account_id.is_some_and(|acc| acc == s.scope.account_id))
                 .map(ActiveSessionInner::snapshot)
+                .or_else(|| {
+                    guard
+                        .draining
+                        .iter()
+                        .rev()
+                        .find(|entry| {
+                            !entry.cancel_flag.load(Ordering::Relaxed)
+                                && active_account_id.is_some_and(|acc| acc == entry.scope.account_id)
+                        })
+                        .map(|entry| entry.snapshot.clone())
+                })
                 .unwrap_or_else(VoiceSessionSnapshot::idle);
             (guard.installing, snap)
         };
@@ -692,13 +704,19 @@ impl VoiceManager {
                 .map_err(|_| VoiceError::internal("Estado de voz no disponible."))?;
             if discard_pending {
                 guard.abort_epoch = guard.abort_epoch.wrapping_add(1);
+                for entry in &guard.draining {
+                    entry.cancel_flag.store(true, Ordering::Relaxed);
+                }
             }
             let taken = guard.session.take();
             if let Some(ref s) = taken {
                 guard.stopping_count = guard.stopping_count.saturating_add(1);
+                let mut drain_snap = s.snapshot();
+                drain_snap.status = VoiceSessionStatus::Transcribing;
                 guard.draining.push(DrainingEntry {
                     session_id: s.session_id.clone(),
                     scope: s.scope.clone(),
+                    snapshot: drain_snap,
                     cancel_flag: Arc::clone(&s.cancel_flag),
                 });
             }
@@ -991,9 +1009,12 @@ fn spawn_vad_thread(
                         let taken = guard.session.take();
                         let fg = if let Some(ref inner) = taken {
                             guard.stopping_count = guard.stopping_count.saturating_add(1);
+                            let mut drain_snap = inner.snapshot();
+                            drain_snap.status = VoiceSessionStatus::Transcribing;
                             guard.draining.push(DrainingEntry {
                                 session_id: inner.session_id.clone(),
                                 scope: inner.scope.clone(),
+                                snapshot: drain_snap,
                                 cancel_flag: Arc::clone(&inner.cancel_flag),
                             });
                             Some(FinishDraining {

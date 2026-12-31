@@ -466,7 +466,7 @@ export default function ConsultationCaptureBar({
           <button
             type="button"
             className="btn btn--subtle small-button"
-            disabled={busy || isOurSession}
+            disabled={busy || isOurSession || isOtherSessionActive}
             onClick={() => {
               setupReturnToConsentRef.current = false;
               setSetupOpen(true);

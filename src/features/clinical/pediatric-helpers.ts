@@ -1791,3 +1791,50 @@ export function getPediatricReasonPresets(
     "Seguimiento de control previo",
   ];
 }
+
+export interface PediatricVisitContentDraft {
+  historyPresentIllness?: string | null;
+  findings?: string | null;
+  assessment?: string | null;
+  indications?: string | null;
+  feeding?: string | null;
+  development?: string | null;
+  nextDate?: string | null;
+  nextAction?: string | null;
+  vaccineReview?: string | null;
+  vaccineName?: string | null;
+  vaccineDate?: string | null;
+  iceIdeas?: string | null;
+  iceConcerns?: string | null;
+  iceExpectations?: string | null;
+  whyNowNote?: string | null;
+  socratesSummary?: string | null;
+  measurementsCount?: number;
+}
+
+/** Verifica que el control pediátrico tenga al menos un dato clínico real (sin contar fecha, acompañante ni motivo preseleccionado). */
+export function hasPediatricVisitClinicalContent(
+  draft: PediatricVisitContentDraft,
+): boolean {
+  if ((draft.measurementsCount ?? 0) > 0) return true;
+  const fields = [
+    draft.historyPresentIllness,
+    draft.findings,
+    draft.assessment,
+    draft.indications,
+    draft.feeding,
+    draft.development,
+    draft.nextDate,
+    draft.nextAction,
+    draft.vaccineReview,
+    draft.vaccineName,
+    draft.vaccineDate,
+    draft.iceIdeas,
+    draft.iceConcerns,
+    draft.iceExpectations,
+    draft.whyNowNote,
+    draft.socratesSummary,
+  ];
+  return fields.some((val) => typeof val === "string" && val.trim().length > 0);
+}
+

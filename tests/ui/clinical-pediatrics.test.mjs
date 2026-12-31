@@ -23,6 +23,7 @@ import {
   derivePediatricDentistryDefaults,
   findPediatricEncounters,
   getPediatricReasonPresets,
+  hasPediatricVisitClinicalContent,
   formatCorrectedAgeBadge,
   formatGrowthXAxisValue,
   GROWTH_INDICATORS,
@@ -1953,4 +1954,57 @@ test("T01 D52 & R17: headsss removed from screenings, explicit riskBand, and ped
   assert.match(pedDental, /Selecciona riesgo de caries/);
   const dentalSection = readFileSync("src/features/clinical/ClinicalDentalSection.tsx", "utf8");
   assert.match(dentalSection, /<ClinicalPediatricDentistryPanel[\s\S]*?birthDate=\{patientBirthDate\}/);
+});
+
+test("hasPediatricVisitClinicalContent rejects empty pediatric visits and accepts any clinical datum", () => {
+  assert.equal(hasPediatricVisitClinicalContent({}), false);
+  assert.equal(
+    hasPediatricVisitClinicalContent({
+      historyPresentIllness: "   ",
+      findings: "\n",
+      assessment: "",
+      indications: "",
+      feeding: " ",
+      development: "",
+      nextDate: "",
+      nextAction: "",
+      vaccineReview: "",
+      vaccineName: "",
+      vaccineDate: "",
+      iceIdeas: "",
+      iceConcerns: "",
+      iceExpectations: "",
+      whyNowNote: "",
+      socratesSummary: "",
+      measurementsCount: 0,
+    }),
+    false,
+  );
+
+  for (const patch of [
+    { historyPresentIllness: "Control sin síntomas" },
+    { findings: "Normocoloreado" },
+    { assessment: "Eutrófico" },
+    { indications: "Continuar lactancia" },
+    { feeding: "Lactancia materna exclusiva" },
+    { development: "Sostén cefálico" },
+    { nextDate: "2027-01-31" },
+    { nextAction: "Peso y talla" },
+    { vaccineReview: "Al día" },
+    { vaccineName: "Pentavalente" },
+    { vaccineDate: "2026-12-30" },
+    { iceIdeas: "Preocupación por peso" },
+    { iceConcerns: "Fiebre" },
+    { iceExpectations: "Orientación" },
+    { whyNowNote: "Control mensual" },
+    { socratesSummary: "Inicio hace 2 días" },
+    { measurementsCount: 1 },
+  ]) {
+    assert.equal(hasPediatricVisitClinicalContent(patch), true);
+  }
+
+  const pedModalSrc = readFileSync("src/features/clinical/ClinicalPediatricVisitModal.tsx", "utf8");
+  const guardIdx = pedModalSrc.indexOf("hasPediatricVisitClinicalContent(");
+  const createIdx = pedModalSrc.indexOf("await createEncounter(");
+  assert.ok(guardIdx > -1 && createIdx > guardIdx, "ClinicalPediatricVisitModal must guard before createEncounter");
 });

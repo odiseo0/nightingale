@@ -32,6 +32,7 @@ import {
   buildPediatricEncounterPayload,
   civilAgeYearsOn,
   getPediatricReasonPresets,
+  hasPediatricVisitClinicalContent,
   resolvePediatricVisitProfile,
   validatePediatricBatchMeasurements,
 } from "./pediatric-helpers";
@@ -362,6 +363,34 @@ export default function ClinicalPediatricVisitModal({
     if (followUpErr) {
       setStepIndex(steps.length - 1);
       setError(followUpErr);
+      return;
+    }
+
+    if (
+      !completedSteps.has("encounter") &&
+      !hasPediatricVisitClinicalContent({
+        historyPresentIllness,
+        findings,
+        assessment,
+        indications,
+        feeding,
+        development,
+        nextDate,
+        nextAction,
+        vaccineReview,
+        vaccineName,
+        vaccineDate,
+        iceIdeas,
+        iceConcerns,
+        iceExpectations,
+        whyNowNote,
+        socratesSummary,
+        measurementsCount: batchCheck.items.length,
+      })
+    ) {
+      setError(
+        "Registra al menos un dato clínico (historia actual, hallazgos, valoración, plan, mediciones, vacunas o seguimiento) antes de guardar.",
+      );
       return;
     }
 

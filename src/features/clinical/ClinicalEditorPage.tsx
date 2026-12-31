@@ -51,6 +51,7 @@ import {
   eligibleAppointmentsForEncounter,
   encounterLinkFromRow,
   fromLocalDateTimeInput,
+  hasEncounterClinicalContent,
   toLocalDateTimeInput,
   validateMeasurementDraft,
   type CorrectionDiffItem,
@@ -468,6 +469,29 @@ export default function ClinicalEditorPage() {
       if (!profId) {
         setStatus("error");
         setError("Selecciona el profesional que atiende.");
+        return;
+      }
+
+      if (
+        !createdEncounterOpIdRef.current &&
+        !hasEncounterClinicalContent({
+          reason: value("reason"),
+          historyPresentIllness: value("historyPresentIllness"),
+          findings: value("findings"),
+          assessment: value("assessment"),
+          indications: serializeEncounterIndications(value("indications"), medicationInstructions),
+          iceIdeas: value("iceIdeas"),
+          iceConcerns: value("iceConcerns"),
+          iceExpectations: value("iceExpectations"),
+          whyNowNote: value("whyNowNote"),
+          socratesSummary: value("socratesSummary"),
+          hasMeasurements: draftMeasurements.length > 0,
+        })
+      ) {
+        setStatus("error");
+        setError(
+          "Registra al menos un dato clínico (motivo, historia, hallazgos, valoración, indicaciones o mediciones) antes de guardar.",
+        );
         return;
       }
 

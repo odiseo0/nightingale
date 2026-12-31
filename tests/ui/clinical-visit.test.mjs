@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   buildCorrectionDiff,
   buildMeasurementSeriesPlot,
@@ -7,6 +8,7 @@ import {
   encounterLinkFromRow,
   filterMeasurementsByKindAndWindow,
   formatMeasurementReading,
+  hasEncounterClinicalContent,
   validateMeasurementDraft,
 } from "../../src/features/clinical/visit-helpers.ts";
 
@@ -284,4 +286,56 @@ test("encounterLinkFromRow, eligibleAppointmentsForEncounter y buildCorrectionDi
   assert.deepEqual(diff, [
     { key: "reason", label: "Motivo", before: "Original", after: "Corregido" },
   ]);
+});
+
+test("hasEncounterClinicalContent rejects empty encounters and all creation flows guard against empty saves", () => {
+  assert.equal(hasEncounterClinicalContent({}), false);
+  assert.equal(
+    hasEncounterClinicalContent({
+      reason: "   ",
+      historyPresentIllness: "\t",
+      findings: "",
+      assessment: null,
+      indications: undefined,
+      iceIdeas: " ",
+      iceConcerns: "",
+      iceExpectations: "",
+      whyNowNote: "",
+      socratesSummary: "",
+      hasMeasurements: false,
+      hasExtraClinicalData: false,
+    }),
+    false,
+  );
+
+  for (const patch of [
+    { reason: "Cefalea" },
+    { historyPresentIllness: "2 días de evolución" },
+    { findings: "Afebril" },
+    { assessment: "Cefalea tensional" },
+    { indications: "Hidratación" },
+    { iceIdeas: "Estrés" },
+    { iceConcerns: "Migraña" },
+    { iceExpectations: "Alivio" },
+    { whyNowNote: "Dolor persistente" },
+    { socratesSummary: "Frontal, opresivo" },
+    { hasMeasurements: true },
+    { hasExtraClinicalData: true },
+  ]) {
+    assert.equal(hasEncounterClinicalContent(patch), true);
+  }
+
+  for (const file of [
+    "src/features/clinical/ClinicalVisitModals.tsx",
+    "src/features/clinical/ClinicalEditorPage.tsx",
+    "src/features/clinical/useGeneralConsultation.ts",
+  ]) {
+    const src = readFileSync(file, "utf8");
+    assert.match(src, /hasEncounterClinicalContent\(/, `${file} must guard empty encounters`);
+  }
+
+  const gpModalSrc = readFileSync("src/features/clinical/ClinicalGeneralConsultationModal.tsx", "utf8");
+  assert.match(gpModalSrc, /allowEmptyEncounterForLinkedRecord:\s*true/);
+  const gpWsSrc = readFileSync("src/features/clinical/ClinicalConsultationWorkspace.tsx", "utf8");
+  assert.match(gpWsSrc, /allowEmptyEncounterForLinkedRecord:\s*true/);
 });

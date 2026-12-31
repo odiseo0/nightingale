@@ -521,3 +521,37 @@ export function fromLocalDateTimeInput(localValue: string, zone = "UTC"): string
   }
   return new Date(guess).toISOString();
 }
+
+export interface EncounterContentDraft {
+  reason?: string | null;
+  historyPresentIllness?: string | null;
+  findings?: string | null;
+  assessment?: string | null;
+  indications?: string | null;
+  iceIdeas?: string | null;
+  iceConcerns?: string | null;
+  iceExpectations?: string | null;
+  whyNowNote?: string | null;
+  socratesSummary?: string | null;
+  hasMeasurements?: boolean;
+  hasExtraClinicalData?: boolean;
+}
+
+/** Verifica que una atención clínica nueva tenga al menos un dato clínico antes de guardarse. */
+export function hasEncounterClinicalContent(draft: EncounterContentDraft): boolean {
+  if (draft.hasMeasurements || draft.hasExtraClinicalData) return true;
+  const fields = [
+    draft.reason,
+    draft.historyPresentIllness,
+    draft.findings,
+    draft.assessment,
+    draft.indications,
+    draft.iceIdeas,
+    draft.iceConcerns,
+    draft.iceExpectations,
+    draft.whyNowNote,
+    draft.socratesSummary,
+  ];
+  return fields.some((val) => typeof val === "string" && val.trim().length > 0);
+}
+

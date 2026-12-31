@@ -133,7 +133,7 @@ export default function ClinicalGeneralConsultationModal({
       requestAnimationFrame(() => stepPanelRef.current?.focus({ preventScroll: true }));
       return null;
     }
-    return c.saveConsultationCore();
+    return c.saveConsultationCore({ allowEmptyEncounterForLinkedRecord: true });
   }
 
   function validateBeforeFinish(requireStepZero: boolean): boolean {

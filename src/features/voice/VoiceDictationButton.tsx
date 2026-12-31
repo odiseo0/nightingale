@@ -368,11 +368,11 @@ export default function VoiceDictationButton({
   const elapsedLabel = uiState.isMine ? ` ${formatVoiceClock(uiState.elapsedSecs)}` : "";
   const labelText = starting
     ? "Iniciando…"
-    : uiState.isMine
-      ? uiState.status === "transcribing"
-        ? "Transcribiendo…"
-        : `Detener${elapsedLabel}`
-      : "Dictar";
+    : stopping || (uiState.isMine && uiState.status === "transcribing")
+      ? "Transcribiendo…"
+      : uiState.isMine
+        ? `Detener${elapsedLabel}`
+        : "Dictar";
 
   const buttonTitle = uiState.isMine
     ? "Detener dictado (Alt+Shift+M)"

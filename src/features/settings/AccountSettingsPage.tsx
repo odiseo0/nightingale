@@ -764,13 +764,10 @@ export default function AccountSettingsPage() {
                 <h3 className="voice-engine-section__title">Voz local offline</h3>
                 <p className="small muted">
                   {voiceStatus?.ready
-                    ? `Motor activo: ${
-                        voiceStatus.models.find((m) => m.active)?.label ??
-                        (voiceStatus.activeEngine === "tiny_asr"
-                          ? "TinyASR Español (en RAM)"
-                          : "whisper.cpp")
+                    ? `Opción activa: ${
+                        voiceStatus.models.find((m) => m.active)?.label ?? "Voz local"
                       }`
-                    : "Configura TinyASR Español (de fábrica / ~33 MB) o whisper.cpp como alternativa opcional."}
+                    : "Configura el dictado por voz sin conexión en este equipo."}
                 </p>
               </div>
               <button
@@ -798,7 +795,7 @@ export default function AccountSettingsPage() {
           onReady={(updated) => {
             setVoiceStatus(updated);
             setVoiceSetupOpen(false);
-            showToast("Motor de voz local listo.", { tone: "success" });
+            showToast("Dictado por voz listo.", { tone: "success" });
           }}
         />
       )}

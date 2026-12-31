@@ -114,6 +114,7 @@ export interface VoiceStatusView {
   sidecarAvailable: boolean;
   sidecarSource: string | null;
   microphoneAvailable: boolean;
+  systemRamGb: number | null;
   activeModelId: VoiceModelId | null;
   models: VoiceModelInfo[];
   session: VoiceSessionSnapshot;
@@ -458,4 +459,64 @@ export function isVoiceEventForScope(
 
 export function formatMegabytes(bytes: number): string {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+export type VoiceModelFitKind = "recommended" | "compatible" | "low_ram";
+
+export interface VoiceModelFit {
+  kind: VoiceModelFitKind;
+  label: string;
+  tone: "blue" | "neutral" | "amber";
+}
+
+/** Selects the best-fitting voice model for the detected system RAM, falling back to the smallest option. */
+export function recommendedVoiceModelId(
+  models: readonly Pick<VoiceModelInfo, "id" | "recommendedRamGb">[],
+  systemRamGb: number | null | undefined,
+): VoiceModelId | null {
+  if (models.length === 0) return null;
+  if (typeof systemRamGb !== "number" || !Number.isFinite(systemRamGb) || systemRamGb <= 0) {
+    return models[0].id;
+  }
+  let best: Pick<VoiceModelInfo, "id" | "recommendedRamGb"> | null = null;
+  for (const model of models) {
+    if (systemRamGb >= model.recommendedRamGb) {
+      if (!best || model.recommendedRamGb > best.recommendedRamGb) {
+        best = model;
+      }
+    }
+  }
+  return best ? best.id : models[0].id;
+}
+
+/** Evaluates hardware suitability badge for a voice option without exposing technical internals. */
+export function evaluateVoiceModelFit(
+  model: Pick<VoiceModelInfo, "id" | "recommendedRamGb">,
+  models: readonly Pick<VoiceModelInfo, "id" | "recommendedRamGb">[],
+  systemRamGb: number | null | undefined,
+): VoiceModelFit | null {
+  const hasRam = typeof systemRamGb === "number" && Number.isFinite(systemRamGb) && systemRamGb > 0;
+  const recId = recommendedVoiceModelId(models, systemRamGb);
+  if (recId === model.id) {
+    return {
+      kind: "recommended",
+      label: hasRam ? "Recomendado para tu equipo" : "Recomendado",
+      tone: "blue",
+    };
+  }
+  if (!hasRam) {
+    return null;
+  }
+  if (systemRamGb < model.recommendedRamGb) {
+    return {
+      kind: "low_ram",
+      label: "Requiere más RAM",
+      tone: "amber",
+    };
+  }
+  return {
+    kind: "compatible",
+    label: "Apto para tu equipo",
+    tone: "neutral",
+  };
 }

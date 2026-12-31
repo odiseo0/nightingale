@@ -13,6 +13,9 @@ test("T25: ACL simétrica para voice_* y cero permisos shell:* en capabilities/d
 
   assert.doesNotMatch(caps, /"shell:/, "capabilities/default.json no debe exponer shell:* al WebView");
   assert.doesNotMatch(caps, /shell:allow/, "capabilities/default.json no debe incluir shell:allow*");
+  assert.match(caps, /"core:event:allow-listen"/, "capabilities/default.json debe permitir listen de eventos");
+  assert.match(caps, /"core:event:allow-unlisten"/, "capabilities/default.json debe permitir unlisten de eventos");
+  assert.doesNotMatch(caps, /"core:event:allow-emit"/, "capabilities/default.json no debe exponer core:event:allow-emit");
 
   const voiceCommands = [
     ["voice_get_status", "allow-voice-get-status"],
@@ -288,7 +291,11 @@ test("T25–T26: regresiones de auditoría exhaustiva C05", () => {
   assert.match(specDoc, /resources:\s*\{\s*"binaries\/\*\.dll":\s*""\s*\}/);
 });
 
-test("T26b: TinyASR como motor primario / de fábrica y whisper.cpp como alternativa opcional", () => {
+test("T26b: TinyASR como motor primario / de fábrica y whisper.cpp como alternativa opcional", async () => {
+  const rootCargoToml = read("Cargo.toml");
+  assert.match(rootCargoToml, /\[profile\.dev\.package\.tinyasr\][\s\S]*?opt-level\s*=\s*3/);
+  assert.match(rootCargoToml, /\[profile\.dev\.package\.earshot\][\s\S]*?opt-level\s*=\s*3/);
+
   const cargoToml = read("src-tauri/Cargo.toml");
   assert.match(cargoToml, /tinyasr\s*=\s*\{\s*git\s*=\s*"https:\/\/github\.com\/dkaraush\/tinyasr",\s*rev\s*=\s*"c2e03f26442ab2e4b9e14c3919a85eede2f86d84"/);
   assert.match(cargoToml, /flate2\s*=/);
@@ -307,27 +314,71 @@ test("T26b: TinyASR como motor primario / de fábrica y whisper.cpp como alterna
   assert.match(adapterRs, /audio_f32\.fill\(0\.0\)/);
   assert.match(adapterRs, /DEFAULT_BEAM/);
   assert.match(adapterRs, /set_context/);
+  assert.match(adapterRs, /fn warm_up\(/);
   assert.doesNotMatch(adapterRs, /EphemeralWavGuard/, "TinyAsrAdapter no debe escribir archivos WAV temporales");
+
+  const managerRs = read("src-tauri/src/components/voice/manager.rs");
+  assert.match(managerRs, /stt\.warm_up\(\);/);
+  assert.match(managerRs, /system_ram_gb:\s*detect_system_ram_gb\(\)/);
+  assert.match(
+    managerRs,
+    /session\.stop_flag\.store\(true, Ordering::Relaxed\);\s*if let Some\(capture\) = session\.capture\.take\(\)/,
+    "stop_session debe activar stop_flag antes de capture.stop()",
+  );
 
   const voiceTs = read("src/shared/api/voice.ts");
   assert.match(voiceTs, /export type VoiceEngine = "tiny_asr" \| "whisper_cpp";/);
   assert.match(voiceTs, /"tinyasr_es"/);
   assert.match(voiceTs, /bundled:\s*boolean/);
   assert.match(voiceTs, /activeEngine:\s*VoiceEngine \| null/);
+  assert.match(voiceTs, /systemRamGb:\s*number \| null/);
+
+  const voiceApi = await import("../../src/shared/api/voice.ts");
+  const sampleModels = [
+    { id: "tinyasr_es", recommendedRamGb: 2 },
+    { id: "small_q5_1", recommendedRamGb: 4 },
+    { id: "large_v3_turbo_q5_0", recommendedRamGb: 8 },
+  ];
+  assert.equal(voiceApi.recommendedVoiceModelId(sampleModels, null), "tinyasr_es");
+  assert.equal(voiceApi.recommendedVoiceModelId(sampleModels, 2), "tinyasr_es");
+  assert.equal(voiceApi.recommendedVoiceModelId(sampleModels, 4), "small_q5_1");
+  assert.equal(voiceApi.recommendedVoiceModelId(sampleModels, 8), "large_v3_turbo_q5_0");
+  assert.equal(voiceApi.recommendedVoiceModelId(sampleModels, 16), "large_v3_turbo_q5_0");
+  assert.deepEqual(
+    voiceApi.evaluateVoiceModelFit(sampleModels[0], sampleModels, null),
+    { kind: "recommended", label: "Recomendado", tone: "blue" },
+  );
+  assert.equal(voiceApi.evaluateVoiceModelFit(sampleModels[1], sampleModels, null), null);
+  assert.deepEqual(
+    voiceApi.evaluateVoiceModelFit(sampleModels[0], sampleModels, 4),
+    { kind: "compatible", label: "Apto para tu equipo", tone: "neutral" },
+  );
+  assert.deepEqual(
+    voiceApi.evaluateVoiceModelFit(sampleModels[1], sampleModels, 4),
+    { kind: "recommended", label: "Recomendado para tu equipo", tone: "blue" },
+  );
+  assert.deepEqual(
+    voiceApi.evaluateVoiceModelFit(sampleModels[2], sampleModels, 4),
+    { kind: "low_ram", label: "Requiere más RAM", tone: "amber" },
+  );
 
   const setupModal = read("src/features/voice/VoiceSetupModal.tsx");
-  assert.match(setupModal, /Motor principal · TinyASR/);
-  assert.match(setupModal, /Alternativa opcional · whisper\.cpp/);
-  assert.match(setupModal, /De fábrica/);
+  assert.match(setupModal, /evaluateVoiceModelFit/);
+  assert.match(setupModal, /Incluido/);
+  assert.match(setupModal, /de descarga · RAM sugerida/);
   assert.match(setupModal, /!model\.bundled &&/);
-  assert.match(setupModal, /0 archivos temporales en disco/);
   assert.match(setupModal, /busyModelRef\.current === null/);
   assert.match(setupModal, /showMissingWhisperSidecar/);
   assert.match(setupModal, /status\?\.activeEngine === "whisper_cpp"/);
   assert.doesNotMatch(setupModal, /\bfetch\s*\(|style=\{\{|#fff\b|#ffffff\b/i);
+  assert.doesNotMatch(
+    setupModal,
+    /TinyASR|whisper\.cpp|whisper-cli|Rust puro|SHA-256|ggml-|\bLLM\b/,
+    "VoiceSetupModal no debe mostrar jerga técnica al usuario",
+  );
 
   const bar = read("src/features/voice/ConsultationCaptureBar.tsx");
-  assert.match(bar, /Motor de voz/);
+  assert.match(bar, /Opciones de voz/);
   assert.match(bar, /disabled=\{busy \|\| isOurSession \|\| isOtherSessionActive\}/);
   assert.match(bar, /setupReturnToConsentRef/);
 
@@ -340,6 +391,11 @@ test("T26b: TinyASR como motor primario / de fábrica y whisper.cpp como alterna
   assert.match(accountSettings, /subscribeVoiceDownloadProgress/);
   assert.match(accountSettings, /<VoiceSetupModal/);
   assert.doesNotMatch(accountSettings, /\bfetch\s*\(|style=\{\{|#fff\b|#ffffff\b/i);
+  assert.doesNotMatch(
+    accountSettings,
+    /TinyASR|whisper\.cpp|whisper-cli|Rust puro|SHA-256|ggml-|\bLLM\b/,
+    "AccountSettingsPage no debe mostrar jerga técnica de voz al usuario",
+  );
   assert.ok(
     accountSettings.split(/\r?\n/).length < 1000,
     "AccountSettingsPage.tsx debe permanecer menor a 1000 líneas",

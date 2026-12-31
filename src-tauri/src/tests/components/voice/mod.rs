@@ -888,3 +888,20 @@ fn in_memory_tinyasr_pipeline_handles_short_ptt_and_creates_zero_wav_files_in_tm
     assert_eq!(count_entries(&tmp_dir), 0, "TinyASR path must create zero temp WAV files");
     let _ = fs::remove_dir_all(&app_data);
 }
+
+#[test]
+fn voice_model_catalog_uses_plain_non_technical_labels_and_descriptions() {
+    let labels: Vec<&str> = VOICE_MODEL_CATALOG.iter().map(|s| s.label).collect();
+    assert_eq!(labels, vec!["Pequeño", "Estándar", "Preciso"]);
+
+    for spec in VOICE_MODEL_CATALOG {
+        let combined = format!("{} {}", spec.label, spec.description).to_ascii_lowercase();
+        for forbidden in ["rust", "tinyasr", "whisper", "ggml", "sha-256", "llm"] {
+            assert!(
+                !combined.contains(forbidden),
+                "catalog copy for {:?} must not contain technical term {forbidden:?}: {combined}",
+                spec.id
+            );
+        }
+    }
+}

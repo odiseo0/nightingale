@@ -230,8 +230,8 @@ pub const VOICE_MODEL_CATALOG: [VoiceModelSpec; 3] = [
     VoiceModelSpec {
         id: VoiceModelId::TinyAsrEs,
         engine: VoiceEngine::TinyAsr,
-        label: "TinyASR Español",
-        description: "Motor puro en Rust en memoria RAM (~33 MiB comprimido, 0 archivos temporales en disco). Rápido e ideal para cualquier equipo.",
+        label: "Pequeño",
+        description: "Rápido e ideal para cualquier equipo.",
         filename: "en-es-it-pt.tzf",
         url: TINYASR_ES_ASR_SPEC.url,
         size_bytes: TINYASR_ES_TOTAL_COMPRESSED_BYTES,
@@ -241,8 +241,8 @@ pub const VOICE_MODEL_CATALOG: [VoiceModelSpec; 3] = [
     VoiceModelSpec {
         id: VoiceModelId::SmallQ5_1,
         engine: VoiceEngine::WhisperCpp,
-        label: "Ligero (whisper.cpp)",
-        description: "Alternativa multilingüe con soporte de español (~190 MB). Usa el motor local whisper-cli.",
+        label: "Estándar",
+        description: "Buen equilibrio entre rapidez y precisión en español.",
         filename: "ggml-small-q5_1.bin",
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
         size_bytes: 190_085_487,
@@ -252,8 +252,8 @@ pub const VOICE_MODEL_CATALOG: [VoiceModelSpec; 3] = [
     VoiceModelSpec {
         id: VoiceModelId::LargeV3TurboQ5_0,
         engine: VoiceEngine::WhisperCpp,
-        label: "Preciso (terminología médica · whisper.cpp)",
-        description: "Alternativa multilingüe con mayor precisión en fármacos y términos clínicos (~574 MB, ≥8 GB RAM).",
+        label: "Preciso",
+        description: "Mayor precisión en fármacos y términos clínicos.",
         filename: "ggml-large-v3-turbo-q5_0.bin",
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
         size_bytes: 574_041_195,
@@ -878,6 +878,8 @@ impl SpeechChunker {
 
 /// Hexagonal port for local speech-to-text transcription.
 pub trait SpeechToTextPort: Send + Sync {
+    fn warm_up(&self) {}
+
     fn transcribe_pcm16_mono(
         &self,
         samples: &[i16],
@@ -1087,6 +1089,7 @@ pub struct VoiceStatusView {
     pub sidecar_available: bool,
     pub sidecar_source: Option<String>,
     pub microphone_available: bool,
+    pub system_ram_gb: Option<u16>,
     pub active_model_id: Option<VoiceModelId>,
     pub models: Vec<VoiceModelInfo>,
     pub session: VoiceSessionSnapshot,

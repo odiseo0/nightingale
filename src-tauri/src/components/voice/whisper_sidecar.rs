@@ -64,7 +64,7 @@ impl WhisperSidecarAdapter {
             .and_then(|p| p.parent().map(Path::to_path_buf));
         let Some(binary) = resolve_whisper_cli(&app_data_dir, exe_dir.as_deref()) else {
             return Err(VoiceError::sidecar_unavailable(
-                "El motor local whisper-cli no está instalado todavía. Complete la activación en 1 clic.",
+                "Falta completar la instalación de voz para esta opción.",
             ));
         };
 
@@ -95,7 +95,7 @@ impl WhisperSidecarAdapter {
             WhisperBinaryLocation::BundledSidecar { sidecar_name, dir } => {
                 let mut cmd = shell
                     .sidecar(sidecar_name)
-                    .map_err(|_| VoiceError::sidecar_unavailable("No se pudo preparar el sidecar whisper-cli."))?;
+                    .map_err(|_| VoiceError::sidecar_unavailable("No se pudo preparar el servicio local de voz."))?;
                 if let Some(d) = dir {
                     cmd = cmd.current_dir(d);
                 }
@@ -116,7 +116,7 @@ impl WhisperSidecarAdapter {
             .spawn()
             .map_err(|_| {
                 VoiceError::sidecar_unavailable(
-                    "No se pudo iniciar el motor local whisper-cli.",
+                    "No se pudo iniciar el servicio local de voz.",
                 )
             })?;
 
@@ -181,7 +181,7 @@ impl WhisperSidecarAdapter {
 
         if exit_code != Some(0) {
             return Err(VoiceError::transcription_failed(
-                "El motor whisper-cli no pudo transcribir este fragmento de audio.",
+                "No se pudo transcribir este fragmento de audio.",
             ));
         }
 

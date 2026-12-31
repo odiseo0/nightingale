@@ -300,7 +300,7 @@ pub fn decompress_gzip_bounded(
         drop(out);
         let _ = fs::remove_file(dest_path);
         return Err(VoiceError::integrity_mismatch(
-            "El tamaño descomprimido del modelo TinyASR superó el límite de seguridad.",
+            "El tamaño del archivo de voz descomprimido superó el límite de seguridad.",
         ));
     }
     if io::Write::flush(&mut out).is_err() {
@@ -394,7 +394,7 @@ pub fn remove_model_file(
             let dir = voice_tinyasr_dir(app_data_dir);
             if dir.exists() {
                 fs::remove_dir_all(&dir).map_err(|_| {
-                    VoiceError::internal("No se pudo eliminar el modelo local TinyASR.")
+                    VoiceError::internal("No se pudo eliminar el paquete local de voz.")
                 })?;
             }
         }
@@ -428,12 +428,12 @@ pub fn verify_file_sha256(path: &Path, expected_size: u64, expected_sha256: &str
         ));
     }
     let mut file = File::open(path)
-        .map_err(|_| VoiceError::integrity_mismatch("No se pudo abrir el archivo para verificación SHA-256."))?;
+        .map_err(|_| VoiceError::integrity_mismatch("No se pudo abrir el archivo para verificar su seguridad."))?;
     let mut hasher = Sha256::new();
     let mut buf = [0_u8; 64 * 1024];
     loop {
         let n = io::Read::read(&mut file, &mut buf)
-            .map_err(|_| VoiceError::integrity_mismatch("Error de lectura durante verificación SHA-256."))?;
+            .map_err(|_| VoiceError::integrity_mismatch("Error de lectura durante la verificación del archivo."))?;
         if n == 0 {
             break;
         }
@@ -442,7 +442,7 @@ pub fn verify_file_sha256(path: &Path, expected_size: u64, expected_sha256: &str
     let actual = format_hex_lower(&hasher.finalize());
     if actual != expected_sha256.to_ascii_lowercase() {
         return Err(VoiceError::integrity_mismatch(
-            "La firma SHA-256 del archivo descargado no coincide. Se descartó por seguridad.",
+            "La verificación de seguridad del archivo descargado falló. Se descartó automáticamente.",
         ));
     }
     Ok(())
@@ -563,7 +563,7 @@ where
     if actual_hash != expected_sha256.to_ascii_lowercase() {
         wipe_and_remove_file(&part_path);
         return Err(VoiceError::integrity_mismatch(
-            "La verificación SHA-256 falló. El archivo fue eliminado por seguridad.",
+            "La verificación de seguridad del archivo descargado falló. Se descartó automáticamente.",
         ));
     }
 
@@ -601,10 +601,10 @@ pub fn extract_verified_whisper_zip(zip_path: &Path, bin_dir: &Path) -> Result<u
         .parent()
         .ok_or_else(|| VoiceError::internal("No se pudo resolver el directorio padre de binarios."))?;
     fs::create_dir_all(parent)
-        .map_err(|_| VoiceError::internal("No se pudo crear la carpeta local del motor whisper-cli."))?;
+        .map_err(|_| VoiceError::internal("No se pudo crear la carpeta local de componentes de voz."))?;
     let staging_dir = parent.join(format!("bin.staging-{}", Uuid::now_v7()));
     fs::create_dir_all(&staging_dir)
-        .map_err(|_| VoiceError::internal("No se pudo crear el staging del motor whisper-cli."))?;
+        .map_err(|_| VoiceError::internal("No se pudo preparar la instalación del componente de voz."))?;
 
     struct StagingCleanup<'a>(&'a Path);
     impl Drop for StagingCleanup<'_> {
@@ -617,9 +617,9 @@ pub fn extract_verified_whisper_zip(zip_path: &Path, bin_dir: &Path) -> Result<u
     let _cleanup = StagingCleanup(&staging_dir);
 
     let file = File::open(zip_path)
-        .map_err(|_| VoiceError::internal("No se pudo abrir el paquete verificado de whisper-cli."))?;
+        .map_err(|_| VoiceError::internal("No se pudo abrir el paquete descargado de voz."))?;
     let mut archive = ZipArchive::new(file)
-        .map_err(|_| VoiceError::integrity_mismatch("El paquete de whisper-cli no es un ZIP válido."))?;
+        .map_err(|_| VoiceError::integrity_mismatch("El paquete de voz descargado no es válido."))?;
 
     let mut extracted = 0usize;
     let mut total_extracted: u64 = 0;
@@ -628,13 +628,13 @@ pub fn extract_verified_whisper_zip(zip_path: &Path, bin_dir: &Path) -> Result<u
     for idx in 0..archive.len() {
         let mut entry = archive
             .by_index(idx)
-            .map_err(|_| VoiceError::integrity_mismatch("Entrada corrupta en el paquete whisper-cli."))?;
+            .map_err(|_| VoiceError::integrity_mismatch("Entrada dañada en el paquete de voz."))?;
         if entry.is_symlink() || !entry.is_file() {
             continue;
         }
         let Some(safe_path) = entry.enclosed_name() else {
             return Err(VoiceError::integrity_mismatch(
-                "El paquete ZIP contiene una ruta insegura (Zip-Slip bloqueado).",
+                "El paquete descargado contiene una ruta no permitida.",
             ));
         };
         let Some(raw_name) = safe_path.file_name().and_then(|n| n.to_str()) else {
@@ -655,10 +655,10 @@ pub fn extract_verified_whisper_zip(zip_path: &Path, bin_dir: &Path) -> Result<u
 
         let dest = staging_dir.join(raw_name);
         let mut out = File::create(&dest)
-            .map_err(|_| VoiceError::internal("No se pudo extraer whisper-cli en el directorio local."))?;
+            .map_err(|_| VoiceError::internal("No se pudo guardar el componente de voz en la carpeta local."))?;
         let mut limited = io::Read::take(&mut entry, MAX_EXTRACTED_ENTRY_BYTES + 1);
         let copied = io::copy(&mut limited, &mut out)
-            .map_err(|_| VoiceError::internal("Error extrayendo los archivos del motor whisper-cli."))?;
+            .map_err(|_| VoiceError::internal("Error extrayendo los archivos del componente de voz."))?;
         if copied > MAX_EXTRACTED_ENTRY_BYTES {
             drop(out);
             let _ = fs::remove_file(&dest);
@@ -676,7 +676,7 @@ pub fn extract_verified_whisper_zip(zip_path: &Path, bin_dir: &Path) -> Result<u
 
     if !found_cli {
         return Err(VoiceError::integrity_mismatch(
-            "El paquete oficial no contenía whisper-cli.exe.",
+            "El paquete descargado no está completo.",
         ));
     }
 
@@ -685,7 +685,7 @@ pub fn extract_verified_whisper_zip(zip_path: &Path, bin_dir: &Path) -> Result<u
     let had_old = bin_dir.exists();
     if had_old {
         fs::rename(bin_dir, &backup_dir).map_err(|_| {
-            VoiceError::internal("No se pudo reemplazar la instalación previa de whisper-cli.")
+            VoiceError::internal("No se pudo reemplazar la instalación previa de voz.")
         })?;
     }
     if fs::rename(&staging_dir, bin_dir).is_err() {
@@ -693,7 +693,7 @@ pub fn extract_verified_whisper_zip(zip_path: &Path, bin_dir: &Path) -> Result<u
             let _ = fs::rename(&backup_dir, bin_dir);
         }
         return Err(VoiceError::internal(
-            "No se pudo activar la nueva instalación de whisper-cli.",
+            "No se pudo activar la nueva instalación de voz.",
         ));
     }
     if had_old {
@@ -719,7 +719,7 @@ where
             .map_err(|_| VoiceError::internal("No se pudo crear la carpeta local de modelos."))?;
         let staging_dir = models_parent.join(format!("tinyasr.staging-{}", Uuid::now_v7()));
         fs::create_dir_all(&staging_dir)
-            .map_err(|_| VoiceError::internal("No se pudo crear el staging del modelo TinyASR."))?;
+            .map_err(|_| VoiceError::internal("No se pudo preparar la instalación del paquete de voz."))?;
 
         struct StagingCleanup<'a>(&'a Path);
         impl Drop for StagingCleanup<'_> {
@@ -824,14 +824,14 @@ where
         let check_vad = staging_vad.clone();
         tokio::task::spawn_blocking(move || TinyAsrCache::validate_files(&check_asr, &check_vad))
             .await
-            .map_err(|_| VoiceError::internal("No se pudo validar el modelo TinyASR instalado."))??;
+            .map_err(|_| VoiceError::internal("No se pudo validar el paquete de voz instalado."))??;
 
         let dest_dir = voice_tinyasr_dir(app_data_dir);
         let backup_dir = models_parent.join(format!("tinyasr.old-{}", Uuid::now_v7()));
         let had_old = dest_dir.exists();
         if had_old {
             fs::rename(&dest_dir, &backup_dir).map_err(|_| {
-                VoiceError::internal("No se pudo reemplazar la instalación previa de TinyASR.")
+                VoiceError::internal("No se pudo reemplazar la instalación previa de voz.")
             })?;
         }
         if fs::rename(&staging_dir, &dest_dir).is_err() {
@@ -839,7 +839,7 @@ where
                 let _ = fs::rename(&backup_dir, &dest_dir);
             }
             return Err(VoiceError::internal(
-                "No se pudo activar la nueva instalación del modelo TinyASR.",
+                "No se pudo activar la nueva instalación de voz.",
             ));
         }
         if had_old {
@@ -884,7 +884,7 @@ where
     if resolve_whisper_cli(app_data_dir, exe_dir).is_none() {
         if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
             return Err(VoiceError::sidecar_unavailable(
-                "No se encontró el binario whisper-cli empaquetado para esta plataforma.",
+                "Esta opción de voz no está disponible en este sistema operativo.",
             ));
         }
         let root_dir = voice_root_dir(app_data_dir);
@@ -892,7 +892,7 @@ where
             .map_err(|_| VoiceError::internal("No se pudo crear la carpeta local de voz."))?;
         let zip_staging = root_dir.join(format!("whisper.staging-{}", Uuid::now_v7()));
         fs::create_dir_all(&zip_staging)
-            .map_err(|_| VoiceError::internal("No se pudo crear el staging de whisper-cli."))?;
+            .map_err(|_| VoiceError::internal("No se pudo preparar la instalación del componente de voz."))?;
         struct ZipStagingCleanup<'a>(&'a Path);
         impl Drop for ZipStagingCleanup<'_> {
             fn drop(&mut self) {

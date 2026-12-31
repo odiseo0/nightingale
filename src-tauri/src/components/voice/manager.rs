@@ -207,6 +207,7 @@ impl VoiceManager {
             sidecar_available: sidecar.is_some(),
             sidecar_source: sidecar.as_ref().map(|s| s.source_label().to_owned()),
             microphone_available: mic,
+            system_ram_gb: detect_system_ram_gb(),
             active_model_id,
             models,
             session,
@@ -453,7 +454,7 @@ impl VoiceManager {
                 let paths = resolve_tinyasr_model_paths(&app_data_dir, resource_dir.as_deref())
                     .ok_or_else(|| {
                         VoiceError::model_not_installed(
-                            "El modelo local TinyASR aún no está disponible. Actívelo desde la configuración de voz.",
+                            "El dictado por voz aún no está disponible. Actívalo desde la configuración de voz.",
                         )
                     })?;
                 Box::new(TinyAsrAdapter::new(
@@ -466,7 +467,7 @@ impl VoiceManager {
             VoiceEngine::WhisperCpp => {
                 if resolve_whisper_cli(&app_data_dir, exe_dir.as_deref()).is_none() {
                     return Err(VoiceError::sidecar_unavailable(
-                        "El motor local whisper-cli aún no está instalado. Actívelo en 1 clic.",
+                        "Falta completar la instalación de voz para esta opción. Actívala en 1 clic.",
                     ));
                 }
                 Box::new(WhisperSidecarAdapter::new(
@@ -744,10 +745,10 @@ impl VoiceManager {
         let state_clone = Arc::clone(&self.state);
         let final_snapshot = tokio::task::spawn_blocking(move || {
             let _finish = finish_guard;
+            session.stop_flag.store(true, Ordering::Relaxed);
             if let Some(capture) = session.capture.take() {
                 capture.stop();
             }
-            session.stop_flag.store(true, Ordering::Relaxed);
             if let Some(t) = session.timer_thread.take() {
                 let _ = t.join();
             }
@@ -1185,6 +1186,7 @@ fn spawn_stt_worker_thread(
     thread::Builder::new()
         .name("ng-voice-stt".to_owned())
         .spawn(move || {
+            stt.warm_up();
             while let Ok(mut chunk) = chunk_rx.recv() {
                 if cancel_flag.load(Ordering::Relaxed) {
                     chunk.samples.fill(0);
@@ -1372,5 +1374,60 @@ pub fn stop_session_for_encounter(
 ) {
     if let Some(manager) = app.try_state::<VoiceManager>() {
         manager.abort_if_encounter(app, account_id, patient_id, encounter_id, include_addenda);
+    }
+}
+
+fn detect_system_ram_gb() -> Option<u16> {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            dw_length: u32,
+            dw_memory_load: u32,
+            ull_total_phys: u64,
+            ull_avail_phys: u64,
+            ull_total_page_file: u64,
+            ull_avail_page_file: u64,
+            ull_total_virtual: u64,
+            ull_avail_virtual: u64,
+            ull_avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut status = MemoryStatusEx {
+            dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_extended_virtual: 0,
+        };
+        // SAFETY: `status` is initialized with its exact `dw_length` before calling Win32 API.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        if ok != 0 && status.ull_total_phys > 0 {
+            let gb = ((status.ull_total_phys as f64) / (1024.0 * 1024.0 * 1024.0)).round();
+            return Some((gb.max(1.0) as u64).min(u16::MAX as u64) as u16);
+        }
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let line = meminfo.lines().find(|l| l.starts_with("MemTotal:"))?;
+        let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+        if kb == 0 {
+            return None;
+        }
+        let gb = ((kb as f64) / (1024.0 * 1024.0)).round();
+        Some((gb.max(1.0) as u64).min(u16::MAX as u64) as u16)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        None
     }
 }

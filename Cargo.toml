@@ -8,3 +8,9 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[profile.dev.package.tinyasr]
+opt-level = 3
+
+[profile.dev.package.earshot]
+opt-level = 3

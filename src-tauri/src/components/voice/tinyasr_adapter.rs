@@ -44,7 +44,7 @@ impl TinyAsrCache {
             let guard = self
                 .cached
                 .lock()
-                .map_err(|_| VoiceError::internal("Caché de TinyASR no disponible."))?;
+                .map_err(|_| VoiceError::internal("Caché local de voz no disponible."))?;
             if let Some(entry) = guard.entry.as_ref()
                 && entry.asr_path == asr_path
                 && entry.vad_path == vad_path
@@ -57,7 +57,7 @@ impl TinyAsrCache {
         // Load outside the mutex so status queries or eviction never stall on disk I/O.
         let mut models = tinyasr::Models::load_file(asr_path, vad_path).map_err(|_| {
             VoiceError::integrity_mismatch(
-                "No se pudieron cargar los archivos locales del modelo TinyASR.",
+                "No se pudieron cargar los archivos locales de voz.",
             )
         })?;
         let threads = std::thread::available_parallelism()
@@ -70,7 +70,7 @@ impl TinyAsrCache {
         let mut guard = self
             .cached
             .lock()
-            .map_err(|_| VoiceError::internal("Caché de TinyASR no disponible."))?;
+            .map_err(|_| VoiceError::internal("Caché local de voz no disponible."))?;
         // Never resurrect an entry if `evict()` ran while loading from disk.
         if guard.generation == captured_gen {
             guard.entry = Some(CachedTinyAsr {
@@ -93,12 +93,12 @@ impl TinyAsrCache {
     pub fn validate_files(asr_path: &Path, vad_path: &Path) -> Result<(), VoiceError> {
         let models = tinyasr::Models::load_file(asr_path, vad_path).map_err(|_| {
             VoiceError::integrity_mismatch(
-                "Los archivos descomprimidos de TinyASR no son válidos.",
+                "Los archivos de voz descargados no son válidos.",
             )
         })?;
         tinyasr::Transcription::new(&models, "es", tinyasr::DEFAULT_BEAM).map_err(|_| {
             VoiceError::integrity_mismatch(
-                "El modelo TinyASR instalado no incluye soporte de idioma español.",
+                "El paquete de voz instalado no incluye soporte de español.",
             )
         })?;
         Ok(())
@@ -129,6 +129,12 @@ impl TinyAsrAdapter {
 }
 
 impl SpeechToTextPort for TinyAsrAdapter {
+    fn warm_up(&self) {
+        if !self.cancel_flag.load(Ordering::Relaxed) {
+            let _ = self.cache.get_or_load(&self.asr_path, &self.vad_path);
+        }
+    }
+
     fn transcribe_pcm16_mono(
         &self,
         samples: &[i16],
@@ -137,7 +143,7 @@ impl SpeechToTextPort for TinyAsrAdapter {
     ) -> Result<String, VoiceError> {
         if model_id.spec().engine != VoiceEngine::TinyAsr {
             return Err(VoiceError::validation(
-                "TinyAsrAdapter solo admite modelos del motor TinyASR.",
+                "Esta opción no es compatible con el modo seleccionado.",
             ));
         }
         if samples.is_empty() || self.cancel_flag.load(Ordering::Relaxed) {
@@ -152,7 +158,7 @@ impl SpeechToTextPort for TinyAsrAdapter {
         let mut tx =
             tinyasr::Transcription::new(&models, "es", tinyasr::DEFAULT_BEAM).map_err(|_| {
                 VoiceError::transcription_failed(
-                    "No se pudo inicializar la transcripción en español con TinyASR.",
+                    "No se pudo iniciar la transcripción en español.",
                 )
             })?;
         let effective_prompt = if prompt.trim().is_empty() {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CheckCircle, CircleNotch, DownloadSimple, Trash } from "@phosphor-icons/react";
 import Modal from "../../components/primitives/Modal";
 import {
+  evaluateVoiceModelFit,
   formatMegabytes,
   getVoiceStatus,
   installVoiceModel,
@@ -22,8 +23,8 @@ interface VoiceSetupModalProps {
 }
 
 /**
- * Guided 1-click setup for local offline whisper.cpp multilingual models.
- * Only SHA-256-verified Spanish-capable models are offered (`*.en` forbidden).
+ * Guided 1-click setup for local offline Spanish dictation.
+ * Shows plain-language options and hardware suitability without technical jargon.
  */
 export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupModalProps) {
   const [status, setStatus] = useState<VoiceStatusView | null>(null);
@@ -147,8 +148,8 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
   }
 
   const anyBusy = busyModel !== null || Boolean(status?.installing);
-  const tinyAsrModels = status?.models.filter((m) => m.engine === "tiny_asr") ?? [];
-  const whisperModels = status?.models.filter((m) => m.engine === "whisper_cpp") ?? [];
+  const allModels = status?.models ?? [];
+  const whisperModels = allModels.filter((m) => m.engine === "whisper_cpp");
   const showMissingWhisperSidecar =
     Boolean(status && !status.sidecarAvailable) &&
     (status?.activeEngine === "whisper_cpp" ||
@@ -157,18 +158,18 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
 
   const phaseLabel =
     progress?.phase === "extracting"
-      ? "Descomprimiendo y verificando modelo TinyASR…"
+      ? "Preparando el paquete de voz…"
       : progress?.phase === "verifying"
-        ? "Verificando firma SHA-256…"
+        ? "Verificando la descarga…"
         : progress?.target === "whisper_cli"
-          ? "Descargando motor local whisper-cli…"
+          ? "Descargando componente de voz…"
           : progress?.target === "tinyasr_es"
-            ? "Descargando TinyASR Español (~33 MB)…"
-            : "Descargando modelo multilingüe en español…";
+            ? "Descargando opción Pequeño (~33 MB)…"
+            : "Descargando paquete de voz en español…";
 
   function renderModelCard(model: VoiceStatusView["models"][number]) {
     const isBusy = busyModel === model.id;
-    const isTinyAsr = model.engine === "tiny_asr";
+    const fit = evaluateVoiceModelFit(model, allModels, status?.systemRamGb);
     return (
       <article
         key={model.id}
@@ -179,15 +180,18 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
             <h4 className="voice-model-card__title">{model.label}</h4>
             <p className="small muted">{model.description}</p>
             <p className="small muted tabular">
-              {isTinyAsr
-                ? `${formatMegabytes(model.sizeBytes)} comprimido · RAM sugerida ≥ ${model.recommendedRamGb} GB · 0 archivos temporales en disco`
-                : `${model.filename} · ${formatMegabytes(model.sizeBytes)} · RAM sugerida ≥ ${model.recommendedRamGb} GB`}
+              {`${formatMegabytes(model.sizeBytes)} de descarga · RAM sugerida ≥ ${model.recommendedRamGb} GB`}
             </p>
           </div>
           <div className="voice-model-card__badges">
-            {isTinyAsr && (
-              <span className="badge" data-tone={model.bundled ? "accent" : "neutral"}>
-                {model.bundled ? "De fábrica" : "Recomendado"}
+            {fit && (
+              <span className="badge" data-tone={fit.tone}>
+                {fit.label}
+              </span>
+            )}
+            {model.bundled && (
+              <span className="badge" data-tone="neutral">
+                Incluido
               </span>
             )}
             {model.active && (
@@ -223,7 +227,7 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
                   disabled={anyBusy}
                   onClick={() => void handleSelect(model.id)}
                 >
-                  Usar este modelo
+                  Usar esta opción
                 </button>
               )}
               {!model.bundled && (
@@ -245,12 +249,18 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Configurar voz local offline" maxWidth={560}>
+    <Modal open={open} onClose={onClose} title="Configurar voz local" maxWidth={560}>
       <div className="voice-setup-body">
         <p className="small muted">
-          La transcripción ocurre 100% en este equipo con modelos multilingües verificados por
-          SHA-256 (en español). No se envía audio a servidores ni se guarda en la base de datos.
+          La transcripción ocurre 100% en este equipo, sin conexión a internet. El audio no se
+          envía a servidores ni se guarda.
         </p>
+
+        {typeof status?.systemRamGb === "number" && status.systemRamGb > 0 && (
+          <p className="small muted tabular">
+            Memoria detectada en este equipo: {status.systemRamGb} GB de RAM.
+          </p>
+        )}
 
         {loading && (
           <p className="muted voice-setup-loading" role="status">
@@ -299,45 +309,30 @@ export default function VoiceSetupModal({ open, onClose, onReady }: VoiceSetupMo
 
         {status && (
           <>
-            {tinyAsrModels.length > 0 && (
-              <section className="voice-engine-section" aria-label="Motor principal TinyASR">
-                <h3 className="voice-engine-section__title">Motor principal · TinyASR (Rust puro)</h3>
-                <div className="voice-model-list">{tinyAsrModels.map(renderModelCard)}</div>
-              </section>
+            {showMissingWhisperSidecar && (
+              <div className="notice voice-alert-row" role="status">
+                <span className="small">
+                  Falta completar la instalación de voz para esta opción.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--primary small-button"
+                  disabled={anyBusy}
+                  onClick={() => {
+                    const target =
+                      whisperModels.find((m) => m.active)?.id ??
+                      whisperModels.find((m) => m.installed)?.id ??
+                      whisperModels[0]?.id;
+                    if (target) void handleInstall(target);
+                  }}
+                >
+                  <DownloadSimple size={14} aria-hidden="true" />
+                  Completar instalación
+                </button>
+              </div>
             )}
 
-            {whisperModels.length > 0 && (
-              <section className="voice-engine-section" aria-label="Alternativa opcional whisper.cpp">
-                <h3 className="voice-engine-section__title">Alternativa opcional · whisper.cpp</h3>
-                <p className="small muted">
-                  Recomendado en equipos con ≥8 GB RAM que prioricen mayor vocabulario médico y
-                  farmacológico sin usar LLM.
-                </p>
-                {showMissingWhisperSidecar && (
-                  <div className="notice voice-alert-row" role="status">
-                    <span className="small">
-                      Falta el motor local whisper-cli para los modelos whisper.cpp.
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn--primary small-button"
-                      disabled={anyBusy}
-                      onClick={() => {
-                        const target =
-                          whisperModels.find((m) => m.active)?.id ??
-                          whisperModels.find((m) => m.installed)?.id ??
-                          whisperModels[0].id;
-                        void handleInstall(target);
-                      }}
-                    >
-                      <DownloadSimple size={14} aria-hidden="true" />
-                      Instalar motor local
-                    </button>
-                  </div>
-                )}
-                <div className="voice-model-list">{whisperModels.map(renderModelCard)}</div>
-              </section>
-            )}
+            <div className="voice-model-list">{allModels.map(renderModelCard)}</div>
           </>
         )}
 
